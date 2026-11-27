@@ -750,7 +750,8 @@ L'app mostra solo le funzioni dei moduli attivi.
 
 | Sezione | Quando compare |
 |---|---|
-| SOS, condivisione posizione, check-in | modulo Lone Worker |
+| SOS | uno tra Lone Worker, Localizzazione GPS e badge, IoT, Ronde |
+| Condivisione posizione, check-in | modulo Lone Worker |
 | Turno e turni pianificati | modulo Forza lavoro e turni |
 | Oggi (Adesso, La giornata), Mappa, Interventi | modulo Interventi |
 | Ronde | modulo Ronde e punzonature |
