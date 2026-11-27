@@ -333,11 +333,18 @@ async function loadCtx(){
   try{ const E=await api('/event-types'); (E&&E.types||[]).forEach(t=>{ ETYPE_LAB[t.code]=t.label; ETYPE_CAT[t.code]=t.category_label; }); }catch(e){}
 }
 // Branding per-tenant: sovrascrive i colori di base (default globale YouCo) via CSS vars su :root.
+// Collaudo 27/11: le tinte chiare del cliente (--brand-soft, --brand-ink) valgono solo nel tema chiaro;
+// prima erano stile diretto su :root e vincevano sul tema scuro (righe evidenziate rosa chiaro con
+// testo chiaro, illeggibili). Il colore principale e l'accento valgono in entrambi i temi.
 function applyBranding(b){
-  const r=document.documentElement.style;
-  const set=(k,v)=>{ v?r.setProperty(k,v):r.removeProperty(k); };
-  set('--brand', b.brand_primary); set('--brand-ink', b.brand_ink);
-  set('--brand-soft', b.brand_soft); set('--brand2', b.brand_accent);
+  const r=document.documentElement.style; ['--brand','--brand-ink','--brand-soft','--brand2'].forEach(k=>r.removeProperty(k));
+  const ok=v=>typeof v==='string'&&/^#[0-9a-fA-F]{3,8}$|^rgba?\([0-9., %]+\)$/.test(v.trim());
+  const both=[['--brand',b.brand_primary],['--brand2',b.brand_accent]].filter(([,v])=>ok(v)).map(([k,v])=>k+':'+v.trim()).join(';');
+  const light=[['--brand-ink',b.brand_ink],['--brand-soft',b.brand_soft]].filter(([,v])=>ok(v)).map(([k,v])=>k+':'+v.trim()).join(';');
+  let css=''; if(both) css+=':root{'+both+'}';
+  if(light) css+=':root[data-theme="light"]{'+light+'}@media (prefers-color-scheme:light){:root:not([data-theme="dark"]):not(.dark){'+light+'}}';
+  let el=document.getElementById('tenantBrand'); if(!el){ el=document.createElement('style'); el.id='tenantBrand'; document.head.appendChild(el); }
+  el.textContent=css;
 }
 function brandName(){ return esc(BRANDING.name||'YouWorkforce'); }
 // REGOLA BRANDING: il logo YouWorkforce (ICON.logomark) resta SEMPRE nel suo slot e non va mai

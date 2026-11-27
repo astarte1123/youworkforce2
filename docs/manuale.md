@@ -731,6 +731,14 @@ reale della catena SOS. Correzioni:
   di allargare la pagina. App dell'operaio: il nome ha la precedenza sulla squadra (sotto 380 px
   senza «Buongiorno»), icona d'allarme sul pulsante SOS (era un orologio). Esito: 0 pagine che
   sforano a 360 px su console, superadmin e app.
+- **Filigrane di sezione (richiesta PO).** Ogni sezione del menu ha la sua immagine in trasparenza,
+  visibile anche sotto tabelle, campi e bottoni: Sicurezza Lavoratore `sicur-lav.svg`, Lavoro sul
+  campo `lav-campo.svg` (sostituisce `lavoratore-campo.svg`), IoT Dashboard `iot-indus.svg`. Fusione
+  «moltiplica» in tema chiaro (tinge le superfici, il testo resta nitido), «scherma» leggera in tema
+  scuro; non intercetta i click e non si stampa.
+- **Colori del cliente e tema scuro.** Le tinte chiare del branding (evidenziazione, inchiostro)
+  erano stile diretto sulla pagina e vincevano sul tema scuro: righe evidenziate rosa chiaro con
+  testo chiaro. Ora valgono solo nel tema chiaro; colore principale e accento in entrambi.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

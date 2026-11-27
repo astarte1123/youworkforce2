@@ -56,19 +56,26 @@ html,body{height:100%}
 body{margin:0;font-family:var(--sans);font-size:15px;line-height:1.5;color:var(--fg);background:var(--bg);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 
-/* ---- filigrana "Lavoro sul campo": immagine in trasparenza, sopra lo sfondo, dietro ai click ---- */
-/* Attiva solo quando il gruppo di navigazione attivo è "work" (data-navgrp impostato dal router).
-   Overlay (non dietro le card, che la coprirebbero): z-index sopra i contenuti ma sotto il FAB e i
-   pannelli; pointer-events:none così non intercetta i click. Opacità bassa = resta una filigrana. */
-body[data-navgrp="work"]::before{
+/* ---- filigrane di sezione: Sicurezza Lavoratore, Lavoro sul campo, IoT Dashboard ----
+   Attive quando il gruppo di navigazione corrente è "safety", "work" o "iot" (data-navgrp dal router).
+   Overlay SOPRA i contenuti (non dietro alle card, che la coprirebbero) ma sotto pannelli e FAB;
+   pointer-events:none: non intercetta click. Fusione "moltiplica": le superfici chiare (card,
+   tabelle, campi) prendono una lieve tinta, il testo scuro resta intatto (la semplice trasparenza
+   lo ingrigirebbe). In tema scuro fusione "scherma", molto leggera. Immagini 318x500 ancorate a
+   destra (collaudo 27/11, richiesta PO). */
+body[data-navgrp="safety"]{--wm:url(/sicur-lav.svg)}
+body[data-navgrp="work"]{--wm:url(/lav-campo.svg)}
+body[data-navgrp="iot"]{--wm:url(/iot-indus.svg)}
+body[data-navgrp="safety"]::before,body[data-navgrp="work"]::before,body[data-navgrp="iot"]::before{
   content:"";position:fixed;right:0;bottom:0;z-index:30;pointer-events:none;
-  width:min(46vw,560px);height:min(46vw,560px);
-  background:url(/lavoratore-campo.svg) right bottom/contain no-repeat;
-  opacity:.16;transition:opacity .3s;
+  height:min(88vh,760px);aspect-ratio:318/500;
+  background:var(--wm) right bottom/contain no-repeat;
+  mix-blend-mode:multiply;opacity:.75;transition:opacity .3s;
 }
-:root[data-theme="dark"] body[data-navgrp="work"]::before,:root.dark body[data-navgrp="work"]::before{opacity:.42}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body[data-navgrp="work"]::before{opacity:.42}}
-@media (max-width:820px){ body[data-navgrp="work"]::before{width:min(72vw,340px);height:min(72vw,340px);opacity:.12} }
+:root[data-theme="dark"] body[data-navgrp]::before,:root.dark body[data-navgrp]::before{mix-blend-mode:screen;opacity:.07}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body[data-navgrp]::before{mix-blend-mode:screen;opacity:.07}}
+@media (max-width:820px){ body[data-navgrp="safety"]::before,body[data-navgrp="work"]::before,body[data-navgrp="iot"]::before{height:min(70vh,520px);opacity:.6} }
+@media print{ body[data-navgrp]::before{display:none} }
 h1,h2,h3,h4{margin:0;font-weight:650;letter-spacing:-.01em}
 h1{font-size:22px} h2{font-size:17px} h3{font-size:15px}
 a{color:var(--brand-ink);text-decoration:none} a:hover{text-decoration:underline}
