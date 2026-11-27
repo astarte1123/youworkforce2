@@ -383,3 +383,25 @@ tr.clk:focus-visible td{background:var(--brand-soft)}
    (tabelle, barre di esportazione): la scheda scorre al suo interno */
 .grid>*{min-width:0}
 .grid>.card{overflow-x:auto}
+
+/* ---- Collaudo 27/11: barra in alto su smartphone ----
+   Prima andava a capo dentro un'altezza fissa: lingua, tema ed esci uscivano dalla barra e coprivano
+   titolo e schede. Ora una riga sola: titolo accorciato, codice azienda nascosto (è nel menu),
+   comandi compatti. */
+@media(max-width:820px){
+  .topbar{flex-wrap:nowrap;gap:var(--s-8);padding:0 var(--s-10);height:56px}
+  .topbar #pageTitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar .grow{display:none}
+  .topbar select{width:64px!important;min-width:0;flex:none;height:36px;min-height:36px;padding:0 var(--s-20) 0 var(--s-8);background-position:calc(100% - 13px) 55%,calc(100% - 8px) 55%}
+  .topbar .btn-ico{flex:none;width:36px;height:36px;min-height:36px;padding:0}
+  .topbar .btn-ico svg{width:20px;height:20px}
+  .topbar #liveWrap{flex:none}
+}
+@media(max-width:640px){
+  .topbar .chip{display:none}
+  .topbar .live{font-size:0;gap:0} /* resta il pallino verde/rosso, senza la parola */
+  .mono{overflow-wrap:anywhere} /* indirizzi e chiavi lunghe vanno a capo invece di sforare */
+  /* calendario della pianificazione: la barra dei comandi va a capo invece di sforare */
+  .fc .fc-toolbar{flex-wrap:wrap;gap:var(--s-6)}
+  .fc .fc-toolbar-chunk{display:flex;flex-wrap:wrap;gap:var(--s-4)}
+}

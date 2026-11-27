@@ -41,6 +41,8 @@
   @media(max-width:640px){.trow-h{flex-wrap:wrap}.trow-meta{margin-left:0;gap:var(--s-8)}}
   .tstat{font-size:12.5px;color:var(--mut);white-space:nowrap}
   .tstat b{color:var(--fg);font-size:13.5px}
+  /* collaudo 27/11: su telefono i controlli lunghi dello stato sistema vanno a capo invece di allargare la pagina */
+  @media(max-width:640px){ .tstat{white-space:normal;overflow-wrap:anywhere} }
   .tchev{transition:transform .15s;color:var(--faint)} .trow.open .tchev{transform:rotate(90deg)}
   .tdetail{padding:0 var(--s-14) var(--s-14);border-top:1px solid var(--line)}
   /* schede: su telefono scorrono in orizzontale invece di sforare */

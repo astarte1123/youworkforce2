@@ -723,6 +723,14 @@ reale della catena SOS. Correzioni:
   può vedere gli allarmi; messaggio di login che dice in quale azienda si è cercato.
 - Modulo **Prevenzione e checklist**: non disponibile in questa release (indicato nel manuale
   tecnico e tolto dalla presentazione).
+- **Telefono (responsive), collaudo a 360 e 390 px di tutte le pagine:** la barra in alto della
+  console andava a capo dentro un'altezza fissa e lingua/tema/esci coprivano titolo e schede; ora
+  una riga sola (titolo accorciato, codice azienda nascosto, comandi compatti) e il selettore della
+  lingua non è più una casella con ricerca. Calendario: sul telefono parte dalla vista giorno e la
+  sua barra va a capo. Indirizzi lunghi (`.mono`) e stato sistema del superadmin vanno a capo invece
+  di allargare la pagina. App dell'operaio: il nome ha la precedenza sulla squadra (sotto 380 px
+  senza «Buongiorno»), icona d'allarme sul pulsante SOS (era un orologio). Esito: 0 pagine che
+  sforano a 360 px su console, superadmin e app.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

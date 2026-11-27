@@ -87,6 +87,10 @@
   .avatar{width:40px;height:40px;border-radius:50%;background:var(--brand-soft);color:var(--brand-ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex:none}
   .ahead .who{flex:1;min-width:0} .ahead .who .d{font-size:12.5px;color:var(--mut)} .ahead .who .n{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pill{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--surface2);color:var(--fg);white-space:nowrap}
+  /* collaudo 27/11: il nome ha la precedenza sull'etichetta della squadra; sotto 400px la squadra si accorcia */
+  .ahead .pill{flex:0 1 auto;min-width:0;max-width:34%;overflow:hidden;text-overflow:ellipsis}
+  @media(max-width:400px){ .ahead .pill{max-width:30%} .ahead .who .n{font-size:16px} }
+  @media(max-width:380px){ .ahead .who .hello{display:none} } /* resta il nome, senza il saluto */
   .icobtn{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--fg);flex:none}
   .icobtn svg{width:20px;height:20px}
   .sos-mini{background:var(--sos);border-color:var(--sos);color:#fff;font-weight:800;font-size:12px;width:auto;padding:0 10px}
@@ -211,7 +215,7 @@ function app(){
   const tabs=appTabs();
   $('#root').innerHTML=`
   <header class="ahead"><div class="avatar" aria-hidden="true">${esc(ini)}</div>
-    <div class="who"><div class="d">${new Date().toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</div><div class="n">${hello}, ${esc(first)}</div></div>
+    <div class="who"><div class="d">${new Date().toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</div><div class="n"><span class="hello">${hello}, </span>${esc(first)}</div></div>
     <span class="pill" id="teamPill" style="display:none"></span>
     ${sosWorker()?`<button type="button" class="icobtn sos-mini" id="sosMini" style="display:none" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso">SOS</button>`:''}
     <button class="icobtn" onclick="openMenu()" aria-label="Menu: lingua, tema, esci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button></header>
