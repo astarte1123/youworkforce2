@@ -14,11 +14,11 @@ use crate::auth;
 pub async fn gdpr_export(State(st): State<AppState>, h: HeaderMap, Path(uid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "gdpr.manage")?;
     let tid = s.tenant_id.unwrap();
-    let u = sqlx::query("SELECT id,email,role,phone,created_at,anonymized_at FROM app.users WHERE id=$1 AND tenant_id=$2")
+    let u = sqlx::query("SELECT id,email,full_name,role,phone,created_at,anonymized_at FROM app.users WHERE id=$1 AND tenant_id=$2")
         .bind(uid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
     let profile = json!({
-        "id": u.get::<Uuid,_>("id"), "email": u.get::<String,_>("email"), "role": u.get::<String,_>("role"),
+        "id": u.get::<Uuid,_>("id"), "email": u.get::<String,_>("email"), "role": u.get::<String,_>("role"), "full_name": u.try_get::<Option<String>,_>("full_name").ok().flatten(),
         "phone": u.try_get::<Option<String>,_>("phone").ok().flatten(),
         "created_at": u.get::<chrono::DateTime<chrono::Utc>,_>("created_at"),
         "anonymized_at": u.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("anonymized_at").ok().flatten() });
@@ -126,7 +126,7 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
     let now = st.clock.now();
     let mut tx = st.owner_pool.begin().await.map_err(ise)?;
     sqlx::query("UPDATE app.users SET email=$2, phone=NULL, pass_hash=$3, phone_verified_at=NULL, phone_verify_code=NULL,
-                 phone_verify_expires=NULL, phone_opt_out_at=NULL, cal_color=NULL, anonymized_at=now() WHERE id=$1 AND tenant_id=$4")
+                 phone_verify_expires=NULL, phone_opt_out_at=NULL, cal_color=NULL, full_name=NULL, anonymized_at=now() WHERE id=$1 AND tenant_id=$4")
         .bind(uid).bind(&anon_email).bind(&lock).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     for (table, col) in PII_REMOVE {
         sqlx::query(&format!("DELETE FROM app.{table} WHERE {col}=$1 AND tenant_id=$2"))

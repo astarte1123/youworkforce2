@@ -4948,7 +4948,18 @@
   "🟢 ingresso": "🟢 entry",
   "🧭 Apri il percorso della giornata in Maps": "🧭 Open the day route in Maps",
   "🧾 Genera consuntivo dall’intervento": "🧾 Generate timesheet from work order",
-  "🧾 Il listino è l’unico catalogo dei prezzi (manodopera, materiali, trasferta): interventi, consuntivi e costi delle commesse lo leggono e copiano il prezzo sulla riga. La": "🧾 The price list is the only price catalog (labour, materials, travel): work orders, timesheets and job costs read it and copy the price onto the row. The"
+  "🧾 Il listino è l’unico catalogo dei prezzi (manodopera, materiali, trasferta): interventi, consuntivi e costi delle commesse lo leggono e copiano il prezzo sulla riga. La": "🧾 The price list is the only price catalog (labour, materials, travel): work orders, timesheets and job costs read it and copy the price onto the row. The",
+  "Chi avvisare quando nessun reperibile prende in carico un allarme critico. Finché manca, vengono avvisati amministratori e operatori di centrale.": "Who to alert when no on-call person takes charge of a critical alarm. Until it is set, administrators and control room operators are alerted.",
+  "Configura la rete": "Set up the network",
+  "Configura la rete di ultima istanza": "Set up the last-resort network",
+  "Email o password non valide per l’azienda «": "Invalid email or password for the company «",
+  "Nessun contatto configurato: per ora vengono avvisati gli amministratori e gli operatori di centrale (SMS se il telefono è verificato, altrimenti email). Per gli allarmi salva-vita la rete si ripete finché qualcuno prende in carico.": "No contact configured: for now administrators and control room operators are alerted (SMS if the phone is verified, otherwise email). For life-safety alarms the network repeats until someone takes charge.",
+  "Nome e cognome": "Full name",
+  "Nome e cognome (compare negli allarmi e in Centrale)": "Full name (shown in alarms and in the Control room)",
+  "Per la tua azienda in questa app non ci sono funzioni attive. Se ti aspettavi di vedere qualcosa, chiedi al tuo responsabile.": "No features are active in this app for your company. If you expected to see something, ask your manager.",
+  "da indicare": "not set",
+  "es. Mario Rossi": "e.g. Mario Rossi",
+  "nome e cognome: al massimo 120 caratteri": "full name: at most 120 characters"
  },
  "templates": {
   "(prima {0})": "(before {0})",
@@ -5337,6 +5348,8 @@
   "🚜 Mezzi da ritirare{0}": "🚜 Vehicles to pick up{0}",
   "🚨 allarme in {0}": "🚨 alarm in {0}",
   "🚨 {0} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga": "🚨 {0} alarm(s) on this floor plan (last 7 days) — click a pin or a row",
-  "🛡 Durante il turno l’app è sorvegliata: tienila aperta e il telefono acceso. Se tace per più di {0} min parte un allarme di perdita di contatto.": "🛡 During the shift the app is monitored: keep it open and the phone on. If it is silent for more than {0} min a loss of contact alarm is raised."
+  "🛡 Durante il turno l’app è sorvegliata: tienila aperta e il telefono acceso. Se tace per più di {0} min parte un allarme di perdita di contatto.": "🛡 During the shift the app is monitored: keep it open and the phone on. If it is silent for more than {0} min a loss of contact alarm is raised.",
+  "Email o password non valide per l’azienda «{0}». Controlla anche il nome dell’azienda.": "Invalid email or password for the company «{0}». Check the company name too.",
+  "{0} contatti": "{0} contacts"
  }
 }

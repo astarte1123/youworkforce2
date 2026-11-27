@@ -1778,6 +1778,41 @@ pub async fn escalation_delivery_run_tenant(st: &AppState, tid: Uuid) -> (i64, i
 // ============================================================================
 /// Passo fittizio della rete nei log di consegna (gli step reali partono da 0).
 pub(crate) const ESC_FALLBACK_STEP: i32 = -1;
+/// Durata minima di un giro della rete di ultima istanza prima che riparta (allarmi salva-vita).
+pub(crate) const FALLBACK_REPEAT_MIN_S: i64 = 300;
+/// Intervallo massimo tra due giri della rete (la ripetizione rallenta: 5, 10, 20, 40 min, poi ogni ora).
+pub(crate) const FALLBACK_REPEAT_MAX_S: i64 = 3600;
+/// Tetto di invii della rete per giro del motore: il resto al giro dopo (idempotente). Così la rete,
+/// anche con molti allarmi aperti, non allunga il giro e non ritarda il PRIMO avviso di un allarme
+/// nuovo (collaudo 27/11: 477 allarmi vecchi = ~1000 invii/minuto e SOS nuovo avvisato in ritardo).
+pub(crate) const FALLBACK_MAX_PER_TICK: i64 = 40;
+
+/// Giro della rete in corso e suo inizio (secondi da `started`), con intervalli crescenti:
+/// il giro k dura base*2^k, al massimo FALLBACK_REPEAT_MAX_S.
+pub(crate) fn fallback_cycle(elapsed_s: i64, base_s: i64) -> (i64, i64) {
+    let (mut k, mut start, mut len) = (0i64, 0i64, base_s.max(1));
+    while elapsed_s >= start + len && k < 100_000 {
+        start += len; k += 1; len = (len * 2).min(FALLBACK_REPEAT_MAX_S.max(base_s));
+    }
+    (k, start)
+}
+
+/// Ripiego quando l'azienda non ha configurato la rete di ultima istanza (decisione PO 27/11):
+/// amministratori e operatori di centrale. SMS a chi ha il telefono verificato e non ha revocato il
+/// consenso, email a tutti (l'email è l'identità dell'utente, quindi c'è sempre).
+pub(crate) async fn esc_fallback_implicit_contacts(st: &AppState, tid: Uuid) -> Vec<(String, String)> {
+    let rows = sqlx::query("SELECT email, phone, phone_verified_at IS NOT NULL AND phone_opt_out_at IS NULL AS sms_ok
+                              FROM app.users WHERE tenant_id=$1 AND role IN ('tenant_admin','operatore') AND anonymized_at IS NULL
+                             ORDER BY role DESC, email")
+        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    let mut out = vec![];
+    for r in &rows {
+        let phone: Option<String> = r.try_get("phone").ok().flatten();
+        if r.get::<bool,_>("sms_ok") { if let Some(p) = phone.filter(|p| !p.trim().is_empty()) { out.push(("sms".to_string(), p)); } }
+    }
+    for r in &rows { out.push(("email".to_string(), r.get::<String,_>("email"))); }
+    out
+}
 
 /// Avvia la rete per un incidente (idempotente: la data di partenza resta quella della prima volta).
 pub(crate) async fn esc_fallback_start(st: &AppState, tid: Uuid, iid: Uuid, reason: &str, now: chrono::DateTime<chrono::Utc>) {
@@ -1787,11 +1822,12 @@ pub(crate) async fn esc_fallback_start(st: &AppState, tid: Uuid, iid: Uuid, reas
     if started.is_some() {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.esc_fallback_contacts WHERE tenant_id=$1")
             .bind(tid).fetch_one(&st.owner_pool).await.unwrap_or(0);
+        // rete non configurata: si usa il ripiego (amministratori e centrale), mai nessun destinatario
+        let implicit = if n == 0 { esc_fallback_implicit_contacts(st, tid).await.len() as i64 } else { 0 };
         let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'esc_rete_ultima_istanza',$3)")
-            .bind(tid).bind(iid).bind(json!({"motivo":reason,"contatti":n})).execute(&st.owner_pool).await;
+            .bind(tid).bind(iid).bind(json!({"motivo":reason,"contatti":if n > 0 { n } else { implicit },"ripiego":n == 0})).execute(&st.owner_pool).await;
         if n == 0 {
-            // nessuna rete configurata: l'allarme resterebbe senza destinatari -> alert di sistema
-            tracing::warn!(tenant=%tid, incident=%iid, reason, "allarme critico senza destinatari e senza rete di ultima istanza");
+            tracing::warn!(tenant=%tid, incident=%iid, reason, implicit, "rete di ultima istanza non configurata: avvisati amministratori e centrale");
         }
     }
 }
@@ -1815,8 +1851,14 @@ pub(crate) async fn esc_fallback_run(st: &AppState, tid: Uuid, now: chrono::Date
         .bind(tid).bind(if in_maintenance { LIFE_SAFETY } else { CRITICAL }).fetch_all(&st.owner_pool).await.unwrap_or_default();
     for iid in orphans { esc_fallback_start(st, tid, iid, "nessun_gruppo", now).await; }
 
-    let contacts = sqlx::query("SELECT channel,value FROM app.esc_fallback_contacts WHERE tenant_id=$1 ORDER BY position, created_at")
-        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    let mut contacts: Vec<(String, String)> = sqlx::query("SELECT channel,value FROM app.esc_fallback_contacts WHERE tenant_id=$1 ORDER BY position, created_at")
+        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default()
+        .iter().map(|r| (r.get::<String,_>("channel"), r.get::<String,_>("value"))).collect();
+    // Collaudo 27/11 (decisione PO): rete non configurata -> ripiego implicito su amministratori e
+    // operatori di centrale (SMS ai telefoni verificati, email a tutti). Un allarme critico non
+    // resta mai senza destinatari fuori dalla console.
+    let implicit = contacts.is_empty();
+    if implicit { contacts = esc_fallback_implicit_contacts(st, tid).await; }
     if contacts.is_empty() { return 0; }
     let cfg = sqlx::query("SELECT fallback_mode, fallback_interval_s FROM app.tenant_oncall_cfg WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
@@ -1828,33 +1870,38 @@ pub(crate) async fn esc_fallback_run(st: &AppState, tid: Uuid, now: chrono::Date
            LEFT JOIN app.sites s ON s.id=i.site_id
           WHERE f.tenant_id=$1 AND i.state NOT IN ('chiuso','preso_in_carico','intervento')
             AND (NOT $2 OR i.etype = ANY($3))
-          ORDER BY i.priority DESC, f.started_at LIMIT 500")
+          ORDER BY i.priority DESC, f.started_at DESC LIMIT 500")
         .bind(tid).bind(in_maintenance).bind(LIFE_SAFETY).fetch_all(&st.owner_pool).await.unwrap_or_default();
     let mut delivered = 0i64;
     for a in &active {
         let iid: Uuid = a.get("incident_id");
         let started: chrono::DateTime<chrono::Utc> = a.get("started_at");
         let etype: String = a.get("etype");
-        let site: Option<String> = a.try_get("site").ok().flatten();
         let short = iid.to_string()[..8].to_string();
-        let text = format!("ALLARME {} senza reperibile disponibile{} (incidente {short}). Rispondi OK per prenderlo in carico.",
-            etype_label(&etype), site.map(|s| format!(" - {s}")).unwrap_or_default());
-        for (i, c) in contacts.iter().enumerate() {
-            let due = if serial { started + chrono::Duration::seconds(interval * i as i64) } else { started };
+        // collaudo 27/11: anche la rete di ultima istanza dice chi è in pericolo e dove
+        let text = format!("NESSUN REPERIBILE HA RISPOSTO. {}", esc_alert_text(st, tid, iid, &etype, &short, &tr.public_base).await);
+        // Collaudo 27/11 (decisione PO): per gli allarmi salva-vita la rete si RIPETE finché qualcuno
+        // prende in carico. Giro = tutta la rete (seriale: n contatti x intervallo), almeno 5 minuti;
+        // il numero del giro è parte della chiave di idempotenza (attempt). Gli altri critici: un giro.
+        if delivered >= FALLBACK_MAX_PER_TICK { break; }
+        let cycle_len = std::cmp::max(FALLBACK_REPEAT_MIN_S, if serial { interval * contacts.len() as i64 } else { interval });
+        let (cycle, cycle_off) = if LIFE_SAFETY.contains(&etype.as_str()) { fallback_cycle(std::cmp::max(0, (now - started).num_seconds()), cycle_len) } else { (0, 0) };
+        let cycle_start = started + chrono::Duration::seconds(cycle_off);
+        for (i, (chname, to)) in contacts.iter().enumerate() {
+            if delivered >= FALLBACK_MAX_PER_TICK { break; }
+            let due = if serial { cycle_start + chrono::Duration::seconds(interval * i as i64) } else { cycle_start };
             if due > now { continue; }
-            let chname: String = c.get("channel");
-            let to: String = c.get("value");
             let chn = if chname == "email" { Channel::Email } else { Channel::Sms };
-            if esc_is_opted_out(st, &to).await { continue; }
-            let claimed = sqlx::query("INSERT INTO app.esc_delivery_log(tenant_id,incident_id,step,channel,to_value,attempt,state) VALUES($1,$2,$3,$4,$5,0,'queued') ON CONFLICT (tenant_id,incident_id,step,channel,to_value,attempt) DO NOTHING RETURNING id")
-                .bind(tid).bind(iid).bind(ESC_FALLBACK_STEP).bind(chn.as_str()).bind(&to).fetch_optional(&st.owner_pool).await.ok().flatten();
+            if esc_is_opted_out(st, to).await { continue; }
+            let claimed = sqlx::query("INSERT INTO app.esc_delivery_log(tenant_id,incident_id,step,channel,to_value,attempt,state) VALUES($1,$2,$3,$4,$5,$6,'queued') ON CONFLICT (tenant_id,incident_id,step,channel,to_value,attempt) DO NOTHING RETURNING id")
+                .bind(tid).bind(iid).bind(ESC_FALLBACK_STEP).bind(chn.as_str()).bind(to).bind(cycle as i32).fetch_optional(&st.owner_pool).await.ok().flatten();
             let Some(logrow) = claimed else { continue };
             let log_id: i64 = logrow.get("id");
-            let body = crate::delivery::request_body(chn, tr.from, &to, &text, &iid.to_string(), ESC_FALLBACK_STEP as i64);
-            let res = Box::pin(esc_dispatch(st, chn, &to, &text, &body, tr.live_on, tr.live_cfg, tr.slack_token, tr.relay, tr.sink, tr.public_base)).await;
+            let body = crate::delivery::request_body(chn, tr.from, to, &text, &iid.to_string(), ESC_FALLBACK_STEP as i64);
+            let res = Box::pin(esc_dispatch(st, chn, to, &text, &body, tr.live_on, tr.live_cfg, tr.slack_token, tr.relay, tr.sink, tr.public_base)).await;
             esc_persist_delivery(st, tid, iid, log_id, chn.as_str(), &res).await;
             let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'esc_delivery',$3)")
-                .bind(tid).bind(iid).bind(json!({"rete_ultima_istanza":true,"channel":chn.as_str(),"ordine":i+1,"modo":if serial {"seriale"} else {"parallelo"}}))
+                .bind(tid).bind(iid).bind(json!({"rete_ultima_istanza":true,"channel":chn.as_str(),"ordine":i+1,"modo":if serial {"seriale"} else {"parallelo"},"giro":cycle+1,"ripiego":implicit}))
                 .execute(&st.owner_pool).await;
             delivered += 1;
         }
@@ -2034,7 +2081,7 @@ pub(crate) fn esc_verify_inbound(h: &HeaderMap, path: &str, params: &[(String,St
 /// sede, link alla posizione e come rispondere (con il codice breve dell'incidente).
 pub(crate) async fn esc_alert_text(st: &AppState, tid: Uuid, iid: Uuid, etype: &str, short: &str, _public_base: &str) -> String {
     let r = sqlx::query(
-        "SELECT COALESCE(w.email, du.email) AS worker, s.name AS site, e.lat, e.lon
+        "SELECT COALESCE(w.full_name, w.email, du.full_name, du.email) AS worker, s.name AS site, e.lat, e.lon
            FROM app.incidents i
            LEFT JOIN app.users w ON w.id=i.worker_user_id
            LEFT JOIN app.events e ON e.id=i.event_id
@@ -2373,7 +2420,11 @@ pub async fn oncall_now_native(State(st): State<AppState>, h: HeaderMap) -> R {
         for e in &emails { if !flat.contains(e) { flat.push(e.clone()); } }
         out.push(json!({"group":name,"oncall":emails}));
     }
-    Ok(Json(json!({"available":true,"engine":"native","groups":out,"oncall":flat.iter().map(|e| json!({"user":e})).collect::<Vec<_>>()})))
+    // collaudo 27/11: in Centrale il reperibile si legge per nome (l'email resta come riferimento)
+    let names: std::collections::HashMap<String, String> = sqlx::query("SELECT email, full_name FROM app.users WHERE tenant_id=$1 AND full_name IS NOT NULL")
+        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default()
+        .iter().map(|r| (r.get::<String,_>("email"), r.get::<String,_>("full_name"))).collect();
+    Ok(Json(json!({"available":true,"engine":"native","groups":out,"oncall":flat.iter().map(|e| json!({"user":names.get(e).cloned().unwrap_or_else(|| e.clone()),"email":e})).collect::<Vec<_>>()})))
 }
 
 /// G1 — Do-Not-Call: registra l'opt-out GLOBALE di un recapito (STOP) e ne disabilita le occorrenze
@@ -2498,3 +2549,22 @@ pub async fn twilio_ingress_voice(State(st): State<AppState>, h: HeaderMap, axum
     twiml("<Response><Say language=\"it-IT\">Tasto non valido.</Say></Response>")
 }
 
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::fallback_cycle;
+    #[test]
+    fn fallback_repeats_with_growing_intervals() {
+        // base 5 min: giri a 0, 5, 15, 35, 75 min, poi ogni ora (135, 195 ...)
+        assert_eq!(fallback_cycle(0, 300), (0, 0));
+        assert_eq!(fallback_cycle(299, 300), (0, 0));
+        assert_eq!(fallback_cycle(301, 300), (1, 300));
+        assert_eq!(fallback_cycle(900, 300), (2, 900));
+        assert_eq!(fallback_cycle(2100, 300), (3, 2100));
+        assert_eq!(fallback_cycle(4500, 300), (4, 4500));
+        assert_eq!(fallback_cycle(4500 + 3600, 300), (5, 8100));
+        assert_eq!(fallback_cycle(8100 + 3599, 300), (5, 8100));
+        // non si ferma mai: dopo un giorno è ancora in ripetizione oraria
+        assert!(fallback_cycle(86_400, 300).0 > 20);
+    }
+}

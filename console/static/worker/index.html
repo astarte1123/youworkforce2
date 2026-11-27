@@ -137,9 +137,12 @@ async function loadMods(){ try{ const M=await api('/modules'); MODS=new Set((M||
 // compaiono SOS/check-in/tracking (altrimenti creerebbero allarmi che nessuna Centrale vedrebbe);
 // il diario appare solo con un modulo Campo (workforce/interventi) attivo.
 function safetyWorker(){ return MODS.has('loneworker'); }
+// collaudo 27/11: il pulsante SOS segue la stessa regola del server (modules::FEATURE_MODULES app_sos):
+// basta uno tra Lone Worker, GPS e badge, IoT, Ronde. Check-in e condivisione posizione restano Lone Worker.
+function sosWorker(){ return ['loneworker','gps','iot','giri'].some(m=>MODS.has(m)); }
 function fieldDiary(){ return MODS.has('workforce')||MODS.has('interventi'); }
 (async function(){ try{ME=await api('/me'); if(ME.is_super||!ME.tenant_id)ME=null;}catch(e){ME=null;}
-  if(ME){ await loadMods(); try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){ AIVOICE=false; AIAGENT=false; } }
+  if(ME){ await loadMods(); if(MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){ AIVOICE=false; AIAGENT=false; } }
   ME?app():login(); })();
 
 // FE-16: finestra a scheda (bottom-sheet) accessibile: ruolo dialog, fuoco dentro la scheda, Esc chiude.
@@ -169,8 +172,8 @@ function login(){
     store.slug=want; try{
     await api('/login',{method:'POST',body:JSON.stringify({email:$('#email').value.trim(),password:$('#pw').value})});
     ME=await api('/me'); await loadMods();
-    try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){}
-    app(); }catch(e){ $('#msg').textContent=loginErrorText(e); } };
+    if(MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){}
+    app(); }catch(e){ $('#msg').textContent=loginErrorText(e,store.slug); } };
   $('#pw').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
   // FE-12: credenziali di prova precompilate SOLO in ambiente demo/dev (default: produzione, campi vuoti).
   loginInfo().then(li=>{ if(!li.demo) return; const em=$('#email'), pw=$('#pw');
@@ -210,11 +213,11 @@ function app(){
   <header class="ahead"><div class="avatar" aria-hidden="true">${esc(ini)}</div>
     <div class="who"><div class="d">${new Date().toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</div><div class="n">${hello}, ${esc(first)}</div></div>
     <span class="pill" id="teamPill" style="display:none"></span>
-    ${safetyWorker()?`<button type="button" class="icobtn sos-mini" id="sosMini" style="display:none" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso">SOS</button>`:''}
+    ${sosWorker()?`<button type="button" class="icobtn sos-mini" id="sosMini" style="display:none" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso">SOS</button>`:''}
     <button class="icobtn" onclick="openMenu()" aria-label="Menu: lingua, tema, esci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button></header>
 
   <section class="pane on" id="pane_oggi"><div class="pwrap">
-    ${safetyWorker()?`<button type="button" class="sosbtn" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale" aria-describedby="sosNote">${ICON.sos} SOS</button>
+    ${sosWorker()?`<button type="button" class="sosbtn" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale" aria-describedby="sosNote">${ICON.sos} SOS</button>
     <div class="small mut center sos-note" id="sosNote">Il canale SOS è indipendente da dettatura e documenti.</div>`:''}
     <div id="wxCard"></div>
     ${MODS.has('workforce')?`<section class="tcard" aria-label="Turno"><div id="shiftBox" aria-live="polite"></div></section>`:''}
@@ -222,6 +225,7 @@ function app(){
     ${safetyWorker()?`<section class="tcard" aria-label="Check-in sicurezza"><div id="ciBox"></div></section>
     <section class="tcard" aria-label="Condivisione posizione"><div id="trackBox"></div></section>`:''}
     ${MODS.has('workforce')?`<section><h3 class="sec-h">Turni pianificati</h3><div id="plansBox" class="col"></div></section>`:''}
+    ${(!sosWorker()&&!MODS.has('interventi')&&!MODS.has('workforce')&&!MODS.has('giri')&&!MODS.has('meteo'))?`<div class="card"><div class="card-b small mut">Per la tua azienda in questa app non ci sono funzioni attive. Se ti aspettavi di vedere qualcosa, chiedi al tuo responsabile.</div></div>`:''}
   </div></section>
 
   ${MODS.has('interventi')?`<section class="pane" id="pane_mappa"><div id="mapBox" role="region" aria-label="Mappa del percorso"></div><div class="msheet" id="mapSheet"></div></section>
@@ -585,6 +589,7 @@ async function oAct(id,act,v){ try{ await api('/orders/'+id+'/'+act,{method:'POS
 let PATROL_ROUND=null;
 async function loadPatrols(){
   const sec=$('#patrolsSec'); const box=$('#patrols');
+  if(!MODS.has('giri')){ if(sec) sec.style.display='none'; return; } // collaudo 27/11: niente chiamata se il modulo non è attivo
   const routes=await api('/patrol-routes').catch(()=>null);
   if(routes===null){ sec.style.display='none'; return; } // modulo non attivo
   sec.style.display='block';

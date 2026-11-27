@@ -699,6 +699,31 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
   reperibile (non «on-call»), sostituzione (non «override»). Solo testi di console, messaggi del
   core e manuali: API e tabelle invariate. `qa/glossary-check.sh` (in run-all) blocca i nomi vecchi.
 
+## 13-quinquies. Collaudo del 27/11/2026: correzioni e decisioni PO
+
+Collaudo automatico di tutti i ruoli di tutte le aziende (browser che apre ogni pagina) e prova
+reale della catena SOS. Correzioni:
+- **Rete di ultima istanza mai vuota (decisione PO).** Se l'azienda non l'ha configurata, un
+  allarme critico non preso in carico avvisa in automatico amministratori e operatori di centrale
+  (SMS ai telefoni verificati, email a tutti); prima il motore scriveva solo un log tecnico. Per
+  gli allarmi salva-vita la rete **si ripete** finché qualcuno prende in carico, a intervalli
+  crescenti (5, 10, 20, 40 minuti, poi ogni ora). Al massimo 40 avvisi della rete per giro del
+  motore: con centinaia di allarmi aperti la rete ritardava il primo avviso di un SOS nuovo
+  (trovato dalla regressione, `loneworker-e2e`). La configurazione guidata ha il passo «Configura
+  la rete di ultima istanza». Il messaggio della rete dice chi è in pericolo e dove.
+- **Nome e cognome delle persone** (mig 0173): usato in SMS, chiamate, Centrale e «reperibili ora»
+  al posto dell'email; dato personale (esportazione GDPR sì, anonimizzazione lo cancella).
+- **Chiamata vocale scritta per l'ascolto**: niente link né codici; chi, dove, «la posizione esatta
+  è nell'SMS», ripetuto due volte, poi «premi 1».
+- **SOS nell'app dell'operaio** con gli stessi moduli che il server accetta (Lone Worker, GPS e
+  badge, IoT, Ronde): prima il pulsante c'era solo con Lone Worker. App senza funzioni: messaggio
+  chiaro invece di una pagina vuota. L'app non chiama più funzioni di moduli non attivi.
+- **Riferimento degli eventi GPS** senza virgolette (`gps-evt-…`).
+- Registro di Privacy e audit senza codici grezzi; strato allarmi della mappa cantieri solo per chi
+  può vedere gli allarmi; messaggio di login che dice in quale azienda si è cercato.
+- Modulo **Prevenzione e checklist**: non disponibile in questa release (indicato nel manuale
+  tecnico e tolto dalla presentazione).
+
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
 Voce menu **«Privacy e audit»** (Configurazione, solo `tenant_admin`): export dei dati personali

@@ -85,9 +85,10 @@ function friendlyError(e){
   return 'Operazione non riuscita: riprova';
 }
 // Errori della pagina di accesso: 401 = credenziali errate (non "sessione scaduta").
-function loginErrorText(e){
+function loginErrorText(e,slug){
   const st=(e&&e.status)||0, raw=String((e&&e.message)||'');
-  if(st===401||(st===400&&/credential/i.test(raw))) return 'Credenziali non valide';
+  // collaudo 27/11: dire in quale azienda si è cercato (il campo Tenant ricorda l'ultima usata)
+  if(st===401||(st===400&&/credential/i.test(raw))) return slug?`Email o password non valide per l’azienda «${slug}». Controlla anche il nome dell’azienda.`:'Credenziali non valide';
   if(st===403&&!looksTechnical(raw)) return _cap(raw);
   if(st===404&&/tenant/i.test(raw)) return 'Azienda non trovata: controlla il nome del tenant';
   return friendlyError(e);

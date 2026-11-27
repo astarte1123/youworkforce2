@@ -84,7 +84,7 @@ req POST /api/sos "$J/m" '{"lat":45.46,"lon":9.19}' | grep -q incident_id && ok 
 # ---- Prompt 9: ordini + consuntivi (T14) ----
 req POST /api/login "$J/pl" '{"email":"pianificatore@acme.loneworker.eu","password":"demo"}' 'x-tenant-slug: acme' >/dev/null
 req POST /api/login "$J/rs" '{"email":"responsabile@acme.loneworker.eu","password":"demo"}' 'x-tenant-slug: acme' >/dev/null
-MARIO=$(req GET /api/users "$J/pl" | sed -n 's/.*"email":"mario@acme.loneworker.eu","id":"\([^"]*\)".*/\1/p')
+MARIO=$(req GET /api/users "$J/pl" | python -c "import sys,json;print(next((u['id'] for u in json.load(sys.stdin) if u.get('email')=='mario@acme.loneworker.eu'),''))")
 
 say "T14 planner creates order"
 OID=$(req POST /api/orders "$J/pl" '{"title":"Manutenzione quadro","site_name":"Milano"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')

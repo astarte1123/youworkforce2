@@ -27,15 +27,16 @@ pub async fn list_users(State(st): State<AppState>, h: HeaderMap) -> R {
         .iter().any(|c| has_cap(&s, c));
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let rows = if directory {
-        sqlx::query("SELECT id,email,role,phone FROM app.users ORDER BY role,email").fetch_all(&mut *tx).await
+        sqlx::query("SELECT id,email,role,phone,full_name FROM app.users ORDER BY role,email").fetch_all(&mut *tx).await
     } else {
-        sqlx::query("SELECT id,email,role,phone FROM app.users WHERE id=$1").bind(s.user_id).fetch_all(&mut *tx).await
+        sqlx::query("SELECT id,email,role,phone,full_name FROM app.users WHERE id=$1").bind(s.user_id).fetch_all(&mut *tx).await
     }.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| {
         let id: Uuid = r.get("id");
         json!({
         "id": id, "email": r.get::<String,_>("email"), "role": r.get::<String,_>("role"),
+        "full_name": r.try_get::<Option<String>,_>("full_name").ok().flatten(),
         "phone": if phones || id == s.user_id { r.try_get::<String,_>("phone").ok() } else { None } }) }).collect();
     Ok(Json(json!(out)))
 }
@@ -65,7 +66,7 @@ pub async fn set_user_sites(State(st): State<AppState>, h: HeaderMap, Path(id): 
 }
 
 #[derive(Deserialize)]
-pub struct NewUser { pub email: String, pub role: String, #[serde(default)] pub password: Option<String> }
+pub struct NewUser { pub email: String, pub role: String, #[serde(default)] pub password: Option<String>, #[serde(default)] pub full_name: Option<String> }
 /// TA-8 (decisione PO 26/11/2026): password scelte dalle persone almeno 10 caratteri; quella
 /// iniziale data via API (importazioni, test) almeno 8.
 pub(crate) const MIN_OWN_PASSWORD: usize = 10;
@@ -103,8 +104,9 @@ pub async fn create_user(State(st): State<AppState>, h: HeaderMap, Json(b): Json
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // TA-8: senza password l'utente riceve un invito e la sceglie lui; fino ad allora nessun accesso
     let pw = b.password.clone().unwrap_or_else(auth::new_token);
-    let row = sqlx::query("INSERT INTO app.users(tenant_id,email,pass_hash,role) VALUES($1,$2,$3,$4) RETURNING id")
-        .bind(tid).bind(b.email.trim()).bind(auth::hash_password(&pw)).bind(&b.role)
+    let full_name = clean_full_name(b.full_name.as_deref())?;
+    let row = sqlx::query("INSERT INTO app.users(tenant_id,email,pass_hash,role,full_name) VALUES($1,$2,$3,$4,$5) RETURNING id")
+        .bind(tid).bind(b.email.trim()).bind(auth::hash_password(&pw)).bind(&b.role).bind(&full_name)
         .fetch_optional(&mut *tx).await.map_err(|e| conflict_or(e, "email gia' presente"))?;
     tx.commit().await.map_err(ise)?;
     let id = row.ok_or_else(|| err(StatusCode::CONFLICT, "email gia' presente"))?.get::<Uuid,_>("id");
@@ -114,8 +116,16 @@ pub async fn create_user(State(st): State<AppState>, h: HeaderMap, Json(b): Json
     Ok(Json(json!({"id":id, "license_warnings": license_overage(&st, tid).await, "invite": invite})))
 }
 
+/// Nome e cognome (collaudo 27/11): facoltativo; stringa vuota = cancella; 1-120 caratteri.
+fn clean_full_name(v: Option<&str>) -> Result<Option<String>, (StatusCode, String)> {
+    let Some(v) = v else { return Ok(None) };
+    let t = v.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.is_empty() { return Ok(None); }
+    if t.chars().count() > 120 { return Err(err(StatusCode::BAD_REQUEST, "nome e cognome: al massimo 120 caratteri")); }
+    Ok(Some(t))
+}
 #[derive(Deserialize)]
-pub struct UpdateUser { pub role: Option<String>, pub password: Option<String>, pub phone: Option<String> }
+pub struct UpdateUser { pub role: Option<String>, pub password: Option<String>, pub phone: Option<String>, #[serde(default)] pub full_name: Option<String> }
 pub async fn update_user(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<UpdateUser>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
     let tid = s.tenant_id.unwrap();
@@ -146,8 +156,12 @@ pub async fn update_user(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
             sqlx::query("UPDATE app.users SET phone=$2 WHERE id=$1").bind(id).bind(ph).execute(&mut *tx).await.map_err(ise)?;
         }
     }
+    if let Some(fnm) = &b.full_name {
+        let v = match clean_full_name(Some(fnm)) { Ok(v) => v, Err(e) => { let _=tx.rollback().await; return Err(e); } };
+        sqlx::query("UPDATE app.users SET full_name=$2 WHERE id=$1").bind(id).bind(&v).execute(&mut *tx).await.map_err(ise)?;
+    }
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "update_user", json!({"id":id,"role":b.role})).await;
+    audit(&st, tid, &s.email, "update_user", json!({"id":id,"role":b.role,"full_name":b.full_name.is_some()})).await;
     Ok(Json(json!({"ok":true})))
 }
 

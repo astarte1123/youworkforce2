@@ -69,8 +69,8 @@ YouWorkforce oltre all'AI: servono ad avvisare persone che non stanno guardando 
 Menu **Sicurezza Lavoratore → Escalation e reperibilità**. Lista minima:
 1. crea almeno un **gruppo** con i suoi membri (§3);
 2. scegli il **gruppo di default**, che riceve gli allarmi senza un routing specifico;
-3. compila la **rete di ultima istanza** (§9): senza, un allarme fuori copertura non arriva a
-   nessuno, e la pagina lo segnala;
+3. compila la **rete di ultima istanza** (§9): senza, si avvisano solo amministratori e operatori
+   di centrale, e la configurazione guidata la segnala come da fare;
 4. inserisci il **telefono** di ogni persona in *Persone e permessi* (formato `+393331234567`) e
    **verificalo** nella scheda *Recapiti*;
 5. se servono, imposta il **routing** per tipo di allarme e i **profili di protezione** (menu
@@ -281,11 +281,21 @@ Interviene **solo per gli allarmi critici** quando:
 
 Modalità **Tutti insieme** oppure **Uno dopo l'altro** (intervallo da 30 secondi a un'ora,
 predefinito 2 minuti). **La prima presa in carico ferma la catena**: i contatti non ancora avvisati
-non lo saranno. Messaggio: «ALLARME <tipo> senza reperibile disponibile – <sede> (incidente
-<codice>). Rispondi OK per prenderlo in carico.»
+non lo saranno. Messaggio: «NESSUN REPERIBILE HA RISPOSTO. ALLARME <tipo> – <persona> – <sede> –
+posizione <link>. Rispondi OK <codice> per prenderlo in carico…».
 
-Se la lista è vuota la pagina avvisa che questi allarmi non arrivano a nessuno: **configurarla è
-necessario**.
+**Ripetizione per gli allarmi salva-vita** (SOS, uomo a terra, immobilità, check-in mancato,
+perdita di contatto): se nessuno prende in carico, la rete **ricomincia da capo** finché qualcuno
+prende in carico o chiude l'allarme, a intervalli crescenti (5, 10, 20, 40 minuti, poi ogni ora)
+perché un allarme dimenticato non diventi una raffica di messaggi. Gli altri allarmi critici fanno
+un solo giro. Il motore manda al massimo 40 avvisi della rete per giro (il resto al giro dopo,
+senza doppioni): così la rete non ritarda mai il primo avviso di un allarme nuovo.
+
+**Se la lista è vuota** (decisione PO 27/11/2026): l'allarme non resta senza destinatari. Vengono
+avvisati in automatico gli **amministratori** e gli **operatori di centrale** dell'azienda: SMS a
+chi ha il telefono verificato, email a tutti. La pagina lo dice, la cronologia registra «ripiego»
+e la configurazione guidata chiede comunque di compilare la rete: è il cliente a decidere chi
+chiamare quando nessun reperibile risponde.
 
 ---
 

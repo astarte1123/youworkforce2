@@ -112,7 +112,7 @@ const NAV = [
   {hidden:true, k:'piantine-safety', t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, feat:'map_indoor', grp:'safety'},
   {hidden:true, k:'piantine-campo',  t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:FIELD_MODS, feat:'map_indoor', grp:'work'},
   // Mappa dispositivi: i device (es. Teltonika GH-5200) generano allarmi E sono asset di campo.
-  {hidden:true, k:'mappa-dispositivi', t:'Mappa dispositivi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:FIELD_MODS, feat:'map_outdoor', grp:'work'},
+  {hidden:true, k:'mappa-dispositivi', t:'Mappa dispositivi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, /* collaudo 27/11: dati e aree solo con moduli a dispositivi */ feat:'map_outdoor', grp:'work'},
   {k:'report',    t:'Report', ico:'receipt', roles:['operatore','tenant_admin','auditor','responsabile'], mod:['loneworker','gps'], grp:'safety'},
   {k:'dispositivi',t:'Dispositivi e app', ico:'shield', roles:['tenant_admin'], cap:'devices.admin', mod:DEVICE_MODS, grp:'safety'},
   {hidden:true, k:'trigger',   t:'Trigger di sicurezza', ico:'alert', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
@@ -422,7 +422,7 @@ async function doLogin(){
   try{ await api('/login',{method:'POST',body:JSON.stringify({email:$('#email').value.trim(),password:$('#pw').value})});
     ME = await api('/me'); await loadCtx();
     document.body.classList.remove('login-bg'); renderShell();
-  }catch(e){ $('#msg').textContent=loginErrorText(e); }
+  }catch(e){ $('#msg').textContent=loginErrorText(e,store.slug); }
 }
 async function logout(){ try{SSE&&SSE.close()}catch(e){} try{await api('/logout',{method:'POST'});}catch(e){} ME=null; location.hash=''; renderLogin(); }
 async function stopImpersonate(){ try{SSE&&SSE.close()}catch(e){} try{ await api('/impersonate/stop',{method:'POST'}); }catch(e){ toast(e,'bad'); return; }
@@ -930,6 +930,10 @@ async function vIotMonitor(v){
 // (aperto -> preso in carico -> chiuso), distinto dagli incidenti di sicurezza del lavoratore.
 let IOTA={tab:'aperti'};
 const IOTA_KIND={soglia:'Soglia superata',offline:'Dispositivo offline',ripristino:'Ripristino'};
+// collaudo 27/11: le regole degli scenari arrivano come chiave interna «scn:<scenario>:<grandezza>:<op>:<soglia>»
+const IOTA_OP={'>=':'≥','<=':'≤','>':'>','<':'<','==':'=','!=':'≠'};
+function iotaMsg(m){ const x=/^scn:([a-z0-9_]+):([^:]+):([^:]+):(.+)$/.exec(m||''); if(!x) return m||'';
+  return 'Scenario «'+humanizeCode(x[1])+'» · '+x[2]+' '+(IOTA_OP[x[3]]||x[3])+' '+x[4]; }
 const IOTA_SEV={critical:['Critico','#e2001a'],warning:['Attenzione','#b45309'],info:['Info','#64748b']};
 function iotaSevBadge(s){ const m=IOTA_SEV[s]||[s||'?','#64748b']; return `<span style="display:inline-block;padding:var(--s-2) var(--s-8);border-radius:10px;font-size:12px;color:#fff;background:${m[1]}">${m[0]}</span>`; }
 async function vIotAlerts(v){
@@ -947,7 +951,7 @@ async function vIotAlerts(v){
       : `${a.state==='aperto'?`<button class="btn" onclick="iotAlertAck('${a.id}')">Prendi in carico</button> `:''}<button class="btn ghost" onclick="iotAlertClose('${a.id}')">Chiudi</button>`;
     return `<tr>
       <td>${iotaSevBadge(a.severity)}</td>
-      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${(a.message||'').replace(/</g,'&lt;')}${val}</div></td>
+      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${esc(iotaMsg(a.message))}${val}</div></td>
       <td>${(a.device_name||'').replace(/</g,'&lt;')}</td>
       <td class="mut" style="font-size:12px">${when}</td>
       <td style="text-align:right">${act}</td></tr>`;
@@ -1366,7 +1370,7 @@ async function vCalendario(v){
     <div id="calLegend" class="row" style="gap:var(--s-10);flex-wrap:wrap;margin-bottom:var(--s-8)"></div>
     <div class="card pad"><div id="calWrap"></div></div>`;
   // squadre e gruppi di persone per il filtro (membri: per filtrare anche i turni delle persone)
-  api('/teams').then(G=>{ CAL_GROUPS=G||[]; const sel=$('#calFilter'); if(!sel)return;
+  (['workforce','cantieri'].some(m=>ACTIVE_MODS.has(m))?api('/teams'):Promise.resolve([])).then(G=>{ CAL_GROUPS=G||[]; const sel=$('#calFilter'); if(!sel)return;
     sel.insertAdjacentHTML('beforeend', CAL_GROUPS.map(g=>`<option value="g:${g.id}"${CAL_FILTER==='g:'+g.id?' selected':''}>👥 ${esc(g.name)} (${(g.members||[]).length})</option>`).join('')); }).catch(()=>{});
   if(typeof FullCalendar==='undefined'){ $('#calWrap').innerHTML='<div class="mut">Libreria calendario non disponibile (serve connessione).</div>'; return; }
   setTimeout(()=>{
@@ -2393,7 +2397,7 @@ async function vAnalisi(v){
 async function ordLock(id,locked){ try{ await api('/orders/'+id+'/plan-lock',{method:'POST',body:JSON.stringify({locked})}); toast(locked?'Intervento fissato':'Intervento sbloccato','ok'); closeDrawer(); route(); }catch(e){ toast(e,'bad'); } }
 function apNextMonday(){ const d=new Date(); d.setHours(0,0,0,0); const k=(8-d.getDay())%7||7; d.setDate(d.getDate()+k); return ymdLocal(d); }
 async function vAutoplan(v){
-  const [RUNS,SET,PIL]=await Promise.all([api('/planning/runs').catch(loadFail),api('/planning/settings').catch(()=>null),api('/planning/pilot').catch(()=>({pilot:null}))]);
+  const [RUNS,SET,PIL]=await Promise.all([api('/planning/runs').catch(loadFail),((hasCap('plan')||hasCap('settings.manage'))?api('/planning/settings').catch(()=>null):Promise.resolve(null)),api('/planning/pilot').catch(()=>({pilot:null}))]);
   v._pilot=PIL.pilot; v._apSet=SET;
   if(isLoadFail(RUNS)) return pageLoadError(v,'Pianificazione automatica',RUNS);
   const canEdit=can(['pianificatore','tenant_admin'],'plan');
@@ -2858,7 +2862,7 @@ function progBar(pct){ pct=Math.max(0,Math.min(100,pct||0)); const col=pct>=100?
   return `<div style="background:var(--line);border-radius:6px;height:8px;overflow:hidden;min-width:90px"><div style="width:${pct}%;height:100%;background:${col}"></div></div>`; }
 async function vCantieri(v){
   const planner=can(['pianificatore','tenant_admin'],'plan');
-  const [C,sites,clients]=await Promise.all([api('/commesse').catch(()=>[]), planner?api('/sites').catch(()=>[]):Promise.resolve([]), planner?api('/clients').catch(()=>[]):Promise.resolve([])]);
+  const [C,sites,clients]=await Promise.all([api('/commesse').catch(()=>[]), planner?api('/sites').catch(()=>[]):Promise.resolve([]), (planner&&ACTIVE_MODS.has('interventi'))?api('/clients').catch(()=>[]):Promise.resolve([])]);
   v._sites=sites; v._clients=clients;
   const row=c=>`<tr class="clk" data-com="${c.id}"><td><b>${esc(c.code)}</b><div class="small mut">${esc(c.name)}</div></td>
     <td class="small">${esc(c.client_name||'—')}</td><td class="small">${esc(c.site||'—')}</td>
@@ -2881,8 +2885,9 @@ async function vMappaCantieri(v){
       <div id="cantMap" style="height:70vh;flex:1 1 60%;min-width:300px;border:1px solid var(--line);border-radius:12px;overflow:hidden"></div>
       <div id="cantSide" style="flex:1 1 280px;min-width:260px"><div class="small mut">Clicca un caschetto sulla mappa.</div></div>
     </div>`;
-  const loneOn=ACTIVE_MODS.has('loneworker');
-  const [C,D0]=await Promise.all([api('/commesse').catch(()=>[]), api('/devices').catch(()=>[])]);
+  // collaudo 27/11: lo strato allarmi solo per chi ha il permesso di vederli (prima: 403 silenzioso)
+  const loneOn=ACTIVE_MODS.has('loneworker') && hasCap('incidents.view');
+  const [C,D0]=await Promise.all([api('/commesse').catch(()=>[]), DEVICE_MODS.some(m=>ACTIVE_MODS.has(m))?api('/devices').catch(()=>[]):Promise.resolve([])]);
   // coordinate effettive del cantiere: proprie della commessa, altrimenti quelle della sede collegata.
   const clat=c=>c.lat!=null?c.lat:c.site_lat, clon=c=>c.lon!=null?c.lon:c.site_lon;
   C.forEach(c=>{ c._lat=clat(c); c._lon=clon(c); });
@@ -5467,7 +5472,7 @@ function fbRender(){ const c=$('#fbCard'); if(!c) return;
   c.innerHTML=`<h2 style="margin-bottom:var(--s-4)">Rete di ultima istanza</h2>
     <div class="small mut" style="margin-bottom:var(--s-8)">Chi avvisare quando un <b>allarme critico non trova nessun reperibile</b>: fuori dalla fascia di copertura,
       senza gruppo di escalation, oppure quando tutti i gradini sono passati senza che nessuno lo prenda in carico.
-      <b>La prima presa in carico ferma la catena.</b> ${FB.contacts.length?'':'<b style="color:var(--bad)">Nessun contatto: oggi questi allarmi non arrivano a nessuno.</b>'}</div>
+      <b>La prima presa in carico ferma la catena.</b> ${FB.contacts.length?'':'<b style="color:var(--warn)">Nessun contatto configurato: per ora vengono avvisati gli amministratori e gli operatori di centrale (SMS se il telefono è verificato, altrimenti email). Per gli allarmi salva-vita la rete si ripete finché qualcuno prende in carico.</b>'}</div>
     <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap;margin-bottom:var(--s-8)">
       <label class="row small" style="gap:var(--s-6);align-items:center"><input type="radio" name="fbMode" value="parallelo" ${FB.mode!=='seriale'?'checked':''} onchange="FB.mode='parallelo';fbRender()"> Tutti insieme</label>
       <label class="row small" style="gap:var(--s-6);align-items:center"><input type="radio" name="fbMode" value="seriale" ${FB.mode==='seriale'?'checked':''} onchange="FB.mode='seriale';fbRender()"> Uno dopo l'altro</label>
@@ -6168,7 +6173,7 @@ async function assetSave(id){ const m=$('.cfg-msg'); const name=$('#asName').val
 
 // Hub IAM: identità, gruppi condivisi, permessi (capability), ruoli personalizzati.
 async function vUtentiRuoli(v){
-  const [users,ugroups,agroups,caps,croles]=await Promise.all([api('/users').catch(loadFail),api('/user-groups').catch(()=>[]),api('/groups').catch(()=>[]),api('/capabilities').catch(()=>null),api('/custom-roles').catch(()=>null)]);
+  const [users,ugroups,agroups,caps,croles]=await Promise.all([api('/users').catch(loadFail),api('/user-groups').catch(()=>[]),(['loneworker','iot','gps','giri'].some(m=>ACTIVE_MODS.has(m))?api('/groups').catch(()=>[]):Promise.resolve([])),api('/capabilities').catch(()=>null),api('/custom-roles').catch(()=>null)]);
   if(isLoadFail(users)) return pageLoadError(v, 'Persone e permessi', users);
   v._caps=caps; v._users=users;
   const err = (!caps&&!croles) ? '<div class="card pad" style="margin-top:var(--s-12);border-color:var(--bad)"><b>Permessi/Ruoli non disponibili.</b> <span class="small mut">Richiede ruolo tenant_admin e i moduli core aggiornati.</span></div>' : '';
@@ -6185,9 +6190,9 @@ async function vUtentiRuoli(v){
       ${ugroups.length?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><select id="crg_${r.id}" class="grow small">${ugroups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select><button class="btn ghost small" onclick="crAddGroup('${r.id}')">+ gruppo</button></div>`:''}
       </div>`).join('')||'<div class="small mut">Nessun ruolo personalizzato.</div>'}</div></div>`:''}
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Utenti (${users.length})</h2><button class="btn ghost small" onclick="userNew()">+ invita</button></div>
-    <table class="table" data-export="utenti"><thead><tr><th>Email</th><th>Ruolo</th><th></th></tr></thead>
-    <tbody>${users.map(u=>`<tr class="clk" onclick='userEdit(${jattr(u)})'><td>${esc(u.email)}</td><td><span class="chip">${esc(roleLabel(u.role))}</span></td>
-      <td></td></tr>`).join('')||emptyRow(3, null, 'Nessun utente', 'Invita le persone del team e assegna i ruoli: potranno accedere secondo i permessi.', {fn:'userNew()',label:'+ Invita utente'})}</tbody></table></div>
+    <table class="table" data-export="utenti"><thead><tr><th>Nome e cognome</th><th>Email</th><th>Ruolo</th><th></th></tr></thead>
+    <tbody>${users.map(u=>`<tr class="clk" onclick='userEdit(${jattr(u)})'><td>${u.full_name?esc(u.full_name):'<span class="mut">da indicare</span>'}</td><td>${esc(u.email)}</td><td><span class="chip">${esc(roleLabel(u.role))}</span></td>
+      <td></td></tr>`).join('')||emptyRow(4, null, 'Nessun utente', 'Invita le persone del team e assegna i ruoli: potranno accedere secondo i permessi.', {fn:'userNew()',label:'+ Invita utente'})}</tbody></table></div>
   <div class="card pad" style="margin-top:var(--s-16)"><div class="spread"><div><h2>Gruppi di persone (${ugroups.length})</h2><div class="small mut">insiemi di persone condivisi, riusabili da qualunque modulo (es. importabili nei gruppi di escalation)</div></div><button class="btn ghost small" onclick="ugNew()">+ nuovo gruppo</button></div>
     <div class="grid g2" style="margin-top:var(--s-10)">${ugroups.map(g=>`<div style="border:1px solid var(--line);border-radius:10px;padding:var(--s-10)">
       <div class="spread"><b>${esc(g.name)} <span class="chip">${esc(groupKindLabel(g.kind))}</span></b>
@@ -6345,6 +6350,8 @@ function auditVal(v,depth){ depth=depth||0;
   if(typeof v==='boolean') return v?'sì':'no';
   if(typeof v==='number') return esc(String(v));
   if(typeof v==='string'){ if(UUID_RE.test(v)) return `<span title="${esc(v)}" style="text-decoration:underline dotted">riferimento</span>`;
+    // collaudo 27/11: stati e codici interni (es. non_abilitato) in parole, mai il codice grezzo
+    if(/^[a-z]+(_[a-z0-9]+)+$/.test(v)) return esc(humanizeCode(v).toLowerCase());
     return esc(v.length>120?v.slice(0,117)+'…':v); }
   if(Array.isArray(v)){ if(!v.length) return 'nessuno'; if(depth>0) return v.length+' elementi';
     const parts=v.slice(0,5).map(x=>auditVal(x,depth+1)); return parts.join(', ')+(v.length>5?' (+'+(v.length-5)+')':''); }
@@ -6569,6 +6576,7 @@ function roleLabel(r){ return ROLE_LABELS[r]||humanizeCode(r)||'—'; }
 function roleOptions(sel){ return ROLES.map(r=>`<option value="${r}" ${r===sel?'selected':''}>${esc(roleLabel(r))}</option>`).join(''); }
 function userNew(){
   drawer('Invita utente',`<div class="col" style="gap:var(--s-10)">
+    <label class="small mut">Nome e cognome<input id="uFn" maxlength="120" placeholder="es. Mario Rossi"></label>
     <label class="small mut">Email<input id="uEm"></label>
     <label class="small mut">Ruolo<select id="uRo">${roleOptions('')}</select></label>
     <div class="small mut">La persona riceve un <b>link di accesso monouso</b> (valido 7 giorni) e sceglie lei la propria password. Se l’invio email non è configurato, il link compare qui da copiare e consegnare.</div>
@@ -6583,7 +6591,7 @@ function inviteShow(email, inv){
     <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#invUrl').value).then(()=>toast('Link copiato','ok'),()=>{$('#invUrl').select();})">Copia il link</button></div>`);
 }
 async function userCreate(){
-  const email=$('#uEm').value.trim(); const b={email,role:$('#uRo').value};
+  const email=$('#uEm').value.trim(); const b={email,role:$('#uRo').value,full_name:$('#uFn').value.trim()||null};
   const m=$('.cfg-msg');
   try{const r=await api('/users',{method:'POST',body:JSON.stringify(b)}); const w=(r&&r.license_warnings)||[];
     toast(w.length?('Utente invitato. Attenzione, licenze superate: '+w.map(l=>l.label+' '+l.used+' su '+l.limit).join(', ')):'Utente invitato', w.length?'warn':'ok');
@@ -6611,7 +6619,8 @@ async function userEdit(u){
   const siteBox = scoped ? `<div class="small mut" style="margin-top:var(--s-6)">Sedi visibili (vuoto = tutte)</div>
     <div style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-top:var(--s-4)">
     ${sites.map(s=>`<label class="row small" style="gap:var(--s-8)"><input type="checkbox" class="uSite" value="${s.id}" ${cur.includes(s.id)?'checked':''}> ${esc(s.name)}</label>`).join('')||'<span class="mut">nessuna sede</span>'}</div>` : '';
-  drawer('Utente · '+esc(u.email),`<div class="col" style="gap:var(--s-10)">
+  drawer('Utente · '+esc(u.full_name||u.email),`<div class="col" style="gap:var(--s-10)">
+    <label class="small mut">Nome e cognome (compare negli allarmi e in Centrale)<input id="uFn2" maxlength="120" placeholder="es. Mario Rossi" value="${esc(u.full_name||'')}"></label>
     <label class="small mut">Ruolo<select id="uRo2">${roleOptions(u.role)}</select></label>
     <div class="spread small"><span class="mut">Accesso</span><button class="btn ghost small" onclick='userInvite(${jattr(u.id)},${jattr(u.email)})' title="Primo accesso non ancora fatto o password dimenticata">Nuovo link di accesso</button></div>
     <label class="small mut">Telefono (E.164, per notifiche SMS/voce)<input id="uPhone" placeholder="+393331234567" value="${esc(u.phone||'')}"></label>
@@ -6620,7 +6629,7 @@ async function userEdit(u){
       <button class="btn ghost" onclick="userDel('${u.id}')">Elimina</button></div><div class="cfg-msg small"></div></div>`);
 }
 async function userSave(id,scoped){
-  const b={role:$('#uRo2').value, phone:$('#uPhone').value.trim()};
+  const b={role:$('#uRo2').value, phone:$('#uPhone').value.trim(), full_name:$('#uFn2').value.trim()};
   const m=$('.cfg-msg');
   try{await api('/users/'+id,{method:'POST',body:JSON.stringify(b)});
     if(scoped){ const ids=[...document.querySelectorAll('.uSite:checked')].map(c=>c.value);

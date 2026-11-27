@@ -1582,7 +1582,7 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
         "SELECT i.id,i.etype,i.state,i.priority,i.correlation,i.opened_at,i.outcome,i.assigned_user,i.site_id,
                 s.name AS site, s.address AS site_address, u.email AS assignee,
                 i.attribution_uncertain, i.attribution_note,
-                COALESCE(w.email, du.email) AS worker,
+                COALESCE(w.full_name, w.email, du.full_name, du.email) AS worker,
                 COALESCE(d.label, d.external_id) AS device,
                 e.indoor, e.beacon_uid, e.zone AS ev_zone, e.accuracy_m,
                 COALESCE(e.lat, b.lat) AS lat, COALESCE(e.lon, b.lon) AS lon,
@@ -2127,6 +2127,7 @@ pub async fn setup_status(State(st): State<AppState>, h: HeaderMap) -> R {
         .bind(tid).fetch_one(&st.owner_pool).await.unwrap_or(0);
     let n_verified = cnt("SELECT count(*) FROM app.users WHERE tenant_id=$1 AND phone_verified_at IS NOT NULL").await;
     let n_routing = cnt("SELECT count(*) FROM app.alarm_routing WHERE tenant_id=$1").await;
+    let n_fallback = cnt("SELECT count(*) FROM app.esc_fallback_contacts WHERE tenant_id=$1").await;
     let n_rules = cnt("SELECT count(*) FROM app.sensor_rules WHERE tenant_id=$1").await;
     let n_devices = cnt("SELECT count(*) FROM app.devices WHERE tenant_id=$1").await;
     let n_clients = cnt("SELECT count(*) FROM app.clients WHERE tenant_id=$1").await;
@@ -2148,6 +2149,11 @@ pub async fn setup_status(State(st): State<AppState>, h: HeaderMap) -> R {
     push("contacts", safety, n_verified>0, "Verifica i recapiti",
         "SMS e chiamate di escalation partono solo verso telefoni verificati.",
         format!("{n_verified} recapiti verificati"), "gruppi", "Verifica recapiti"); // TA-12: la verifica è in Escalation e reperibilità
+    // collaudo 27/11: senza rete di ultima istanza il ripiego avvisa amministratori e centrale, ma il
+    // cliente deve decidere chi chiamare quando nessun reperibile risponde
+    push("fallback", safety, n_fallback>0, "Configura la rete di ultima istanza",
+        "Chi avvisare quando nessun reperibile prende in carico un allarme critico. Finché manca, vengono avvisati amministratori e operatori di centrale.",
+        format!("{n_fallback} contatti"), "gruppi", "Configura la rete");
     push("routing", lw, n_routing>0, "Instrada gli allarmi",
         "Definisci a quale gruppo va ogni tipo di allarme (SOS, uomo a terra…).",
         format!("{n_routing} regole di instradamento"), "gruppi", "Aggiungi instradamento"); // TA-12: l'instradamento è nei gruppi

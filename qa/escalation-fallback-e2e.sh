@@ -76,5 +76,21 @@ RUN
 [ "$(q "SELECT reason FROM app.esc_fallback_state WHERE incident_id='$I4'")" = "fuori_copertura" ] && ok "fuori fascia: rete avviata (motivo fuori copertura)" || no "fuori cop" "$(q "SELECT reason FROM app.esc_fallback_state WHERE incident_id='$I4'")"
 [ "$(fbn $I4)" = "2" ] && ok "fuori fascia: contatti della rete avvisati" || no "fuori cop consegne" "$(fbn $I4)"
 
+echo "== rete NON configurata: ripiego su amministratori e centrale + ripetizione (collaudo 27/11) =="
+C=$(Ac -X PUT "$BASE/api/escalation/fallback" -d '{"mode":"parallelo","contacts":[]}')
+[ "$C" = "200" ] && ok "rete svuotata" || no "svuota rete" "$C"
+I5=$(newinc e); RUN
+[ "$(q "SELECT count(*) FROM app.esc_delivery_log WHERE incident_id='$I5' AND step=-1 AND to_value='a@$SLUG.test'")" = "1" ] \
+  && ok "SOS senza rete: avvisato l'amministratore (ripiego)" || no "ripiego" "$(fbn $I5)"
+[ "$(q "SELECT detail->>'ripiego' FROM app.incident_timeline WHERE incident_id='$I5' AND kind='esc_rete_ultima_istanza'")" = "true" ] \
+  && ok "cronologia: ripiego registrato" || no "timeline ripiego" "-"
+N1=$(fbn $I5); ADV 301; RUN
+[ "$(fbn $I5)" -gt "$N1" ] && ok "SOS non preso in carico: la rete si ripete dopo 5 minuti" || no "ripetizione" "$N1 -> $(fbn $I5)"
+C=$(Ac -X POST "$BASE/api/incidents/$I5/ack" -d '{}'); [ "$C" = "200" ] || no "ack I5" "$C"
+N2=$(fbn $I5); ADV 301; RUN
+[ "$(fbn $I5)" = "$N2" ] && ok "presa in carico: la ripetizione si ferma" || no "stop ripetizione" "$N2 -> $(fbn $I5)"
+SS=$(A "$BASE/api/setup-status" | python -c "import sys,json;d=json.load(sys.stdin);print([i['done'] for i in d['items'] if i['key']=='fallback'])")
+[ "$SS" = "[False]" ] && ok "configurazione guidata: rete di ultima istanza da configurare" || no "setup fallback" "$SS"
+
 echo "escalation-fallback: $PASS passed, $FAIL failed"
 [ "$FAIL" = "0" ]

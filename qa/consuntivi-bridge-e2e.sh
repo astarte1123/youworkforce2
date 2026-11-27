@@ -14,7 +14,7 @@ req(){ local m=$1 p=$2 jar=$3 data=$4
 echo "== Consuntivi: ponte intervento->consuntivo (Slice 2) =="
 req POST /api/login "$J/pl" '{"email":"pianificatore@acme.loneworker.eu","password":"demo"}' >/dev/null
 req POST /api/login "$J/m"  '{"email":"mario@acme.loneworker.eu","password":"demo"}' >/dev/null
-MARIO=$(req GET /api/users "$J/pl" | sed -n 's/.*"email":"mario@acme.loneworker.eu","id":"\([^"]*\)".*/\1/p')
+MARIO=$(req GET /api/users "$J/pl" | python -c "import sys,json;print(next((u['id'] for u in json.load(sys.stdin) if u.get('email')=='mario@acme.loneworker.eu'),''))")
 
 # ordine assegnato a mario con esecuzione (minuti + materiali)
 OID=$(req POST /api/orders "$J/pl" '{"title":"Sostituzione cavo","site_name":"Milano"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')

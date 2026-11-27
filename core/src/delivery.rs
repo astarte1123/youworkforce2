@@ -27,6 +27,33 @@ fn channels() -> &'static std::sync::RwLock<std::collections::HashMap<String, St
 }
 /// Valore di un canale: prima quello impostato dal superadmin (DB, già decifrato in memoria),
 /// poi la variabile d'ambiente di installazione. Vuoto = non configurato.
+/// Collaudo 27/11: il testo dell'SMS non va letto così com'è da una voce sintetica (link, codici,
+/// istruzioni per rispondere via SMS). Versione per l'ascolto: cosa, chi, dove in parole; la
+/// posizione esatta è nell'SMS. Le email diventano nomi (mario.rossi@… -> Mario Rossi).
+pub fn voice_text(text: &str) -> String {
+    let core = text.split(". Rispondi OK").next().unwrap_or(text);
+    let mut out: Vec<String> = vec![];
+    let mut had_pos = false;
+    for part in core.split(" - ") {
+        let p = part.trim();
+        if p.is_empty() { continue; }
+        if p.starts_with("posizione http") { had_pos = true; continue; }
+        if let Some((local, _)) = p.split_once('@') {
+            if !p.contains(' ') {
+                let name = local.split(['.', '_', '-']).filter(|w| !w.is_empty())
+                    .map(|w| { let mut c = w.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() })
+                    .collect::<Vec<_>>().join(" ");
+                out.push(name); continue;
+            }
+        }
+        out.push(p.to_string());
+    }
+    let mut s = out.join(", ");
+    if !s.ends_with('.') { s.push('.'); }
+    if had_pos { s.push_str(" La posizione esatta è nel messaggio SMS."); }
+    format!("{s} Ripeto. {s}")
+}
+
 pub fn chan(key: &str) -> Option<String> {
     if let Some(v) = channels().read().unwrap().get(key).cloned() { return Some(v).filter(|v| !v.trim().is_empty()); }
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
@@ -86,7 +113,7 @@ pub fn request_body(channel: Channel, from: &str, to: &str, text: &str, incident
         Channel::Sms => { v["twilio"] = json!({ "resource": "Messages", "From": from, "To": to, "Body": text }); }
         Channel::Voice => {
             // TwiML con Gather DTMF: "premi 1 per prendere in carico" (shaping pronto per il cutover).
-            let twiml = format!("<Response><Gather numDigits=\"1\" timeout=\"20\"><Say language=\"it-IT\">{}. Premi 1 per prendere in carico.</Say></Gather></Response>", xml_escape(text));
+            let twiml = format!("<Response><Gather numDigits=\"1\" timeout=\"20\"><Say language=\"it-IT\">{} Premi 1 per prendere in carico.</Say></Gather></Response>", xml_escape(&voice_text(text)));
             v["twilio"] = json!({ "resource": "Calls", "From": from, "To": to, "Twiml": twiml });
         }
         Channel::Email => { v["email"] = json!({ "to": to, "subject": "Allarme", "body": text }); }
@@ -174,7 +201,7 @@ pub async fn deliver_twilio_live(
             vec![("From", cfg.from.clone()), ("To", to.to_string()), ("Body", text.to_string())],
         ),
         Channel::Voice => {
-            let twiml = format!("<Response><Gather numDigits=\"1\" timeout=\"20\" action=\"{}\" method=\"POST\"><Say language=\"it-IT\">{}. Premi 1 per prendere in carico.</Say></Gather></Response>", xml_escape(gather_action), xml_escape(text));
+            let twiml = format!("<Response><Gather numDigits=\"1\" timeout=\"20\" action=\"{}\" method=\"POST\"><Say language=\"it-IT\">{} Premi 1 per prendere in carico.</Say></Gather></Response>", xml_escape(gather_action), xml_escape(&voice_text(text)));
             (
                 format!("https://api.twilio.com/2010-04-01/Accounts/{}/Calls.json", cfg.sid),
                 vec![("From", cfg.from.clone()), ("To", to.to_string()), ("Twiml", twiml)],
@@ -256,6 +283,17 @@ pub fn verify_twilio_signature(auth_token: &str, url: &str, params: &[(String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_text_for_listening() {
+        let sms = "ALLARME SOS / richiesta soccorso - mario.rossi@acme.it - Magazzino - posizione https://maps.google.com/?q=45.46420,9.19000. Rispondi OK 6e2d0936 per prenderlo in carico, CHIUDI 6e2d0936 per chiuderlo.";
+        let v = voice_text(sms);
+        assert!(!v.contains("http") && !v.contains("6e2d0936") && !v.contains("Rispondi") && !v.contains(".."), "{v}");
+        assert!(v.starts_with("ALLARME SOS / richiesta soccorso, Mario Rossi, Magazzino. La posizione esatta è nel messaggio SMS."), "{v}");
+        assert!(v.contains("Ripeto."));
+        // un nome vero resta com'è
+        assert!(voice_text("ALLARME SOS - Anna Bianchi. Rispondi OK 1 per prenderlo").contains("Anna Bianchi"));
+    }
 
     #[test]
     fn ladder_sms_then_voice() {

@@ -645,8 +645,13 @@ email e/o SMS dell'azienda (fino a 50). Interviene per un allarme **critico** qu
 - tutti i passi sono finiti e nessuno ha preso in carico.
 
 Modalità **tutti insieme** oppure **uno dopo l'altro** (intervallo da 30 secondi a un'ora,
-predefinito 2 minuti). La prima presa in carico ferma la catena. **Configurarla è necessario**: se
-è vuota la pagina avvisa che questi allarmi non arrivano a nessuno.
+predefinito 2 minuti). La prima presa in carico ferma la catena. Per gli allarmi **salva-vita** (SOS,
+uomo a terra, immobilità, check-in mancato, perdita di contatto) la rete **si ripete** finché
+qualcuno prende in carico, a intervalli crescenti (5, 10, 20, 40 minuti, poi ogni ora).
+
+**Configurarla è necessario.** Finché è vuota vengono avvisati in automatico gli amministratori e
+gli operatori di centrale (SMS se il telefono è verificato, altrimenti email), e la configurazione
+guidata la segnala come passo da fare.
 
 <a id="cap3-centrale"></a>
 ### Centrale allarmi
@@ -753,7 +758,9 @@ L'app mostra solo le funzioni dei moduli attivi.
 | Assistente AI sul campo, dettatura AI | se l'amministratore ha attivato quelle funzioni AI |
 
 ### SOS
-Premi il grande pulsante rosso **SOS**. La centrale viene allertata con la tua posizione.
+Premi il grande pulsante rosso **SOS**. La centrale viene allertata con la tua posizione. Il
+pulsante c'è se in azienda è attivo almeno uno tra Lone Worker, Localizzazione GPS e badge, IoT e
+Ronde: gli stessi moduli che portano la Centrale allarmi.
 - L'SOS viene salvato sul telefono prima ancora di leggere la posizione e riprovato da solo
   (anche se chiudi l'app, ricarichi la pagina o la rete torna dopo) finché la centrale non lo
   riceve. I tentativi ripetuti non creano doppioni.
@@ -1270,13 +1277,16 @@ Menu **Configurazione → Persone e permessi** (amministratore o permesso «Ammi
 ruoli»).
 
 **Utenti**
-- **Invita utente**: email e ruolo. La persona riceve un **link di accesso monouso** (valido 7
+- **Invita utente**: nome e cognome, email e ruolo. La persona riceve un **link di accesso monouso** (valido 7
   giorni) e sceglie lei la propria password (almeno 10 caratteri). Se l'invio email è configurato
   il link parte per email, altrimenti compare da copiare e consegnare. Oltre la licenza compare un
   avviso (le licenze sono indicative: nulla viene bloccato).
 - **Cambia password**: ognuno la cambia dal proprio profilo (in basso nel menu), indicando quella
   attuale; le sue altre sessioni aperte si chiudono.
-- Scheda della persona: ruolo, **Nuovo link di accesso** (primo accesso non ancora fatto o password
+- **Nome e cognome**: compare negli allarmi (SMS, chiamate, Centrale, «reperibili ora») al posto
+  dell'email, così chi riceve l'allarme capisce subito chi è in pericolo. Se manca si usa l'email.
+  È un dato personale: l'esportazione GDPR lo include, l'anonimizzazione lo cancella.
+- Scheda della persona: nome e cognome, ruolo, **Nuovo link di accesso** (primo accesso non ancora fatto o password
   dimenticata: il link precedente smette di valere), **telefono** (formato internazionale, serve per SMS
   e chiamate) e, per operatori, lavoratori e reperibili, le **sedi visibili** (vuoto = tutte).
 - Il telefono dei colleghi lo vede solo chi gestisce persone, allarmi o pianificazione. Chi non

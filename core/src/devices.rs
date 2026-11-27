@@ -336,8 +336,10 @@ pub async fn ingest_gps_event(
     let evt_type = ev.and_then(|e| e.get("type")).and_then(|v| v.as_str()).unwrap_or("");
     let alarm = ev.and_then(|e| e.get("attributes")).and_then(|a| a.get("alarm")).and_then(|v| v.as_str())
         .or_else(|| pos.and_then(|p| p.get("attributes")).and_then(|a| a.get("alarm")).and_then(|v| v.as_str()));
-    let evt_id = ev.and_then(|e| e.get("id")).map(|v| v.to_string())
-        .or_else(|| pos.and_then(|p| p.get("id")).map(|v| v.to_string()))
+    // collaudo 27/11: id testuale senza virgolette JSON (prima: riferimento `gps-evt-"abc"`)
+    let id_txt = |v: &Value| v.as_str().map(String::from).unwrap_or_else(|| v.to_string());
+    let evt_id = ev.and_then(|e| e.get("id")).map(id_txt)
+        .or_else(|| pos.and_then(|p| p.get("id")).map(id_txt))
         .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     // Per-tenant mapping (gps/alarm_map): sos routing, offline severity, soglia batteria.
@@ -980,7 +982,8 @@ pub async fn report_alarms_txt(State(st): State<AppState>, h: HeaderMap,
 pub async fn alarms_map(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> R {
     let s = require_tenant(&st, &h).await?; report_role(&s)?;
-    require_any_module(&st, s.tenant_id.unwrap(), &["loneworker","gps"]).await?;
+    // collaudo 27/11: anche l'IoT ha la voce «Mappa allarmi» (allarmi dei sensori con posizione)
+    require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?;
     let tid = s.tenant_id.unwrap();
     let (from, to) = rep_dates(&q)?;
     let etype_f = q.get("etype").filter(|x| !x.is_empty()).cloned();

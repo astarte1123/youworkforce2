@@ -62,7 +62,7 @@ inventario dispositivi.
 |---|---|---|---|
 | Sicurezza | `loneworker` | Lone Worker e centrale allarmi | — |
 | | `gps` | Localizzazione GPS e badge | — |
-| | `prevenzione` | Prevenzione e checklist | — |
+| | `prevenzione` | Prevenzione e checklist — **non disponibile in questa release**: non si vende e non si attiva | — |
 | Campo | `interventi` | Interventi | — |
 | | `cantieri` | Cantieri | — |
 | | `giri` | Ronde e vigilanza | — |
@@ -265,11 +265,15 @@ Vedi [§7](#cap7).
 Ordine consigliato. Dettagli in [escalation-manuale.md](escalation-manuale.md) e
 [dispositivi-gps.md](dispositivi-gps.md).
 
-1. **Recapiti:** il telefono di ogni reperibile va **verificato** (codice via SMS). Chi non ha il
-   telefono verificato non riceve.
+1. **Persone e recapiti:** a ogni persona va dato **nome e cognome** (è quello che leggono SMS,
+   chiamate e Centrale) e ai reperibili il telefono **verificato** (codice via SMS). Chi non ha il
+   telefono verificato non riceve SMS né chiamate.
 2. **Gruppi di allarme** e **gruppo on-call predefinito**: senza, un allarme critico non va a
    nessuno.
-3. **Instradamento** (routing) degli allarmi per sede o tipo, e **rete di ultima istanza**.
+3. **Instradamento** (routing) degli allarmi per sede o tipo, e **rete di ultima istanza**: chi
+   avvisare quando nessun reperibile prende in carico. Se resta vuota il sistema avvisa
+   amministratori e operatori di centrale, ma **non si consegna un'azienda con la rete vuota**: va
+   decisa con il cliente (portineria, responsabile sicurezza, istituto di vigilanza).
 4. **Profili di protezione e trigger:** silenzio del dispositivo, immobilità, check-in, aree. Se
    devono valere «solo durante il turno» serve `workforce`.
 5. **Dispositivi:**
