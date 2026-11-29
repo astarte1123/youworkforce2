@@ -33,7 +33,7 @@ pub(crate) const LIFE_SAFETY: &[&str] = &["sos", "man_down", "immobilita", "manc
 pub(crate) const CRITICAL: &[&str] = &["sos", "man_down", "immobilita", "mancato_checkin", "sensore_critico",
     "manomissione_badge", "perdita_alimentazione", "jamming", "perdita_contatto",
     "batteria_critica", "heartbeat_down", "email_alarm", "geofence_ingresso", "geofence_uscita",
-    "ronda_mancata"];
+    "ronda_mancata", "ronda_abbandonata"];
 
 /// Allarme del dispositivo GPS/badge -> etype normalizzato. Safety-first defaults for lone workers.
 /// `sos_as` lets a tenant route the SOS alarm to `sos` or `man_down`.

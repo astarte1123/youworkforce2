@@ -825,6 +825,7 @@ pub fn builtin_etype_label(e: &str) -> &'static str {
         "jamming" => "Jamming / disturbo del segnale",
         "perdita_contatto" => "Perdita contatto (badge silente)",
         "ronda_mancata" => "Ronda mancata (orario pianificato non svolto)",
+        "ronda_abbandonata" => "Ronda abbandonata (avviata e mai chiusa)",
         // storico (connettore di tracciamento esterno dismesso, mig 0127): resta per i vecchi alert
         "traccar_conn_down" => "Server di tracciamento esterno irraggiungibile (storico)",
         "batteria_critica" => "Batteria in esaurimento (critico)",
@@ -1551,21 +1552,31 @@ pub async fn teltonika_ingest_one(st: &AppState, tid: Uuid, ext: &str, source: &
 
 /// CA-17 (worker, ~1 min): ronde e presenze dimenticate aperte. Ronde sul wall-clock SQL (come
 /// started_at e le punzonature); presenze sull orologio unico st.clock (come clock_in/out).
-/// - ronda in corso oltre finestra + tolleranza + 60 min (8 ore se il giro non ha finestra):
-///   chiusa come «abbandonata» (closed_by='auto') con anomalia, così sparisce dalle «in corso» e
-///   il giro torna avviabile;
+/// - ronda in corso oltre durata massima + tolleranza + margine dell'azienda (Parametri, predefinito
+///   60 min; se il percorso non ha durata massima: ore dell'azienda, predefinito 8): chiusa come
+///   «abbandonata» (closed_by='auto') con anomalia, così il percorso torna avviabile, e (decisione
+///   PO 29/11/2026) allarme «Ronda abbandonata» in Centrale: la guardia potrebbe essere in difficoltà;
 /// - presenza di cantiere aperta oltre il limite dell'azienda (Parametri, predefinito 16 ore): chiusa a durata ZERO e marcata `auto_closed`
 ///   (da verificare): niente ore o costi inventati.
 pub async fn stale_open_watchdog(st: &AppState) {
     let now = st.clock.now();
     // ronde: wall-clock di proposito (now() SQL), come started_at e le punzonature delle ronde
+    let def = |k: &str, d: i32| crate::settings::param(k).map(|p| p.default_int as i32).unwrap_or(d);
     let rounds = sqlx::query(
         "UPDATE app.patrol_rounds ro SET status='abbandonata', ended_at=now(), closed_by='auto'
            FROM app.patrol_routes rt
           WHERE rt.id=ro.route_id AND ro.status='in_corso'
-            AND ro.started_at < now() - make_interval(mins => CASE WHEN rt.window_minutes IS NULL THEN 480
-                                                               ELSE rt.window_minutes + COALESCE(rt.grace_min,0) + 60 END)
-          RETURNING ro.id, ro.tenant_id, ro.started_at, ro.route_id")
+            AND ro.started_at < now() - CASE WHEN rt.window_minutes IS NULL
+                  THEN make_interval(hours => COALESCE((SELECT (s.value #>> '{}')::int FROM app.tenant_settings s
+                         WHERE s.tenant_id=ro.tenant_id AND s.key='ronde.abbandono_senza_durata_h'), $1::int))
+                  ELSE make_interval(mins => rt.window_minutes + COALESCE(rt.grace_min,0) + COALESCE((SELECT (s.value #>> '{}')::int
+                         FROM app.tenant_settings s WHERE s.tenant_id=ro.tenant_id AND s.key='ronde.abbandono_margine_min'), $2::int)) END
+          RETURNING ro.id, ro.tenant_id, ro.started_at, ro.route_id, ro.user_id, rt.name AS route_name,
+            (SELECT si.name FROM app.sites si WHERE si.id=rt.site_id) AS site_name,
+            (SELECT count(*) FROM app.patrol_checkpoints c WHERE c.route_id=ro.route_id)::int AS total,
+            (SELECT count(*) FROM app.patrol_punches p WHERE p.round_id=ro.id AND p.ok)::int AS done,
+            (SELECT max(p.punched_at) FROM app.patrol_punches p WHERE p.round_id=ro.id AND p.ok) AS last_punch")
+        .bind(def("ronde.abbandono_senza_durata_h", 8)).bind(def("ronde.abbandono_margine_min", 60))
         .fetch_all(&st.owner_pool).await.unwrap_or_default();
     for r in rounds {
         let (rid, tid): (Uuid, Uuid) = (r.get("id"), r.get("tenant_id"));
@@ -1575,6 +1586,32 @@ pub async fn stale_open_watchdog(st: &AppState) {
             .bind(tid).bind(rid).bind(format!("Ronda avviata alle {} e mai chiusa: chiusa automaticamente", started.with_timezone(&tz).format("%H:%M")))
             .execute(&st.owner_pool).await;
         audit(st, tid, "sistema", "round_auto_close", json!({"round_id":rid})).await;
+        // allarme in Centrale (non salva-vita), solo se l'azienda è attiva e ha il modulo Ronde
+        let live: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM app.tenants t WHERE t.id=$1 AND t.status<>'sospeso')
+                AND EXISTS (SELECT 1 FROM app.tenant_modules m WHERE m.tenant_id=$1 AND m.module_code='giri' AND m.state='attivo')")
+            .bind(tid).fetch_one(&st.owner_pool).await.unwrap_or(true);
+        if !live { continue; }
+        let uid: Uuid = r.get("user_id");
+        let guard: Option<String> = sqlx::query_scalar("SELECT COALESCE(NULLIF(btrim(full_name),''), email) FROM app.users WHERE id=$1 AND tenant_id=$2")
+            .bind(uid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
+        let last = r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("last_punch").ok().flatten();
+        let key = format!("ronda-abbandonata-{rid}");
+        let res = persist_ingest(st, tid, Normalized{ device_id: None,
+            source: "giri".into(), source_event: key.clone(), idem: key.clone(), etype: "ronda_abbandonata".into(),
+            device_external_id: None, site_name: r.try_get::<String,_>("site_name").ok(),
+            lat: None, lon: None, accuracy_m: None, correlation: key,
+            payload: json!({"giro": r.get::<String,_>("route_name"), "guardia": guard,
+                "avviata": started.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string(),
+                "tappe": format!("{}/{}", r.get::<i32,_>("done"), r.get::<i32,_>("total")),
+                "ultima_tappa": last.map(|d| d.with_timezone(&tz).format("%H:%M").to_string()), "fuso": tz.name()}),
+            indoor: false, beacon_uid: None, zone: None }).await;
+        if let Ok(Json(v)) = res {
+            if let Some(iid) = v.get("incident_id").and_then(|x| x.as_str()).and_then(|x| Uuid::parse_str(x).ok()) {
+                // la guardia sull'allarme: la Centrale vede subito chi cercare
+                let _ = sqlx::query("UPDATE app.incidents SET worker_user_id=$3 WHERE id=$1 AND tenant_id=$2")
+                    .bind(iid).bind(tid).bind(uid).execute(&st.owner_pool).await;
+            }
+        }
     }
     let pres = sqlx::query(
         "UPDATE app.commessa_presenze p SET clock_out=clock_in, auto_closed=true

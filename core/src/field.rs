@@ -1785,7 +1785,9 @@ pub async fn close_round(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     Ok(Json(json!({"status":status,"in_window":in_window,"anomalies":anom_count,"round":v})))
 }
 // ===== Vigilanza V2: ronde pianificate/ricorrenti + cruscotto =====
-#[derive(Deserialize)] pub struct ScheduleReq { pub route_id: Uuid, #[serde(default)] pub days_mask: Option<String>, #[serde(default)] pub from_time: Option<String>, #[serde(default)] pub to_time: Option<String>, #[serde(default)] pub every_minutes: Option<i32> }
+#[derive(Deserialize)] pub struct ScheduleReq { pub route_id: Uuid, #[serde(default)] pub days_mask: Option<String>, #[serde(default)] pub from_time: Option<String>, #[serde(default)] pub to_time: Option<String>, #[serde(default)] pub every_minutes: Option<i32>,
+    /// minuti di anticipo ammessi (vuoto = metà intervallo) e di ritardo ammessi (vuoto = un intervallo)
+    #[serde(default)] pub early_min: Option<i32>, #[serde(default)] pub late_min: Option<i32> }
 pub(crate) fn parse_time(s:&Option<String>, def:&str)->chrono::NaiveTime {
     let v=s.as_deref().unwrap_or(def);
     chrono::NaiveTime::parse_from_str(v,"%H:%M").or_else(|_| chrono::NaiveTime::parse_from_str(v,"%H:%M:%S")).unwrap_or_else(|_| chrono::NaiveTime::from_hms_opt(22,0,0).unwrap())
@@ -1794,7 +1796,7 @@ pub async fn list_patrol_schedules(State(st): State<AppState>, h: HeaderMap) -> 
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "giri").await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT sc.id,sc.route_id,rt.name AS route_name,sc.days_mask,sc.from_time,sc.to_time,sc.every_minutes,sc.active,sc.active_since FROM app.patrol_schedules sc JOIN app.patrol_routes rt ON rt.id=sc.route_id ORDER BY rt.name").fetch_all(&mut *tx).await.map_err(ise)?;
+    let rows = sqlx::query("SELECT sc.id,sc.route_id,rt.name AS route_name,sc.days_mask,sc.from_time,sc.to_time,sc.every_minutes,sc.early_min,sc.late_min,sc.active,sc.active_since FROM app.patrol_schedules sc JOIN app.patrol_routes rt ON rt.id=sc.route_id ORDER BY rt.name").fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({
         "id":r.get::<Uuid,_>("id"),"route_id":r.get::<Uuid,_>("route_id"),"route_name":r.get::<String,_>("route_name"),
@@ -1802,6 +1804,9 @@ pub async fn list_patrol_schedules(State(st): State<AppState>, h: HeaderMap) -> 
         "from_time":r.get::<chrono::NaiveTime,_>("from_time").format("%H:%M").to_string(),
         "to_time":r.get::<chrono::NaiveTime,_>("to_time").format("%H:%M").to_string(),
         "every_minutes":r.get::<i32,_>("every_minutes"),"active":r.get::<bool,_>("active"),
+        "early_min":r.try_get::<Option<i32>,_>("early_min").ok().flatten(),"late_min":r.try_get::<Option<i32>,_>("late_min").ok().flatten(),
+        "early_effective":patrol_tolerances(r.get::<i32,_>("every_minutes"), r.try_get::<Option<i32>,_>("early_min").ok().flatten(), None).0.num_minutes(),
+        "late_effective":patrol_tolerances(r.get::<i32,_>("every_minutes"), None, r.try_get::<Option<i32>,_>("late_min").ok().flatten()).1.num_minutes(),
         "active_since":r.get::<chrono::DateTime<chrono::Utc>,_>("active_since").to_rfc3339() })).collect();
     Ok(Json(json!(out)))
 }
@@ -1811,12 +1816,14 @@ pub async fn create_patrol_schedule(State(st): State<AppState>, h: HeaderMap, Js
     let dm = b.days_mask.clone().unwrap_or_else(|| "1111111".to_string());
     if dm.len()!=7 || !dm.chars().all(|c| c=='0'||c=='1') { return Err(err(StatusCode::BAD_REQUEST,"days_mask 7 cifre 0/1")); }
     let ev = b.every_minutes.unwrap_or(60).max(5);
+    if let Some(e) = b.early_min { if !(0..=720).contains(&e) { return Err(err(StatusCode::BAD_REQUEST, "anticipo ammesso: tra 0 e 720 minuti (vuoto = metà dell'intervallo)")); } }
+    if let Some(l) = b.late_min { if !(1..=720).contains(&l) { return Err(err(StatusCode::BAD_REQUEST, "ritardo ammesso: tra 1 e 720 minuti (vuoto = un intervallo intero)")); } }
     let (ft,tt)=(parse_time(&b.from_time,"22:00"), parse_time(&b.to_time,"06:00"));
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // creazione e decorrenza con l'orologio del core, lo stesso del controllo delle ronde mancate
     let now = st.clock.now();
-    let id: Uuid = sqlx::query_scalar("INSERT INTO app.patrol_schedules(tenant_id,route_id,days_mask,from_time,to_time,every_minutes,created_at,active_since) VALUES($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id")
-        .bind(tid).bind(b.route_id).bind(&dm).bind(ft).bind(tt).bind(ev).bind(now).fetch_one(&mut *tx).await.map_err(ise)?;
+    let id: Uuid = sqlx::query_scalar("INSERT INTO app.patrol_schedules(tenant_id,route_id,days_mask,from_time,to_time,every_minutes,created_at,active_since,early_min,late_min) VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,$9) RETURNING id")
+        .bind(tid).bind(b.route_id).bind(&dm).bind(ft).bind(tt).bind(ev).bind(now).bind(b.early_min).bind(b.late_min).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"id":id})))
 }
@@ -1868,9 +1875,51 @@ pub(crate) fn patrol_slots_for_day(dm: &str, ft: chrono::NaiveTime, tt: chrono::
     }
     out
 }
-/// Una ronda copre lo slot se è stata avviata da metà intervallo prima fino alla scadenza.
-pub(crate) fn patrol_slot_covered(rounds: &[(Uuid, chrono::DateTime<chrono::Utc>)], rid: Uuid, slot: chrono::DateTime<chrono::Utc>, step: chrono::Duration) -> bool {
-    rounds.iter().any(|(r,t)| *r==rid && *t >= slot - step/2 && *t < slot + step)
+/// Fase P (29/11/2026): tolleranze dell'orario di un piano. Anticipo = quanto prima dell'orario la
+/// ronda può partire e valere per quell'orario; ritardo = entro quanto dopo deve partire (oltre:
+/// «Ronda mancata»). Scelte nel piano; se vuote, quelle storiche: metà intervallo e un intervallo.
+pub(crate) fn patrol_tolerances(every: i32, early: Option<i32>, late: Option<i32>) -> (chrono::Duration, chrono::Duration) {
+    let ev = every.max(5) as i64;
+    (chrono::Duration::minutes(early.map(|e| e as i64).unwrap_or(ev / 2)),
+     chrono::Duration::minutes(late.map(|l| l.max(1) as i64).unwrap_or(ev)))
+}
+/// Abbina le ronde agli orari previsti: OGNI RONDA VALE PER UN SOLO ORARIO. Prima una ronda copriva
+/// tutti gli orari nella cui finestra cadeva: con le finestre che si sovrappongono (anticipo di
+/// mezzo intervallo) una ronda alle 22:45 copriva sia le 22:00 sia le 23:00, e una ronda ogni due
+/// ore soddisfaceva un piano «ogni ora» senza allarmi. Greedy per orario crescente, prendendo la
+/// ronda libera più vecchia nella finestra: con finestre di uguale ampiezza è l'abbinamento massimo.
+/// `rounds` = orari di avvio delle sole ronde che contano (almeno una tappa punzonata, o in corso).
+pub(crate) fn patrol_match(slots: &[chrono::DateTime<chrono::Utc>], rounds: &[chrono::DateTime<chrono::Utc>],
+    early: chrono::Duration, late: chrono::Duration) -> Vec<bool> {
+    let mut r: Vec<chrono::DateTime<chrono::Utc>> = rounds.to_vec(); r.sort();
+    let mut used = vec![false; r.len()];
+    let mut order: Vec<usize> = (0..slots.len()).collect(); order.sort_by_key(|&i| slots[i]);
+    let mut out = vec![false; slots.len()];
+    for i in order {
+        let s = slots[i];
+        if let Some(j) = (0..r.len()).find(|&j| !used[j] && r[j] >= s - early && r[j] < s + late) { used[j] = true; out[i] = true; }
+    }
+    out
+}
+/// Una ronda «conta» per il piano (decisione PO 29/11/2026) se ha almeno una tappa punzonata con
+/// esito valido, oppure se è ancora in corso (la guardia sta andando alla prima tappa). Una ronda
+/// chiusa senza tappe non conta: al controllo successivo scatta «Ronda mancata».
+pub(crate) const PATROL_ROUND_COUNTS: &str = "(ro.status='in_corso' OR EXISTS (SELECT 1 FROM app.patrol_punches pp WHERE pp.round_id=ro.id AND pp.ok))";
+/// Orari di un piano da considerare adesso: quelli del giorno locale di oggi e, se il turno è
+/// iniziato ieri ed è finito da meno di 6 ore (o è ancora in corso, es. 22:00→06:00 alle 03:00),
+/// anche quelli di ieri. Prima il cruscotto guardava solo «oggi»: di notte, dopo mezzanotte,
+/// mostrava le ronde della notte DOPO e nascondeva quelle in corso.
+/// Ritorna (orario, giorno del turno): il giorno è quello in cui il turno INIZIA (una notte 22→06
+/// appartiene al giorno delle 22), così il cruscotto raggruppa per turno.
+pub(crate) fn patrol_current_slots(dm: &str, ft: chrono::NaiveTime, tt: chrono::NaiveTime, every: i32,
+    tz: chrono_tz::Tz, now: chrono::DateTime<chrono::Utc>, late: chrono::Duration) -> Vec<(chrono::DateTime<chrono::Utc>, chrono::NaiveDate)> {
+    let today = now.with_timezone(&tz).date_naive();
+    let yday = today - chrono::Duration::days(1);
+    let mut out = Vec::new();
+    let y = patrol_slots_for_day(dm, ft, tt, every, tz, yday);
+    if let Some(last) = y.last() { if *last + late > now - chrono::Duration::hours(6) { out.extend(y.into_iter().map(|s| (s, yday))); } }
+    out.extend(patrol_slots_for_day(dm, ft, tt, every, tz, today).into_iter().map(|s| (s, today)));
+    out
 }
 
 /// Cruscotto vigilanza: ronde in corso (live), ronde dovute vs svolte oggi (giorno e orari nel fuso
@@ -1898,12 +1947,13 @@ pub async fn patrol_dashboard(State(st): State<AppState>, h: HeaderMap) -> R {
             (SELECT d.last_lon FROM app.devices d WHERE d.assigned_user=ro.user_id AND d.last_lon IS NOT NULL ORDER BY d.last_pos_at DESC NULLS LAST LIMIT 1) AS dev_lon
          FROM app.patrol_rounds ro JOIN app.patrol_routes rt ON rt.id=ro.route_id JOIN app.users u ON u.id=ro.user_id
          WHERE ro.status='in_corso' ORDER BY ro.started_at").fetch_all(&mut *tx).await.map_err(ise)?;
-    let rounds = sqlx::query("SELECT route_id,started_at FROM app.patrol_rounds WHERE started_at >= $1").bind(win_start).fetch_all(&mut *tx).await.map_err(ise)?;
+    let rounds = sqlx::query(&format!("SELECT ro.route_id, ro.started_at FROM app.patrol_rounds ro WHERE ro.started_at >= $1 AND {PATROL_ROUND_COUNTS}"))
+        .bind(win_start).fetch_all(&mut *tx).await.map_err(ise)?;
     let anom_today: i64 = sqlx::query_scalar("SELECT count(*) FROM app.patrol_anomalies WHERE created_at >= $1").bind(local_midnight).fetch_one(&mut *tx).await.map_err(ise)?;
     let missed = sqlx::query("SELECT schedule_id,slot_at,incident_id FROM app.patrol_missed WHERE slot_at >= $1").bind(win_start).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let scheds = sqlx::query("SELECT sc.id,sc.route_id,rt.name AS route_name,sc.days_mask,sc.from_time,sc.to_time,sc.every_minutes,
-            sc.active_since, COALESCE(si.timezone,t.timezone) AS tz
+            sc.early_min, sc.late_min, sc.active_since, COALESCE(si.timezone,t.timezone) AS tz
           FROM app.patrol_schedules sc JOIN app.patrol_routes rt ON rt.id=sc.route_id JOIN app.tenants t ON t.id=sc.tenant_id
           LEFT JOIN app.sites si ON si.id=rt.site_id WHERE sc.active AND sc.tenant_id=$1")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
@@ -1919,16 +1969,23 @@ pub async fn patrol_dashboard(State(st): State<AppState>, h: HeaderMap) -> R {
         let ft: chrono::NaiveTime = sc.get("from_time"); let tt: chrono::NaiveTime = sc.get("to_time");
         let ev: i32 = sc.get("every_minutes");
         let rid: Uuid = sc.get("route_id"); let rname: String = sc.get("route_name");
-        let step = Duration::minutes(ev.max(5) as i64);
-        let today = now.with_timezone(&tz).date_naive();
+        let (early, late) = patrol_tolerances(ev, sc.try_get::<Option<i32>,_>("early_min").ok().flatten(), sc.try_get::<Option<i32>,_>("late_min").ok().flatten());
         let since: chrono::DateTime<chrono::Utc> = sc.get("active_since");
-        for slot in patrol_slots_for_day(&dm, ft, tt, ev, tz, today) {
-            if slot + step <= since { continue; } // orari passati quando il piano era sospeso
-            let covered = patrol_slot_covered(&round_times, rid, slot, step);
-            let status = if covered { done_n+=1; "svolta" } else if slot + step < now { miss_n+=1; "mancante" } else { up_n+=1; "attesa" };
+        // orari passati quando il piano era sospeso (o prima della sua creazione) non contano
+        let cur: Vec<(chrono::DateTime<chrono::Utc>, chrono::NaiveDate)> = patrol_current_slots(&dm, ft, tt, ev, tz, now, late)
+            .into_iter().filter(|(s,_)| *s + late > since).collect();
+        let sl: Vec<chrono::DateTime<chrono::Utc>> = cur.iter().map(|(s,_)| *s).collect();
+        let rt_rounds: Vec<chrono::DateTime<chrono::Utc>> = round_times.iter().filter(|(r,_)| *r==rid).map(|(_,t)| *t).collect();
+        let covered = patrol_match(&sl, &rt_rounds, early, late);
+        for ((slot, shift_day), cov) in cur.iter().zip(covered) {
+            let status = if cov { done_n+=1; "svolta" } else if *slot + late < now { miss_n+=1; "mancante" } else { up_n+=1; "attesa" };
             let inc = missed_inc.get(&(sid, slot.timestamp())).cloned().flatten();
+            let local = slot.with_timezone(&tz);
             slots.push(json!({"route_id":rid,"route_name":rname,"at":slot.to_rfc3339(),
-                "local_time":slot.with_timezone(&tz).format("%H:%M").to_string(),"status":status,"incident_id":inc}));
+                "local_time":local.format("%H:%M").to_string(),"local_date":local.format("%Y-%m-%d").to_string(),
+                "shift_day":shift_day.format("%Y-%m-%d").to_string(),
+                "deadline_local":(*slot + late).with_timezone(&tz).format("%H:%M").to_string(),
+                "status":status,"incident_id":inc}));
         }
     }
     let live_v: Vec<Value> = live.iter().map(|r| json!({
@@ -1936,7 +1993,7 @@ pub async fn patrol_dashboard(State(st): State<AppState>, h: HeaderMap) -> R {
         "started_at":r.get::<chrono::DateTime<chrono::Utc>,_>("started_at").to_rfc3339(),
         "done":r.get::<i32,_>("done"),"total":r.get::<i32,_>("total"),
         "dev_lat":r.try_get::<f64,_>("dev_lat").ok(),"dev_lon":r.try_get::<f64,_>("dev_lon").ok() })).collect();
-    Ok(Json(json!({"live":live_v,"slots":slots,"timezone":ttz.name(),
+    Ok(Json(json!({"live":live_v,"slots":slots,"timezone":ttz.name(),"today_local":now.with_timezone(&ttz).format("%Y-%m-%d").to_string(),
         "summary":{"svolte":done_n,"mancanti":miss_n,"attese":up_n,"anomalie_oggi":anom_today}})))
 }
 
@@ -1948,7 +2005,7 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
     use chrono::Duration;
     let now = st.clock.now();
     let rows = sqlx::query("SELECT sc.id, sc.tenant_id, sc.route_id, rt.name AS route_name, si.name AS site_name,
-            sc.days_mask, sc.from_time, sc.to_time, sc.every_minutes, GREATEST(sc.created_at, sc.active_since) AS created_at, COALESCE(si.timezone,t.timezone) AS tz
+            sc.days_mask, sc.from_time, sc.to_time, sc.every_minutes, sc.early_min, sc.late_min, GREATEST(sc.created_at, sc.active_since) AS created_at, COALESCE(si.timezone,t.timezone) AS tz
           FROM app.patrol_schedules sc
           JOIN app.patrol_routes rt ON rt.id=sc.route_id AND rt.active
           JOIN app.tenants t ON t.id=sc.tenant_id AND t.status<>'sospeso'
@@ -1963,16 +2020,21 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
         let (ft, tt): (chrono::NaiveTime, chrono::NaiveTime) = (r.get("from_time"), r.get("to_time"));
         let ev: i32 = r.get("every_minutes");
         let created: chrono::DateTime<chrono::Utc> = r.get("created_at");
-        let step = Duration::minutes(ev.max(5) as i64);
+        let (early, late) = patrol_tolerances(ev, r.try_get::<Option<i32>,_>("early_min").ok().flatten(), r.try_get::<Option<i32>,_>("late_min").ok().flatten());
         let today = now.with_timezone(&tz).date_naive();
         let mut slots = patrol_slots_for_day(&dm, ft, tt, ev, tz, today - Duration::days(1));
         slots.extend(patrol_slots_for_day(&dm, ft, tt, ev, tz, today));
-        for slot in slots {
-            let deadline = slot + step;
+        let (Some(first), Some(last)) = (slots.iter().min().cloned(), slots.iter().max().cloned()) else { continue; };
+        // stesse regole del cruscotto: solo le ronde che contano, una ronda per un solo orario
+        let rts: Vec<chrono::DateTime<chrono::Utc>> = match sqlx::query_scalar(&format!(
+                "SELECT ro.started_at FROM app.patrol_rounds ro WHERE ro.tenant_id=$1 AND ro.route_id=$2 AND ro.started_at >= $3 AND ro.started_at < $4 AND {PATROL_ROUND_COUNTS}"))
+            .bind(tid).bind(rid).bind(first - early).bind(last + late).fetch_all(&st.owner_pool).await {
+            Ok(v) => v, Err(_) => continue }; // DB non leggibile: si riprova al prossimo giro
+        let covered = patrol_match(&slots, &rts, early, late);
+        for (slot, cov) in slots.into_iter().zip(covered) {
+            let deadline = slot + late;
             if deadline > now || deadline < now - Duration::hours(6) || slot < created { continue; }
-            let covered: i64 = sqlx::query_scalar("SELECT count(*) FROM app.patrol_rounds WHERE tenant_id=$1 AND route_id=$2 AND started_at >= $3 AND started_at < $4")
-                .bind(tid).bind(rid).bind(slot - step/2).bind(deadline).fetch_one(&st.owner_pool).await.unwrap_or(1);
-            if covered > 0 { continue; }
+            if cov { continue; }
             let claimed: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.patrol_missed(tenant_id,schedule_id,route_id,slot_at,deadline_at) VALUES($1,$2,$3,$4,$5)
                     ON CONFLICT (schedule_id,slot_at) DO NOTHING RETURNING id")
                 .bind(tid).bind(sid).bind(rid).bind(slot).bind(deadline).fetch_optional(&st.owner_pool).await.ok().flatten();
@@ -3234,4 +3296,45 @@ pub async fn test_maintenance_autogen(State(st): State<AppState>) -> R {
     if !st.clock.test_mode { return Err(err(StatusCode::FORBIDDEN,"test clock disabled")); }
     maintenance_autogen(&st).await;
     Ok(Json(json!({"ok":true})))
+}
+
+#[cfg(test)]
+mod patrol_rules_tests {
+    use super::*;
+    use chrono::TimeZone;
+    fn t(h: u32, m: u32) -> chrono::DateTime<chrono::Utc> { chrono::Utc.with_ymd_and_hms(2026,11,29,h,m,0).unwrap() }
+    #[test]
+    fn one_round_counts_for_one_slot_only() {
+        let (e, l) = patrol_tolerances(60, None, None);          // storico: 30 min prima, 60 dopo
+        let slots = [t(21,0), t(22,0)];
+        // una sola ronda alle 21:45: prima copriva entrambi gli orari
+        assert_eq!(patrol_match(&slots, &[t(21,45)], e, l), vec![true, false]);
+        // due ronde, una per orario
+        assert_eq!(patrol_match(&slots, &[t(21,45), t(22,10)], e, l), vec![true, true]);
+        // ronda in anticipo di 20 min sull'orario delle 22: vale per le 22, non «ruba» le 21 già coperte
+        assert_eq!(patrol_match(&slots, &[t(21,5), t(21,40)], e, l), vec![true, true]);
+    }
+    #[test]
+    fn tolerances_from_plan_or_cadence() {
+        assert_eq!(patrol_tolerances(60, None, None), (chrono::Duration::minutes(30), chrono::Duration::minutes(60)));
+        assert_eq!(patrol_tolerances(60, Some(10), Some(15)), (chrono::Duration::minutes(10), chrono::Duration::minutes(15)));
+        let (e, l) = patrol_tolerances(60, Some(10), Some(15));
+        assert_eq!(patrol_match(&[t(22,0)], &[t(22,20)], e, l), vec![false]); // oltre il ritardo ammesso
+        assert_eq!(patrol_match(&[t(22,0)], &[t(21,45)], e, l), vec![false]); // oltre l'anticipo ammesso
+    }
+    #[test]
+    fn night_shift_after_midnight_shows_current_night() {
+        let tz = chrono_tz::Europe::Rome;
+        let (ft, tt) = (chrono::NaiveTime::from_hms_opt(22,0,0).unwrap(), chrono::NaiveTime::from_hms_opt(6,0,0).unwrap());
+        let now = chrono::Utc.with_ymd_and_hms(2026,11,30,2,0,0).unwrap(); // 03:00 a Roma
+        let sl = patrol_current_slots("1111111", ft, tt, 60, tz, now, chrono::Duration::minutes(60));
+        let local: Vec<String> = sl.iter().map(|(s,_)| s.with_timezone(&tz).format("%d %H:%M").to_string()).collect();
+        assert!(sl.iter().any(|(s,d)| s.with_timezone(&tz).format("%d %H:%M").to_string()=="30 03:00" && d.format("%d").to_string()=="29"), "le 03:00 appartengono al turno iniziato il 29");
+        assert!(local.contains(&"30 03:00".to_string()), "la notte in corso deve esserci: {local:?}");
+        assert!(local.contains(&"29 22:00".to_string()));
+        // a metà pomeriggio la notte precedente (finita alle 07:00) non c'è più
+        let now2 = chrono::Utc.with_ymd_and_hms(2026,11,30,15,0,0).unwrap();
+        let sl2 = patrol_current_slots("1111111", ft, tt, 60, tz, now2, chrono::Duration::minutes(60));
+        assert!(sl2.iter().all(|(s,_)| *s > now2 - chrono::Duration::hours(6)));
+    }
 }

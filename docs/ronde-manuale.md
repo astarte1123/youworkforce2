@@ -191,8 +191,19 @@ punto; più la parte ordini (CA-1/CA-7, vedi `campo-gruppi.md`).
   - La creazione del piano usa l'orologio del core, lo stesso del controllo delle ronde mancate:
     gli orari precedenti alla creazione non diventano mai ronde mancate.
   - Passaggio all'ora legale: un orario inesistente viene saltato.
-- **Quando una ronda copre un orario.** Un orario è coperto se sul percorso è stata avviata una
-  ronda tra metà intervallo prima dell'orario e la scadenza (orario + intervallo).
+- **Quando una ronda copre un orario** (Fase P, 29/11/2026, mig `0176`). Ogni piano ha un
+  **anticipo ammesso** e un **ritardo ammesso** (`early_min`/`late_min`, 0–720 e 1–720 minuti;
+  vuoti = metà intervallo e un intervallo, il comportamento storico). Un orario è coperto da una
+  ronda avviata tra *orario − anticipo* e *orario + ritardo*; la scadenza è *orario + ritardo*.
+  - **Ogni ronda vale per un solo orario** (`field::patrol_match`, abbinamento in ordine di orario
+    alla ronda libera più vecchia). Prima una ronda copriva tutti gli orari nella cui finestra
+    cadeva: con finestre sovrapposte una ronda alle 22:45 copriva 22:00 e 23:00, e una ronda ogni
+    due ore soddisfaceva un piano «ogni ora» senza alcun allarme.
+  - **Conta solo una ronda con almeno una tappa punzonata**, oppure ancora in corso (decisione PO
+    29/11/2026, `PATROL_ROUND_COUNTS`). Prima bastava avviarla: una ronda avviata e chiusa subito
+    senza tappe risultava «svolta». Ora quell'orario resta scoperto e al controllo successivo apre
+    «Ronda mancata»; la ronda incompleta ha comunque la sua anomalia.
+  - Cruscotto e controllo delle ronde mancate usano le stesse regole.
 - **Ronda mancata.** Un controllo del worker (~ogni 30 s) guarda gli orari dei piani attivi, sui
   percorsi attivi, nei tenant non sospesi con il modulo attivo. Se la scadenza è passata e nessuna
   ronda copre l'orario, apre l'incidente **`ronda_mancata`** («Ronda mancata (orario pianificato
@@ -202,20 +213,33 @@ punto; più la parte ordini (CA-1/CA-7, vedi `campo-gruppi.md`).
     più istanze del worker.
   - Solo scadenze delle ultime 6 ore e mai orari precedenti alla creazione del piano: creare un
     piano non genera allarmi arretrati.
-- **Cruscotto vigilanza.** Orari di oggi nel fuso del percorso; ogni orario mostra l'ora locale ed
-  è *svolta*, *mancata* (scadenza passata senza ronda) o *in attesa*. L'orario con l'incidente
+- **Cruscotto vigilanza.** Orari nel fuso del percorso, **raggruppati per turno**: il turno di oggi
+  e, se è ancora in corso o è finito da meno di 6 ore, quello iniziato ieri (es. alle 03:00 la
+  notte 22:00→06:00 iniziata ieri sera). Prima si guardava solo «oggi»: dopo mezzanotte il
+  cruscotto mostrava la notte *dopo* e nascondeva quella in corso. Ogni orario mostra l'ora locale
+  (al passaggio del mouse anche «da avviare entro le …») ed è *svolta*, *mancata* (scadenza passata
+  senza ronda) o *in attesa*. L'orario con l'incidente
   aperto ha ⚠ e apre l'allarme. Le anomalie del giorno si contano dalla mezzanotte nel fuso
   dell'azienda.
-- `qa/patrol-missed-e2e.sh` **13/13**.
+- `qa/patrol-missed-e2e.sh` **14/14** (orologio di test); `qa/patrol-rules-e2e.sh` **15/15** sul
+  core reale (azienda usa-e-getta in un fuso dove sono le 03:00, ronde retrodatate: una ronda per
+  orario, ronda vuota, notte in corso, ronde mancate, ronda abbandonata; `KEEP=1` lascia l'azienda
+  per guardarla in console).
 
 ## Ronde e presenze dimenticate (CA-17, mig `0141`)
 
 - **Una ronda in corso per percorso**: avviare una seconda ronda sullo stesso percorso mentre una
   è in corso dà 409 con chi l'ha avviata e a che ora (anche indice unico parziale, creato se i dati
   lo permettono).
-- **Ronda abbandonata**: una ronda in corso oltre *durata massima + tolleranza + 60 min* (8 ore se
-  il percorso non ha durata massima) viene chiusa dal worker (~ogni minuto) come **abbandonata**
-  (`closed_by='auto'`) con anomalia «Ronda abbandonata (mai chiusa)»; il percorso torna avviabile.
+- **Ronda abbandonata**: una ronda in corso oltre *durata massima + tolleranza + margine* viene
+  chiusa dal worker (~ogni minuto) come **abbandonata** (`closed_by='auto'`) con anomalia «Ronda
+  abbandonata (mai chiusa)»; il percorso torna avviabile. Margine e attesa per i percorsi senza
+  durata massima si impostano in **Parametri → Ronde** (`ronde.abbandono_margine_min`, 5–240,
+  predefinito 60; `ronde.abbandono_senza_durata_h`, 1–24, predefinito 8). Decisione PO
+  29/11/2026: apre anche l'allarme **`ronda_abbandonata`** in Centrale (escalation normale, non
+  salva-vita, priorità media) con la **guardia** sull'allarme e, nel dettaglio, percorso, ora di
+  avvio, tappe fatte e ultima tappa: la guardia potrebbe essere in difficoltà. Prima la chiusura
+  avveniva in silenzio, visibile solo come anomalia.
   Le ronde usano l'orologio del database (`now()` SQL), come avvio e punzonature.
 - **Presenza di cantiere dimenticata**: aperta da oltre 16 ore → chiusa a **durata zero** e
   marcata *da verificare* (`auto_closed`): niente ore o costi inventati; la scheda commessa la

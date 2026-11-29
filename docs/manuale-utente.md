@@ -1154,14 +1154,21 @@ Un punto esistente si può riusare in un altro percorso. Un codice troppo corto 
   per altri.
 - Un tentativo fallito non cancella una punzonatura riuscita.
 - Una sola ronda in corso per percorso. Una ronda mai chiusa viene chiusa dal sistema come
-  **abbandonata** (con anomalia) e il percorso torna avviabile.
+  **abbandonata**: si apre l'allarme **Ronda abbandonata** in Centrale, con il nome della guardia,
+  e il percorso torna avviabile. Quando scatta si decide in **Parametri → Ronde**; conviene dare a
+  ogni percorso una durata massima, così l'allarme arriva presto.
 
 Un QR fotografato può essere riscansionato altrove: la distanza registrata lo rende visibile. Per i
 punti critici usa NFC o punti GPS.
 
 **Ronde pianificate e ronda mancata.** Gli orari dei piani sono nell'ora locale della sede del percorso
 (o dell'azienda: il fuso si imposta in **Sedi e asset**). Se all'orario previsto nessuno avvia la
-ronda, si apre l'allarme **Ronda mancata** in Centrale, con escalation ai reperibili. Non è
+ronda, si apre l'allarme **Ronda mancata** in Centrale, con escalation ai reperibili. Nel piano
+scegli quanto prima (**anticipo ammesso**) e quanto dopo (**ritardo ammesso**) l'orario la ronda
+può partire; se li lasci vuoti valgono metà intervallo prima e un intervallo dopo. Ogni ronda vale
+per **un solo orario** e conta solo se ha **almeno una tappa punzonata**: una ronda avviata e chiusa
+senza tappe non copre l'orario. Nel Cruscotto vigilanza gli orari sono divisi per turno: di notte
+vedi anche il turno iniziato ieri sera. Non è
 salva-vita: la manutenzione lo sospende. Un piano si può **sospendere** (nessuna ronda dovuta, nessun
 allarme) e **riattivare** dal Cruscotto vigilanza. Creare o riattivare un piano non genera allarmi
 arretrati: le ronde dovute partono da quel momento.
@@ -1607,6 +1614,9 @@ console, non da variabili d'ambiente.
   - *Privacy*: **conservazione dei dati** (0 = mai cancellare, oppure da 30 a 3650 giorni). Si
     cancellano allarmi chiusi e segnalazioni non collegate ad allarmi; il registro attività resta
     almeno 365 giorni.
+  - *Ronde* (se il modulo è attivo): quando una ronda mai chiusa diventa **abbandonata** e apre
+    l'allarme «Ronda abbandonata» in Centrale: minuti oltre la durata massima del percorso (da 5 a
+    240, predefinito 60) e ore per i percorsi senza durata massima (da 1 a 24, predefinito 8);
   - *Accesso*: **durata dell'accesso alla console** (da 1 a 24 ore, predefinito 12: dopo queste ore
     dall'accesso la console chiede di nuovo la password) e **scadenza dell'accesso all'app del
     lavoratore per non utilizzo** (da 1 a 90 giorni, predefinito 30). L'app resta collegata mentre è

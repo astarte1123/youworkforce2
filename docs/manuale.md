@@ -782,6 +782,13 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   a rientrare. Ora: nessun ricaricamento, avviso «SOS NON inviato: accesso scaduto» con Chiama 112,
   l'SOS parte da solo al nuovo accesso (provato nel browser: 1 SOS arrivato in Centrale), link
   «Chiama il 112» anche sulla schermata di accesso. e2e `qa/session-duration-e2e.sh` 11/11.
+- Lotto ronde (mig 0176): analisi del codice e prove reali hanno trovato tre difetti, corretti:
+  una ronda copriva due orari consecutivi; una ronda avviata e chiusa senza tappe contava come
+  svolta; dopo mezzanotte il cruscotto mostrava la notte dopo invece di quella in corso. Ora ogni
+  ronda vale per un solo orario, conta solo con almeno una tappa (o se in corso), il cruscotto
+  raggruppa per turno. Tolleranze dell'orario per piano (anticipo/ritardo ammessi, prima fisse);
+  ronda abbandonata con allarme in Centrale (decisione PO) e soglie in Parametri → Ronde. Dettagli
+  in [ronde-manuale](ronde-manuale.md). e2e `qa/patrol-rules-e2e.sh` 15/15.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

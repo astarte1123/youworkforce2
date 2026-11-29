@@ -1213,7 +1213,7 @@ const ALARM_ETYPES=['sos','man_down','immobilita','mancato_checkin','sensore_cri
 const ETYPE_LAB={sos:'SOS / richiesta soccorso',man_down:'Uomo a terra (man down)',immobilita:'Immobilità prolungata',
   mancato_checkin:'Check-in mancato',sensore_critico:'Sensore critico',manomissione_badge:'Manomissione / rimozione badge',
   perdita_alimentazione:'Perdita alimentazione',jamming:'Jamming / disturbo segnale',perdita_contatto:'Perdita contatto (badge silente)',
-  ronda_mancata:'Ronda mancata (orario pianificato non svolto)',traccar_conn_down:'Collegamento di localizzazione interrotto (evento storico)',
+  ronda_mancata:'Ronda mancata (orario pianificato non svolto)',ronda_abbandonata:'Ronda abbandonata (avviata e mai chiusa)',traccar_conn_down:'Collegamento di localizzazione interrotto (evento storico)',
   batteria_critica:'Batteria in esaurimento (critico)',batteria_bassa:'Batteria bassa',
   ingresso_sito:'Ingresso in sito',uscita_sito:'Uscita dal sito',
   geofence_ingresso:'Ingresso in zona vietata (geofence)',geofence_uscita:'Uscita da area sicura (geofence)',geofence:'Fuori area (geofence)',
@@ -2244,7 +2244,8 @@ async function ronNew(){
     <label class="small mut">Sede (opz.)<select id="rn_site"><option value="">— nessuna —</option>${sites.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
       <div class="small mut">Gli orari delle ronde pianificate seguono il fuso orario della sede (o dell'azienda); l'allarme «Ronda mancata» è attribuito a questa sede.</div></label>
     <div class="row" style="gap:var(--s-8)"><label class="small mut grow">Durata massima della ronda (min, opz.)<input id="rn_win" type="number" min="1"></label>
-      <label class="small mut grow">Tolleranza tempi (min)<input id="rn_grace" type="number" min="0" value="0"></label></div>
+      <label class="small mut grow">Tolleranza sui tempi fra le tappe (min)<input id="rn_grace" type="number" min="0" value="0"></label></div>
+    <div class="small mut">Senza durata massima, una ronda mai chiusa diventa «abbandonata» (allarme in Centrale) solo dopo molte ore: vedi Parametri → Ronde.</div>
     <label class="small mut">Modalità<select id="rn_mode"><option value="piedi">A piedi</option><option value="mezzo">Con mezzo</option></select></label>
     <label class="small"><input type="checkbox" id="rn_manual" checked> Consenti di digitare il codice se la scansione non funziona
       <div class="small mut">La punzonatura digitata resta valida ma è registrata come «codice digitato a mano» e segnalata a fine ronda. Togli la spunta per accettare solo scansione QR o tag NFC.</div></label>
@@ -2311,13 +2312,20 @@ async function vVigilanza(v){
     <span class="chip">${r.done}/${r.total}</span></div>`).join('')||'<div class="small mut">Nessuna ronda in corso.</div>';
   // slot dovuti raggruppati per giro
   const byR={}; (d&&d.slots||[]).forEach(s=>{(byR[s.route_name]=byR[s.route_name]||[]).push(s);});
-  const slotsHtml=Object.keys(byR).map(rn=>`<div style="margin-bottom:var(--s-6)"><div class="small" style="font-weight:600">${esc(rn)}</div>
-    <div class="row" style="gap:var(--s-4);flex-wrap:wrap">${byR[rn].map(s=>{const col=s.status==='mancante'?'background:var(--bad);color:#fff':(s.status==='svolta'?'background:var(--ok,#16a34a);color:#fff':'');const lab={svolta:'svolta',mancante:'mancata',attesa:'in attesa'}[s.status]||humanizeCode(s.status);
+  // raggruppa per percorso E per turno (giorno in cui il turno inizia): di notte il turno iniziato ieri
+  // sera e quello di stasera stanno su righe diverse
+  const shiftLab=sd=>!sd||sd===d.today_local?'turno di oggi':'turno iniziato '+new Date(sd+'T12:00:00').toLocaleDateString(UI_LOCALE(),{weekday:'short',day:'numeric',month:'short'});
+  const slotsHtml=Object.keys(byR).map(rn=>{ const days=[...new Set(byR[rn].map(s=>s.shift_day||''))].sort();
+    return `<div style="margin-bottom:var(--s-8)"><div class="small" style="font-weight:600">${esc(rn)}</div>`+days.map(sd=>`
+    <div class="small mut" style="margin:var(--s-4) 0 var(--s-2)">${esc(shiftLab(sd))}</div>
+    <div class="row" style="gap:var(--s-4);flex-wrap:wrap">${byR[rn].filter(s=>(s.shift_day||'')===sd).map(s=>{const col=s.status==='mancante'?'background:var(--bad);color:#fff':(s.status==='svolta'?'background:var(--ok,#16a34a);color:#fff':'');const lab={svolta:'svolta',mancante:'mancata',attesa:'in attesa'}[s.status]||humanizeCode(s.status);
+      const tip=lab+(s.deadline_local?' · da avviare entro le '+s.deadline_local:'');
       return s.incident_id?`<span class="chip clk" style="${col}" title="Ronda mancata: apri l'allarme" onclick="openIncident('${s.incident_id}')">${esc(s.local_time||'')} ⚠</span>`
-        :`<span class="chip" style="${col}" title="${esc(lab)}">${esc(s.local_time||new Date(s.at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}))}</span>`;}).join('')}</div></div>`).join('')
+        :`<span class="chip" style="${col}" title="${esc(tip)}">${esc(s.local_time||new Date(s.at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}))}</span>`;}).join('')}</div>`).join('')+'</div>';}).join('')
     ||'<div class="small mut">Nessuna ronda pianificata per oggi. Crea un piano qui sotto.</div>';
+  const slotsHelp='<div class="small mut" style="margin-top:var(--s-6)">Una ronda vale per un solo orario e conta se ha almeno una tappa punzonata (o è ancora in corso). Di notte compare anche il turno iniziato ieri sera, su una riga a parte. Da PC, passando il mouse su un orario, vedi entro quando va avviata.</div>';
   const schRows=(scheds||[]).map(s=>`<div class="spread" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin:var(--s-4) 0">
-    <div><b class="small">${esc(s.route_name)}</b>${s.active===false?' <span class="chip">sospeso</span>':''}<div class="small mut">${DOW_V.filter((_,i)=>s.days_mask[i]==='1').join(' ')} · ${esc(s.from_time)}–${esc(s.to_time)} · ogni ${s.every_minutes} min</div></div>
+    <div><b class="small">${esc(s.route_name)}</b>${s.active===false?' <span class="chip">sospeso</span>':''}<div class="small mut">${DOW_V.filter((_,i)=>s.days_mask[i]==='1').join(' ')} · ${esc(s.from_time)}–${esc(s.to_time)} · ogni ${s.every_minutes} min · avvio da ${s.early_effective??Math.floor(s.every_minutes/2)} min prima a ${s.late_effective??s.every_minutes} min dopo l'orario</div></div>
     <span class="row" style="gap:var(--s-4)"><button class="btn ghost small" onclick="schToggle('${s.id}',${s.active===false})" title="${s.active===false?'Le ronde dovute ripartono da adesso':'Nessuna ronda dovuta finché è sospeso'}">${s.active===false?'riattiva':'sospendi'}</button>
     <button class="btn-ico btn ghost" onclick="schDel('${s.id}')" aria-label="Elimina il piano">${ICON.x}</button></span></div>`).join('')||'<div class="small mut">Nessun piano. Le ronde dovute si calcolano dai piani.</div>';
   const liveGeo=(d&&d.live||[]).filter(r=>r.dev_lat!=null&&r.dev_lon!=null);
@@ -2333,7 +2341,7 @@ async function vVigilanza(v){
     if(pts.length)window.VIGMAP.fitBounds(pts,{padding:[40,40],maxZoom:16}); setTimeout(()=>window.VIGMAP&&window.VIGMAP.invalidateSize(),120);
   },60); }
   v.innerHTML+=`
-    <div class="card pad" style="margin-top:var(--s-14)"><h2 style="margin:0 0 var(--s-6)">Ronde dovute oggi</h2>${slotsHtml}</div>
+    <div class="card pad" style="margin-top:var(--s-14)"><h2 style="margin:0 0 var(--s-6)">Ronde dovute oggi</h2>${slotsHtml}${slotsHelp}</div>
     ${planner?`<div class="card pad" style="margin-top:var(--s-14)"><div class="spread"><h2 style="margin:0">Pianificazione ronde</h2><button class="btn ghost small" onclick="schNew()">+ piano</button></div>
       <div style="margin-top:var(--s-8)">${schRows}</div></div>`:''}`;
 }
@@ -2345,11 +2353,15 @@ function schNew(){ const routes=$('#view')._vroutes||[];
     <div class="row" style="gap:var(--s-6);flex-wrap:wrap">${DOW_V.map((d,i)=>`<label class="row small" style="gap:var(--s-3)"><input type="checkbox" class="scD" data-i="${i}" checked>${d}</label>`).join('')}</div>
     <div class="row" style="gap:var(--s-8)"><label class="small mut grow">Dalle<input id="scF" type="time" value="22:00"></label><label class="small mut grow">Alle<input id="scT" type="time" value="06:00"></label>
       <label class="small mut" style="width:min(120px,100%)">Ogni (min)<input id="scE" type="number" value="60" min="5"></label></div>
+    <div class="row" style="gap:var(--s-8)"><label class="small mut grow">Anticipo ammesso (min)<input id="scEarly" type="number" min="0" max="720" placeholder="metà intervallo"></label>
+      <label class="small mut grow">Ritardo ammesso (min)<input id="scLate" type="number" min="1" max="720" placeholder="un intervallo"></label></div>
+    <div class="small mut">Per ogni orario previsto la ronda va avviata tra «anticipo» minuti prima e «ritardo» minuti dopo; oltre scatta l'allarme «Ronda mancata». Ogni ronda vale per un solo orario e conta se ha almeno una tappa punzonata. Vuoti: metà intervallo prima, un intervallo dopo (con «ogni 60 min»: da 30 min prima a 60 min dopo).</div>
     <button class="btn" onclick="schSave()">Crea piano</button><div class="cfg-msg small"></div></div>`);
 }
 async function schSave(){ const m=$('.cfg-msg'); let mask=''; for(let i=0;i<7;i++){ mask+=document.querySelector('.scD[data-i="'+i+'"]')?.checked?'1':'0'; }
   if(mask==='0000000'){m.textContent='scegli almeno un giorno';m.style.color='var(--bad)';return;}
-  const b={route_id:$('#scR').value,days_mask:mask,from_time:$('#scF').value,to_time:$('#scT').value,every_minutes:parseInt($('#scE').value||'60')};
+  const num=id=>{ const x=$(id).value.trim(); return x===''?null:parseInt(x,10); };
+  const b={route_id:$('#scR').value,days_mask:mask,from_time:$('#scF').value,to_time:$('#scT').value,every_minutes:parseInt($('#scE').value||'60'),early_min:num('#scEarly'),late_min:num('#scLate')};
   try{await api('/patrol-schedules',{method:'POST',body:JSON.stringify(b)}); toast('Piano creato','ok'); closeDrawer(); route();}catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';}
 }
 async function schToggle(id,on){ try{ await api('/patrol-schedules/'+id,{method:'POST',body:JSON.stringify({active:on})});
