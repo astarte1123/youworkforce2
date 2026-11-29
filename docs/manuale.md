@@ -814,7 +814,9 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   di recupero (12) e il tetto di 2000 righe dei tentativi dei dispositivi restano fissi: sono
   protezioni tecniche, non scelte di chi amministra. Nella pagina Parametri la riga dei limiti
   restava in parte in italiano con la lingua inglese (unità, «modificato da»): ora tradotta.
-  e2e `qa/platform-security-e2e.sh` 19/19.
+  e2e `qa/platform-security-e2e.sh` 19/19. Pulizia dei tentativi dei dispositivi provata sul core
+  reale col worker (conservazione 5 giorni: riga di 10 giorni cancellata, di 3 giorni tenuta, righe vere
+  intatte; il worker la esegue ~30 minuti dopo l'avvio e poi ogni ora).
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
