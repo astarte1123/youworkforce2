@@ -777,6 +777,11 @@ Ronde: gli stessi moduli che portano la Centrale allarmi.
   **Chiama 112**. Se sei in pericolo, chiama subito i soccorsi.
 - Se in azienda non c'è nessun modulo che possa vedere l'SOS, l'app non lo accetta e ti dice di
   chiamare i soccorsi.
+- Se il tuo accesso è scaduto (per esempio dopo molti giorni senza usare l'app, o se l'amministratore
+  ti ha scollegato) l'avviso diventa «SOS NON inviato: accesso scaduto», con **Chiama 112**, e l'app
+  mostra la schermata di accesso. Appena rientri con la password l'SOS in attesa parte da solo. Anche
+  la schermata di accesso ha il collegamento «Chiama il 112». Mentre usi l'app l'accesso si rinnova
+  da solo: non scade a metà turno.
 
 ### Condivisione posizione
 **Condividi posizione** fa vedere alla centrale dove sei mentre lavori. **Interrompi
@@ -1602,6 +1607,12 @@ console, non da variabili d'ambiente.
   - *Privacy*: **conservazione dei dati** (0 = mai cancellare, oppure da 30 a 3650 giorni). Si
     cancellano allarmi chiusi e segnalazioni non collegate ad allarmi; il registro attività resta
     almeno 365 giorni.
+  - *Accesso*: **durata dell'accesso alla console** (da 1 a 24 ore, predefinito 12: dopo queste ore
+    dall'accesso la console chiede di nuovo la password) e **scadenza dell'accesso all'app del
+    lavoratore per non utilizzo** (da 1 a 90 giorni, predefinito 30). L'app resta collegata mentre è
+    in uso, anche per turni di 14 ore o più, e chiede la password solo dopo quei giorni senza
+    utilizzo. Chi ha permessi di amministrazione dall'app riceve comunque la durata della console.
+    Entrambi valgono dal prossimo accesso.
 - **Superadmin → Parametri**: **indirizzo pubblico della piattaforma** (link in SMS, email, inviti,
   risposte alle chiamate), **dominio delle email di allarme**, **contatto per MET Norway**. Se il
   superadmin non li imposta valgono i valori dell'installazione e, in mancanza, il predefinito; la

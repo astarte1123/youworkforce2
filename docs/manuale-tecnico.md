@@ -151,6 +151,10 @@ Da fare una volta per server, prima di creare aziende.
   servizio).
 - [ ] **Conservazione dei dati:** per ogni azienda, Console → Parametri → Privacy, secondo il
   contratto (0 = senza limite).
+- [ ] **Durata dell'accesso:** per ogni azienda, Console → Parametri → Accesso: console pari alla
+  durata del turno della centrale (predefinito 12 ore), app del lavoratore secondo la politica di
+  sicurezza del cliente (predefinito 30 giorni senza utilizzo; l'app in uso non scade mai a metà
+  turno). In HTTPS impostare `YW_COOKIE_SECURE=1`.
 - [ ] **Assenti:** `YW_SEED_DEMO` e `TEST_CLOCK` non devono esserci.
 - [ ] **Backup** (YW non lo fa da solo):
   - `pg_dump` giornaliero del database, conservato fuori dal server, con almeno un ripristino di

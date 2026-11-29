@@ -168,14 +168,16 @@ function login(){
       <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
       <button class="btn block lg" id="go">Accedi</button>
       <div class="small center msg-err" id="msg" role="alert"></div>
-    </div></div></main>`;
+    </div></div>
+    <div class="small center mt-10">In pericolo e non riesci ad accedere? <a href="tel:${EMERGENCY_NUMBER}"><b>Chiama il ${EMERGENCY_NUMBER}</b></a></div></main>`;
   $('#go').onclick=async()=>{ const want=$('#slug').value.trim().toLowerCase();
     if(store.slugFromHost && want && want!==store.slug){ // tenant dal sottodominio: si apre l'indirizzo dell'altra azienda
       if(!/^[a-z0-9][a-z0-9-]{0,39}$/.test(want)){ toast('Nome dell\'azienda non valido','bad'); return; }
       location.href=location.protocol+'//'+want+'.'+location.host.split('.').slice(1).join('.')+location.pathname; return; }
     store.slug=want; try{
-    await api('/login',{method:'POST',body:JSON.stringify({email:$('#email').value.trim(),password:$('#pw').value})});
-    ME=await api('/me'); await loadMods();
+    await api('/login',{method:'POST',body:JSON.stringify({email:$('#email').value.trim(),password:$('#pw').value,client:'app'})});
+    ME=await api('/me'); _sessExp=false; await loadMods();
+    if(sosPending()){ const ob=document.getElementById('sosPend'); if(ob) ob.remove(); sosBanner(sosPending()); sosSend(); }      // SOS rimasto in coda: parte appena rientri
     if(MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){}
     app(); }catch(e){ $('#msg').textContent=loginErrorText(e,store.slug); } };
   $('#pw').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
@@ -295,6 +297,27 @@ async function out(){ try{ await api('/logout',{method:'POST'}); }catch(e){} loc
 // nessun doppione). Finché non è consegnato compare un avviso con la chiamata di emergenza.
 const SOS_KEY='yw_sos_pending', EMERGENCY_NUMBER='112';
 let SOS_TIMER=null;
+// Fase P (29/11/2026): accesso scaduto nell'app. Prima si ricaricava la pagina: con un SOS in coda la
+// pagina si ricaricava ogni ~2 s e il lavoratore non riusciva neppure a rifare l'accesso. Ora: niente
+// ricaricamento; se c'è un SOS in coda si dice che NON è partito e di chiamare i soccorsi; si mostra
+// l'accesso e, appena rientrato, l'SOS parte da solo. Sostituisce la versione generica di app.js.
+function sessionExpired(path){
+  if(/^\/(login|me|logout|invite\/)/.test(path||'')) return;
+  if(!ME && !sosPending()) return;                 // già sulla schermata di accesso
+  const wasIn=!!ME; ME=null;
+  clearTimeout(HB_TIMER); clearTimeout(SOS_TIMER); SOS_TIMER=null;
+  if(wasIn || !document.getElementById('go')) login();
+  const p=sosPending();
+  if(p && document.getElementById('sosExpT')) return;   // avviso già mostrato: non rubare il fuoco a chi digita
+  if(p){ let b=document.getElementById('sosPend'); if(b) b.remove();
+    b=document.createElement('div'); b.id='sosPend'; b.className='sos-pend';
+    b.setAttribute('role','alertdialog'); b.setAttribute('aria-modal','false');
+    b.setAttribute('aria-labelledby','sosPendT'); b.setAttribute('aria-describedby','sosPendD');
+    b.innerHTML=`<b id="sosPendT"><span id="sosExpT">SOS NON inviato: accesso scaduto</span></b><div class="msg" id="sosPendD">Se sei in pericolo chiama subito i soccorsi. Rientra con la tua password: l'SOS parte da solo appena hai fatto l'accesso.</div>
+      <a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a>`;
+    document.body.appendChild(b); const a=b.querySelector('.sos-call'); if(a) try{ a.focus(); }catch(e){} }
+  else if(wasIn){ try{ toast('Accesso scaduto: rientra con la tua password','bad'); }catch(e){} }
+}
 function sosPending(){ try{ return JSON.parse(localStorage.getItem(SOS_KEY)||'null'); }catch(e){ return null; } }
 function sosSave(p){ try{ p?localStorage.setItem(SOS_KEY,JSON.stringify(p)):localStorage.removeItem(SOS_KEY); }catch(e){} }
 // FE-16: avviso con ruolo alertdialog (non modale: l'app resta usabile); al primo comparire il fuoco va
@@ -319,6 +342,7 @@ async function sosSend(){
     // rifiuto definitivo (es. SOS non attivo per l'azienda, 400/403): ritentare non serve, si dice
     // chiaramente di chiamare i soccorsi. Rete assente, server giù o sessione da rinnovare: si ritenta.
     if(e && (e.status===400 || e.status===403)){ sosSave(null); clearTimeout(SOS_TIMER); SOS_TIMER=null; sosRefused(e); return; }
+    if(e && e.status===401) return;   // accesso scaduto: lo gestisce sessionExpired; l'SOS parte al nuovo accesso
     p.tries=(p.tries||1)+1; sosSave(p); sosBanner(p);
     clearTimeout(SOS_TIMER); SOS_TIMER=setTimeout(sosSend, Math.min(30000, 3000*p.tries));
   }

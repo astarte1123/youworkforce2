@@ -1,7 +1,8 @@
 # AR-2: query sul pool privilegiato senza tenant_id, PER SCELTA. Formato: funzione:tabelle # motivo
 # Ammesse solo se l'id arriva da una riga già filtrata per tenant, da un token univoco, o se la
 # query è di sistema su tutti i tenant. Un id preso dalla richiesta dell'utente va SEMPRE filtrato.
-persist_session:sessions # pulizia delle sessioni scadute di tutti i tenant
+persist_session_as:sessions # pulizia delle sessioni scadute di tutti i tenant
+session_of:sessions # rinnovo dell'accesso app, sessione identificata dal proprio token
 super_mfa_enable:sessions # sessione identificata dal proprio token
 impersonate_stop:sessions # sessione identificata dal proprio token
 logout:sessions # sessione identificata dal proprio token

@@ -15,7 +15,9 @@ use crate::api::*;
 
 // ----------------------------- control plane -----------------------------
 #[derive(Deserialize)]
-pub struct LoginReq { pub email: String, pub password: String, #[serde(default)] pub otp: Option<String> }
+pub struct LoginReq { pub email: String, pub password: String, #[serde(default)] pub otp: Option<String>,
+    /// "app" = accesso dall'app del lavoratore (sessione che si rinnova mentre l'app è in uso)
+    #[serde(default)] pub client: Option<String> }
 
 pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b): Json<LoginReq>) -> impl IntoResponse {
     let key = rl_keys(&h, "", &b.email);

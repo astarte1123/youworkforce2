@@ -771,6 +771,17 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   ripetizione SOS in secondi che non ha effetto (la ripetizione è nella policy del gruppo).
   e2e `qa/alarm-priority-e2e.sh` 12/12 (dispositivo reale via ingest, timer check-in, pavimento,
   permessi) e prova cliccando nella pagina (scelta, salvataggio, rilettura).
+- Lotto accesso (mig 0175, `app.sessions.client`/`ttl_s`): parametri **durata dell'accesso alla
+  console** (`accesso.console_ore`, 1–24, predefinito 12, fissa dal login) e **scadenza dell'app del
+  lavoratore per non utilizzo** (`accesso.app_giorni`, 1–90, predefinito 30). L'app si dichiara al
+  login (`client:"app"`); la sessione si rinnova mentre è in uso (al più ogni 15 minuti) e ha un
+  cookie persistente; mai per chi ha permessi di amministrazione (tenant_admin o un `*.manage`), che
+  riceve la durata della console. Superadmin e impersonazione restano a 12 ore fisse. Difetti
+  salva-vita corretti nell'app: a 12 ore l'app tornava all'accesso a metà turno; con un SOS in coda e
+  l'accesso scaduto la pagina si ricaricava ogni ~2 s (6 volte in 12 s, misurato) e non si riusciva
+  a rientrare. Ora: nessun ricaricamento, avviso «SOS NON inviato: accesso scaduto» con Chiama 112,
+  l'SOS parte da solo al nuovo accesso (provato nel browser: 1 SOS arrivato in Centrale), link
+  «Chiama il 112» anche sulla schermata di accesso. e2e `qa/session-duration-e2e.sh` 11/11.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

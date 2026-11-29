@@ -153,7 +153,8 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
         // TA-2: per le sessioni di tenant ruolo ed esistenza dell'utente si rileggono a OGNI richiesta
         // (prima il ruolo era copiato al login e valeva 12 h anche dopo retrocessione o eliminazione).
         // Utente eliminato o anonimizzato -> sessione non valida. Impersonazione: ruolo tenant_admin.
-        "SELECT s.user_id, s.tenant_id, s.email, s.is_super, s.impersonator,
+        "SELECT s.user_id, s.tenant_id, s.email, s.is_super, s.impersonator, s.client, s.ttl_s,
+                (s.expires_at < now() + make_interval(secs => GREATEST(s.ttl_s - 900, 0))) AS renew,
                 CASE WHEN s.tenant_id IS NULL OR s.impersonator IS NOT NULL THEN s.role ELSE u.role END AS role
          FROM app.sessions s
          LEFT JOIN app.tenants t ON t.id = s.tenant_id
@@ -168,6 +169,14 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
     let role: String = r.get("role");
     let uid: Uuid = r.get("user_id");
     let caps = match tenant_id { Some(tid) => effective_caps_user(state, tid, &role, uid).await, None => vec![] };
+    // app del lavoratore: l'accesso si rinnova mentre l'app è in uso (al più ogni 15 minuti), così un
+    // turno lungo non riporta alla schermata di accesso. Se nel frattempo la persona ha ricevuto
+    // permessi di amministrazione, il rinnovo si ferma e vale la scadenza già fissata.
+    if r.try_get::<String,_>("client").ok().as_deref() == Some("app") && r.try_get::<bool,_>("renew").unwrap_or(false)
+        && role != "tenant_admin" && !caps.iter().any(|c| c.ends_with(".manage")) {
+        let _ = sqlx::query("UPDATE app.sessions SET expires_at = now() + make_interval(secs => ttl_s) WHERE token=$1")
+            .bind(&tok).execute(&state.owner_pool).await;
+    }
     Some(Session {
         user_id: r.get("user_id"),
         tenant_id,
@@ -179,15 +188,41 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
     })
 }
 
-/// Persist a new session (12h TTL). Opportunistic cleanup of expired rows.
+/// Persist a new console session. Opportunistic cleanup of expired rows.
 pub(crate) async fn persist_session(state: &AppState, tok: &str, s: &Session) {
+    persist_session_as(state, tok, s, false).await;
+}
+
+/// Fase P (29/11/2026): durata dell'accesso scelta dall'azienda (pagina «Parametri», mig 0175).
+/// - console: durata fissa dal login, `accesso.console_ore` (predefinito 12, come prima);
+/// - app del lavoratore: si rinnova mentre l'app è in uso (session_of), scade dopo
+///   `accesso.app_giorni` di NON utilizzo. Solo per chi non ha permessi di amministrazione: un
+///   amministratore che entra dall'app riceve la durata della console.
+/// Superadmin e impersonazione restano a 12 ore fisse. Ritorna true se la sessione è di tipo app.
+pub(crate) async fn persist_session_as(state: &AppState, tok: &str, s: &Session, want_app: bool) -> bool {
     let _ = sqlx::query("DELETE FROM app.sessions WHERE expires_at <= now()")
         .execute(&state.owner_pool).await;
+    let app = want_app && app_session_allowed(s);
+    let ttl_s: i64 = match s.tenant_id {
+        Some(tid) if s.impersonator.is_none() && !s.is_super => if app {
+            crate::settings::tenant_int(state, tid, "accesso.app_giorni").await * 86_400
+        } else {
+            crate::settings::tenant_int(state, tid, "accesso.console_ore").await * 3_600
+        },
+        _ => 12 * 3_600,
+    };
     let _ = sqlx::query(
-        "INSERT INTO app.sessions(token,user_id,tenant_id,email,role,is_super,impersonator,expires_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7, now() + interval '12 hours')")
+        "INSERT INTO app.sessions(token,user_id,tenant_id,email,role,is_super,impersonator,client,ttl_s,expires_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + make_interval(secs => $9))")
         .bind(tok).bind(s.user_id).bind(s.tenant_id).bind(&s.email).bind(&s.role).bind(s.is_super).bind(&s.impersonator)
+        .bind(if app { "app" } else { "console" }).bind(ttl_s as i32)
         .execute(&state.owner_pool).await;
+    app
+}
+/// Accesso lungo dell'app solo per chi NON amministra (nessun permesso *.manage, non tenant_admin).
+pub(crate) fn app_session_allowed(s: &Session) -> bool {
+    s.impersonator.is_none() && !s.is_super && s.tenant_id.is_some() && s.role != "tenant_admin"
+        && !s.caps.iter().any(|c| c.ends_with(".manage"))
 }
 
 /// Session cookie (HttpOnly) + CSRF cookie (readable by JS for the double-submit header).
@@ -200,13 +235,17 @@ pub(crate) fn cookie_secure() -> &'static str {
         _ => "",
     })
 }
-pub(crate) fn set_cookie_header(tok: &str, csrf: &str) -> HeaderMap {
+pub(crate) fn set_cookie_header(tok: &str, csrf: &str) -> HeaderMap { cookie_headers(tok, csrf, false) }
+/// `persistent`: cookie che sopravvive alla chiusura del telefono/browser (app del lavoratore). La
+/// validità la decide SEMPRE il server (app.sessions.expires_at); il cookie dura solo più a lungo.
+pub(crate) fn cookie_headers(tok: &str, csrf: &str, persistent: bool) -> HeaderMap {
     let mut m = HeaderMap::new();
     let sec = cookie_secure();
+    let age = if persistent { "; Max-Age=34560000" } else { "" };
     m.append(header::SET_COOKIE,
-        format!("yw_session={tok}; Path=/; HttpOnly; SameSite=Lax{sec}").parse().unwrap());
+        format!("yw_session={tok}; Path=/; HttpOnly; SameSite=Lax{age}{sec}").parse().unwrap());
     m.append(header::SET_COOKIE,
-        format!("yw_csrf={csrf}; Path=/; SameSite=Lax{sec}").parse().unwrap());
+        format!("yw_csrf={csrf}; Path=/; SameSite=Lax{age}{sec}").parse().unwrap());
     m
 }
 
@@ -525,8 +564,8 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
             }
             let csrf = auth::new_token();
             let sess = Session { user_id: uid, tenant_id: Some(tid), email: b.email.clone(), role: role.clone(), is_super: false, impersonator: None, caps: effective_caps_user(&st, tid, &role, uid).await, via_key: None };
-            persist_session(&st, &tok, &sess).await;
-            (StatusCode::OK, set_cookie_header(&tok, &csrf), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf}))).into_response()
+            let app = persist_session_as(&st, &tok, &sess, b.client.as_deref() == Some("app")).await;
+            (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"}}))).into_response()
         }
         _ => {
             rl_fail_all(&st, &key).await;
