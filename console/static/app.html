@@ -694,7 +694,7 @@ function enhanceTable(tb){
         <span class="pg-info">${st.page} / ${pages}</span>
         <button class="btn ghost sm tbl-next" ${st.page>=pages?'disabled':''}>Succ ›</button>
       </div>`;
-    pager.querySelector('.tbl-size').onchange=e=>{ const vv=e.target.value; st.size=vv==='all'?1e9:+vv; st.page=1; render(); };
+    pager.querySelector('select.tbl-size').onchange=e=>{ const vv=e.target.value; st.size=vv==='all'?1e9:+vv; st.page=1; render(); };
     pager.querySelector('.tbl-prev').onclick=()=>{ st.page--; render(); };
     pager.querySelector('.tbl-next').onclick=()=>{ st.page++; render(); };
   }
@@ -2512,12 +2512,23 @@ async function apSettings(){ const [S,sites]=await Promise.all([api('/planning/s
       <label class="small mut grow">Fattore di percorso<input id="psDet" type="number" min="1" max="3" step="0.05" value="${S.detour_factor}" title="strada reale rispetto alla linea d'aria"></label>
       <label class="small mut grow">Minuti di sistemazione<input id="psSet" type="number" min="0" max="60" value="${S.setup_minutes}" title="parcheggio, scarico attrezzi"></label></div>
     <label class="small mut">Meteo sfavorevole<select id="psW"><option value="evita" ${S.weather_policy==='evita'?'selected':''}>evitalo (sposta di ora o di giorno)</option><option value="ignora" ${S.weather_policy==='ignora'?'selected':''}>ignoralo</option></select></label>
+    <label class="small mut">Durata di un intervento senza stima (min)<input id="psDef" type="number" min="15" max="480" value="${S.default_minutes??60}"></label>
+    <div class="small mut" style="margin-top:calc(-1 * var(--s-6))">Vale per gli interventi senza tipo di attività e senza orari. Con un tipo di attività la durata è quella stimata dal tipo.</div>
+    <div class="card pad" style="background:var(--brand-soft)"><div class="small" style="font-weight:600">Come sceglie il pianificatore</div>
+      <div class="small mut" style="margin:var(--s-4) 0 var(--s-8)">Cerca il piano con meno strada. Questi valori dicono quanti minuti di strada in più accetta pur di evitare il resto. Esempio con i valori iniziali: per non spostare un intervento di un giorno accetta fino a 45 minuti di strada in più.</div>
+      <div class="grid g2" style="gap:var(--s-8)">
+      <label class="small mut" style="display:flex;flex-direction:column;justify-content:space-between">Ogni minuto di straordinario vale come minuti di strada<input id="psWo" type="number" min="1" max="10" value="${S.overtime_weight??2}"></label>
+      <label class="small mut" style="display:flex;flex-direction:column;justify-content:space-between">Spostare di un giorno dalla data voluta (min)<input id="psWday" type="number" min="0" max="600" value="${S.day_shift_minutes??45}"></label>
+      <label class="small mut" style="display:flex;flex-direction:column;justify-content:space-between">Cambiare la squadra già assegnata (min)<input id="psWt" type="number" min="0" max="600" value="${S.team_change_minutes??20}"></label>
+      <label class="small mut" style="display:flex;flex-direction:column;justify-content:space-between">Lavorare con meteo sfavorevole (min)<input id="psWm" type="number" min="60" max="2880" value="${S.weather_minutes??600}" title="solo con «evitalo»"></label></div>
+      <div class="small mut" style="margin-top:var(--s-4)">Più alto il valore, più il pianificatore lo evita. Il meteo conta solo con «evitalo»; il valore iniziale (600 = 10 ore) lo evita quasi sempre.</div></div>
     ${(S.teams||[]).length?`<div><div class="small mut">Deposito per squadra (vuoto = quello generale)</div>${S.teams.map(t=>`<label class="row small" style="gap:var(--s-6);margin:2px 0"><span style="min-width:150px">${esc(t.name)}</span><select class="psTeam" data-g="${t.id}">${opt(t.depot_site_id)}</select></label>`).join('')}</div>`:''}
     <button class="btn" onclick="apSettingsSave()">Salva</button><div class="cfg-msg small"></div></div>`); }
 async function apSettingsSave(){ const m=$('.cfg-msg');
   const b={depot_site_id:$('#psDepot').value||null,day_start:$('#psA').value,day_end:$('#psZ').value,workdays:[...document.querySelectorAll('.psWd')].map(x=>x.checked?'1':'0').join(''),
     travel_kmh:+$('#psKmh').value,detour_factor:parseFloat($('#psDet').value),setup_minutes:+$('#psSet').value,max_overtime_minutes:+$('#psOt').value,weather_policy:$('#psW').value,
-    team_depots:[...document.querySelectorAll('.psTeam')].map(x=>({group_id:x.dataset.g,depot_site_id:x.value||null}))};
+    default_minutes:+$('#psDef').value,overtime_weight:+$('#psWo').value,day_shift_minutes:+$('#psWday').value,team_change_minutes:+$('#psWt').value,weather_minutes:+$('#psWm').value,
+    team_depots:[...document.querySelectorAll('select.psTeam')].map(x=>({group_id:x.dataset.g,depot_site_id:x.value||null}))};
   try{ await api('/planning/settings',{method:'PUT',body:JSON.stringify(b)}); toast('Impostazioni salvate','ok'); closeDrawer(); route(); }
   catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; } }
 // ===== Fase 6: pilota della pianificazione automatica =====
@@ -2561,6 +2572,8 @@ async function pilotForm(P){ const S=$('#view')._apSet||await api('/planning/set
       <label class="small mut grow">Settimane di confronto prima<input id="piB" type="number" min="1" max="26" value="${P.baseline_weeks||4}"></label></div>
     <div class="row" style="gap:var(--s-8)"><label class="small mut grow">SLA degli extra senza contratto (ore)<input id="piSla" type="number" min="1" max="720" value="${P.default_sla_hours||48}"></label>
       <label class="small mut grow">Ore di pianificazione a settimana prima del pilota<input id="piBh" type="number" min="0" max="168" step="0.5" value="${P.baseline_planning_hours??''}"></label></div>
+    <label class="small mut">Accettato senza modifiche se resta entro (min dall'orario proposto)<input id="piTol" type="number" min="0" max="240" value="${P.accept_tolerance_min??30}"></label>
+    <div class="small mut" style="margin-top:calc(-1 * var(--s-6))">Un intervento conta come «accettato senza modifiche» se resta alla squadra proposta e il pianificatore lo sposta al più di questi minuti.</div>
     <div><div class="small mut">Obiettivi</div><div class="row" style="gap:var(--s-8);flex-wrap:wrap">
       <label class="small mut grow">Accettati senza modifiche (%)<input id="piT1" type="number" min="0" max="100" value="${T.accepted_pct}"></label>
       <label class="small mut grow">Spostamenti in meno (%)<input id="piT2" type="number" min="0" max="100" value="${T.travel_reduction_pct}"></label>
@@ -2570,7 +2583,7 @@ async function pilotForm(P){ const S=$('#view')._apSet||await api('/planning/set
 async function pilotSave(id){ const m=$('.cfg-msg'); const g=[...document.querySelectorAll('.piT:checked')].map(x=>x.value);
   const n=x=>{ const v=$(x).value.trim(); return v===''?null:+v; };
   const b={name:$('#piName').value.trim()||'Pilota pianificazione automatica',group_ids:g,starts_on:$('#piStart').value,weeks:n('#piW'),baseline_weeks:n('#piB'),default_sla_hours:n('#piSla'),
-    baseline_planning_hours:n('#piBh'),targets:{accepted_pct:n('#piT1')??70,travel_reduction_pct:n('#piT2')??10,sla_pct:n('#piT3')??90,hours_saved:n('#piT4')??4}};
+    baseline_planning_hours:n('#piBh'),accept_tolerance_min:n('#piTol'),targets:{accepted_pct:n('#piT1')??70,travel_reduction_pct:n('#piT2')??10,sla_pct:n('#piT3')??90,hours_saved:n('#piT4')??4}};
   if(!g.length){ m.textContent='scegli almeno una squadra'; m.style.color='var(--bad)'; return; }
   try{ await api(id?'/planning/pilot/'+id:'/planning/pilot',{method:id?'PUT':'POST',body:JSON.stringify(b)}); toast(id?'Pilota aggiornato':'Pilota avviato','ok'); closeDrawer(); route(); }
   catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; } }
@@ -4561,7 +4574,7 @@ async function devMap(id){ const el=$('#mapBox'); if(!el)return; el.textContent=
       <div class="small mut" style="margin-top:var(--s-4)">valore_standard = scala × valore_grezzo + offset (es. 255 con scala 0.1 → 25.5)</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
 async function devMapSave(id){ const rows=[...document.querySelectorAll('#mapRows .mapRow')].map(r=>({
-      raw_key:r.querySelector('.mapRaw').value.trim(), metric:r.querySelector('.mapMet').value,
+      raw_key:r.querySelector('.mapRaw').value.trim(), metric:r.querySelector('select.mapMet').value,
       scale:parseFloat(r.querySelector('.mapScale').value)||1, offset:parseFloat(r.querySelector('.mapOff').value)||0
     })).filter(x=>x.raw_key);
   try{ await api('/iot/devices/'+id+'/map',{method:'PUT',body:JSON.stringify({rows})}); toast('Mappa salvata','ok'); devMap(id); devTelem(id);}catch(e){toast(e,'bad');} }
@@ -5794,7 +5807,7 @@ function ocTsAddBlock(){ const uopts=(window._users||[]).map(u=>`<option value="
   $('#tsBlocks').appendChild(d); }
 async function ocTsSave(gid){
   const s=$('#tsS').value, e=$('#tsE').value; if(!s||!e){ toast('indica inizio e fine','bad'); return; }
-  const blocks=[...document.querySelectorAll('#tsBlocks .tsblk')].map(b=>({user_id:b.querySelector('.tsu').value, hours:+b.querySelector('.tsh').value||1}));
+  const blocks=[...document.querySelectorAll('#tsBlocks .tsblk')].map(b=>({user_id:b.querySelector('select.tsu').value, hours:+b.querySelector('.tsh').value||1}));
   const allow_gaps=$('#tsGaps')?.checked||false;
   try{ await api('/oncall-temp-schedules',{method:'POST',body:JSON.stringify({group_id:gid,start:new Date(s).toISOString(),end:new Date(e).toISOString(),blocks,allow_gaps})});
     toast('Pianificazione creata','ok'); ocTempScheds(); }catch(err){ toast(err,'bad'); } }

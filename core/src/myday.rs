@@ -83,7 +83,7 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
         let id: Uuid = o.get("id");
         let start: DateTime<Utc> = o.get("scheduled_start");
         let end: DateTime<Utc> = o.try_get::<Option<DateTime<Utc>>,_>("scheduled_end").ok().flatten()
-            .unwrap_or(start + Duration::minutes(o.try_get::<Option<i32>,_>("estimated_minutes").ok().flatten().unwrap_or(60) as i64));
+            .unwrap_or(start + Duration::minutes(o.try_get::<Option<i32>,_>("estimated_minutes").ok().flatten().map(|m| m as i64).unwrap_or(settings.default_min)));
         let loc = match (f(o, "lat"), f(o, "lon")) { (Some(x), Some(y)) => Some((x, y)), _ => None };
         let (tmin, km) = match (prev, loc) { (Some(p), Some(l)) => crate::planning::travel_min(&settings, p, l), _ => (0, 0.0) };
         if loc.is_some() { prev = loc; }

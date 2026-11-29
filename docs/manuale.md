@@ -789,6 +789,15 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   raggruppa per turno. Tolleranze dell'orario per piano (anticipo/ritardo ammessi, prima fisse);
   ronda abbandonata con allarme in Centrale (decisione PO) e soglie in Parametri → Ronde. Dettagli
   in [ronde-manuale](ronde-manuale.md). e2e `qa/patrol-rules-e2e.sh` 15/15.
+- Lotto pianificazione (mig 0177): in Pianificazione → Impostazioni la durata di un intervento senza
+  stima (prima 60 fissi) e il riquadro «Come sceglie il pianificatore»: straordinario, cambio di
+  giorno, cambio di squadra, meteo in minuti di strada equivalenti (prima 2/45/20/600 nel codice);
+  tolleranza sull'orario per pilota (prima 30 fissi); criteri anche nel contratto `yw-planning/1`.
+  Difetti corretti: una stima oltre 600 minuti era tagliata in silenzio (proposta più corta del vero);
+  con almeno una squadra le impostazioni non si salvavano dalla pagina (menu ricercabile, stesso
+  errore in mappatura IoT e blocchi ore). Il tempo di calcolo (20 s) resta fisso: è un limite tecnico
+  della richiesta, non una scelta di chi pianifica. Dettagli in
+  [pianificazione-automatica](pianificazione-automatica.md). e2e `qa/planning-params-e2e.sh` 18/18.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

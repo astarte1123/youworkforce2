@@ -1209,11 +1209,17 @@ Menu **Lavoro sul campo → Pianificazione**, con quattro schede.
   - **Applica i selezionati**: ogni intervento si ricontrolla al momento. Se è cambiato nel frattempo
     o viola un vincolo non si applica, e il motivo compare accanto. **Scarta** lascia l'agenda com'è.
   - **Impostazioni**: deposito (anche per squadra), orari e giorni di lavoro, straordinario ammesso,
-    velocità media, fattore di percorso, minuti di sistemazione, meteo.
+    velocità media, fattore di percorso, minuti di sistemazione, meteo, durata di un intervento senza
+    stima. Nel riquadro **Come sceglie il pianificatore** decidi quanto pesano straordinario, cambio
+    di giorno, cambio di squadra e meteo: ogni valore è in minuti di strada. Esempio: con «spostare
+    di un giorno = 45» il pianificatore accetta fino a 45 minuti di strada in più pur di lasciare
+    l'intervento nel giorno voluto. Più alto il valore, più lo evita.
   - **Pilota**: per provare la pianificazione automatica su alcune squadre prima di usarla per tutte.
     - **Avvia un pilota**: scegli le squadre, la settimana d'inizio, quante settimane, quante
       settimane prima usare per il confronto, lo SLA degli extra senza contratto, le ore di
-      pianificazione a settimana prima del pilota e gli obiettivi.
+      pianificazione a settimana prima del pilota e gli obiettivi. **Accettato senza modifiche se
+      resta entro**: di quanti minuti il pianificatore può spostare un intervento proposto perché
+      conti ancora come accettato (iniziale 30).
     - **Le misure**, prima e durante il pilota, con l'esito rispetto all'obiettivo:
       - piani proposti accettati senza modifiche;
       - minuti di spostamento per intervento;

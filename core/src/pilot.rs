@@ -17,8 +17,6 @@ use crate::api::{R, require_tenant, require_cap, require_any_cap, require_module
 use crate::planning::{load_settings, travel_min, Settings};
 use crate::db;
 
-const ACCEPT_TOLERANCE_MIN: i64 = 30;
-
 fn monday(d: NaiveDate) -> NaiveDate { d - Duration::days(d.weekday().num_days_from_monday() as i64) }
 fn local_mid(tz: chrono_tz::Tz, d: NaiveDate) -> DateTime<Utc> {
     tz.from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).earliest().map(|x| x.with_timezone(&Utc)).unwrap_or_else(|| Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()))
@@ -45,7 +43,7 @@ fn day_route(s: &Settings, tz: chrono_tz::Tz, depot: Option<(f64, f64)>, mut v: 
 }
 
 /// Misure di una settimana per le squadre indicate.
-pub(crate) async fn week_metrics(st: &AppState, tid: Uuid, teams: &[Uuid], wk: NaiveDate, default_sla: i64) -> Result<WeekM, (StatusCode, String)> {
+pub(crate) async fn week_metrics(st: &AppState, tid: Uuid, teams: &[Uuid], wk: NaiveDate, default_sla: i64, tol: i64) -> Result<WeekM, (StatusCode, String)> {
     let s = load_settings(st, tid).await?;
     let tz = crate::field::tenant_tz(st, tid).await;
     let (a, z) = (local_mid(tz, wk), local_mid(tz, wk + Duration::days(7)));
@@ -77,7 +75,7 @@ pub(crate) async fn week_metrics(st: &AppState, tid: Uuid, teams: &[Uuid], wk: N
         let Some(o) = by_id.get(&it.get::<Uuid,_>("work_order_id")) else { continue };
         let same_team = it.try_get::<Option<Uuid>,_>("group_id").ok().flatten() == o.try_get::<Option<Uuid>,_>("assigned_group").ok().flatten();
         let (ps, os): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = (it.try_get("starts_at").ok().flatten(), o.try_get("scheduled_start").ok().flatten());
-        if same_team && matches!((ps, os), (Some(p), Some(x)) if (x - p).num_minutes().abs() <= ACCEPT_TOLERANCE_MIN) { m.unchanged += 1; }
+        if same_team && matches!((ps, os), (Some(p), Some(x)) if (x - p).num_minutes().abs() <= tol) { m.unchanged += 1; }
     }
     let mut days: HashMap<(Uuid, NaiveDate), Vec<(DateTime<Utc>, DateTime<Utc>, Option<(f64, f64)>)>> = HashMap::new();
     for r in &rows { let g: Uuid = r.get("assigned_group"); let st0: DateTime<Utc> = r.get("scheduled_start");
@@ -111,12 +109,13 @@ pub(crate) async fn pilot_report(st: &AppState, tid: Uuid, id: Uuid) -> Result<V
     let start: NaiveDate = monday(p.get("starts_on"));
     let (weeks, bweeks): (i32, i32) = (p.get("weeks"), p.get("baseline_weeks"));
     let sla_def = p.get::<i32,_>("default_sla_hours") as i64;
+    let tol = p.get::<i32,_>("accept_tolerance_min") as i64;
     let targets: Value = p.get("targets");
     let mut out = vec![];
     let (mut b, mut q) = (WeekM::default(), WeekM::default()); let mut qn = 0; let mut qh: Vec<f64> = vec![];
     for k in -(bweeks as i64)..(weeks as i64) {
         let wk = start + Duration::days(7 * k);
-        let m = week_metrics(st, tid, &teams, wk, sla_def).await?;
+        let m = week_metrics(st, tid, &teams, wk, sla_def, tol).await?;
         let phase = if k < 0 { "prima" } else { "pilota" };
         let state = if wk > today { "da svolgere" } else if wk + Duration::days(7) > today { "in corso" } else { "svolta" };
         let rep = reported.get(&wk).cloned();
@@ -138,7 +137,7 @@ pub(crate) async fn pilot_report(st: &AppState, tid: Uuid, id: Uuid) -> Result<V
     let acc = pct(q.unchanged, q.from_plan); let sla = pct(q.sla_ok, q.sla_ok + q.sla_late);
     let measures = json!([
         {"code": "accepted", "label": "Piani proposti accettati senza modifiche", "unit": "%", "baseline": null, "pilot": acc, "target": tget("accepted_pct"), "ok": verdict(acc, tget("accepted_pct")),
-         "detail": format!("{} interventi da proposta applicata, {} rimasti come proposti (stessa squadra, entro {ACCEPT_TOLERANCE_MIN} minuti)", q.from_plan, q.unchanged)},
+         "detail": format!("{} interventi da proposta applicata, {} rimasti come proposti (stessa squadra, entro {tol} minuti dall'orario proposto)", q.from_plan, q.unchanged)},
         {"code": "travel", "label": "Spostamenti per intervento", "unit": "% in meno", "baseline": per_order(&b).map(|x| (x * 10.0).round() / 10.0), "pilot": per_order(&q).map(|x| (x * 10.0).round() / 10.0),
          "change": tr, "target": tget("travel_reduction_pct"), "ok": verdict(tr, tget("travel_reduction_pct")), "detail": "minuti di spostamento stimati per intervento, stesso modello della pianificazione"},
         {"code": "overtime", "label": "Straordinario a settimana", "unit": "min", "baseline": if bweeks > 0 { Some(b.overtime_min / bweeks as i64) } else { None },
@@ -149,7 +148,7 @@ pub(crate) async fn pilot_report(st: &AppState, tid: Uuid, id: Uuid) -> Result<V
          "change": saved, "target": tget("hours_saved"), "ok": verdict(saved, tget("hours_saved")), "detail": "dichiarate dal pianificatore ogni settimana, contro quelle prima del pilota"}
     ]);
     Ok(json!({"id": id, "name": p.get::<String,_>("name"), "teams": names, "group_ids": teams, "starts_on": start, "weeks": weeks, "baseline_weeks": bweeks,
-        "default_sla_hours": sla_def, "baseline_planning_hours": base_h, "targets": targets, "status": p.get::<String,_>("status"),
+        "default_sla_hours": sla_def, "accept_tolerance_min": tol, "baseline_planning_hours": base_h, "targets": targets, "status": p.get::<String,_>("status"),
         "decision_note": p.try_get::<Option<String>,_>("decision_note").ok().flatten(), "created_by": p.try_get::<Option<String>,_>("email").ok().flatten(),
         "closed_at": p.try_get::<Option<DateTime<Utc>>,_>("closed_at").ok().flatten(),
         "current_week": if today < start { 0 } else { ((today - start).num_days() / 7 + 1).min(weeks as i64) }, "weeks_detail": out, "measures": measures}))
@@ -167,13 +166,15 @@ pub async fn pilot_get(State(st): State<AppState>, h: HeaderMap) -> R {
 
 #[derive(Deserialize)]
 pub struct PilotReq { pub name: String, pub group_ids: Vec<Uuid>, pub starts_on: NaiveDate, #[serde(default)] pub weeks: Option<i32>, #[serde(default)] pub baseline_weeks: Option<i32>,
-    #[serde(default)] pub default_sla_hours: Option<i32>, #[serde(default)] pub baseline_planning_hours: Option<f64>, #[serde(default)] pub targets: Option<Value> }
+    #[serde(default)] pub default_sla_hours: Option<i32>, #[serde(default)] pub baseline_planning_hours: Option<f64>, #[serde(default)] pub targets: Option<Value>,
+    #[serde(default)] pub accept_tolerance_min: Option<i32> }
 fn validate(b: &PilotReq) -> Result<Value, (StatusCode, String)> {
     if b.name.trim().chars().count() < 2 { return Err(err(StatusCode::BAD_REQUEST, "nome del pilota richiesto")); }
     if b.group_ids.is_empty() || b.group_ids.len() > 50 { return Err(err(StatusCode::BAD_REQUEST, "scegli da 1 a 50 squadre")); }
     if b.weeks.map(|w| !(1..=26).contains(&w)).unwrap_or(false) || b.baseline_weeks.map(|w| !(1..=26).contains(&w)).unwrap_or(false) { return Err(err(StatusCode::BAD_REQUEST, "settimane tra 1 e 26")); }
     if b.default_sla_hours.map(|h| !(1..=720).contains(&h)).unwrap_or(false) { return Err(err(StatusCode::BAD_REQUEST, "SLA tra 1 e 720 ore")); }
     if b.baseline_planning_hours.map(|h| !(0.0..=168.0).contains(&h)).unwrap_or(false) { return Err(err(StatusCode::BAD_REQUEST, "ore di pianificazione tra 0 e 168")); }
+    if b.accept_tolerance_min.map(|m| !(0..=240).contains(&m)).unwrap_or(false) { return Err(err(StatusCode::BAD_REQUEST, "tolleranza sull'orario tra 0 e 240 minuti")); }
     let mut t = json!({"accepted_pct": 70, "travel_reduction_pct": 10, "sla_pct": 90, "hours_saved": 4});
     if let Some(Value::Object(m)) = &b.targets { for (k, v) in m {
         if !["accepted_pct", "travel_reduction_pct", "sla_pct", "hours_saved"].contains(&k.as_str()) || !v.is_number() { return Err(err(StatusCode::BAD_REQUEST, "obiettivi: accepted_pct, travel_reduction_pct, sla_pct, hours_saved (numeri)")); }
@@ -187,10 +188,10 @@ pub async fn pilot_create(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.user_groups WHERE id = ANY($1) AND kind='squadra'").bind(&b.group_ids).fetch_one(&mut *tx).await.map_err(ise)?;
     if n != b.group_ids.len() as i64 { return Err(err(StatusCode::BAD_REQUEST, "squadra inesistente")); }
-    let id: Uuid = sqlx::query_scalar("INSERT INTO app.planning_pilots(tenant_id,name,group_ids,starts_on,weeks,baseline_weeks,default_sla_hours,baseline_planning_hours,targets,created_by)
-            VALUES($1,$2,$3,$4,COALESCE($5,4),COALESCE($6,4),COALESCE($7,48),$8::numeric,$9,$10) RETURNING id")
+    let id: Uuid = sqlx::query_scalar("INSERT INTO app.planning_pilots(tenant_id,name,group_ids,starts_on,weeks,baseline_weeks,default_sla_hours,baseline_planning_hours,targets,created_by,accept_tolerance_min)
+            VALUES($1,$2,$3,$4,COALESCE($5,4),COALESCE($6,4),COALESCE($7,48),$8::numeric,$9,$10,COALESCE($11,30)) RETURNING id")
         .bind(tid).bind(b.name.trim()).bind(&b.group_ids).bind(monday(b.starts_on)).bind(b.weeks).bind(b.baseline_weeks).bind(b.default_sla_hours)
-        .bind(b.baseline_planning_hours).bind(&t).bind(s.user_id).fetch_one(&mut *tx).await
+        .bind(b.baseline_planning_hours).bind(&t).bind(s.user_id).bind(b.accept_tolerance_min).fetch_one(&mut *tx).await
         .map_err(|e| crate::api::conflict_or(e, "c'è già un pilota in corso: concludilo prima di avviarne un altro"))?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "planning_pilot_create", json!({"id": id})).await;
@@ -202,9 +203,10 @@ pub async fn pilot_update(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     let t = validate(&b)?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let n = sqlx::query("UPDATE app.planning_pilots SET name=$2, group_ids=$3, starts_on=$4, weeks=COALESCE($5,weeks), baseline_weeks=COALESCE($6,baseline_weeks),
-            default_sla_hours=COALESCE($7,default_sla_hours), baseline_planning_hours=$8::numeric, targets=$9 WHERE id=$1 AND status='attivo'")
+            default_sla_hours=COALESCE($7,default_sla_hours), baseline_planning_hours=$8::numeric, targets=$9,
+            accept_tolerance_min=COALESCE($10,accept_tolerance_min) WHERE id=$1 AND status='attivo'")
         .bind(id).bind(b.name.trim()).bind(&b.group_ids).bind(monday(b.starts_on)).bind(b.weeks).bind(b.baseline_weeks).bind(b.default_sla_hours)
-        .bind(b.baseline_planning_hours).bind(&t).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+        .bind(b.baseline_planning_hours).bind(&t).bind(b.accept_tolerance_min).execute(&mut *tx).await.map_err(ise)?.rows_affected();
     tx.commit().await.map_err(ise)?;
     if n == 0 { return Err(err(StatusCode::CONFLICT, "pilota inesistente o già chiuso")); }
     Ok(Json(json!({"pilot": pilot_report(&st, tid, id).await?})))

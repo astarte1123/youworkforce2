@@ -20,7 +20,22 @@ Pagina Automatica → **Impostazioni** (permesso *Pianificare* o *Impostazioni*)
 - **deposito** da cui partono e dove tornano le squadre, anche diverso per squadra;
 - inizio e fine giornata, giorni lavorativi, **straordinario ammesso** (minuti oltre la fine giornata);
 - **velocità media** (25 km/h), **fattore di percorso** (1,3), **minuti di sistemazione** (5);
-- **meteo sfavorevole**: evitalo oppure ignoralo.
+- **meteo sfavorevole**: evitalo oppure ignoralo;
+- **durata di un intervento senza stima** (15–480 min, iniziale 60): per gli interventi senza tipo
+  di attività e senza orari;
+- **Come sceglie il pianificatore** (Fase P, 29/11/2026, mig `0177`; prima valori fissi nel codice).
+  Ogni criterio è espresso in *minuti di strada equivalenti*: quanti minuti di spostamento in più il
+  motore accetta pur di evitarlo. Valori iniziali = quelli prima cablati, nessun cambiamento per chi
+  non li tocca:
+
+  | Criterio | Limiti | Iniziale |
+  |---|---|---|
+  | ogni minuto di straordinario vale come N minuti di strada (`overtime_weight`) | 1–10 | 2 |
+  | spostare di un giorno dalla data voluta (`day_shift_minutes`) | 0–600 | 45 |
+  | cambiare la squadra già assegnata (`team_change_minutes`) | 0–600 | 20 |
+  | lavorare con meteo sfavorevole, solo con «evitalo» (`weather_minutes`) | 60–2880 | 600 |
+
+  Un PUT senza questi campi (client vecchio) li lascia come sono.
 
 Senza deposito gli spostamenti del primo e dell'ultimo intervento non si stimano: la pagina lo segnala.
 
@@ -33,7 +48,12 @@ Deterministico e spiegabile:
    (📌 nel dettaglio dell'intervento), quelli avviati e quelli già passati. Le squadre sono i gruppi
    di tipo «squadra».
 2. **Ordine.** Priorità alta prima, poi data voluta, poi durata maggiore. La durata è quella
-   stimata dell'intervento, altrimenti la durata standard del tipo di attività.
+   stimata dell'intervento, altrimenti la durata standard del tipo di attività, altrimenti quella fra
+   inizio e fine, altrimenti la **durata senza stima** delle impostazioni. La stima vale com'è:
+   prima era tagliata in silenzio a 600 minuti (difetto corretto il 29/11/2026: un lavoro stimato
+   660 minuti veniva proposto da 600 e in agenda finiva un'ora prima del vero). Un intervento più
+   lungo della giornata (fine − inizio + straordinario) non si pianifica, con il motivo «Dura più di
+   una giornata di lavoro»: va diviso o serve più straordinario.
 3. **Inserimento.** Per ogni squadra idonea, ogni giorno lavorativo e ogni posizione nella giornata
    gli orari si ricalcolano dal deposito, con gli spostamenti. Una squadra è idonea se ha abbastanza
    persone presenti (assenze escluse) e se qualcuno ha i patentini validi quel giorno, anche quelli
@@ -45,7 +65,7 @@ Deterministico e spiegabile:
    - con il meteo da evitare: se all'ora più presto la previsione supera i limiti del tipo di attività,
      si prova più tardi, a passi di 30 minuti.
 
-   Si sceglie il costo minore. Il costo somma:
+   Si sceglie il costo minore. Il costo somma (valori iniziali, modificabili in Impostazioni):
    - i minuti di spostamento in più;
    - lo straordinario (×2);
    - 45 per giorno di distanza dalla data voluta;
@@ -55,7 +75,7 @@ Deterministico e spiegabile:
    totale scende (al massimo 6 giri o 20 secondi). Gli interventi rimasti fuori riprovano dopo ogni giro.
 5. **Non pianificati.** Ciascuno ha il motivo più frequente tra i tentativi: sede senza posizione,
    nessuna squadra con il patentino valido, nessuna squadra con abbastanza persone, nessun mezzo
-   libero, non entra negli orari della sede o nelle giornate.
+   libero, non entra negli orari della sede o nelle giornate, dura più di una giornata.
 
 ## Validazione della proposta
 
@@ -89,7 +109,10 @@ applicata no.
 ## Motore esterno (Youco)
 
 1. `GET /api/planning/problem?from&to[&replan]` dà il problema nel contratto `yw-planning/1`:
-   - impostazioni e modello di spostamento, giorni, squadre con depositi e membri;
+   - impostazioni e modello di spostamento, giorni, squadre con depositi e membri; da mig `0177`
+     anche `settings.default_minutes` e `settings.costs` (criteri di scelta in minuti di spostamento:
+     `overtime_weight`, `day_shift_minutes`, `team_change_minutes`, `weather_minutes`), così un motore
+     esterno usa le stesse preferenze dell'azienda;
    - persone con patentini (e scadenza) e assenze;
    - interventi con posizione, finestre orarie, durata, persone e patentini richiesti, tipi di mezzo,
      priorità, data voluta, squadra attuale, se fisso, **giorni di meteo sfavorevole**;
@@ -120,6 +143,20 @@ I 19 non pianificati: patentino PLE o trattore non valido in nessuna squadra, or
 stretti, furgoni esauriti. Il piano a mano li aveva messi comunque, violando i vincoli. La verifica va
 ripetuta sullo storico vero.
 
+## Prove della Fase P (29/11/2026)
+
+`qa/planning-params-e2e.sh` **18/18** sul core reale, ogni criterio con il suo effetto sulla proposta:
+durata senza stima (90 min), stima di 660 min proposta da 660, intervento di 700 min non pianificato
+col motivo, straordinario ×1 contro ×5 (due lavori nello stesso giorno o in giorni diversi), giorno
+contro meteo (con 600/60 il taglio resta nel giorno di pioggia), cambio di squadra 20 contro 600
+(passa alla squadra vicina o resta alla sua), tolleranza del pilota 45 contro 30 sullo stesso
+intervento spostato di 40 minuti, limiti, permessi, client vecchio, contratto dati. Prova cliccando
+nella pagina: salvataggio delle impostazioni e del pilota, riletti dal server, PC/telefono/inglese.
+Difetto trovato solo cliccando: con almeno una squadra le impostazioni non si salvavano mai dalla
+pagina (422), perché il menu ricercabile avvolge ogni `<select>` in uno `<span>` con la stessa
+classe e il salvataggio leggeva anche gli `<span>`. Corretto (`select.psTeam`), e corretti due casi
+uguali: metrica della mappatura IoT (`select.mapMet`) e persona dei blocchi ore (`select.tsu`).
+
 ## Pilota (fase 6)
 
 Migrazione `0171`, codice `core/src/pilot.rs`, test `qa/pilot-e2e.sh`. La pianificazione automatica
@@ -129,7 +166,7 @@ modifica, inserisci le ore di ogni settimana, decidi.
 
 | Misura | Come si calcola | Obiettivo predefinito |
 |---|---|---|
-| Piani proposti accettati senza modifiche | Interventi del pilota che vengono da una proposta applicata e sono rimasti come proposti (stessa squadra, inizio entro 30 minuti) | 70% |
+| Piani proposti accettati senza modifiche | Interventi del pilota che vengono da una proposta applicata e sono rimasti come proposti (stessa squadra, inizio entro la **tolleranza sull'orario** del pilota: 0–240 min, iniziale 30, mig `0177`; prima 30 fissi) | 70% |
 | Spostamenti per intervento | Minuti stimati per intervento con lo stesso modello della pianificazione (dal deposito, in ordine di orario, rientro), pilota contro settimane prima | −10% |
 | Straordinario a settimana | Fine dell'ultimo intervento più rientro oltre la fine giornata | — |
 | Extra gestiti entro lo SLA | Richieste extra delle squadre del pilota con arrivo sul posto entro lo SLA del contratto del cliente; senza contratto, lo SLA del pilota (48 ore) | 90% |
@@ -170,7 +207,7 @@ del pilota vanno chieste a Idealverde, non si stimano.
 
 | Metodo | Percorso | Cosa fa | Permesso |
 |---|---|---|---|
-| GET/PUT | `/api/planning/settings` | deposito, giornata, giorni, spostamenti, straordinario, meteo, depositi per squadra | Pianificare o Impostazioni |
+| GET/PUT | `/api/planning/settings` | deposito, giornata, giorni, spostamenti, straordinario, meteo, depositi per squadra, durata senza stima, criteri di scelta | Pianificare o Impostazioni |
 | POST | `/api/planning/runs` | motore di base: `{from, to, replan?, group_ids?}` → bozza con voci e riepilogo | Pianificare |
 | GET | `/api/planning/runs` · `/api/planning/runs/{id}` | elenco e dettaglio delle proposte | Pianificare o Interventi · Vedere tutti |
 | POST | `/api/planning/runs/{id}/apply` | applica `{order_ids?, force?}` | Pianificare |

@@ -36,24 +36,31 @@ const CONTRACT: &str = "yw-planning/1";
 // =============================================================================================
 #[derive(Clone, Debug)]
 pub(crate) struct Settings { pub depot: Option<Uuid>, pub day_start: NaiveTime, pub day_end: NaiveTime, pub workdays: [bool; 7],
-    pub kmh: f64, pub detour: f64, pub setup: i64, pub overtime: i64, pub weather_avoid: bool }
+    pub kmh: f64, pub detour: f64, pub setup: i64, pub overtime: i64, pub weather_avoid: bool,
+    /// Criteri (mig 0177, Pianificazione → Impostazioni), in «minuti di spostamento equivalenti».
+    pub default_min: i64, pub w_overtime: f64, pub w_day: f64, pub w_team: f64, pub w_weather: f64 }
 impl Default for Settings {
     fn default() -> Self { Settings { depot: None, day_start: NaiveTime::from_hms_opt(7, 30, 0).unwrap(), day_end: NaiveTime::from_hms_opt(16, 30, 0).unwrap(),
-        workdays: [true, true, true, true, true, false, false], kmh: 25.0, detour: 1.3, setup: 5, overtime: 0, weather_avoid: true } }
+        workdays: [true, true, true, true, true, false, false], kmh: 25.0, detour: 1.3, setup: 5, overtime: 0, weather_avoid: true,
+        default_min: 60, w_overtime: 2.0, w_day: 45.0, w_team: 20.0, w_weather: 600.0 } }
 }
 fn wd_mask(s: &str) -> [bool; 7] { let mut m = [false; 7]; for (i, c) in s.chars().take(7).enumerate() { m[i] = c == '1'; } m }
 fn mask_str(m: &[bool; 7]) -> String { m.iter().map(|b| if *b { '1' } else { '0' }).collect() }
 
 pub(crate) async fn load_settings(st: &AppState, tid: Uuid) -> Result<Settings, (StatusCode, String)> {
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let r = sqlx::query("SELECT depot_site_id, day_start, day_end, workdays, travel_kmh, detour_factor::float8 AS detour, setup_minutes, max_overtime_minutes, weather_policy
+    let r = sqlx::query("SELECT depot_site_id, day_start, day_end, workdays, travel_kmh, detour_factor::float8 AS detour, setup_minutes, max_overtime_minutes, weather_policy,
+            default_minutes, overtime_weight, day_shift_minutes, team_change_minutes, weather_minutes
          FROM app.planning_settings WHERE tenant_id=$1").bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     Ok(match r { None => Settings::default(), Some(r) => Settings {
         depot: r.try_get("depot_site_id").ok().flatten(), day_start: r.get("day_start"), day_end: r.get("day_end"),
         workdays: wd_mask(&r.get::<String,_>("workdays")), kmh: r.get::<i32,_>("travel_kmh") as f64, detour: r.get("detour"),
         setup: r.get::<i32,_>("setup_minutes") as i64, overtime: r.get::<i32,_>("max_overtime_minutes") as i64,
-        weather_avoid: r.get::<String,_>("weather_policy") == "evita" } })
+        weather_avoid: r.get::<String,_>("weather_policy") == "evita",
+        default_min: r.get::<i32,_>("default_minutes") as i64, w_overtime: r.get::<i32,_>("overtime_weight") as f64,
+        w_day: r.get::<i32,_>("day_shift_minutes") as f64, w_team: r.get::<i32,_>("team_change_minutes") as f64,
+        w_weather: r.get::<i32,_>("weather_minutes") as f64 } })
 }
 
 /// Minuti di spostamento tra due punti: linea d'aria × fattore / velocità + sistemazione (0 se stesso posto).
@@ -159,7 +166,7 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
         let qty: Option<f64> = r.try_get("qty").ok().flatten();
         let dur = r.try_get::<Option<i32>,_>("estimated_minutes").ok().flatten().map(|m| m as i64)
             .or_else(|| r.try_get::<Option<i32>,_>("base_minutes").ok().flatten().map(|b| crate::constraints::estimate_minutes(b, r.try_get::<Option<f64>,_>("mpu").ok().flatten().unwrap_or(0.0), qty) as i64))
-            .or_else(|| match (start, end) { (Some(a), Some(z)) if z > a => Some((z - a).num_minutes()), _ => None }).unwrap_or(60).clamp(15, 600);
+            .or_else(|| match (start, end) { (Some(a), Some(z)) if z > a => Some((z - a).num_minutes()), _ => None }).unwrap_or(s.default_min).max(1);
         let dur = if fixed { match (start, end) { (Some(a), Some(z)) if z > a => (z - a).num_minutes(), _ => dur } } else { dur };
         let id: Uuid = r.get("id");
         orders.push(Ord { id, version: r.get("version"), title: r.get("title"), site: r.try_get("site_id").ok().flatten(),
@@ -329,15 +336,15 @@ impl<'a> Engine<'a> {
         ev.overtime = (t - base_end).num_minutes().max(0);
         Ok(ev)
     }
-    fn route_cost(ev: &RouteEval) -> f64 { ev.travel as f64 + 2.0 * ev.overtime as f64 }
+    fn route_cost(&self, ev: &RouteEval) -> f64 { ev.travel as f64 + self.p.s.w_overtime * ev.overtime as f64 }
     /// Costo «di contesto» dell'intervento in quella squadra e giorno: data voluta, cambio di squadra, meteo.
     fn place_cost(&self, oi: usize, ti: usize, di: usize, s: DateTime<Utc>, z: DateTime<Utc>) -> f64 {
         let p = self.p; let o = &p.orders[oi];
         let mut c = 0.0;
-        if let Some(pr) = o.pref { let dd = (p.days[di] - pr.with_timezone(&p.tz).date_naive()).num_days().abs() as f64; c += 45.0 * dd; }
-        if o.prev_group.map(|g| g != p.teams[ti].id).unwrap_or(false) { c += 20.0; }
+        if let Some(pr) = o.pref { let dd = (p.days[di] - pr.with_timezone(&p.tz).date_naive()).num_days().abs() as f64; c += p.s.w_day * dd; }
+        if o.prev_group.map(|g| g != p.teams[ti].id).unwrap_or(false) { c += p.s.w_team; }
         if p.s.weather_avoid && o.wlim.any() {
-            if let Some(zid) = o.site.and_then(|s| p.site_zone.get(&s)) { if let Some(sl) = p.weather.get(zid) { if weather_issue(sl, &o.wlim, s, z).is_some() { c += 600.0; } } }
+            if let Some(zid) = o.site.and_then(|s| p.site_zone.get(&s)) { if let Some(sl) = p.weather.get(zid) { if weather_issue(sl, &o.wlim, s, z).is_some() { c += p.s.w_weather; } } }
         }
         c
     }
@@ -351,13 +358,14 @@ impl<'a> Engine<'a> {
     /// Miglior inserimento: (costo, squadra, giorno, valutazione) oppure il motivo per cui non entra.
     fn best_insert(&self, oi: usize) -> Result<(f64, usize, usize, RouteEval), String> {
         let p = self.p; let o = &p.orders[oi];
+        if o.dur > day_capacity(&p.s) { return Err("long".into()); }
         if o.loc.is_none() && (p.depot.is_some() || p.teams.iter().any(|t| t.depot.is_some())) { return Err("loc".into()); }
         let mut best: Option<(f64, usize, usize, RouteEval)> = None;
         let mut why: HashMap<String, usize> = HashMap::new();
         for ti in 0..p.teams.len() { for di in 0..p.days.len() {
             if let Err(e) = self.team_ok(oi, ti, di) { *why.entry(e).or_default() += 1; continue; }
             let seq = self.seq_of(ti, di); let pa = self.assets_of(ti, di);
-            let base = if seq.is_empty() { 0.0 } else { match self.eval_route(ti, di, &seq, &pa) { Ok(e) => Self::route_cost(&e), Err(_) => continue } };
+            let base = if seq.is_empty() { 0.0 } else { match self.eval_route(ti, di, &seq, &pa) { Ok(e) => self.route_cost(&e), Err(_) => continue } };
             let mut local_why: HashMap<String, usize> = HashMap::new(); let mut fits = false;
             for pos in 0..=seq.len() {
                 let mut s2 = seq.clone(); s2.insert(pos, oi);
@@ -365,7 +373,7 @@ impl<'a> Engine<'a> {
                     Ok(ev) => {
                         fits = true;
                         let st = ev.stops.iter().find(|s| s.o == oi).unwrap();
-                        let c = Self::route_cost(&ev) - base + self.place_cost(oi, ti, di, st.start, st.end);
+                        let c = self.route_cost(&ev) - base + self.place_cost(oi, ti, di, st.start, st.end);
                         if best.as_ref().map(|b| c < b.0 - 1e-9).unwrap_or(true) { best = Some((c, ti, di, ev)); }
                     }
                     Err(e) => { *local_why.entry(e).or_default() += 1; }
@@ -395,7 +403,7 @@ impl<'a> Engine<'a> {
         for ((ti, di), r) in &self.routes {
             let seq: Vec<usize> = r.iter().map(|s| s.o).collect();
             if let Ok(ev) = self.eval_route(*ti, *di, &seq, &self.assets_of(*ti, *di)) {
-                c += Self::route_cost(&ev);
+                c += self.route_cost(&ev);
                 for s in &ev.stops { if !self.p.orders[s.o].fixed { c += self.place_cost(s.o, *ti, *di, s.start, s.end); } }
             }
         }
@@ -451,7 +459,11 @@ fn day_overtime(p: &Problem, depot: Option<(f64, f64)>, stops: &[(DateTime<Utc>,
     ((last.1 + Duration::minutes(back)) - local(p, d, p.s.day_end)).num_minutes().max(0)
 }
 
+/// Minuti lavorabili in una giornata, straordinario compreso.
+pub(crate) fn day_capacity(s: &Settings) -> i64 { (s.day_end - s.day_start).num_minutes() + s.overtime }
+
 fn reason_text(p: &Problem, code: &str) -> String {
+    if code == "long" { return format!("Dura più di una giornata di lavoro ({} min compreso lo straordinario): dividilo in più interventi o aumenta lo straordinario ammesso.", day_capacity(&p.s)); }
     if code == "loc" { return "La sede non ha la posizione: non si possono stimare gli spostamenti.".into(); }
     if code == "noteam" { return "Nessuna squadra da pianificare.".into(); }
     if code == "nodays" { return "Nessun giorno lavorativo nel periodo.".into(); }
@@ -459,7 +471,7 @@ fn reason_text(p: &Problem, code: &str) -> String {
     if let Some(n) = code.strip_prefix("crew:") { return format!("Nessuna squadra ha {n} persone presenti nei giorni del periodo."); }
     if let Some(k) = code.strip_prefix("asset:") { return format!("Nessun mezzo «{k}» libero quando servirebbe."); }
     if code == "window" { return "Non entra negli orari della sede nei giorni del periodo.".into(); }
-    let _ = p; "Non entra nelle giornate delle squadre del periodo (orari e spostamenti).".into()
+    "Non entra nelle giornate delle squadre del periodo (orari e spostamenti).".into()
 }
 
 // =============================================================================================
@@ -824,6 +836,9 @@ pub async fn planning_problem(State(st): State<AppState>, h: HeaderMap, Query(q)
         "settings": {"day_start": p.s.day_start.format("%H:%M").to_string(), "day_end": p.s.day_end.format("%H:%M").to_string(), "workdays": mask_str(&p.s.workdays),
             "max_overtime_minutes": p.s.overtime, "weather_policy": if p.s.weather_avoid { "evita" } else { "ignora" },
             "travel": {"model": "linea d'aria × fattore / velocità + sistemazione", "kmh": p.s.kmh, "detour_factor": p.s.detour, "setup_minutes": p.s.setup},
+            "default_minutes": p.s.default_min,
+            "costs": {"unit": "minuti di spostamento", "overtime_weight": p.s.w_overtime as i64, "day_shift_minutes": p.s.w_day as i64,
+                "team_change_minutes": p.s.w_team as i64, "weather_minutes": p.s.w_weather as i64},
             "depot": p.depot.map(|(a, b)| json!({"lat": a, "lon": b}))},
         "days": p.days.iter().map(ds).collect::<Vec<_>>(),
         "teams": p.teams.iter().map(|t| json!({"id": t.id, "name": t.name, "depot": t.depot.map(|(a, b)| json!({"lat": a, "lon": b})), "members": t.members})).collect::<Vec<_>>(),
@@ -853,13 +868,19 @@ pub async fn planning_settings(State(st): State<AppState>, h: HeaderMap) -> R {
     Ok(Json(json!({"depot_site_id": x.depot, "day_start": x.day_start.format("%H:%M").to_string(), "day_end": x.day_end.format("%H:%M").to_string(),
         "workdays": mask_str(&x.workdays), "travel_kmh": x.kmh, "detour_factor": x.detour, "setup_minutes": x.setup, "max_overtime_minutes": x.overtime,
         "weather_policy": if x.weather_avoid { "evita" } else { "ignora" },
+        "default_minutes": x.default_min, "overtime_weight": x.w_overtime as i64, "day_shift_minutes": x.w_day as i64,
+        "team_change_minutes": x.w_team as i64, "weather_minutes": x.w_weather as i64,
         "teams": teams.iter().map(|t| json!({"id": t.get::<Uuid,_>("id"), "name": t.get::<String,_>("name"), "depot_site_id": t.try_get::<Option<Uuid>,_>("depot_site_id").ok().flatten(),
             "depot": t.try_get::<Option<String>,_>("depot").ok().flatten()})).collect::<Vec<_>>()})))
 }
 #[derive(Deserialize)]
 pub struct SettingsReq { #[serde(default)] pub depot_site_id: Option<Uuid>, pub day_start: String, pub day_end: String, pub workdays: String,
     pub travel_kmh: i32, pub detour_factor: f64, pub setup_minutes: i32, pub max_overtime_minutes: i32, pub weather_policy: String,
-    #[serde(default)] pub team_depots: Option<Vec<TeamDepot>> }
+    #[serde(default)] pub team_depots: Option<Vec<TeamDepot>>,
+    // criteri (mig 0177): assenti = restano come sono
+    #[serde(default)] pub default_minutes: Option<i32>, #[serde(default)] pub overtime_weight: Option<i32>,
+    #[serde(default)] pub day_shift_minutes: Option<i32>, #[serde(default)] pub team_change_minutes: Option<i32>,
+    #[serde(default)] pub weather_minutes: Option<i32> }
 #[derive(Deserialize)]
 pub struct TeamDepot { pub group_id: Uuid, #[serde(default)] pub depot_site_id: Option<Uuid> }
 pub async fn put_planning_settings(State(st): State<AppState>, h: HeaderMap, Json(b): Json<SettingsReq>) -> R {
@@ -871,13 +892,23 @@ pub async fn put_planning_settings(State(st): State<AppState>, h: HeaderMap, Jso
     if !(5..=120).contains(&b.travel_kmh) || !(1.0..=3.0).contains(&b.detour_factor) || !(0..=60).contains(&b.setup_minutes) || !(0..=240).contains(&b.max_overtime_minutes) {
         return Err(err(StatusCode::BAD_REQUEST, "velocità 5–120 km/h, fattore di percorso 1–3, sistemazione 0–60 min, straordinario 0–240 min")); }
     if !["evita", "ignora"].contains(&b.weather_policy.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "meteo: evita o ignora")); }
+    let out = |v: Option<i32>, a: i32, z: i32| v.map(|x| !(a..=z).contains(&x)).unwrap_or(false);
+    if out(b.default_minutes, 15, 480) { return Err(err(StatusCode::BAD_REQUEST, "durata predefinita tra 15 e 480 minuti")); }
+    if out(b.overtime_weight, 1, 10) { return Err(err(StatusCode::BAD_REQUEST, "peso dello straordinario tra 1 e 10")); }
+    if out(b.day_shift_minutes, 0, 600) || out(b.team_change_minutes, 0, 600) { return Err(err(StatusCode::BAD_REQUEST, "cambio di giorno e cambio di squadra tra 0 e 600 minuti")); }
+    if out(b.weather_minutes, 60, 2880) { return Err(err(StatusCode::BAD_REQUEST, "meteo sfavorevole tra 60 e 2880 minuti")); }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    sqlx::query("INSERT INTO app.planning_settings(tenant_id,depot_site_id,day_start,day_end,workdays,travel_kmh,detour_factor,setup_minutes,max_overtime_minutes,weather_policy)
-            VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,$10)
+    sqlx::query("INSERT INTO app.planning_settings(tenant_id,depot_site_id,day_start,day_end,workdays,travel_kmh,detour_factor,setup_minutes,max_overtime_minutes,weather_policy,
+            default_minutes,overtime_weight,day_shift_minutes,team_change_minutes,weather_minutes)
+            VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,$10,COALESCE($11,60),COALESCE($12,2),COALESCE($13,45),COALESCE($14,20),COALESCE($15,600))
          ON CONFLICT (tenant_id) DO UPDATE SET depot_site_id=EXCLUDED.depot_site_id, day_start=EXCLUDED.day_start, day_end=EXCLUDED.day_end, workdays=EXCLUDED.workdays,
             travel_kmh=EXCLUDED.travel_kmh, detour_factor=EXCLUDED.detour_factor, setup_minutes=EXCLUDED.setup_minutes, max_overtime_minutes=EXCLUDED.max_overtime_minutes,
-            weather_policy=EXCLUDED.weather_policy, updated_at=now()")
+            weather_policy=EXCLUDED.weather_policy,
+            default_minutes=COALESCE($11,app.planning_settings.default_minutes), overtime_weight=COALESCE($12,app.planning_settings.overtime_weight),
+            day_shift_minutes=COALESCE($13,app.planning_settings.day_shift_minutes), team_change_minutes=COALESCE($14,app.planning_settings.team_change_minutes),
+            weather_minutes=COALESCE($15,app.planning_settings.weather_minutes), updated_at=now()")
         .bind(tid).bind(b.depot_site_id).bind(a).bind(z).bind(&b.workdays).bind(b.travel_kmh).bind(b.detour_factor).bind(b.setup_minutes).bind(b.max_overtime_minutes).bind(&b.weather_policy)
+        .bind(b.default_minutes).bind(b.overtime_weight).bind(b.day_shift_minutes).bind(b.team_change_minutes).bind(b.weather_minutes)
         .execute(&mut *tx).await.map_err(|e| crate::api::conflict_or(e, "deposito inesistente"))?;
     for t in b.team_depots.as_deref().unwrap_or(&[]) {
         sqlx::query("UPDATE app.user_groups SET depot_site_id=$2 WHERE id=$1").bind(t.group_id).bind(t.depot_site_id).execute(&mut *tx).await
@@ -909,6 +940,11 @@ mod tests {
         let (m, km) = travel_min(&s, (45.4642, 9.1900), (45.5340, 9.2300));
         assert!((9.5..11.0).contains(&km), "{km}"); assert!((28..=32).contains(&m), "{m}");
         assert_eq!(travel_min(&s, (45.0, 9.0), (45.0, 9.0)), (0, 0.0));
+        // giornata 07:30–16:30 = 540 min, con 120 di straordinario 660: oltre non si pianifica (motivo «long»)
+        let mut s2 = Settings::default(); assert_eq!(day_capacity(&s2), 540);
+        s2.overtime = 120; assert_eq!(day_capacity(&s2), 660);
+        // i valori iniziali dei criteri sono quelli prima cablati
+        let d = Settings::default(); assert_eq!((d.default_min, d.w_overtime, d.w_day, d.w_team, d.w_weather), (60, 2.0, 45.0, 20.0, 600.0));
     }
     #[test] fn masks() { assert_eq!(mask_str(&wd_mask("1111100")), "1111100"); }
 }
