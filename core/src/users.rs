@@ -84,7 +84,7 @@ pub(crate) async fn issue_invite(st: &AppState, tid: Uuid, uid: Uuid, email: &st
     let path = format!("/invite.html?slug={}&token={}", slug, tok);
     let mut emailed = false;
     let relay = crate::delivery::chan("YW_ESC_SMTP_RELAY_URL").unwrap_or_default();
-    let base = std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_default();
+    let base = crate::settings::platform_text("platform.public_base");
     if !relay.is_empty() && !base.trim().is_empty() {
         let link = format!("{}{}", base.trim_end_matches('/'), path);
         let body = json!({"email": {"to": email, "subject": "Invito a YouWorkforce",

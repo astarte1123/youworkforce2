@@ -407,7 +407,7 @@ heartbeat_down, email_alarm, geofence_ingresso, geofence_uscita, ronda_mancata. 
 | `YW_ESC_SLACK_TOKEN` | Slack |
 | `YW_ESC_SMTP_RELAY_URL` | relay email |
 | `YW_ESC_SINK_URL` | ricevitore di prova (solo installazione, usato dagli e2e) |
-| `YW_ESC_PUBLIC_BASE` | indirizzo pubblico per l'URL di risposta della chiamata e degli heartbeat |
+| `YW_ESC_PUBLIC_BASE` | solo valore iniziale: l'indirizzo pubblico si imposta da Superadmin → Parametri (`platform.public_base`, mig 0174) |
 
 Risposte in ingresso: `POST /api/ingress/twilio/sms` e `/api/ingress/twilio/voice`, con verifica
 della firma `X-Twilio-Signature`.

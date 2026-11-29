@@ -146,9 +146,11 @@ Da fare una volta per server, prima di creare aziende.
 - [ ] **Porte:**
   - 5027 (badge) solo da reti fidate (VPN, allowlist);
   - MQTT su TLS (`YW_MQTT_TLS_CERT`, `YW_MQTT_TLS_KEY`) e `YW_MQTT_PLAIN=off`.
-- [ ] **Meteo con MET Norway:** `YW_METNO_CONTACT` = e-mail o sito dell'operatore (lo chiedono i
-  termini del servizio).
-- [ ] **Conservazione dei dati:** `YW_RETENTION_DAYS` secondo il contratto (0 = senza limite).
+- [ ] **Parametri della piattaforma** (Superadmin → Parametri): indirizzo pubblico (link in SMS,
+  email e inviti), dominio delle email di allarme, contatto per MET Norway (lo chiedono i termini del
+  servizio).
+- [ ] **Conservazione dei dati:** per ogni azienda, Console → Parametri → Privacy, secondo il
+  contratto (0 = senza limite).
 - [ ] **Assenti:** `YW_SEED_DEMO` e `TEST_CLOCK` non devono esserci.
 - [ ] **Backup** (YW non lo fa da solo):
   - `pg_dump` giornaliero del database, conservato fuori dal server, con almeno un ripristino di
@@ -473,7 +475,7 @@ Le migrazioni non si modificano mai dopo il rilascio: si aggiunge sempre una mig
 | Chiavi AI o canali «da reinserire» dopo un ripristino | chiave dei segreti bloccata sul server nuovo | Sistema → Cifratura → sblocca con la passphrase; se persa, **Azzera** e reinserisci |
 | Un badge non si collega | IMEI sbagliato, server o porta sbagliati, IMEI in due aziende, modulo spento | scheda del badge → Collegamento → verifica; Sistema → Dispositivi rifiutati |
 | Meteo vuoto | nessuna zona, fonte non scelta, o errore di MET Norway | Meteo → zone e fonte; l'errore è scritto sulla zona |
-| MET Norway «ha rifiutato la richiesta» | manca il contatto dell'operatore | impostare `YW_METNO_CONTACT` e riavviare |
+| MET Norway «ha rifiutato la richiesta» | manca il contatto dell'operatore | Superadmin → Parametri → «Contatto per il servizio meteo» (vale subito, senza riavvio) |
 | La pianificazione non stima gli spostamenti | manca il deposito o le sedi non hanno posizione | Impostazioni della pianificazione; sedi |
 | Interventi «non pianificati: nessuna squadra con la qualifica» | qualifica mancante o scaduta in tutte le squadre | aggiornare le qualifiche delle persone |
 | «Login con Autentika non attivo» o «client non valido» | configurazione o segreto sbagliati | Superadmin → Login con Autentika → Verifica collegamento |

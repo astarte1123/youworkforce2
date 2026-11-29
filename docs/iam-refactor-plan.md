@@ -171,7 +171,7 @@ Oggi i gruppi condivisi servono solo l'import nei gruppi allarme. Estensione pro
 4. **Tappa 4 (compliance) — FATTA** (2026-11-14): voce menu dedicata **«Privacy e audit»**
    (`vPrivacyAudit`, grp cfg, tenant_admin). Backend aggiunto: `GET /api/audit-log`
    (tenant-scoped, filtri `action`/`actor`/`limit` 1..1000, + elenco azioni distinte) e
-   `GET /api/gdpr/retention` (policy sola lettura da `YW_RETENTION_DAYS`). Riusa gli endpoint
+   `GET /api/gdpr/retention` (dal 29/11/2026 parametro per azienda `privacy.retention_days`). Riusa gli endpoint
    GDPR già esistenti `GET /api/gdpr/export/:uid` (download JSON lato UI) e
    `POST /api/gdpr/anonymize/:uid`. Tutti `admin_only`. Provato da `qa/gdpr-audit-e2e.sh` 12/12.
    Dettaglio: vedi `docs/gdpr-privacy-audit.md`. Gate attuale: `gdpr.manage` (export,

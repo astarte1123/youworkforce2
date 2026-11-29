@@ -152,6 +152,7 @@ const NAV = [
   {k:'utenti-ruoli',t:'Persone e permessi', ico:'shield', roles:['tenant_admin'], cap:'users.manage', grp:'cfg'},
   {k:'anagrafiche',t:'Sedi e asset', ico:'receipt', roles:['tenant_admin','pianificatore'], cap:['sites.manage','users.manage'], grp:'cfg'},
   {k:'integrazioni',t:'Integrazioni', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
+  {k:'parametri', t:'Parametri', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
   {k:'privacy-audit',t:'Privacy e audit', ico:'shield', roles:['tenant_admin'], cap:['gdpr.manage','audit.view'], grp:'cfg'},
   {hidden:true, k:'ai',        t:'AI · youworker.ai', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', mod:['assistant'], grp:'cfg'},
   {hidden:true, k:'moduli-base',    t:'Moduli', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
@@ -560,7 +561,7 @@ function renderPage(k, v){
   // voci dinamiche cruscotto: k = 'scn_<code>' -> dashboard del singolo ambiente
   if(k.startsWith('scn_')){ vScenarioOne(v, k.slice(4)); return; }
   ({dashboard:vDashboard,'centrale-tutti':vCentrale,'iot-monitor':vIotMonitor,'iot-alerts':vIotAlerts,'miei-allarmi':vMieiAllarmi,ordini:vOrdini,consuntivi:vConsuntivi,
-    setup:vSetup,dispositivi:vDispositivi,trigger:vTrigger,profili:vProfili,gruppi:vGruppi,anagrafiche:vAnagrafiche,'utenti-ruoli':vUtentiRuoli,'privacy-audit':vPrivacyAudit,turni:vTurni,ronde:vRonde,ore:vOre,vigilanza:vVigilanza,cantieri:vCantieri,'mappa-cantieri':vMappaCantieri,'regole-sensori':vRegoleSensori,'moduli-base':vModuli,'piantine-campo':vPiantine,clienti:vClienti,listino:vListino,attivita:vAttivita,analisi:vAnalisi,autoplan:vAutoplan,meteo:vMeteo,integrazioni:vIntegrazioni,dispatch:vDispatch,richieste:vRichieste,contratti:vContratti,calendario:vCalendario,connettori:vConnettori,'mappa-allarmi':vMappa,'mappa-dispositivi':vMappaDispositivi,piantine:vPiantine,'piantine-safety':vPiantine,report:vReport,ai:vAI,agente:vAgente}[k]||vDashboard)(v);
+    setup:vSetup,dispositivi:vDispositivi,trigger:vTrigger,profili:vProfili,gruppi:vGruppi,anagrafiche:vAnagrafiche,'utenti-ruoli':vUtentiRuoli,'privacy-audit':vPrivacyAudit,parametri:vParametri,turni:vTurni,ronde:vRonde,ore:vOre,vigilanza:vVigilanza,cantieri:vCantieri,'mappa-cantieri':vMappaCantieri,'regole-sensori':vRegoleSensori,'moduli-base':vModuli,'piantine-campo':vPiantine,clienti:vClienti,listino:vListino,attivita:vAttivita,analisi:vAnalisi,autoplan:vAutoplan,meteo:vMeteo,integrazioni:vIntegrazioni,dispatch:vDispatch,richieste:vRichieste,contratti:vContratti,calendario:vCalendario,connettori:vConnettori,'mappa-allarmi':vMappa,'mappa-dispositivi':vMappaDispositivi,piantine:vPiantine,'piantine-safety':vPiantine,report:vReport,ai:vAI,agente:vAgente}[k]||vDashboard)(v);
 }
 
 // ---------------- Export unificato (CSV / Excel / PDF / Markdown) ----------------
@@ -3077,7 +3078,7 @@ async function openCommessa(id){
   const squadreSection=`<div><h3 style="margin:0">Squadre assegnate</h3>
     <div class="col" style="gap:var(--s-6);margin-top:var(--s-8)">${teamRows}</div>${teamAssign}</div>`;
   // C1 — presenze (timbrature)
-  const presRows=(c.presenze||[]).map(p=>`<tr><td class="small">${esc(p.email)}</td><td class="small">${dtLocal(p.clock_in)}</td><td class="small">${p.auto_closed?'<span class="chip s-da_correggere" title="Uscita mai registrata: chiusa automaticamente dopo 16 ore, senza ore conteggiate">chiusa d\'ufficio · da verificare</span>':(p.clock_out?dtLocal(p.clock_out):'<span style="color:var(--ok,green)">in cantiere</span>')}${p.outside_area?` <span class="chip s-da_correggere" title="All&#39;entrata il telefono era a ${Math.round(p.distance_m)} m dalla sede della commessa">fuori area · da verificare</span>`:''}</td></tr>`).join('')
+  const presRows=(c.presenze||[]).map(p=>`<tr><td class="small">${esc(p.email)}</td><td class="small">${dtLocal(p.clock_in)}</td><td class="small">${p.auto_closed?'<span class="chip s-da_correggere" title="Uscita mai registrata: chiusa automaticamente dopo il limite impostato nei Parametri, senza ore conteggiate">chiusa d\'ufficio · da verificare</span>':(p.clock_out?dtLocal(p.clock_out):'<span style="color:var(--ok,green)">in cantiere</span>')}${p.outside_area?` <span class="chip s-da_correggere" title="All&#39;entrata il telefono era a ${Math.round(p.distance_m)} m dalla sede della commessa">fuori area · da verificare</span>`:''}</td></tr>`).join('')
     ||`<tr><td colspan="3" class="empty">Nessuna presenza</td></tr>`;
   const clockBtn=c.my_open
     ? `<button class="btn ok small" onclick="comClock('${id}','out')">Timbra uscita</button>`
@@ -6222,6 +6223,15 @@ async function vUtentiRuoli(v){
     <details style="margin-top:var(--s-10)"><summary class="small mut" style="cursor:pointer">Cosa significano i permessi →</summary>
       <div class="col" style="gap:var(--s-4);margin-top:var(--s-8)">${visCat.map(c=>`<div class="small"><b>${esc(capLabel(c.code))}</b> — ${esc(capHelp(c.code)||c.desc||'')}</div>`).join('')}</div></details></div>`; })():''}`;
 }
+// Fase P (29/11/2026): parametri di funzionamento dell'azienda, dal registro del core
+async function vParametri(v){
+  v.innerHTML=`<div class="page-h"><div><h1>Parametri</h1><div class="mut">Valori che regolano il funzionamento per la tua azienda. Ogni parametro ha un valore predefinito: cambialo solo se serve.</div></div></div><div id="prmBox"><div class="small mut">Carico…</div></div>`;
+  await prmReload();
+}
+async function prmReload(){ const box=$('#prmBox'); if(!box) return;
+  try{ const r=await api('/settings/params'); box.innerHTML=paramsHtml(r.params,'/settings/params','prmReload'); }
+  catch(e){ box.innerHTML=`<div class="card pad" role="alert">${esc(friendlyError(e))}</div>`; }
+}
 const AU_STATE={offset:0,limit:100};
 const GD_STATE={offset:0,limit:100};
 async function vPrivacyAudit(v){
@@ -6234,8 +6244,9 @@ async function vPrivacyAudit(v){
   const err = (!audit) ? '<div class="card pad" style="margin-top:var(--s-12);border-color:var(--bad)"><b>Audit/GDPR non disponibili.</b> <span class="small mut">Richiede ruolo tenant_admin e core aggiornato.</span></div>' : '';
   const retTxt = ret ? (ret.enabled
       ? `<span class="chip s-ok">attiva · ${ret.days} giorni</span> <span class="small mut">${esc(ret.note)}</span>`
-      : `<span class="chip">disattivata</span> <span class="small mut">nessuna purga automatica. ${esc(ret.note)}</span>`)
-    : '<span class="small mut">n/d</span>';
+      : `<span class="chip">disattivata</span> <span class="small mut">i dati non vengono cancellati automaticamente. ${esc(ret.note)}</span>`)
+      + (hasCap('settings.manage')?` <a href="#/parametri" class="small">Cambia in Parametri →</a>`:'')
+    : '<span class="small mut">non disponibile</span>';
   const actions = (audit&&audit.actions)||[];
   const roles = (gusers&&gusers.roles)||[];
   v.innerHTML=`<div class="page-h"><div><h1>${t('priv_title','Privacy e audit')}</h1><div class="mut">GDPR (accesso e oblio), ritenzione e registro attività del tenant</div></div></div>

@@ -22,7 +22,7 @@ test `qa/metno-e2e.sh`):
   m/s a km/h; condizione dal simbolo MET (es. `lightrain` → pioggia debole).
 - Ogni scaricamento sostituisce le fasce future della zona (anche quelle di un'altra granularità).
 - Termini di servizio rispettati: User-Agent con il nome dell'applicazione e il contatto
-  dell'operatore (`YW_METNO_CONTACT`, da impostare in produzione); una zona si riscarica solo dopo la
+  dell'operatore (Superadmin → Parametri, «Contatto per il servizio meteo»; da impostare in produzione); una zona si riscarica solo dopo la
   scadenza indicata da MET e **mai prima di 3 ore**; richiesta condizionale `If-Modified-Since` (304 =
   niente di nuovo); errori → nuovo tentativo dopo 30 minuti (3 ore se MET rifiuta con 403/429), con
   il motivo mostrato sulla zona.

@@ -1,7 +1,7 @@
 //! Fase 4b: previsioni prese da YW stesso da MET Norway (api.met.no, Locationforecast 2.0 «complete»),
 //! per i tenant che scelgono questa fonte (mig 0169, decisione PO 26/11). Gratuito anche per uso
 //! commerciale, licenza CC BY 4.0: la console cita la fonte. Regole dei termini di servizio rispettate:
-//! - User-Agent che identifica l'applicazione (+ contatto dell'operatore da YW_METNO_CONTACT);
+//! - User-Agent che identifica l'applicazione (+ contatto dai Parametri della piattaforma, «platform.metno_contact»);
 //! - cache: una zona si riscarica solo dopo la scadenza indicata (Expires) e mai prima di 3 ore;
 //! - richiesta condizionale If-Modified-Since (304 = niente di nuovo);
 //! - coordinate con al massimo 4 decimali; errori → nuovo tentativo dopo 30 minuti (3 ore se 403/429).
@@ -24,7 +24,7 @@ const MIN_CACHE_H: i64 = 3;
 fn base_url() -> String { std::env::var("YW_METNO_URL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "https://api.met.no".into()) }
 fn user_agent() -> String {
     let v = env!("CARGO_PKG_VERSION");
-    match std::env::var("YW_METNO_CONTACT").ok().filter(|s| !s.trim().is_empty()) {
+    match Some(crate::settings::platform_text("platform.metno_contact")).filter(|s| !s.trim().is_empty()) {
         Some(c) => format!("YouWorkforce/{v} {}", c.trim()),
         None => format!("YouWorkforce/{v} (meteo operativo)"),
     }
@@ -90,7 +90,7 @@ pub(crate) async fn fetch_zone(st: &AppState, tid: Uuid, zid: Uuid, lat: f64, lo
             let lm = r.headers().get("last-modified").and_then(|v| v.to_str().ok()).map(|s| s.to_string()).or(last_modified.clone());
             if st_code == reqwest::StatusCode::NOT_MODIFIED { (Outcome::NotModified, exp, lm) }
             else if st_code == reqwest::StatusCode::FORBIDDEN || st_code == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                (Outcome::Failed(format!("MET Norway ha rifiutato la richiesta, codice {}: controlla il contatto dell'operatore YW_METNO_CONTACT", st_code.as_u16())), now + Duration::hours(MIN_CACHE_H), last_modified.clone())
+                (Outcome::Failed(format!("MET Norway ha rifiutato la richiesta, codice {}: controlla il «Contatto per il servizio meteo» nei Parametri della piattaforma (superadmin)", st_code.as_u16())), now + Duration::hours(MIN_CACHE_H), last_modified.clone())
             } else if !st_code.is_success() {
                 (Outcome::Failed(format!("MET Norway ha risposto con l'errore {}", st_code.as_u16())), now + Duration::minutes(30), last_modified.clone())
             } else {

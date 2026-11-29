@@ -319,29 +319,35 @@ pub async fn gdpr_users_export(State(st): State<AppState>, h: HeaderMap,
          (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"gdpr-utenti.csv\"")], out).into_response())
 }
 
-/// Informazioni sulla policy di ritenzione (sola lettura: configurata via env). Solo tenant_admin.
+/// Conservazione dei dati dell'azienda (Parametri «privacy.retention_days», Fase P 29/11/2026).
 pub async fn gdpr_retention_info(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "gdpr.manage")?;
-    let days: i64 = std::env::var("YW_RETENTION_DAYS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let days = crate::settings::tenant_int(&st, s.tenant_id.unwrap(), "privacy.retention_days").await;
     Ok(Json(json!({
         "days": days,
         "enabled": days > 0,
-        "note": "purga conservativa: incidenti chiusi + eventi non referenziati + audit log oltre N giorni. Configurata da amministratore di sistema (YW_RETENTION_DAYS)."
+        "audit_min_days": AUDIT_MIN_DAYS,
+        "note": "Si cancellano gli allarmi chiusi e le segnalazioni dei dispositivi non collegate ad allarmi più vecchi del limite; il registro attività si conserva almeno 365 giorni. Si imposta in Parametri."
     })))
 }
 
-/// #7 Ritenzione: purga dati vecchi. Opt-in via YW_RETENTION_DAYS (0=off, default).
-/// Conservativa: elimina incidenti CHIUSI + eventi non referenziati + audit_log oltre N giorni.
+/// Il registro attività non scende mai sotto un anno, qualunque sia la scelta dell'azienda:
+/// è la traccia di chi ha fatto cosa (anche di chi ha cambiato la conservazione).
+pub const AUDIT_MIN_DAYS: i64 = 365;
+
+/// #7 Ritenzione: purga dei dati vecchi, PER AZIENDA, secondo il suo parametro (0 = mai).
+/// Conservativa: incidenti CHIUSI + eventi non referenziati oltre N giorni; audit oltre max(N, 365).
 pub async fn purge_retention(st: &AppState) {
-    let days: i64 = std::env::var("YW_RETENTION_DAYS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
-    if days <= 0 { return; }
-    let cutoff = st.clock.now() - chrono::Duration::days(days);
-    let _ = sqlx::query("DELETE FROM app.incident_timeline WHERE incident_id IN (SELECT id FROM app.incidents WHERE state='chiuso' AND closed_at < $1)")
-        .bind(cutoff).execute(&st.owner_pool).await;
-    let n_inc = sqlx::query("DELETE FROM app.incidents WHERE state='chiuso' AND closed_at < $1")
-        .bind(cutoff).execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0);
-    let _ = sqlx::query("DELETE FROM app.events WHERE received_ts < $1 AND id NOT IN (SELECT event_id FROM app.incidents WHERE event_id IS NOT NULL)")
-        .bind(cutoff).execute(&st.owner_pool).await;
-    let _ = sqlx::query("DELETE FROM app.audit_log WHERE at < $1").bind(cutoff).execute(&st.owner_pool).await;
-    if n_inc > 0 { tracing::info!("retention: purgati {} incidenti chiusi oltre {} giorni", n_inc, days); }
+    for (tid, days) in crate::settings::tenants_with_int(st, "privacy.retention_days").await {
+        let cutoff = st.clock.now() - chrono::Duration::days(days);
+        let audit_cutoff = st.clock.now() - chrono::Duration::days(days.max(AUDIT_MIN_DAYS));
+        let _ = sqlx::query("DELETE FROM app.incident_timeline WHERE incident_id IN (SELECT id FROM app.incidents WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1)")
+            .bind(cutoff).bind(tid).execute(&st.owner_pool).await;
+        let n_inc = sqlx::query("DELETE FROM app.incidents WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1")
+            .bind(cutoff).bind(tid).execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0);
+        let _ = sqlx::query("DELETE FROM app.events WHERE tenant_id=$2 AND received_ts < $1 AND id NOT IN (SELECT event_id FROM app.incidents WHERE tenant_id=$2 AND event_id IS NOT NULL)")
+            .bind(cutoff).bind(tid).execute(&st.owner_pool).await;
+        let _ = sqlx::query("DELETE FROM app.audit_log WHERE tenant_id=$2 AND at < $1").bind(audit_cutoff).bind(tid).execute(&st.owner_pool).await;
+        if n_inc > 0 { tracing::info!("conservazione: azienda {tid}, cancellati {n_inc} allarmi chiusi oltre {days} giorni"); }
+    }
 }

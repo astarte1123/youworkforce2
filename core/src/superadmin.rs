@@ -579,6 +579,7 @@ pub async fn secrets_sync(st: &AppState) {
         if st.secrets.active_id() != db_active { st.secrets.set_locked(true); }
     }
     load_delivery_channels(st).await; // SA-11: modifiche fatte da altre istanze
+    crate::settings::load_platform(st).await; // Fase P: parametri della piattaforma (altre istanze)
     if !st.secrets.enabled() { return; }
     let _ = crate::crypto_migrate_hook(st).await;
     let old: Vec<i32> = sqlx::query_scalar("SELECT k.key_id FROM app.secret_keys k WHERE NOT k.active

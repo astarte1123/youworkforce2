@@ -59,11 +59,14 @@ prima). Tracciato in audit (`gdpr_anonymize`).
 
 ## Ritenzione dati
 
-`GET /api/gdpr/retention` → `{enabled, days, note}` (sola lettura). La policy è configurata
-dall'amministratore di sistema via env **`YW_RETENTION_DAYS`** (0 = disattivata, default).
-Quando attiva, il worker `purge_retention` elimina in modo conservativo, oltre N giorni:
-incidenti **chiusi** (+ relativa timeline), eventi non referenziati e lo stesso audit log.
-La UI mostra solo lo stato (non modifica la policy: è una scelta di deployment).
+`GET /api/gdpr/retention` → `{enabled, days, audit_min_days, note}`. Dal 29/11/2026 la
+conservazione è **per azienda** e si imposta da Console → Parametri → Privacy
+(`privacy.retention_days`, mig 0174; 0 = disattivata, predefinito; altrimenti 30–3650 giorni).
+Il worker `purge_retention` lavora azienda per azienda (ogni cancellazione filtrata per
+`tenant_id`) ed elimina in modo conservativo, oltre N giorni: incidenti **chiusi** (+ relativa
+timeline) ed eventi non referenziati; il registro attività oltre **max(N, 365)** giorni, così la
+traccia di chi ha fatto cosa (anche di chi ha cambiato la conservazione) resta almeno un anno.
+La variabile `YW_RETENTION_DAYS` non è più letta.
 
 ## Registro attività (audit log)
 

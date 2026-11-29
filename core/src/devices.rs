@@ -1554,7 +1554,7 @@ pub async fn teltonika_ingest_one(st: &AppState, tid: Uuid, ext: &str, source: &
 /// - ronda in corso oltre finestra + tolleranza + 60 min (8 ore se il giro non ha finestra):
 ///   chiusa come «abbandonata» (closed_by='auto') con anomalia, così sparisce dalle «in corso» e
 ///   il giro torna avviabile;
-/// - presenza di cantiere aperta da oltre 16 ore: chiusa a durata ZERO e marcata `auto_closed`
+/// - presenza di cantiere aperta oltre il limite dell'azienda (Parametri, predefinito 16 ore): chiusa a durata ZERO e marcata `auto_closed`
 ///   (da verificare): niente ore o costi inventati.
 pub async fn stale_open_watchdog(st: &AppState) {
     let now = st.clock.now();
@@ -1577,9 +1577,13 @@ pub async fn stale_open_watchdog(st: &AppState) {
         audit(st, tid, "sistema", "round_auto_close", json!({"round_id":rid})).await;
     }
     let pres = sqlx::query(
-        "UPDATE app.commessa_presenze SET clock_out=clock_in, auto_closed=true
-          WHERE clock_out IS NULL AND clock_in < $1 - interval '16 hours' RETURNING id, tenant_id, user_id")
-        .bind(now).fetch_all(&st.owner_pool).await.unwrap_or_default();
+        "UPDATE app.commessa_presenze p SET clock_out=clock_in, auto_closed=true
+          WHERE clock_out IS NULL AND clock_in < $1 - make_interval(hours => COALESCE(
+                (SELECT (s.value #>> '{}')::int FROM app.tenant_settings s
+                  WHERE s.tenant_id=p.tenant_id AND s.key='cantieri.presence_autoclose_h'), $2::int))
+          RETURNING id, tenant_id, user_id")
+        .bind(now).bind(crate::settings::param("cantieri.presence_autoclose_h").map(|p| p.default_int as i32).unwrap_or(16))
+        .fetch_all(&st.owner_pool).await.unwrap_or_default();
     for p in pres {
         let tid: Uuid = p.get("tenant_id");
         audit(st, tid, "sistema", "presenza_auto_close", json!({"presenza_id":p.get::<Uuid,_>("id"),"user_id":p.get::<Uuid,_>("user_id")})).await;
@@ -2221,7 +2225,7 @@ pub(crate) fn dok_category_plan(cat: &str) -> DokPlan {
         _            => DokPlan{needs_checkin:false, suggest_profile:false, label:"Generico"},
     }
 }
-pub(crate) fn dok_ingress_base() -> String { std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_else(|_| "http://localhost:8080".into()) }
+pub(crate) fn dok_ingress_base() -> String { { let b = crate::settings::platform_text("platform.public_base"); if b.trim().is_empty() { "http://localhost:8080".into() } else { b } } }
 
 #[derive(Deserialize)]
 pub struct DokReq {

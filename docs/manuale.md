@@ -210,7 +210,7 @@ Modulo **giri**: giri di controllo per guardie/manutentori.
     presenti sono state chiuse d'ufficio, da verificare;
   - se alla commessa sono assegnate squadre, timbra solo chi ne fa parte (chi pianifica sempre);
   - all'entrata si confronta la posizione del telefono con la sede della commessa: oltre
-    `YW_PRESENCE_RADIUS_M` (default 500 m) la presenza vale ma è segnata **«fuori area · da
+    il raggio impostato in Console → Parametri (predefinito 500 m; vale la posizione della commessa, altrimenti quella della sede) la presenza vale ma è segnata **«fuori area · da
     verificare»** (un GPS impreciso non blocca il lavoratore). Senza posizione o senza coordinate
     della sede non è verificabile.
 - **Revisione** in console: esito per checkpoint, modo di punzonatura, tentativi. Vedi [ronde-manuale](ronde-manuale.md).
@@ -493,7 +493,7 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
   inviti precedenti non usati decadono); `POST /api/me/password` cambia la propria password
   (attuale + nuova di almeno 10 caratteri, chiude le altre sessioni). Le password scelte dalle
   persone (invito, cambio) hanno almeno 10 caratteri; quella iniziale passata dall'API (importazioni,
-  test) almeno 8. L'invito parte per email solo se c'è il relay email e `YW_ESC_PUBLIC_BASE`.
+  test) almeno 8. L'invito parte per email solo se c'è il relay email e l'indirizzo pubblico (Superadmin → Parametri).
   e2e `qa/user-invite-e2e.sh` 13/13.
 - **Sedi e asset (TA-17).** Nuovo permesso `sites.manage` (di default pianificatore; l'admin li ha
   tutti); vale ancora `users.manage` per chi lo aveva.
@@ -643,7 +643,7 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
     [pianificazione-automatica.md](pianificazione-automatica.md); e2e `qa/planning-e2e.sh`.
 - **Fase 4b Meteo da MET Norway (mig `0169`).** Fonte delle previsioni scelta per tenant: sistema
   collegato (chiave di integrazione) o **MET Norway** (api.met.no, gratuito, CC BY 4.0), scaricato da
-  YW per zona ogni ~3 ore con cache, 304 e User-Agent come da termini di servizio (`YW_METNO_CONTACT`);
+  YW per zona ogni ~3 ore con cache, 304 e User-Agent come da termini di servizio (contatto in Superadmin → Parametri);
   ciclo separato dal worker; stato per zona, «Aggiorna ora» e citazione della fonte nella pagina Meteo.
   Unica connessione esterna oltre all'AI (decisione PO). Dettaglio in
   [meteo-operativo.md](meteo-operativo.md); e2e `qa/metno-e2e.sh` con finto MET `qa/metno_mock.py`.
@@ -740,12 +740,34 @@ reale della catena SOS. Correzioni:
   erano stile diretto sulla pagina e vincevano sul tema scuro: righe evidenziate rosa chiaro con
   testo chiaro. Ora valgono solo nel tema chiaro; colore principale e accento in entrambi.
 
+## 13-sexies. Fase P del collaudo (29/11/2026): parametri da UI
+
+Regola di prodotto: i parametri di funzionamento si gestiscono da UI e stanno nel DB, mai in file,
+variabili d'ambiente o valori fissi. Registro unico nel core (`core/src/settings.rs`: nome,
+spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), valori in
+`app.tenant_settings` (con RLS) e `app.platform_settings` (mig 0174).
+- Pagina **Parametri** della console (Configurazione, permesso `settings.manage`): mostra solo i
+  parametri dei moduli attivi. Primo lotto: distanza massima per la timbratura (prima
+  `YW_PRESENCE_RADIUS_M`), chiusura d'ufficio delle presenze dimenticate (prima 16 ore fisse),
+  conservazione dei dati (prima `YW_RETENTION_DAYS`, globale: ora per azienda, cancellazioni
+  filtrate per `tenant_id`, registro attività almeno 365 giorni).
+- Scheda **Parametri** del superadmin: indirizzo pubblico (prima `YW_ESC_PUBLIC_BASE`), dominio delle
+  email di allarme (`YW_EMAIL_DOMAIN`), contatto MET Norway (`YW_METNO_CONTACT`). Le variabili restano
+  solo come valore iniziale dell'installazione; la pagina dice quale valore è in uso.
+- Difetto corretto: la distanza della timbratura usava solo le coordinate della sede collegata; una
+  commessa con posizione propria ma senza sede georeferenziata non verificava mai la distanza. Ora
+  vale la posizione della commessa, altrimenti quella della sede.
+- Revisione completa dei valori fissi: 28 punti trovati, da portare in Parametri a lotti (priorità:
+  priorità e ripetizione per tipo di allarme salva-vita, durata delle sessioni, ronde, pianificazione).
+- e2e `qa/settings-params-e2e.sh` 19/19 (validazione, permessi, isolamento, effetto reale su
+  timbratura e chiusura d'ufficio, superadmin).
+
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
 Voce menu **«Privacy e audit»** (Configurazione, solo `tenant_admin`): export dei dati personali
 di una persona (diritto d'accesso, download JSON), anonimizzazione (diritto all'oblio: scrubba la
 PII e blocca il login, preservando lo storico incidenti), stato della policy di ritenzione
-(`YW_RETENTION_DAYS`) e **registro attività** (audit log) filtrabile per azione e attore.
+(per azienda, da Parametri) e **registro attività** (audit log) filtrabile per azione e attore.
 Vedi [gdpr-privacy-audit](gdpr-privacy-audit.md).
 
 ## 14. Riferimenti rapidi (manuali di dettaglio)

@@ -1582,6 +1582,27 @@ produzione, rilascio di un'azienda, collaudo, consegna) è nel [manuale tecnico]
 
 Avvio rapido: `docker compose up -d --build` (console su `:8081`, core su `:8080`).
 
+### Parametri di funzionamento (da UI, non da file)
+
+Tutto quello che un'azienda o il gestore della piattaforma può voler cambiare si imposta dalla
+console, non da variabili d'ambiente.
+
+- **Console → Configurazione → Parametri** (amministratore, permesso «Impostazioni tenant»):
+  - *Cantieri* (se il modulo è attivo): **distanza massima dalla sede per la timbratura** (da 50 a
+    5000 m, predefinito 500; oltre, la presenza vale ma è «fuori area») e **chiusura d'ufficio delle
+    presenze dimenticate** (da 4 a 48 ore, predefinito 16);
+  - *Privacy*: **conservazione dei dati** (0 = mai cancellare, oppure da 30 a 3650 giorni). Si
+    cancellano allarmi chiusi e segnalazioni non collegate ad allarmi; il registro attività resta
+    almeno 365 giorni.
+- **Superadmin → Parametri**: **indirizzo pubblico della piattaforma** (link in SMS, email, inviti,
+  risposte alle chiamate), **dominio delle email di allarme**, **contatto per MET Norway**. Se il
+  superadmin non li imposta valgono i valori dell'installazione e, in mancanza, il predefinito; la
+  pagina dice quale valore è in uso.
+
+Ogni parametro mostra nome, spiegazione, limiti e valore predefinito; un valore fuori limiti viene
+rifiutato con un messaggio che riporta i limiti; «Ripristina predefinito» torna al valore di
+prodotto. Ogni modifica finisce nel registro attività.
+
 ### Variabili principali
 
 | Variabile | A cosa serve |
@@ -1595,13 +1616,9 @@ Avvio rapido: `docker compose up -d --build` (console su `:8081`, core su `:8080
 | `YW_SECRET_KEY` | solo per convertire segreti di versioni vecchie; dopo la conversione si toglie |
 | `YW_COOKIE_SECURE=1` | obbligatoria in HTTPS (staging e produzione) |
 | `YW_TRUSTED_PROXIES` | proxy fidati da cui leggere l'indirizzo reale del client |
-| `YW_RETENTION_DAYS` | giorni di conservazione dei dati (0 = disattivata, predefinito) |
-| `YW_METNO_CONTACT` | contatto dell'operatore (e-mail o sito) aggiunto allo User-Agent verso MET Norway, richiesto dai suoi termini di servizio quando un tenant usa quella fonte meteo |
 | `YW_METNO_URL` | indirizzo del servizio MET Norway (predefinito `https://api.met.no`; nei test un finto servizio locale) |
-| `YW_PRESENCE_RADIUS_M` | raggio per le presenze «fuori area» (predefinito 500) |
 | `YW_ESC_TWILIO_*`, `YW_ESC_FROM`, `YW_ESC_SLACK_TOKEN`, `YW_ESC_SMTP_RELAY_URL`, `YW_ESC_SINK_URL` | solo valori iniziali dei canali di consegna: il superadmin li sovrascrive da *Sistema* |
-| `YW_ESC_PUBLIC_BASE` | indirizzo pubblico per i link assoluti (heartbeat monitor) |
-| `YW_EMAIL_DOMAIN` | dominio degli indirizzi «email → allarme» |
+| `YW_ESC_PUBLIC_BASE`, `YW_EMAIL_DOMAIN`, `YW_METNO_CONTACT` | solo valori iniziali di indirizzo pubblico, dominio delle email di allarme e contatto meteo: il superadmin li imposta da *Parametri* |
 | `YW_SYS_*` | soglie predefinite del monitoring di sistema |
 | `YW_METRICS_TOKEN` | protegge l'endpoint delle metriche |
 | `YW_WORKER_STACK_MB` | memoria di stack dei processi di lavoro (predefinita 32) |

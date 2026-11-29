@@ -348,3 +348,45 @@ document.addEventListener('keydown', e=>{
   const start=()=>{ run(); try{ new MutationObserver(()=>{ if(!pend){ pend=true; requestAnimationFrame(run); } }).observe(document.body,{childList:true,subtree:true}); }catch(e){} };
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+// ---------- Fase P (29/11/2026): parametri di funzionamento ----------
+// Registro unico nel core (core/src/settings.rs): nome, spiegazione, limiti, predefinito. Lo stesso
+// disegno serve la pagina «Parametri» dell'azienda (/settings/params) e quella del superadmin
+// (/superadmin/params). Mai chiavi tecniche a schermo: solo nome, spiegazione e unità.
+const PARAM_SRC={piattaforma:'impostato qui',installazione:'preso dall\'installazione del server',predefinito:'in uso il predefinito'};
+function paramInput(p){
+  const id='prm_'+p.key.replace(/\W/g,'_'); const k=p.kind||{};
+  const v=p.value==null?'':p.value;
+  if(k.type==='int') return `<input id="${id}" type="number" inputmode="numeric" step="1" min="${k.zero_off?0:k.min}" max="${k.max}" value="${esc(v)}" style="width:9em" aria-describedby="${id}_h"> <span class="small mut">${esc(p.unit||'')}</span>`;
+  const ph=k.type==='url'?'https://…':(k.type==='domain'?'esempio.it':'');
+  return `<input id="${id}" type="${k.type==='url'?'url':'text'}" value="${esc(v)}" placeholder="${ph}" style="width:min(28em,100%)" aria-describedby="${id}_h">`;
+}
+function paramLimits(p){ const k=p.kind||{};
+  if(k.type==='int') return `da ${k.min} a ${k.max} ${esc(p.unit||'')}${k.zero_off?' · 0 = disattivato':''}`;
+  return ''; }
+function paramsHtml(list, endpoint, reload){
+  if(!list||!list.length) return '<div class="card pad"><div class="small mut">Nessun parametro da impostare per i moduli attivi.</div></div>';
+  const secs=[...new Set(list.map(p=>p.section))];
+  return secs.map(sec=>`<div class="card pad" style="margin-top:var(--s-12)"><h2>${esc(sec)}</h2>
+    ${list.filter(p=>p.section===sec).map(p=>{ const id='prm_'+p.key.replace(/\W/g,'_');
+      const def=(p.default===''||p.default==null)?'nessuno':(esc(p.default)+(p.unit?' '+esc(p.unit):''));
+      const src=p.source?` · <b>${esc(PARAM_SRC[p.source]||p.source)}</b>`:(p.custom?' · <b>personalizzato</b>':' · <b>in uso il predefinito</b>');
+      const who=p.updated_by?` · modificato da ${esc(p.updated_by)}${p.updated_at?' il '+esc(new Date(p.updated_at).toLocaleString()):''}`:'';
+      return `<div style="border-top:1px solid var(--line);padding:var(--s-10) 0">
+        <label for="${id}"><b>${esc(p.label)}</b></label>
+        <div id="${id}_h" class="small mut" style="margin:var(--s-4) 0 var(--s-6)">${esc(p.help)}</div>
+        <div class="row" style="gap:var(--s-8);flex-wrap:wrap;align-items:center">${paramInput(p)}
+          <button class="btn small" onclick='paramSave(${jattr(endpoint)},${jattr(p.key)},false,${jattr(reload)})'>Salva</button>
+          ${(p.custom)?`<button class="btn ghost small" onclick='paramSave(${jattr(endpoint)},${jattr(p.key)},true,${jattr(reload)})'>Ripristina predefinito</button>`:''}</div>
+        <div class="small mut" style="margin-top:var(--s-4)">${paramLimits(p)?paramLimits(p)+' · ':''}predefinito: ${def}${src}${who}</div></div>`; }).join('')}</div>`).join('');
+}
+async function paramSave(endpoint, key, reset, reload){
+  const inp=document.getElementById('prm_'+key.replace(/\W/g,'_'));
+  let value=null;
+  if(!reset){ const raw=(inp&&inp.value||'').trim();
+    value = (inp&&inp.type==='number') ? (raw===''?null:Number(raw)) : raw; }
+  try{ await api(endpoint,{method:'POST',body:JSON.stringify({key,value})});
+    toast(reset?'Ripristinato il valore predefinito':'Parametro salvato','ok');
+    if(typeof window[reload]==='function') window[reload]();
+  }catch(e){ toast(friendlyError(e),'bad'); }
+}

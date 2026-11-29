@@ -2999,7 +2999,8 @@ pub async fn commessa_clock_in(State(st): State<AppState>, h: HeaderMap, Path(ci
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let com = sqlx::query("SELECT c.id, s.lat, s.lon FROM app.commesse c LEFT JOIN app.sites s ON s.id=c.site_id WHERE c.id=$1")
+    // collaudo 29/11: vale la posizione della commessa; se manca, quella della sede collegata
+    let com = sqlx::query("SELECT c.id, COALESCE(c.lat, s.lat) AS lat, COALESCE(c.lon, s.lon) AS lon FROM app.commesse c LEFT JOIN app.sites s ON s.id=c.site_id WHERE c.id=$1")
         .bind(cid).fetch_optional(&mut *tx).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "commessa inesistente"))?;
     // CA-15: una sola presenza aperta per persona, su qualunque commessa
@@ -3018,7 +3019,7 @@ pub async fn commessa_clock_in(State(st): State<AppState>, h: HeaderMap, Path(ci
     }
     // CA-15: distanza dalla sede. Oltre il raggio la presenza vale ma è «fuori area», da verificare;
     // senza posizione del telefono o senza coordinate della sede non è verificabile (NULL)
-    let radius = std::env::var("YW_PRESENCE_RADIUS_M").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(500.0);
+    let radius = crate::settings::tenant_int(&st, tid, "cantieri.presence_radius_m").await as f64; // Parametri dell'azienda
     let (slat, slon): (Option<f64>, Option<f64>) = (com.try_get("lat").ok().flatten(), com.try_get("lon").ok().flatten());
     let dist = match (b.lat, b.lon, slat, slon) {
         (Some(a), Some(o), Some(c), Some(d)) if (-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&o) => Some(haversine_m(a, o, c, d)),

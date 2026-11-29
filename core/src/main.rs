@@ -27,6 +27,7 @@ mod catalogs; // cataloghi di prodotto nel DB gestiti dal superadmin: tipi di ev
 mod sites; // servizio core: sedi e asset/mezzi condivisi
 mod iam; // servizio core: permessi (capability) e ruoli personalizzati
 mod users; // servizio core: identità/utenti (CRUD anagrafica + ACL sedi); login/sessione restano in api.rs
+mod settings; // Fase P collaudo: parametri di funzionamento da UI (azienda + piattaforma), registro unico
 mod scheduling; // motore regole/validazione pianificazione (puro, riusabile): turni oggi, poi reperibilità/ordini/giri
 
 use std::sync::Arc;
@@ -140,6 +141,7 @@ fn superadmin_routes() -> Router<AppState> {
         .route("/api/superadmin/secrets/reset", post(api::super_secrets_reset))
         .route("/api/superadmin/channels", get(api::super_channels_get).post(api::super_channels_set))
         .route("/api/superadmin/device-attempts", get(api::super_device_attempts))
+        .route("/api/superadmin/params", get(settings::platform_settings_get).post(settings::platform_settings_set))
         .route("/api/superadmin/system/settings", get(api::super_system_settings_get).post(api::super_system_settings_set))
         .route("/api/superadmin/scenarios", get(api::super_scenarios_list))
         .route("/api/superadmin/scenario-catalog", post(api::super_scenario_create))
@@ -170,6 +172,7 @@ fn extra_routes() -> Router<AppState> {
         .route("/api/worker/heartbeat", post(api::worker_heartbeat))
         .route("/api/gdpr/anonymize/:uid", post(privacy::gdpr_anonymize))
         .route("/api/dashboard/layout", get(dashboard::dashboard_layout_get).put(dashboard::dashboard_layout_set))
+        .route("/api/settings/params", get(settings::tenant_settings_get).post(settings::tenant_settings_set))
         .route("/api/gdpr/retention", get(privacy::gdpr_retention_info))
         .route("/api/gdpr/users", get(privacy::gdpr_users_list))
         .route("/api/gdpr/users/export", get(privacy::gdpr_users_export))
@@ -254,6 +257,7 @@ async fn run() -> anyhow::Result<()> {
     // Chiave dei segreti dal DB (sigillata dal server); prima volta: generata. Poi migrazione.
     api::secrets_init(&st).await;
     api::load_delivery_channels(&st).await; // SA-11
+    settings::load_platform(&st).await; // Fase P: parametri della piattaforma in memoria
     catalogs::load_event_types(&st.owner_pool).await; // SL-15
     if st.secrets.enabled() {
         if let Err(e) = crypto_migrate(&st).await { tracing::warn!("crypto migrate: {e}"); }

@@ -233,7 +233,7 @@ pub(crate) async fn esc_send_code_native(st: &AppState, kind: &str, value: &str,
     let sink = std::env::var("YW_ESC_SINK_URL").unwrap_or_default();
     let relay = crate::delivery::chan("YW_ESC_SMTP_RELAY_URL").unwrap_or_default();
     let slack_token = crate::delivery::chan("YW_ESC_SLACK_TOKEN").unwrap_or_default();
-    let public_base = std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_default();
+    let public_base = crate::settings::platform_text("platform.public_base");
     let live_cfg = crate::delivery::TwilioCfg::from_env();
     let ch = esc_channel_from_kind(kind);
     let body = crate::delivery::request_body(ch, &from, value, text, "verify", 0);
@@ -1312,7 +1312,7 @@ pub(crate) async fn esc_send_sms_native(st: &AppState, to: &str, text: &str) -> 
     let sink = std::env::var("YW_ESC_SINK_URL").unwrap_or_default();
     let relay = crate::delivery::chan("YW_ESC_SMTP_RELAY_URL").unwrap_or_default();
     let slack_token = crate::delivery::chan("YW_ESC_SLACK_TOKEN").unwrap_or_default();
-    let public_base = std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_default();
+    let public_base = crate::settings::platform_text("platform.public_base");
     let live_cfg = crate::delivery::TwilioCfg::from_env();
     let live_on = live_cfg.is_some() && crate::delivery::TwilioCfg::live_enabled(); // invio reale solo con l'interruttore acceso, come dice lo stato della consegna
     let body = crate::delivery::request_body(Channel::Sms, &from, to, text, "verify", 0);
@@ -1710,7 +1710,7 @@ pub async fn escalation_delivery_run_tenant(st: &AppState, tid: Uuid) -> (i64, i
     let live_cfg = crate::delivery::TwilioCfg::from_env();
     let slack_token = crate::delivery::chan("YW_ESC_SLACK_TOKEN").unwrap_or_default();
     let relay = crate::delivery::chan("YW_ESC_SMTP_RELAY_URL").unwrap_or_default();
-    let public_base = std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_default();
+    let public_base = crate::settings::platform_text("platform.public_base");
     // config vocale + repeat del tenant
     let vrow = sqlx::query("SELECT voice_fallback_on,voice_fallback_min,esc_repeat FROM app.tenant_oncall_cfg WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
@@ -2069,7 +2069,7 @@ pub(crate) fn twiml(body: &str) -> Response {
 pub(crate) fn esc_verify_inbound(h: &HeaderMap, path: &str, params: &[(String,String)]) -> Result<(), Response> {
     let auth = crate::delivery::chan("YW_ESC_TWILIO_AUTH").unwrap_or_default();
     if auth.is_empty() { return Ok(()); } // dev/shadow senza carrier reale
-    let base = std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_default();
+    let base = crate::settings::platform_text("platform.public_base");
     let url = format!("{}{}", base.trim_end_matches('/'), path);
     let sig = h.get("x-twilio-signature").and_then(|v| v.to_str().ok()).unwrap_or("");
     if crate::delivery::verify_twilio_signature(&auth, &url, params, sig) { Ok(()) }
@@ -2238,7 +2238,7 @@ pub async fn heartbeat_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "escalation.manage")?;
     let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, ESCALATION_MODS).await?;
-    let base = std::env::var("YW_ESC_PUBLIC_BASE").unwrap_or_default();
+    let base = crate::settings::platform_text("platform.public_base");
     let rows = sqlx::query("SELECT id,name,token,timeout_s,group_id,last_ping_at,state FROM app.heartbeat_monitors WHERE tenant_id=$1 ORDER BY created_at")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| {
@@ -2307,7 +2307,7 @@ pub async fn email_inbox_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "iot.manage")?;
     let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, ESCALATION_MODS).await?;
-    let domain = std::env::var("YW_EMAIL_DOMAIN").unwrap_or_else(|_| "alerts.youworkforce.local".into());
+    let domain = crate::settings::platform_text("platform.email_domain");
     let rows = sqlx::query("SELECT id,token,group_id FROM app.email_inboxes WHERE tenant_id=$1 ORDER BY created_at")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| {
