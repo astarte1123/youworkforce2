@@ -324,6 +324,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/impersonate/stop", post(api::impersonate_stop))
         // tenant plane
         .route("/api/invite/check", get(api::check_invite))
+        .route("/api/policy", get(settings::public_policy))
         .route("/api/invite/accept", post(api::accept_invite))
         .route("/api/users/:id/invite", post(users::user_invite))
         .route("/api/me/password", post(users::change_own_password))

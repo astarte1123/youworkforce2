@@ -126,8 +126,9 @@ YW è autonomo. Le uniche connessioni verso l'esterno, tutte facoltative e confi
 
 Da fare una volta per server, prima di creare aziende.
 
-- [ ] **HTTPS** davanti a console e core; `YW_COOKIE_SECURE=1`; `YW_TRUSTED_PROXIES` con gli
-  indirizzi del proxy.
+- [ ] **HTTPS** davanti a console e core; `YW_COOKIE_SECURE=1`; indirizzi del proxy in
+  superadmin → **Parametri → Rete → Proxy fidati** (la variabile `YW_TRUSTED_PROXIES` vale solo
+  finché il parametro non è impostato).
 - [ ] **Dominio:** `YW_BASE_DOMAIN` (le aziende saranno `slug.<dominio>`, serve un DNS jolly
   `*.<dominio>`) e `YW_CONTROL_HOST` (host del superadmin).
 - [ ] **Database:** `YW_DB_OWNER` (proprietario, per le migrazioni) e `YW_DB_RT` (ruolo
@@ -203,7 +204,7 @@ Superadmin → **Tenant** → **+ Nuovo tenant**.
 - [ ] **Pacchetto** o moduli. Quelli richiesti dagli altri si attivano da soli.
 - [ ] **Licenze** app e IoT (vuoto = illimitato). Sono indicative: oltre il limite si vede l'uso in
   rosso, nulla si blocca.
-- [ ] **Amministratore:** **invito monouso**, consigliato (link valido 7 giorni, da consegnare al
+- [ ] **Amministratore:** **invito monouso**, consigliato (link valido 7 giorni salvo diversa impostazione in Parametri, da consegnare al
   cliente). La password diretta va bene solo per prove.
 - [ ] Nel dettaglio dell'azienda:
   - **Identità visiva** (logo, colori);

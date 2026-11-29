@@ -68,15 +68,23 @@ pub async fn set_user_sites(State(st): State<AppState>, h: HeaderMap, Path(id): 
 #[derive(Deserialize)]
 pub struct NewUser { pub email: String, pub role: String, #[serde(default)] pub password: Option<String>, #[serde(default)] pub full_name: Option<String> }
 /// TA-8 (decisione PO 26/11/2026): password scelte dalle persone almeno 10 caratteri; quella
-/// iniziale data via API (importazioni, test) almeno 8.
-pub(crate) const MIN_OWN_PASSWORD: usize = 10;
-/// Crea un invito monouso (7 giorni) per l'utente; gli inviti precedenti non usati decadono.
+/// iniziale data via API (importazioni, test) almeno 8. Fase P: minimi in superadmin → Parametri.
+/// Si contano i CARATTERI (prima la password iniziale contava i byte: «àèìò» valeva 8).
+pub(crate) fn min_own_password() -> usize { crate::settings::platform_int("sicurezza.password_min") as usize }
+pub(crate) fn initial_password_ok(p: &str) -> Result<(), (StatusCode, String)> {
+    let n = crate::settings::platform_int("sicurezza.password_iniziale_min") as usize;
+    if p.chars().count() < n { return Err(err(StatusCode::BAD_REQUEST, &format!("password iniziale di almeno {n} caratteri"))); }
+    Ok(())
+}
+pub(crate) fn invite_days() -> i64 { crate::settings::platform_int("sicurezza.invito_giorni") }
+/// Crea un invito monouso (validità da parametro) per l'utente; gli inviti precedenti non usati decadono.
 /// Ritorna il percorso del link (`/invite.html?slug=..&token=..`) e, se la consegna email è
 /// configurata e c'è un indirizzo pubblico, prova a inviarlo per email.
 pub(crate) async fn issue_invite(st: &AppState, tid: Uuid, uid: Uuid, email: &str) -> Result<Value, (StatusCode, String)> {
     let slug: String = sqlx::query_scalar("SELECT slug FROM app.tenants WHERE id=$1").bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
     let tok = auth::new_token();
-    let exp = st.clock.now() + chrono::Duration::days(7);
+    let days = invite_days();
+    let exp = st.clock.now() + chrono::Duration::days(days);
     sqlx::query("UPDATE app.user_invites SET expires_at=LEAST(expires_at, now()) WHERE tenant_id=$1 AND user_id=$2 AND used_at IS NULL")
         .bind(tid).bind(uid).execute(&st.owner_pool).await.map_err(ise)?;
     sqlx::query("INSERT INTO app.user_invites(token_hash,tenant_id,user_id,email,expires_at) VALUES($1,$2,$3,$4,$5)")
@@ -88,10 +96,10 @@ pub(crate) async fn issue_invite(st: &AppState, tid: Uuid, uid: Uuid, email: &st
     if !relay.is_empty() && !base.trim().is_empty() {
         let link = format!("{}{}", base.trim_end_matches('/'), path);
         let body = json!({"email": {"to": email, "subject": "Invito a YouWorkforce",
-            "body": format!("Sei stato invitato a YouWorkforce. Per scegliere la tua password e accedere apri questo link (vale 7 giorni, una sola volta):\n{link}")}});
+            "body": format!("Sei stato invitato a YouWorkforce. Per scegliere la tua password e accedere apri questo link (vale {days} giorni, una sola volta):\n{link}")}});
         emailed = crate::delivery::deliver_email_relay(&st.http, &relay, &body).await.state == "live";
     }
-    Ok(json!({"invite_path": path, "expires_at": exp.to_rfc3339(), "emailed": emailed}))
+    Ok(json!({"invite_path": path, "expires_at": exp.to_rfc3339(), "valid_days": days, "emailed": emailed}))
 }
 pub async fn create_user(State(st): State<AppState>, h: HeaderMap, Json(b): Json<NewUser>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
@@ -99,7 +107,7 @@ pub async fn create_user(State(st): State<AppState>, h: HeaderMap, Json(b): Json
     if !USER_ROLES.contains(&b.role.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "ruolo non valido")); }
     // TA-1: il ruolo assegnato non può avere permessi che chi crea non ha
     require_grantable(&s, &effective_caps(&st, tid, &b.role).await)?;
-    if let Some(p) = &b.password { if p.len() < 8 { return Err(err(StatusCode::BAD_REQUEST, "password iniziale di almeno 8 caratteri")); } }
+    if let Some(p) = &b.password { initial_password_ok(p)?; }
     if !valid_email(&b.email) { return Err(err(StatusCode::BAD_REQUEST, "email non valida")); }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // TA-8: senza password l'utente riceve un invito e la sceglie lui; fino ad allora nessun accesso
@@ -144,7 +152,7 @@ pub async fn update_user(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
         sqlx::query("UPDATE app.users SET role=$2 WHERE id=$1").bind(id).bind(r).execute(&mut *tx).await.map_err(ise)?;
     }
     if let Some(p) = &b.password {
-        if p.len() < 8 { let _=tx.rollback().await; return Err(err(StatusCode::BAD_REQUEST, "password di almeno 8 caratteri")); }
+        if let Err(e) = initial_password_ok(p) { let _=tx.rollback().await; return Err(e); }
         sqlx::query("UPDATE app.users SET pass_hash=$2 WHERE id=$1").bind(id).bind(auth::hash_password(p)).execute(&mut *tx).await.map_err(ise)?;
     }
     if let Some(ph) = &b.phone {
@@ -182,7 +190,8 @@ pub async fn user_invite(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
 pub async fn change_own_password(State(st): State<AppState>, h: HeaderMap, Json(b): Json<OwnPassword>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     if s.impersonator.is_some() { return Err(err(StatusCode::FORBIDDEN, "durante l'impersonazione non si cambia la password dell'utente")); }
-    if b.new.chars().count() < MIN_OWN_PASSWORD { return Err(err(StatusCode::BAD_REQUEST, &format!("la nuova password deve avere almeno {MIN_OWN_PASSWORD} caratteri"))); }
+    let min = min_own_password();
+    if b.new.chars().count() < min { return Err(err(StatusCode::BAD_REQUEST, &format!("la nuova password deve avere almeno {min} caratteri"))); }
     let hash: String = sqlx::query_scalar("SELECT pass_hash FROM app.users WHERE id=$1 AND tenant_id=$2").bind(s.user_id).bind(tid)
         .fetch_one(&st.owner_pool).await.map_err(ise)?;
     if !auth::verify_password(&b.current, &hash) { return Err(err(StatusCode::FORBIDDEN, "password attuale errata")); }

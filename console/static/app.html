@@ -6629,19 +6629,19 @@ const ROLES=['tenant_admin','operatore','pianificatore','responsabile','lavorato
 const ROLE_LABELS={tenant_admin:'Amministratore',operatore:'Operatore centrale',pianificatore:'Pianificatore',responsabile:'Responsabile',lavoratore:'Lavoratore',reperibile:'Reperibile',auditor:'Auditor (sola lettura)'};
 function roleLabel(r){ return ROLE_LABELS[r]||humanizeCode(r)||'—'; }
 function roleOptions(sel){ return ROLES.map(r=>`<option value="${r}" ${r===sel?'selected':''}>${esc(roleLabel(r))}</option>`).join(''); }
-function userNew(){
+async function userNew(){ const P=await policy();
   drawer('Invita utente',`<div class="col" style="gap:var(--s-10)">
     <label class="small mut">Nome e cognome<input id="uFn" maxlength="120" placeholder="es. Mario Rossi"></label>
     <label class="small mut">Email<input id="uEm"></label>
     <label class="small mut">Ruolo<select id="uRo">${roleOptions('')}</select></label>
-    <div class="small mut">La persona riceve un <b>link di accesso monouso</b> (valido 7 giorni) e sceglie lei la propria password. Se l’invio email non è configurato, il link compare qui da copiare e consegnare.</div>
+    <div class="small mut">La persona riceve un <b>link di accesso monouso</b> (valido ${P.invite_days} giorni) e sceglie lei la propria password. Se l’invio email non è configurato, il link compare qui da copiare e consegnare.</div>
     <button class="btn" onclick="userCreate()">Invita</button><div class="cfg-msg small"></div></div>`);
 }
 // TA-8: il link di accesso (invito o nuova password) da consegnare alla persona
 function inviteShow(email, inv){
   const url=location.origin+inv.invite_path;
   drawer('Link di accesso · '+esc(email),`<div class="col" style="gap:var(--s-10)">
-    ${inv.emailed?'<div class="small">✉️ Link inviato per email.</div>':'<div class="small">Consegna questo link alla persona (per esempio in un messaggio). Vale <b>7 giorni</b> e si usa <b>una volta sola</b>: con il link sceglie la sua password.</div>'}
+    ${inv.emailed?'<div class="small">✉️ Link inviato per email.</div>':'<div class="small">Consegna questo link alla persona (per esempio in un messaggio). Vale <b>${inv.valid_days||7} giorni</b> e si usa <b>una volta sola</b>: con il link sceglie la sua password.</div>'}
     <label class="small mut">Link<input id="invUrl" readonly value="${esc(url)}"></label>
     <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#invUrl').value).then(()=>toast('Link copiato','ok'),()=>{$('#invUrl').select();})">Copia il link</button></div>`);
 }
@@ -6656,10 +6656,10 @@ async function userCreate(){
 async function userInvite(id,email){
   try{ const r=await api('/users/'+id+'/invite',{method:'POST'}); inviteShow(email, r); }catch(e){ toast(e,'bad'); } }
 // TA-8: cambio della propria password
-function ownPasswordForm(){
+async function ownPasswordForm(){ const P=await policy();
   drawer('Cambia la tua password',`<div class="col" style="gap:var(--s-10)">
     <label class="small mut">Password attuale<input id="opCur" type="password" autocomplete="current-password"></label>
-    <label class="small mut">Nuova password (almeno 10 caratteri)<input id="opNew" type="password" autocomplete="new-password"></label>
+    <label class="small mut">Nuova password (almeno ${P.password_min} caratteri)<input id="opNew" type="password" autocomplete="new-password"></label>
     <label class="small mut">Ripeti la nuova password<input id="opNew2" type="password" autocomplete="new-password"></label>
     <button class="btn" onclick="ownPasswordSave()">Cambia password</button><div class="cfg-msg small"></div></div>`);
 }

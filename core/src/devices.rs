@@ -1466,10 +1466,11 @@ pub async fn clear_connect_attempt(st: &AppState, protocol: &str, identity: &str
     let _ = sqlx::query("DELETE FROM app.device_connect_attempts WHERE protocol=$1 AND identity=$2")
         .bind(protocol).bind(identity).execute(&st.owner_pool).await;
 }
-/// Pulizia: tentativi fermi da più di 30 giorni (worker).
+/// Pulizia: tentativi fermi da più dei giorni del parametro (prima 30 fissi; worker).
 pub async fn purge_connect_attempts(st: &AppState) {
-    let _ = sqlx::query("DELETE FROM app.device_connect_attempts WHERE last_at < $1 - interval '30 days'")
-        .bind(st.clock.now()).execute(&st.owner_pool).await;
+    let days = crate::settings::platform_int("dispositivi.tentativi_giorni");
+    let _ = sqlx::query("DELETE FROM app.device_connect_attempts WHERE last_at < $1 - $2 * interval '1 day'")
+        .bind(st.clock.now()).bind(days as f64).execute(&st.owner_pool).await;
 }
 /// Superadmin: dispositivi che provano a collegarsi e vengono rifiutati, con il tenant in cui
 /// l'IMEI risulta censito (se c'è) per capire subito cosa sistemare.

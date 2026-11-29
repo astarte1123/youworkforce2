@@ -32,6 +32,8 @@ pub enum Kind {
     Url,
     /// nome di dominio (es. avvisi.azienda.it)
     Domain,
+    /// elenco di indirizzi IP separati da virgole (vuoto = nessuno)
+    IpList,
 }
 
 pub struct Param {
@@ -96,6 +98,43 @@ pub const PARAMS: &[Param] = &[
         label: "Contatto per il servizio meteo MET Norway",
         help: "MET Norway chiede a chi usa le sue previsioni un contatto (email o sito) nell'identificazione delle richieste. Senza contatto le richieste possono essere rifiutate.",
         unit: "", kind: Kind::Text { max: 120 }, default_int: 0, default_text: "", env_fallback: Some("YW_METNO_CONTACT") },
+    // ---------------- piattaforma: sicurezza dell'accesso (Fase P, 29/11/2026; prima valori fissi) ----
+    Param { key: "sicurezza.accesso_tentativi_indirizzo", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Tentativi sbagliati dallo stesso indirizzo",
+        help: "Dopo questi tentativi di accesso sbagliati per la stessa persona dallo stesso indirizzo di rete, quell'indirizzo viene bloccato per i minuti indicati sotto. Rallenta chi prova a indovinare la password.",
+        unit: "tentativi", kind: Kind::Int { min: 3, max: 20, zero_off: false }, default_int: 5, default_text: "", env_fallback: None },
+    Param { key: "sicurezza.accesso_tentativi_utenza", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Tentativi sbagliati sulla stessa persona, da qualsiasi indirizzo",
+        help: "Dopo questi tentativi sbagliati sulla stessa persona, anche da indirizzi diversi, l'accesso di quella persona viene bloccato per i minuti indicati sotto. Ferma chi cambia indirizzo per avere tentativi illimitati. Conviene che sia più alto del limite per indirizzo.",
+        unit: "tentativi", kind: Kind::Int { min: 5, max: 100, zero_off: false }, default_int: 20, default_text: "", env_fallback: None },
+    Param { key: "sicurezza.accesso_blocco_min", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Durata del blocco dopo troppi tentativi",
+        help: "Per quanti minuti l'accesso resta bloccato. È anche il periodo in cui si contano i tentativi sbagliati. Vale per console, app e superadmin.",
+        unit: "minuti", kind: Kind::Int { min: 1, max: 60, zero_off: false }, default_int: 5, default_text: "", env_fallback: None },
+    Param { key: "sicurezza.password_min", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Lunghezza minima della password scelta dalla persona",
+        help: "Quando una persona sceglie o cambia la propria password (dal link di invito o dal suo profilo). Le password già in uso restano valide: la regola vale dal prossimo cambio.",
+        unit: "caratteri", kind: Kind::Int { min: 8, max: 64, zero_off: false }, default_int: 10, default_text: "", env_fallback: None },
+    Param { key: "sicurezza.password_iniziale_min", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Lunghezza minima della password iniziale data da un amministratore",
+        help: "Quando un amministratore imposta lui la password di una persona (o dell'amministratore di una nuova azienda) invece di mandare l'invito. Meglio l'invito: così nessuno conosce la password degli altri.",
+        unit: "caratteri", kind: Kind::Int { min: 8, max: 64, zero_off: false }, default_int: 8, default_text: "", env_fallback: None },
+    Param { key: "sicurezza.password_superadmin_min", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Lunghezza minima della password dei superadmin",
+        help: "Per gli account superadmin, che vedono tutte le aziende. Non scende sotto 12.",
+        unit: "caratteri", kind: Kind::Int { min: 12, max: 64, zero_off: false }, default_int: 12, default_text: "", env_fallback: None },
+    Param { key: "sicurezza.invito_giorni", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
+        label: "Validità del link di invito",
+        help: "Per quanti giorni vale il link con cui una persona sceglie la sua password (invito o nuova password). Si usa una volta sola. Vale per i link creati da ora in poi.",
+        unit: "giorni", kind: Kind::Int { min: 1, max: 30, zero_off: false }, default_int: 7, default_text: "", env_fallback: None },
+    Param { key: "rete.proxy_fidati", scope: Scope::Platform, module: None, section: "Rete",
+        label: "Proxy fidati davanti a YouWorkforce",
+        help: "Indirizzi IP dei proxy o bilanciatori dell'installazione, separati da virgole. Solo da questi YouWorkforce accetta l'indirizzo del client che il proxy indica: serve al limite dei tentativi di accesso. Lascia vuoto se non c'è un proxy. Non mettere indirizzi che non controlli: potrebbero fingere qualsiasi indirizzo.",
+        unit: "", kind: Kind::IpList, default_int: 0, default_text: "", env_fallback: Some("YW_TRUSTED_PROXIES") },
+    Param { key: "dispositivi.tentativi_giorni", scope: Scope::Platform, module: None, section: "Dispositivi",
+        label: "Conservazione dei tentativi di collegamento rifiutati",
+        help: "Dopo quanti giorni senza nuovi tentativi si cancella un dispositivo sconosciuto o non autorizzato dall'elenco «Tentativi di collegamento».",
+        unit: "giorni", kind: Kind::Int { min: 1, max: 365, zero_off: false }, default_int: 30, default_text: "", env_fallback: None },
 ];
 
 pub fn param(key: &str) -> Option<&'static Param> { PARAMS.iter().find(|p| p.key == key) }
@@ -120,6 +159,19 @@ pub fn platform_text(key: &str) -> String {
     }
     if let Some(e) = p.env_fallback { if let Ok(v) = std::env::var(e) { if !v.trim().is_empty() { return v; } } }
     p.default_text.to_string()
+}
+/// Numero di un parametro della piattaforma: DB, poi variabile di installazione, poi predefinito.
+/// Il valore è sempre riportato nei limiti del registro (anche se scritto a mano nel DB).
+pub fn platform_int(key: &str) -> i64 {
+    let p = match param(key) { Some(p) => p, None => return 0 };
+    let v = platform().read().ok().and_then(|m| m.get(key).and_then(|v| v.as_i64()))
+        .or_else(|| p.env_fallback.and_then(|e| std::env::var(e).ok()).and_then(|v| v.trim().parse::<i64>().ok()))
+        .unwrap_or(p.default_int);
+    match p.kind { Kind::Int { min, max, .. } => v.clamp(min, max), _ => v }
+}
+/// Indirizzi IP di un parametro elenco (voci non valide ignorate).
+pub fn platform_ips(key: &str) -> Vec<std::net::IpAddr> {
+    platform_text(key).split(',').filter_map(|s| s.trim().parse().ok()).collect()
 }
 fn platform_source(key: &str) -> &'static str {
     let p = match param(key) { Some(p) => p, None => return "predefinito" };
@@ -172,6 +224,17 @@ fn validate(p: &Param, v: &Value) -> Result<Value, String> {
             if !ok { return Err(format!("«{}»: indirizzo non valido, es. https://yw.azienda.it", p.label)); }
             Ok(json!(s))
         }
+        Kind::IpList => {
+            let s = v.as_str().ok_or_else(|| format!("«{}»: serve un elenco di indirizzi", p.label))?;
+            let mut out = vec![];
+            for x in s.split(',').map(|x| x.trim()).filter(|x| !x.is_empty()) {
+                let ip: std::net::IpAddr = x.parse().map_err(|_| format!("«{}»: «{x}» non è un indirizzo IP, es. 10.0.0.5, 10.0.0.6", p.label))?;
+                if ip.is_unspecified() { return Err(format!("«{}»: «{x}» non è ammesso", p.label)); }
+                out.push(ip.to_string());
+            }
+            if out.len() > 20 { return Err(format!("«{}»: al massimo 20 indirizzi", p.label)); }
+            Ok(json!(out.join(", ")))
+        }
         Kind::Domain => {
             let s = v.as_str().ok_or_else(|| format!("«{}»: serve un dominio", p.label))?.trim().to_lowercase();
             let ok = s.len() <= 120 && s.contains('.') && !s.starts_with('.') && !s.ends_with('.')
@@ -188,6 +251,7 @@ fn kind_json(k: &Kind) -> Value {
         Kind::Text { max } => json!({"type":"text","max":max}),
         Kind::Url => json!({"type":"url"}),
         Kind::Domain => json!({"type":"domain"}),
+        Kind::IpList => json!({"type":"iplist"}),
     }
 }
 fn default_json(p: &Param) -> Value {
@@ -247,7 +311,8 @@ pub async fn platform_settings_get(State(st): State<AppState>, h: HeaderMap) -> 
     let out: Vec<Value> = PARAMS.iter().filter(|p| p.scope == Scope::Platform).map(|p| {
         let m = meta.get(p.key);
         json!({"key":p.key,"section":p.section,"label":p.label,"help":p.help,"unit":p.unit,
-            "kind":kind_json(&p.kind),"default":default_json(p),"value":platform_text(p.key),
+            "kind":kind_json(&p.kind),"default":default_json(p),
+            "value": match p.kind { Kind::Int { .. } => json!(platform_int(p.key)), _ => json!(platform_text(p.key)) },
             "source":platform_source(p.key),"custom":m.is_some(),
             "updated_by":m.and_then(|x| x.0.clone()),"updated_at":m.map(|x| x.1)})
     }).collect();
@@ -271,6 +336,17 @@ pub async fn platform_settings_set(State(st): State<AppState>, h: HeaderMap, Jso
         .bind(&actor).bind(json!({"key":p.key,"set":!empty})).execute(&st.owner_pool).await;
     load_platform(&st).await;
     platform_settings_get(State(st), h).await
+}
+
+/// GET /api/policy — pubblico (anche senza accesso: pagina di invito): le regole che le pagine
+/// devono mostrare, così i testi «almeno N caratteri» e «vale N giorni» non sono scritti a mano.
+pub async fn public_policy() -> R {
+    Ok(Json(json!({
+        "password_min": platform_int("sicurezza.password_min"),
+        "password_initial_min": platform_int("sicurezza.password_iniziale_min"),
+        "password_superadmin_min": platform_int("sicurezza.password_superadmin_min"),
+        "invite_days": platform_int("sicurezza.invito_giorni"),
+    })))
 }
 
 #[cfg(test)]
@@ -306,5 +382,11 @@ mod tests {
         let d = param("platform.email_domain").unwrap();
         assert!(validate(d, &json!("avvisi.azienda.it")).is_ok());
         assert!(validate(d, &json!("bad domain")).is_err());
+        let ips = param("rete.proxy_fidati").unwrap();
+        assert_eq!(validate(ips, &json!(" 10.0.0.5,10.0.0.6 ")).unwrap(), json!("10.0.0.5, 10.0.0.6"));
+        assert!(validate(ips, &json!("10.0.0.5, proxy.local")).unwrap_err().contains("non è un indirizzo IP"));
+        assert!(validate(ips, &json!("0.0.0.0")).is_err());
+        // superadmin: mai sotto 12
+        assert!(validate(param("sicurezza.password_superadmin_min").unwrap(), &json!(8)).is_err());
     }
 }

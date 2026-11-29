@@ -36,7 +36,9 @@
   5 minuti sulla stessa utenza, **da qualunque indirizzo**, l'utenza è bloccata per 5 minuti (anche con
   la password giusta, risposta 429 con *Retry-After*). L'indirizzo del client è quello della
   connessione; `X-Forwarded-For` vale solo se arriva da un proxy fidato (la console YW in locale, o gli
-  indirizzi in `YW_TRUSTED_PROXIES`) e se ne usa l'ultimo elemento. e2e: `qa/ratelimit-hardening.sh`.
+  indirizzi del parametro «Proxy fidati», prima solo `YW_TRUSTED_PROXIES`) e se ne usa l'ultimo
+  elemento. Soglie e durata del blocco si impostano in superadmin → Parametri (vedi 13-sexies).
+  e2e: `qa/ratelimit-hardening.sh`.
 - L'app operatore (PWA «Oggi») è pensata per telefono: turni, ordini, ronde, check-in, diario vocale.
 - Il tema chiaro/scuro si cambia dalla topbar (🌙/☀️); la lingua IT/EN in alto a destra
   (vedi §12).
@@ -308,7 +310,7 @@ non c'è nulla da collegare all'esterno.
 `a-z0-9-`, con anteprima dell'indirizzo `slug.<host>`) e l'**email** admin. Per l'attivazione
 dell'amministratore ci sono due modalità:
 - **Invito monouso (default, produzione)**: non si imposta alcuna password. Il core genera un
-  token (salvato solo come **hash**, valido 7 giorni) e restituisce un **link di attivazione** che
+  token (salvato solo come **hash**, valido 7 giorni o quanto impostato in Parametri) e restituisce un **link di attivazione** che
   il superadmin consegna all'admin. L'admin apre `/invite.html?token=…`, imposta la **propria**
   password (min 8) e accede. Nessuna password è nota al superadmin. Endpoint: `GET /api/invite/check`,
   `POST /api/invite/accept` (pubblico, monouso). Tabella `app.user_invites` (mig 0119).
@@ -471,7 +473,7 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
 
 - **Account superadmin e verifica in due passaggi (SA-12, decisione PO 25/11/2026, mig `0154`).**
   Gli account del piano di controllo si gestiscono in *Sistema → «Account superadmin»*: nuovo
-  account (password di almeno 12 caratteri), disattiva/riattiva (mai sé stessi, sempre almeno uno
+  account (password di almeno 12 caratteri o quanto impostato in Parametri), disattiva/riattiva (mai sé stessi, sempre almeno uno
   attivo), nuova password, azzeramento della verifica (telefono perso), cambio della propria
   password. Le variabili `YW_SUPERADMIN_EMAIL/PASS` servono solo a creare il primo account.
   - **MFA obbligatoria (TOTP, RFC 6238)**: al primo accesso con la password si apre solo la pagina
@@ -493,7 +495,7 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
   inviti precedenti non usati decadono); `POST /api/me/password` cambia la propria password
   (attuale + nuova di almeno 10 caratteri, chiude le altre sessioni). Le password scelte dalle
   persone (invito, cambio) hanno almeno 10 caratteri; quella iniziale passata dall'API (importazioni,
-  test) almeno 8. L'invito parte per email solo se c'è il relay email e l'indirizzo pubblico (Superadmin → Parametri).
+  test) almeno 8 (valori iniziali: si cambiano in superadmin → Parametri → Sicurezza dell'accesso). L'invito parte per email solo se c'è il relay email e l'indirizzo pubblico (Superadmin → Parametri).
   e2e `qa/user-invite-e2e.sh` 13/13.
 - **Sedi e asset (TA-17).** Nuovo permesso `sites.manage` (di default pianificatore; l'admin li ha
   tutti); vale ancora `users.manage` per chi lo aveva.
@@ -798,6 +800,21 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   errore in mappatura IoT e blocchi ore). Il tempo di calcolo (20 s) resta fisso: è un limite tecnico
   della richiesta, non una scelta di chi pianifica. Dettagli in
   [pianificazione-automatica](pianificazione-automatica.md). e2e `qa/planning-params-e2e.sh` 18/18.
+- Lotto sicurezza della piattaforma: in superadmin → **Parametri → Sicurezza dell'accesso** i
+  tentativi sbagliati per indirizzo (prima 5) e per persona da qualsiasi indirizzo (prima 20), la
+  durata del blocco che è anche la finestra di conteggio (prima 300 s), le lunghezze minime delle
+  password scelte (prima 10), iniziali (prima 8) e dei superadmin (prima 12, mai sotto), la validità
+  degli inviti (prima 7 giorni, anche nel testo dell'email); **Rete → Proxy fidati** (prima solo
+  `YW_TRUSTED_PROXIES`, che resta come valore iniziale; elenco di IP validato); **Dispositivi →
+  conservazione dei tentativi rifiutati** (prima 30 giorni). Registro: tipo `IpList`,
+  `settings::platform_int` (sempre riportato nei limiti) e `GET /api/policy` pubblico, usato da
+  pagina di invito, console e superadmin per mostrare i valori veri invece di testi fissi.
+  Difetti corretti: la password dell'admin di una nuova azienda non era controllata dal server
+  («x» accettata, provato); la password iniziale contava i byte invece dei caratteri. La passphrase
+  di recupero (12) e il tetto di 2000 righe dei tentativi dei dispositivi restano fissi: sono
+  protezioni tecniche, non scelte di chi amministra. Nella pagina Parametri la riga dei limiti
+  restava in parte in italiano con la lingua inglese (unità, «modificato da»): ora tradotta.
+  e2e `qa/platform-security-e2e.sh` 19/19.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

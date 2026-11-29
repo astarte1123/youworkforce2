@@ -260,7 +260,9 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
     Autentika l'ha verificata), oppure creato con il ruolo indicato da Autentika.
   - Uscendo dalla console si esce anche da Autentika; uscendo da Autentika si chiude anche la console.
 - Il **primo amministratore** riceve dal superadmin un **link di attivazione** (valido 7 giorni,
-  usabile una volta): lo apre, sceglie la propria password (almeno 10 caratteri) e accede. Nessuno
+  usabile una volta): lo apre, sceglie la propria password (almeno 10 caratteri) e accede. Giorni e
+  lunghezza minima sono quelli impostati dal superadmin in **Parametri → Sicurezza dell'accesso**;
+  le pagine mostrano sempre i valori in uso. Nessuno
   conosce la sua password.
 - **Tentativi sbagliati**: dopo 5 errori in 5 minuti dallo stesso indirizzo, quell'utenza è
   bloccata da quell'indirizzo per 5 minuti. Dopo 20 errori in 5 minuti sulla stessa utenza, da
@@ -1465,7 +1467,8 @@ La console superadmin gestisce tutte le aziende della piattaforma. Ha cinque sch
 - Al primo accesso con la password si apre solo la pagina di attivazione: inserisci la chiave
   nell'app di autenticazione e conferma con un codice. Da lì servono sempre password e codice. Lo
   stesso codice non vale due volte.
-- **Sistema → Account superadmin**: nuovo account (password di almeno 12 caratteri), disattiva o
+- **Sistema → Account superadmin**: nuovo account (password di almeno 12 caratteri, o di più se
+  impostato in Parametri), disattiva o
   riattiva (mai sé stessi, sempre almeno uno attivo), nuova password, **azzeramento della
   verifica** (telefono perso), cambio della propria password. Quando un account viene disattivato
   o cambia password o verifica, le sue sessioni aperte si chiudono.
@@ -1486,7 +1489,26 @@ sospeso»), filtri rapidi e ricerca. Un clic espande la riga.
    ma si vede l'uso in rosso e l'amministratore riceve un avviso.
 4. Facoltativo: uno **scenario IoT** con dati demo.
 5. Attivazione dell'amministratore: **invito monouso** (consigliato: ricevi il link da consegnare,
-   valido 7 giorni) oppure password diretta (solo prove).
+   valido 7 giorni) oppure password diretta (solo prove; deve rispettare la lunghezza minima della
+   password iniziale, prima il server accettava anche un solo carattere).
+
+**Parametri → Sicurezza dell'accesso** (valgono per tutte le aziende; valori iniziali = quelli di
+prima):
+- **Tentativi sbagliati dallo stesso indirizzo** (3–20, iniziale 5) e **sulla stessa persona da
+  qualsiasi indirizzo** (5–100, iniziale 20): superati, l'accesso si blocca anche con la password
+  giusta.
+- **Durata del blocco** (1–60 minuti, iniziale 5): è anche il periodo in cui si contano gli errori.
+- **Lunghezza minima delle password**: scelta dalla persona (8–64, iniziale 10), iniziale data da un
+  amministratore (8–64, iniziale 8), superadmin (12–64, iniziale 12). Si contano i caratteri. Le
+  password già in uso restano valide fino al prossimo cambio.
+- **Validità del link di invito** (1–30 giorni, iniziale 7): vale per i link creati da quel momento.
+
+**Parametri → Rete → Proxy fidati**: indirizzi IP dei proxy davanti a YouWorkforce, separati da
+virgole. Solo da loro si accetta l'indirizzo del client indicato dal proxy (serve al limite dei
+tentativi). Vuoto se non c'è un proxy; mai indirizzi che non controlli.
+
+**Parametri → Dispositivi → Conservazione dei tentativi di collegamento rifiutati** (1–365 giorni,
+iniziale 30).
 
 **Dettaglio di un'azienda**
 - **Moduli** raggruppati per area (Sicurezza lavoratore, Lavoro sul campo, IoT, Assistente AI):
@@ -1650,7 +1672,7 @@ prodotto. Ogni modifica finisce nel registro attività.
 | `YW_KEYSTORE_DIR` | su Linux, cartella della chiave di macchina (predefinita `/var/lib/youworkforce`, non va scritta a mano) |
 | `YW_SECRET_KEY` | solo per convertire segreti di versioni vecchie; dopo la conversione si toglie |
 | `YW_COOKIE_SECURE=1` | obbligatoria in HTTPS (staging e produzione) |
-| `YW_TRUSTED_PROXIES` | proxy fidati da cui leggere l'indirizzo reale del client |
+| `YW_TRUSTED_PROXIES` | proxy fidati da cui leggere l'indirizzo reale del client; solo valore iniziale: si gestisce in superadmin → Parametri → Rete |
 | `YW_METNO_URL` | indirizzo del servizio MET Norway (predefinito `https://api.met.no`; nei test un finto servizio locale) |
 | `YW_ESC_TWILIO_*`, `YW_ESC_FROM`, `YW_ESC_SLACK_TOKEN`, `YW_ESC_SMTP_RELAY_URL`, `YW_ESC_SINK_URL` | solo valori iniziali dei canali di consegna: il superadmin li sovrascrive da *Sistema* |
 | `YW_ESC_PUBLIC_BASE`, `YW_EMAIL_DOMAIN`, `YW_METNO_CONTACT` | solo valori iniziali di indirizzo pubblico, dominio delle email di allarme e contatto meteo: il superadmin li imposta da *Parametri* |

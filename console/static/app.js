@@ -362,16 +362,21 @@ function paramInput(p){
   return `<input id="${id}" type="${k.type==='url'?'url':'text'}" value="${esc(v)}" placeholder="${ph}" style="width:min(28em,100%)" aria-describedby="${id}_h">`;
 }
 function paramLimits(p){ const k=p.kind||{};
-  if(k.type==='int') return `da ${k.min} a ${k.max} ${esc(p.unit||'')}${k.zero_off?' · 0 = disattivato':''}`;
+  if(k.type==='int') return `<span>da ${k.min} a ${k.max}</span>${p.unit?` <span>${esc(p.unit)}</span>`:''}${k.zero_off?' · <span>0 = disattivato</span>':''}`;
   return ''; }
+// Fase P: regole della piattaforma da mostrare nelle pagine (minimi delle password, validità inviti)
+let _POLICY=null;
+async function policy(){ if(_POLICY) return _POLICY;
+  try{ _POLICY=await api('/policy'); }catch(e){ return {password_min:10,password_initial_min:8,password_superadmin_min:12,invite_days:7}; }
+  return _POLICY; }
 function paramsHtml(list, endpoint, reload){
   if(!list||!list.length) return '<div class="card pad"><div class="small mut">Nessun parametro da impostare per i moduli attivi.</div></div>';
   const secs=[...new Set(list.map(p=>p.section))];
   return secs.map(sec=>`<div class="card pad" style="margin-top:var(--s-12)"><h2>${esc(sec)}</h2>
     ${list.filter(p=>p.section===sec).map(p=>{ const id='prm_'+p.key.replace(/\W/g,'_');
-      const def=(p.default===''||p.default==null)?'nessuno':(esc(p.default)+(p.unit?' '+esc(p.unit):''));
+      const def=(p.default===''||p.default==null)?'<span>nessuno</span>':(esc(p.default)+(p.unit?` <span>${esc(p.unit)}</span>`:''));
       const src=p.source?` · <b>${esc(PARAM_SRC[p.source]||p.source)}</b>`:(p.custom?' · <b>personalizzato</b>':' · <b>in uso il predefinito</b>');
-      const who=p.updated_by?` · modificato da ${esc(p.updated_by)}${p.updated_at?' il '+esc(new Date(p.updated_at).toLocaleString()):''}`:'';
+      const who=p.updated_by?` · <span>${p.updated_at?'modificato da '+esc(p.updated_by)+' il '+esc(new Date(p.updated_at).toLocaleString(UI_LOCALE())):'modificato da '+esc(p.updated_by)}</span>`:'';
       return `<div style="border-top:1px solid var(--line);padding:var(--s-10) 0">
         <label for="${id}"><b>${esc(p.label)}</b></label>
         <div id="${id}_h" class="small mut" style="margin:var(--s-4) 0 var(--s-6)">${esc(p.help)}</div>
@@ -385,7 +390,7 @@ async function paramSave(endpoint, key, reset, reload){
   let value=null;
   if(!reset){ const raw=(inp&&inp.value||'').trim();
     value = (inp&&inp.type==='number') ? (raw===''?null:Number(raw)) : raw; }
-  try{ await api(endpoint,{method:'POST',body:JSON.stringify({key,value})});
+  try{ await api(endpoint,{method:'POST',body:JSON.stringify({key,value})}); _POLICY=null;
     toast(reset?'Ripristinato il valore predefinito':'Parametro salvato','ok');
     if(typeof window[reload]==='function') window[reload]();
   }catch(e){ toast(friendlyError(e),'bad'); }

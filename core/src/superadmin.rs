@@ -125,6 +125,8 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(b): Js
     let (bp, bi, bs, ba) = (clean_color(&b.brand_primary)?, clean_color(&b.brand_ink)?, clean_color(&b.brand_soft)?, clean_color(&b.brand_accent)?);
     // Modalità onboarding: password esplicita (demo/dev) oppure INVITO monouso (produzione, default).
     let direct_pw = b.admin_password.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty());
+    // prima nessun controllo lato server: «x» era accettata come password dell'admin
+    if let Some(p) = direct_pw { crate::users::initial_password_ok(p)?; }
     let mut tx = st.owner_pool.begin().await.map_err(ise)?;
     let trow = sqlx::query("INSERT INTO app.tenants(slug,name,brand_primary,brand_ink,brand_soft,brand_accent) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
         .bind(&slug).bind(b.name.trim()).bind(bp).bind(bi).bind(bs).bind(ba).fetch_one(&mut *tx).await
@@ -162,7 +164,7 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(b): Js
     let mut invite_token: Option<String> = None;
     if direct_pw.is_none() {
         let tok = auth::new_token();
-        let exp = st.clock.now() + chrono::Duration::days(7);
+        let exp = st.clock.now() + chrono::Duration::days(crate::users::invite_days());
         sqlx::query("INSERT INTO app.user_invites(token_hash,tenant_id,user_id,email,expires_at) VALUES($1,$2,$3,$4,$5)")
             .bind(hash_token(&tok)).bind(tid).bind(uid).bind(b.admin_email.trim()).bind(exp)
             .execute(&mut *tx).await.map_err(ise)?;
@@ -186,8 +188,9 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(b): Js
 pub struct InviteAccept { pub slug: String, pub token: String, pub password: String }
 /// Accetta un invito: l'admin imposta la PROPRIA password. Pubblico (no sessione), CSRF-exempt, monouso.
 pub async fn accept_invite(State(st): State<AppState>, Json(b): Json<InviteAccept>) -> R {
-    // TA-8: la password scelta dalla persona ha almeno 10 caratteri
-    if b.password.trim().chars().count() < crate::users::MIN_OWN_PASSWORD { return Err(err(StatusCode::BAD_REQUEST, "la password deve avere almeno 10 caratteri")); }
+    // TA-8: la password scelta dalla persona ha almeno N caratteri (parametro della piattaforma)
+    let min = crate::users::min_own_password();
+    if b.password.trim().chars().count() < min { return Err(err(StatusCode::BAD_REQUEST, &format!("la password deve avere almeno {min} caratteri"))); }
     let tid: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.tenants WHERE slug=$1").bind(b.slug.trim().to_lowercase())
         .fetch_optional(&st.owner_pool).await.map_err(ise)?;
     let tid = tid.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant inesistente"))?;
@@ -215,7 +218,7 @@ pub async fn check_invite(State(st): State<AppState>, axum::extract::Query(q): a
     match row {
         Some(r) if r.try_get::<chrono::DateTime<chrono::Utc>,_>("used_at").is_err()
                 && r.get::<chrono::DateTime<chrono::Utc>,_>("expires_at") >= st.clock.now()
-            => Ok(Json(json!({"valid":true,"email":r.get::<String,_>("email")}))),
+            => Ok(Json(json!({"valid":true,"email":r.get::<String,_>("email"),"password_min":crate::users::min_own_password()}))),
         _ => Ok(Json(json!({"valid":false}))),
     }
 }

@@ -286,17 +286,22 @@ pub async fn csrf_guard(req: axum::extract::Request, next: axum::middleware::Nex
 // --------------------- login rate limiting (anti brute-force, shared store) ---------------------
 // State lives in app.login_throttle so the limit is enforced across all core instances.
 // Due chiavi per tentativo (SA-4):
-//   - account+IP  `[slug|]email|ip`  5 fallimenti / 300 s -> blocco 300 s (rallenta il singolo client);
-//   - account     `acct|[slug|]email` 20 fallimenti / 300 s -> blocco 300 s, INDIPENDENTE dall'IP:
+//   - account+IP  `[slug|]email|ip`  N fallimenti / finestra -> blocco (rallenta il singolo client);
+//   - account     `acct|[slug|]email` M fallimenti / finestra -> blocco, INDIPENDENTE dall'IP:
 //     cambiare indirizzo (o falsificare X-Forwarded-For) non dà tentativi illimitati sulla stessa utenza.
 // L'IP non si legge MAI da intestazioni del client: lo calcola `client_ip_mw` dal peer TCP.
-pub(crate) const RL_IP_MAX: i32 = 5;
-pub(crate) const RL_ACCT_MAX: i32 = 20;
+// N, M e minuti di blocco (= finestra) sono parametri della piattaforma (Fase P, superadmin →
+// Parametri → Sicurezza dell'accesso); prima 5, 20 e 300 s fissi.
+fn rl_limits() -> (i32, i32, i64) {
+    (crate::settings::platform_int("sicurezza.accesso_tentativi_indirizzo") as i32,
+     crate::settings::platform_int("sicurezza.accesso_tentativi_utenza") as i32,
+     crate::settings::platform_int("sicurezza.accesso_blocco_min") * 60)
+}
 /// Intestazione INTERNA con l'IP del client; quella eventualmente inviata dal client è scartata.
 pub const CLIENT_IP_HDR: &str = "x-yw-client-ip";
 
 /// IP del client: il peer TCP; solo se il peer è un proxy fidato (loopback = console YW, oppure
-/// `YW_TRUSTED_PROXIES`, elenco separato da virgole) si usa l'ULTIMO elemento di X-Forwarded-For,
+/// parametro «Proxy fidati», prima solo `YW_TRUSTED_PROXIES`) si usa l'ULTIMO elemento di X-Forwarded-For,
 /// cioè quello aggiunto dal proxy stesso (gli elementi precedenti li scrive il client).
 pub(crate) fn resolve_client_ip(peer: Option<std::net::IpAddr>, h: &HeaderMap, trusted: &[std::net::IpAddr]) -> String {
     let Some(p) = peer else { return String::new() };
@@ -307,14 +312,10 @@ pub(crate) fn resolve_client_ip(peer: Option<std::net::IpAddr>, h: &HeaderMap, t
     }
     p.to_string()
 }
-pub(crate) fn trusted_proxies() -> &'static Vec<std::net::IpAddr> {
-    static T: std::sync::OnceLock<Vec<std::net::IpAddr>> = std::sync::OnceLock::new();
-    T.get_or_init(|| std::env::var("YW_TRUSTED_PROXIES").unwrap_or_default()
-        .split(',').filter_map(|s| s.trim().parse().ok()).collect())
-}
+pub(crate) fn trusted_proxies() -> Vec<std::net::IpAddr> { crate::settings::platform_ips("rete.proxy_fidati") }
 pub async fn client_ip_mw(mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
-    let ip = resolve_client_ip(peer, req.headers(), trusted_proxies());
+    let ip = resolve_client_ip(peer, req.headers(), &trusted_proxies());
     req.headers_mut().remove(CLIENT_IP_HDR);
     if let Ok(v) = axum::http::HeaderValue::from_str(&ip) { req.headers_mut().insert(CLIENT_IP_HDR, v); }
     next.run(req).await
@@ -334,8 +335,9 @@ pub(crate) async fn rl_check_all(st: &AppState, keys: &[String; 2]) -> Option<u6
     out
 }
 pub(crate) async fn rl_fail_all(st: &AppState, keys: &[String; 2]) {
-    rl_fail(st, &keys[0], RL_IP_MAX).await;
-    rl_fail(st, &keys[1], RL_ACCT_MAX).await;
+    let (ip_max, acct_max, secs) = rl_limits();
+    rl_fail(st, &keys[0], ip_max, secs).await;
+    rl_fail(st, &keys[1], acct_max, secs).await;
 }
 pub(crate) async fn rl_clear_all(st: &AppState, keys: &[String; 2]) {
     for k in keys { rl_clear(st, k).await; }
@@ -355,17 +357,17 @@ pub(crate) async fn rl_check(st: &AppState, key: &str) -> Option<u64> {
     None
 }
 
-pub(crate) async fn rl_fail(st: &AppState, key: &str, max: i32) {
+pub(crate) async fn rl_fail(st: &AppState, key: &str, max: i32, secs: i64) {
     let _ = sqlx::query(
         "INSERT INTO app.login_throttle(key,count,reset_at,blocked_until)
-         VALUES($1, 1, now() + interval '300 seconds', NULL)
+         VALUES($1, 1, now() + $3 * interval '1 second', NULL)
          ON CONFLICT(key) DO UPDATE SET
            count = CASE WHEN now() > login_throttle.reset_at THEN 1 ELSE login_throttle.count + 1 END,
-           reset_at = CASE WHEN now() > login_throttle.reset_at THEN now() + interval '300 seconds' ELSE login_throttle.reset_at END,
+           reset_at = CASE WHEN now() > login_throttle.reset_at THEN now() + $3 * interval '1 second' ELSE login_throttle.reset_at END,
            blocked_until = CASE WHEN (CASE WHEN now() > login_throttle.reset_at THEN 1 ELSE login_throttle.count + 1 END) >= $2
-                                THEN now() + interval '300 seconds' ELSE login_throttle.blocked_until END,
+                                THEN now() + $3 * interval '1 second' ELSE login_throttle.blocked_until END,
            updated_at = now()")
-        .bind(key).bind(max).execute(&st.owner_pool).await;
+        .bind(key).bind(max).bind(secs as f64).execute(&st.owner_pool).await;
 }
 
 pub(crate) async fn rl_clear(st: &AppState, key: &str) {
@@ -468,7 +470,8 @@ pub async fn super_admins_list(State(st): State<AppState>, h: HeaderMap) -> R {
         "last_login_at": r.try_get::<Option<Dt>,_>("last_login_at").ok().flatten().map(|d| d.to_rfc3339())})).collect::<Vec<_>>()})))
 }
 pub(crate) fn sa_pass_ok(p: &str) -> Result<(), (StatusCode,String)> {
-    if p.chars().count() < 12 { return Err(err(StatusCode::BAD_REQUEST, "password di almeno 12 caratteri")); }
+    let n = crate::settings::platform_int("sicurezza.password_superadmin_min") as usize;
+    if p.chars().count() < n { return Err(err(StatusCode::BAD_REQUEST, &format!("password di almeno {n} caratteri"))); }
     Ok(())
 }
 #[derive(Deserialize)] pub struct NewSuper { pub email: String, pub password: String }

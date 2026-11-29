@@ -224,7 +224,7 @@ async function shell(){
             <option value="invite">Invito monouso (consigliato — nessuna password nota)</option>
             <option value="password">Imposta password (demo/dev)</option>
           </select></div>
-        <div class="field" id="c_pwwrap" style="display:none"><label for="c_pw">Password (min 8)</label><input id="c_pw" type="text" placeholder="min 8 caratteri"></div>
+        <div class="field" id="c_pwwrap" style="display:none"><label for="c_pw" id="c_pwlab">Password (min 8)</label><input id="c_pw" type="text" placeholder="min 8 caratteri"></div>
 
         <div class="field"><label for="c_plan">Pacchetto (moduli attivati subito)</label>
           <select id="c_plan" onchange="planPrev()" aria-describedby="c_planprev"><option value="">— nessuno (attiva dopo) —</option></select>
@@ -250,7 +250,7 @@ async function shell(){
       </div>
 
       <div class="ct-foot">
-        <div class="small mut">Con l’invito, l’admin imposta da solo la password (valido 7 giorni). Logo/colori modificabili anche dopo da ⚙ Amministrazione.</div>
+        <div class="small mut" id="c_invhint">Con l’invito, l’admin imposta da solo la password (valido 7 giorni). Logo/colori modificabili anche dopo da ⚙ Amministrazione.</div>
         <button class="btn" id="c_go">Crea tenant</button>
       </div>
       <div id="c_created" aria-live="polite"></div>
@@ -335,7 +335,7 @@ function saTab(k){
 }
 // ---------- Fase P: parametri della piattaforma ----------
 async function saPrmReload(){ const box=$('#saPrmBox'); if(!box) return;
-  try{ const r=await api('/superadmin/params'); box.innerHTML=paramsHtml(r.params,'/superadmin/params','saPrmReload'); }
+  try{ const r=await api('/superadmin/params'); box.innerHTML=paramsHtml(r.params,'/superadmin/params','saPrmReload'); saPolicyHints(); }
   catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(friendlyError(e))}</div>`; }
 }
 // ---------- SA-10: pacchetti ----------
@@ -518,13 +518,13 @@ async function loadAdmins(){ const box=$('#saBox'); if(!box) return;
       <button class="btn ghost small" onclick='saResetPass(${jattr(a.id)})'>nuova password</button>`}</td></tr>`;}).join('')}</tbody></table></div>`; }
 async function saUpd(id,body){ try{ await api('/superadmin/admins/'+id,{method:'POST',body:JSON.stringify(body)}); toast('Account aggiornato','ok'); loadAdmins(); }catch(e){ toast(e,'bad'); } }
 async function saResetMfa(id){ if(!await askConfirm('Azzerare la verifica in due passaggi di questo account? Al prossimo accesso dovrà riattivarla (per esempio se ha perso il telefono).')) return; saUpd(id,{reset_mfa:true}); }
-async function saResetPass(id){ const v=await secAsk('Nuova password per questo account',['Nuova password (almeno 12 caratteri)','Ripeti la password'],'Comunicala alla persona in modo sicuro: le sue sessioni aperte vengono chiuse.'); if(!v) return;
+async function saResetPass(id){ const P=await policy(); const v=await secAsk('Nuova password per questo account',[`Nuova password (almeno ${P.password_superadmin_min} caratteri)`,'Ripeti la password'],'Comunicala alla persona in modo sicuro: le sue sessioni aperte vengono chiuse.'); if(!v) return;
   if(v[0]!==v[1]) return toast('Le due password non coincidono','bad'); saUpd(id,{password:v[0]}); }
 async function saNew(){ const em=await askPrompt('Email del nuovo superadmin',''); if(!em) return;
-  const v=await secAsk('Password iniziale',['Password (almeno 12 caratteri)','Ripeti la password'],'Al primo accesso la persona dovrà attivare la verifica in due passaggi.'); if(!v) return;
+  const P=await policy(); const v=await secAsk('Password iniziale',[`Password (almeno ${P.password_superadmin_min} caratteri)`,'Ripeti la password'],'Al primo accesso la persona dovrà attivare la verifica in due passaggi.'); if(!v) return;
   if(v[0]!==v[1]) return toast('Le due password non coincidono','bad');
   try{ await api('/superadmin/admins',{method:'POST',body:JSON.stringify({email:em,password:v[0]})}); toast('Superadmin creato','ok'); loadAdmins(); }catch(e){ toast(e,'bad'); } }
-async function saOwnPass(){ const v=await secAsk('Cambia la tua password',['Password attuale','Nuova password (almeno 12 caratteri)','Ripeti la nuova password'],'Le tue altre sessioni aperte vengono chiuse.'); if(!v) return;
+async function saOwnPass(){ const P=await policy(); const v=await secAsk('Cambia la tua password',['Password attuale',`Nuova password (almeno ${P.password_superadmin_min} caratteri)`,'Ripeti la nuova password'],'Le tue altre sessioni aperte vengono chiuse.'); if(!v) return;
   if(v[1]!==v[2]) return toast('Le due password non coincidono','bad');
   try{ await api('/superadmin/password',{method:'POST',body:JSON.stringify({current:v[0],new:v[1]})}); toast('Password cambiata','ok'); }catch(e){ toast(e,'bad'); } }
 // ===== SA-11: canali di consegna (eccezioni dichiarate, solo superadmin) =====
@@ -699,7 +699,7 @@ async function doCreate(){
     plan:$('#c_plan').value||null, scenario:$('#c_scn').value||null, with_demo:$('#c_scn_demo').checked,
     mobile_app_licenses:numv('c_lic_m'), iot_device_licenses:numv('c_lic_i'),
     brand_primary:hx('c_cp'),brand_accent:hx('c_ca'),brand_ink:hx('c_ck'),brand_soft:hx('c_cs') };
-  if(mode==='password'){ const pw=$('#c_pw').value; if(pw.length<8){ toast('la password deve avere almeno 8 caratteri','bad'); return; } payload.admin_password=pw; }
+  if(mode==='password'){ const pw=$('#c_pw').value.trim(); const P=await policy(); if([...pw].length<P.password_initial_min){ toast(`la password deve avere almeno ${P.password_initial_min} caratteri`,'bad'); return; } payload.admin_password=pw; }
   try{
     const r=await api('/superadmin/tenants',{method:'POST',body:JSON.stringify(payload)});
     const f=$('#c_logo').files&&$('#c_logo').files[0];
@@ -718,7 +718,7 @@ function showCreated(r){
   let inner;
   if(r.invite_token){
     const inv=url+'/invite.html?token='+encodeURIComponent(r.invite_token)+'&slug='+encodeURIComponent(r.slug);
-    inner=`<div class="fw-6 mb-6">✓ Tenant «${esc(r.slug)}» creato — invia questo link di attivazione all’admin (valido 7 giorni):</div>
+    inner=`<div class="fw-6 mb-6">✓ Tenant «${esc(r.slug)}» creato — invia questo link di attivazione all’admin (valido ${(_POLICY&&_POLICY.invite_days)||7} giorni):</div>
       <div class="row gap-8"><input readonly value="${esc(inv)}" class="grow minw-0" aria-label="Link di attivazione per l’admin" onclick="this.select()">
         <button class="btn ghost small" onclick="copyText(${jattr(inv)},this)">Copia invito</button></div>
       <div class="small mut mt-6">Accesso tenant: <a href="${esc(url)}" target="_blank">${esc(url)}</a>. L’admin imposta da solo la password; nessuna password è nota al superadmin.</div>`;
@@ -730,7 +730,13 @@ function showCreated(r){
 }
 
 let FILTER='all';
+// Fase P: testi con i valori veri dei parametri (superadmin → Parametri → Sicurezza dell'accesso)
+async function saPolicyHints(){ const P=await policy();
+  const h=$('#c_invhint'); if(h) h.textContent=`Con l’invito, l’admin imposta da solo la password (valido ${P.invite_days} giorni). Logo/colori modificabili anche dopo da ⚙ Amministrazione.`;
+  const l=$('#c_pwlab'); if(l) l.textContent=`Password (min ${P.password_initial_min})`;
+  const i=$('#c_pw'); if(i) i.placeholder=`min ${P.password_initial_min} caratteri`; return P; }
 async function load(){
+  saPolicyHints();
   TENANTS=await api('/superadmin/tenants').catch(()=>[]);
   renderKpis(TENANTS);
   $('#list').innerHTML=TENANTS.map(tenantRow).join('')||'<div class="empty">nessun tenant</div>';
