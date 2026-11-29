@@ -295,9 +295,10 @@ async fn sweep_checkins(st: &AppState) -> anyhow::Result<()> {
             .bind(tid).bind(format!("checkin-{cid}")).bind(site_id).bind(now).bind(&correlation).fetch_optional(&mut *tx).await?;
         let Some(ev) = ev else { tx.commit().await?; continue; }; // già gestito
         let eid: Uuid = ev.get("id");
+        let pri = crate::api::alarm_priority(st, tid, "mancato_checkin").await;
         let irow = sqlx::query(
-            "INSERT INTO app.incidents(tenant_id,event_id,site_id,etype,correlation,priority,worker_user_id) VALUES($1,$2,$3,'mancato_checkin',$4,2,$5) RETURNING id")
-            .bind(tid).bind(eid).bind(site_id).bind(&correlation).bind(uid).fetch_one(&mut *tx).await?;
+            "INSERT INTO app.incidents(tenant_id,event_id,site_id,etype,correlation,priority,worker_user_id) VALUES($1,$2,$3,'mancato_checkin',$4,$6,$5) RETURNING id")
+            .bind(tid).bind(eid).bind(site_id).bind(&correlation).bind(uid).bind(pri).fetch_one(&mut *tx).await?;
         let iid: Uuid = irow.get("id");
         sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'notify_requested',$3)")
             .bind(tid).bind(iid).bind(json!({"etype":"mancato_checkin","checkin_id":cid})).execute(&mut *tx).await?;

@@ -535,12 +535,20 @@ corrispondente e viceversa.
 Menu **Sicurezza Lavoratore → Regole di sicurezza** (amministratore o permesso «Escalation e
 reperibilità»).
 
-**Scheda Trigger.** Elenca gli eventi del lavoratore, da dove arrivano e se sono critici (aprono un
-allarme) o solo registrati. Si configurano:
+**Scheda Trigger.** Elenca gli eventi del lavoratore, da dove arrivano, se sono critici (aprono un
+allarme) o solo registrati, e con quale **priorità** si aprono. Gli allarmi contrassegnati
+**salva-vita** (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto) partono con
+priorità **alta**; si possono portare a **media**, mai più in basso: la scelta più bassa viene
+rifiutata con una spiegazione. La priorità decide l'ordine in Centrale allarmi (prima i più gravi) e
+quali allarmi si contano fra i critici. Gli altri allarmi critici partono a media. Si configurano:
+- la priorità di ogni allarme salva-vita (colonna «Priorità» della tabella);
 - come instradare l'SOS (SOS oppure uomo a terra) e la sua priorità;
-- se il «dispositivo fermo» va considerato immobilità;
-- la ripetizione della notifica SOS (secondi, 0 = una volta);
+- se anche la sola posizione ferma («dispositivo fermo») va considerata immobilità. L'allarme di
+  assenza di movimento inviato dal dispositivo (per esempio dal GH-5200) apre comunque l'allarme;
 - durata predefinita e massima del check-in.
+
+La ripetizione delle notifiche non si imposta qui: segue la policy di ogni gruppo in **Escalation e
+reperibilità**.
 
 **Scheda Profili di protezione.** Un profilo lega un insieme di **lavoratori** a un **gruppo di
 reperibili**, ai **trigger** attivi (SOS, uomo a terra, immobilità, check-in mancato, aree), al

@@ -5318,17 +5318,26 @@ async function vTrigger(v){
   if(d.error){ v.innerHTML=`<div class="page-h"><h1>${t('trigger_title','Trigger di sicurezza')}</h1></div><div class="card pad">${esc(d.error)}</div>`; return; }
   const c=d.config||{};
   const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">critico → incidente</span>':'<span class="tag mut">solo registrato</span>';
+  const PRI_W={3:'Alta',2:'Media',1:'Bassa'};
+  // Priorità per tipo: i salva-vita si scelgono qui (alta/media, mai sotto media); l'SOS ha il suo campo sotto.
+  const priCell=x=>{ if(!x.critical) return '<span class="mut">—</span>';
+    if(x.etype==='sos') return `<span class="small">${PRI_W[x.priority]||'—'}</span><div class="small mut">si imposta sotto</div>`;
+    if(!x.priority_editable) return `<span class="small">${PRI_W[x.priority]||'Media'}</span>`;
+    return `<select class="small tg-pri" data-etype="${esc(x.etype)}" aria-label="Priorità ${esc(x.label)}">
+      <option value="alta" ${x.priority===3?'selected':''}>Alta</option>
+      <option value="media" ${x.priority===2?'selected':''}>Media</option></select>`; };
   const rows=(d.triggers||[]).map(x=>`<tr>
-     <td><b>${esc(x.label)}</b><div class="small mut">${esc(x.desc||'')}</div></td>
+     <td><b>${esc(x.label)}</b>${x.life_safety?' <span class="tag" title="Allarme salva-vita: non si sospende con la manutenzione e la priorità non scende sotto «media»">salva-vita</span>':''}<div class="small mut">${esc(x.desc||'')}</div></td>
      <td class="small">${(x.sources||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join(' ')}</td>
-     <td>${badge(x.critical)}</td></tr>`).join('');
+     <td>${badge(x.critical)}</td><td>${priCell(x)}</td></tr>`).join('');
   v.innerHTML=`<div class="page-h"><div><h1>${t('trigger_title','Trigger di sicurezza')}</h1>
       <div class="mut">quali eventi del lavoratore generano un allarme, e come sono configurati</div></div></div>
     <div class="card pad" style="margin-bottom:var(--s-12);background:var(--brand-soft)"><div class="small">
       Questo è il <b>perimetro di sicurezza del lavoratore</b>: ogni trigger critico apre un incidente in <b>Centrale allarmi</b>
       e avvia l'<b>escalation</b> verso i reperibili. Quali eventi arrivano dipende dai dispositivi collegati (GPS/badge, app lavoratore, sensori IoT).</div></div>
     <div class="card pad" style="margin-bottom:var(--s-12)">
-      <table class="table" data-export="trigger-sicurezza"><thead><tr><th>Trigger</th><th>Sorgenti</th><th>Esito</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <table class="table" data-export="trigger-sicurezza"><thead><tr><th>Trigger</th><th>Sorgenti</th><th>Esito</th><th>Priorità</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="small mut" style="margin-top:var(--s-8)">La priorità ordina gli allarmi in Centrale (prima i più gravi) e li conta fra i critici. Gli allarmi salva-vita partono da «alta» e non possono scendere sotto «media». Le modifiche valgono dal salvataggio.</div></div>
     <div class="card pad"><h2 style="margin-bottom:var(--s-10)">Configurazione trigger</h2>
       <div class="grid g2">
         <label class="col small" style="gap:var(--s-4)">SOS instradato come
@@ -5361,7 +5370,9 @@ async function safetyTriggersSave(btn){
     stopped_as_immobilita:$('#tg_stopped').value==='si',
     sos_repeat_seconds:parseInt($('#tg_repeat').value||'0',10),
     checkin_default_minutes:parseInt($('#tg_chk_def').value||'30',10),
-    checkin_max_minutes:parseInt($('#tg_chk_max').value||'120',10)
+    checkin_max_minutes:parseInt($('#tg_chk_max').value||'120',10),
+    // solo i <select> veri: il menu ricercabile li avvolge in uno <span class="combo … tg-pri"> senza data-etype
+    priorities:Object.fromEntries([...document.querySelectorAll('select.tg-pri')].map(el=>[el.dataset.etype,el.value]))
   };
   try{ await api('/safety/triggers',{method:'POST',body:JSON.stringify(body)}); toast('Trigger aggiornati','ok'); if(m){m.textContent='Salvato';m.style.color='var(--ok)';} }
   catch(e){ toast(e,'bad'); if(m){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }

@@ -2330,11 +2330,22 @@ pub async fn safety_triggers_get(State(st): State<AppState>, h: HeaderMap) -> R 
     let triggers = json!([
         {"etype":"sos","label":"SOS","desc":"Pulsante antipanico dall'app lavoratore o dal dispositivo","sources":["App lavoratore (/api/sos)","Dispositivo: pulsante SOS"],"critical":true},
         {"etype":"man_down","label":"Uomo a terra","desc":"Rilevamento caduta/incidente","sources":["Dispositivo: caduta / uomo a terra"],"critical":true},
-        {"etype":"immobilita","label":"Immobilità","desc":"Dispositivo fermo oltre soglia","sources":["Dispositivo: fermo prolungato"],"critical":stopped},
+        {"etype":"immobilita","label":"Immobilità","desc":if stopped {"Allarme di assenza di movimento del dispositivo, e anche posizione ferma oltre soglia"} else {"Allarme di assenza di movimento del dispositivo (la sola posizione ferma non basta: vedi «Immobilità da dispositivo fermo» sotto)"},"sources":["Dispositivo: assenza di movimento","Posizione ferma (se attivato)"],"critical":true},
         {"etype":"mancato_checkin","label":"Check-in mancato","desc":"Dead-man timer: il lavoratore non conferma entro i minuti previsti","sources":["Timer check-in"],"critical":true},
+        {"etype":"perdita_contatto","label":"Perdita di contatto","desc":"Il dispositivo o l'app del lavoratore in turno smette di comunicare oltre la soglia","sources":["Controllo silenzio dei dispositivi"],"critical":true},
         {"etype":"movimento_non_accompagnato","label":"Movimento non accompagnato","desc":"Moto senza presenza attesa","sources":["Dispositivo: movimento non accompagnato"],"critical":true},
         {"etype":"attraversamento_geofence","label":"Attraversamento area","desc":"Ingresso/uscita da un'area; critico solo se mappato","sources":["Dispositivo: ingresso/uscita area"],"critical":geo_crit}
     ]);
+    // priorità effettiva per tipo (salva-vita: scelta dell'azienda, mai sotto «media»)
+    let mut triggers = triggers;
+    if let Some(arr) = triggers.as_array_mut() { for t in arr.iter_mut() {
+        let e = t["etype"].as_str().unwrap_or("").to_string();
+        let life = LIFE_SAFETY.contains(&e.as_str());
+        t["life_safety"] = json!(life);
+        t["priority"] = json!(if life { priority_from_config(&sos_esc, &e) } else { 2 });
+        t["priority_editable"] = json!(life);
+        t["priority_default"] = json!(priority_default(&e));
+    } }
     Ok(Json(json!({
         "triggers": triggers,
         "config": {
@@ -2352,6 +2363,8 @@ pub async fn safety_triggers_get(State(st): State<AppState>, h: HeaderMap) -> R 
     pub sos_as: String, pub stopped_as_immobilita: bool,
     pub sos_priority: String, pub sos_repeat_seconds: i64,
     pub checkin_default_minutes: i64, pub checkin_max_minutes: i64,
+    /// priorità per tipo degli allarmi salva-vita diversi dall'SOS: {etype: alta|media}
+    #[serde(default)] pub priorities: Option<std::collections::BTreeMap<String, String>>,
 }
 /// Scrive la config dei trigger di sicurezza mergiando nei tool esistenti (nessuna tabella nuova).
 pub async fn safety_triggers_set(State(st): State<AppState>, h: HeaderMap, Json(b): Json<SafetyTriggersReq>) -> R {
@@ -2363,6 +2376,17 @@ pub async fn safety_triggers_set(State(st): State<AppState>, h: HeaderMap, Json(
     }
     if b.sos_priority != "alta" && b.sos_priority != "media" {
         return Err(err(StatusCode::BAD_REQUEST, "sos_priority deve essere 'alta' o 'media'"));
+    }
+    for (e, p) in b.priorities.iter().flatten() {
+        if e == "sos" || !LIFE_SAFETY.contains(&e.as_str()) {
+            return Err(err(StatusCode::BAD_REQUEST, &format!("la priorità di «{}» non si imposta da qui", etype_label(e))));
+        }
+        match p.as_str() {
+            "alta" | "media" => {}
+            "bassa" => return Err(err(StatusCode::BAD_REQUEST, &format!(
+                "«{}» è un allarme salva-vita: la priorità non può essere più bassa di «media»", etype_label(e)))),
+            _ => return Err(err(StatusCode::BAD_REQUEST, "la priorità deve essere «alta» o «media»")),
+        }
     }
     // helper merge per-tool (preserva gli altri campi)
     async fn merge_tool(st: &AppState, tid: Uuid, module: &str, tool: &str, patch: Vec<(&str, Value)>) -> Result<(), (StatusCode,String)> {
@@ -2384,11 +2408,14 @@ pub async fn safety_triggers_set(State(st): State<AppState>, h: HeaderMap, Json(
         ("priority", json!(b.sos_priority)),
         ("repeat_seconds", json!(b.sos_repeat_seconds.max(0))),
     ]).await?;
+    if let Some(pr) = &b.priorities {
+        merge_tool(&st, tid, "loneworker", "sos_escalation", vec![("priorities", json!(pr))]).await?;
+    }
     merge_tool(&st, tid, "loneworker", "checkin_timer", vec![
         ("default_minutes", json!(b.checkin_default_minutes.clamp(1, 1440))),
         ("max_minutes", json!(b.checkin_max_minutes.clamp(1, 1440))),
     ]).await?;
-    audit(&st, tid, &s.email, "safety_triggers_set", json!({"sos_as":b.sos_as,"sos_priority":b.sos_priority})).await;
+    audit(&st, tid, &s.email, "safety_triggers_set", json!({"sos_as":b.sos_as,"sos_priority":b.sos_priority,"priorities":b.priorities})).await;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -2622,9 +2649,26 @@ pub(crate) async fn trigger_suppressed(st: &AppState, tid: Uuid, worker: Option<
 /// priority "alta"->3, "media"->2. repeat_seconds = cadenza di ripetizione dell'escalation nativa.
 pub(crate) async fn sos_escalation(st: &AppState, tid: Uuid) -> (i32, i64) {
     let c = tool_config(st, tid, "loneworker", "sos_escalation").await;
-    let p = match c.get("priority").and_then(|v| v.as_str()) { Some("media") => 2, _ => 3 };
     let r = c.get("repeat_seconds").and_then(|v| v.as_i64()).unwrap_or(0);
-    (p, r)
+    (priority_from_config(&c, "sos"), r)
+}
+
+/// Fase P (29/11/2026): priorità dell'incidente PER TIPO di allarme, scelta dall'azienda nella
+/// pagina «Trigger di sicurezza» (loneworker/sos_escalation: `priority` per l'SOS, storico, e
+/// `priorities` {etype: alta|media|bassa} per gli altri). Predefinito: alta per i salva-vita,
+/// media per gli altri critici. PAVIMENTO: un allarme salva-vita non scende MAI sotto «media»,
+/// qualunque cosa ci sia scritto (anche un valore inserito a mano nel DB).
+pub(crate) async fn alarm_priority(st: &AppState, tid: Uuid, etype: &str) -> i32 {
+    let c = tool_config(st, tid, "loneworker", "sos_escalation").await;
+    priority_from_config(&c, etype)
+}
+pub(crate) fn priority_default(etype: &str) -> i32 { if LIFE_SAFETY.contains(&etype) { 3 } else { 2 } }
+pub(crate) fn priority_floor(etype: &str) -> i32 { if LIFE_SAFETY.contains(&etype) { 2 } else { 1 } }
+pub(crate) fn priority_from_config(c: &Value, etype: &str) -> i32 {
+    let word = if etype == "sos" { c.get("priority") } else { c.get("priorities").and_then(|m| m.get(etype)) };
+    let p = match word.and_then(|v| v.as_str()) {
+        Some("alta") => 3, Some("media") => 2, Some("bassa") => 1, _ => priority_default(etype) };
+    p.clamp(priority_floor(etype), 3)
 }
 
 pub(crate) async fn tool_enabled(st: &AppState, tid: Uuid, module: &str, tool: &str) -> bool {
@@ -3170,5 +3214,24 @@ mod sensor_rule_scope_tests {
     fn man_down_beats_sensor_critical() {
         let rules = vec![rule("tenant", None, "t", ">", 30.0, "sensore_critico"), rule("tenant", None, "fall", ">=", 1.0, "man_down")];
         assert_eq!(select_rule(&rules, &RuleCtx::default(), &json!({"t": 40, "fall": 1})).unwrap().etype, "man_down");
+    }
+}
+
+#[cfg(test)]
+mod alarm_priority_tests {
+    use super::*;
+    #[test]
+    fn life_safety_floor_and_defaults() {
+        let empty = json!({});
+        assert_eq!(priority_from_config(&empty, "sos"), 3);
+        assert_eq!(priority_from_config(&empty, "man_down"), 3);
+        assert_eq!(priority_from_config(&empty, "perdita_contatto"), 3);
+        assert_eq!(priority_from_config(&empty, "batteria_critica"), 2);
+        let c = json!({"priority":"media","priorities":{"man_down":"media","immobilita":"bassa","batteria_critica":"bassa"}});
+        assert_eq!(priority_from_config(&c, "sos"), 2);
+        assert_eq!(priority_from_config(&c, "man_down"), 2);
+        // anche un valore scritto a mano nel DB non porta un salva-vita sotto «media»
+        assert_eq!(priority_from_config(&c, "immobilita"), 2);
+        assert_eq!(priority_from_config(&c, "batteria_critica"), 1);
     }
 }

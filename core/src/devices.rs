@@ -255,8 +255,8 @@ pub(crate) async fn persist_ingest_inner(st: &AppState, tid: Uuid, n: Normalized
             tx.commit().await.map_err(ise)?;
             return Ok(Json(json!({"event_id":eid,"incident_id":exid,"deduplicated":true,"correlation":n.correlation})));
         }
-        // SOS priority/repeat follow the per-tenant escalation policy; other criticals = 2.
-        let (pri, repeat) = if n.etype=="sos" { sos_escalation(st, tid).await } else { (2, 0) };
+        // Priorità per tipo scelta dall'azienda (pagina Trigger di sicurezza), salva-vita mai sotto «media».
+        let (pri, repeat) = if n.etype=="sos" { sos_escalation(st, tid).await } else { (crate::api::alarm_priority(st, tid, &n.etype).await, 0) };
         let irow = sqlx::query(
             "INSERT INTO app.incidents(tenant_id,event_id,site_id,etype,correlation,priority)
              VALUES($1,$2,$3,$4,$5,$6) RETURNING id")

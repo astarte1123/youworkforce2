@@ -761,6 +761,16 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   priorità e ripetizione per tipo di allarme salva-vita, durata delle sessioni, ronde, pianificazione).
 - e2e `qa/settings-params-e2e.sh` 19/19 (validazione, permessi, isolamento, effetto reale su
   timbratura e chiusura d'ufficio, superadmin).
+- Lotto allarmi: priorità per tipo nella pagina **Trigger di sicurezza** (colonna «Priorità»,
+  `loneworker/sos_escalation.priorities`). Prima uomo a terra, immobilità, check-in mancato e perdita
+  di contatto si aprivano fissi a priorità 2, sotto l'SOS e fuori dal conteggio dei critici: ora
+  partono a 3 (alta) e **non scendono mai sotto 2**, nemmeno con un valore scritto a mano nel DB
+  (`api::priority_from_config`, test unitario). Gli altri critici restano a 2. Corretti anche: la
+  riga «Perdita di contatto» mancava dalla pagina; «Immobilità» risultava «solo registrato» mentre
+  l'allarme di assenza di movimento del dispositivo apre sempre un incidente; il manuale citava una
+  ripetizione SOS in secondi che non ha effetto (la ripetizione è nella policy del gruppo).
+  e2e `qa/alarm-priority-e2e.sh` 12/12 (dispositivo reale via ingest, timer check-in, pavimento,
+  permessi) e prova cliccando nella pagina (scelta, salvataggio, rilettura).
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
