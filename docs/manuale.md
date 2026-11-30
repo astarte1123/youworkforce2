@@ -893,6 +893,15 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   predefiniti); suggerimento AI delle regole sensori senza dati personali (AI-06). e2e
   `qa/security-hardening2-e2e.sh` 11/11; 18 suite IAM/superadmin/integrazioni/AI/escalation verdi
   (diary-maintenance: le 4 prove delle manutenzioni automatiche richiedono l'orologio di test).
+- IoT e Centrale: la soglia di un blueprint (es. «temperatura ≥ 8 °C» della catena del freddo) era
+  creata per tutta l'azienda e colpiva ogni sensore; ora vale per il dispositivo attivato (IO-20; le
+  regole create prima restano come sono, l'amministratore può restringerle dalla pagina Regole
+  sensori). Ogni campione sopra soglia apriva un nuovo allarme con escalation (30 da un solo
+  sensore); ora correlazione stabile per dispositivo, metrica e tipo: un allarme, gli altri campioni
+  in cronologia (IO-21). Il responsabile, che ha il permesso di gestire gli allarmi, non vedeva i
+  pulsanti «Prendi in carico» e «Chiudi» in console (UI-01, provato cliccando). e2e
+  `qa/iot-thresholds-e2e.sh` 4/4; 13 suite IoT verdi (iot-alerts e iot-monitor: le prove dei sensori
+  offline richiedono l'orologio di test).
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

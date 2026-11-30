@@ -116,12 +116,17 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
             let ext: String = sqlx::query_scalar("SELECT external_id FROM app.devices WHERE id=$1").bind(dev_id)
                 .fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_default();
             let ev = format!("iot-telem-{}", Uuid::new_v4());
+            // IO-21 (audit 30/11/2026): correlazione STABILE per dispositivo, metrica e tipo. Prima era
+            // casuale: ogni campione sopra soglia apriva un NUOVO incidente con escalation (30 incidenti
+            // da un solo sensore, 4 nello stesso minuto). Ora i campioni successivi finiscono nella
+            // cronologia dell'allarme ancora aperto; l'evento resta unico (idem).
+            let corr = format!("iot-{}-{}-{}", dev_id, hit.metric, etype);
             // il dispositivo è già noto (qualunque sia la sua sorgente: iot, lorawan, mqtt, scenario…):
             // l'evento gli resta legato, così l'allarme ha sede, lavoratore assegnato e instradamento
             let r = persist_ingest(st, tid, Normalized{ device_id: Some(dev_id),
                 source: "iot".into(), source_event: ev.clone(), idem: ev.clone(), etype,
                 device_external_id: Some(ext), site_name: None, lat: None, lon: None, accuracy_m: None,
-                correlation: ev, payload, indoor: false, beacon_uid: None, zone: None }).await?;
+                correlation: corr, payload, indoor: false, beacon_uid: None, zone: None }).await?;
             incident = r.0;
         }
     }
@@ -317,11 +322,15 @@ pub async fn iot_activate(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
             if metric.is_empty() || !RULE_OPS.contains(&op) || !RULE_ETYPES.contains(&etype) { continue; }
             let threshold = r.get("threshold").and_then(|x| x.as_f64());
             let label_r = r.get("label").and_then(|x| x.as_str());
-            let dup: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.sensor_rules WHERE metric=$1 AND op=$2 AND etype=$3 AND threshold IS NOT DISTINCT FROM $4)")
-                .bind(metric).bind(op).bind(etype).bind(threshold).fetch_one(&mut *tx).await.map_err(ise)?;
+            // IO-20 (audit 30/11/2026): la soglia del blueprint vale per QUESTO dispositivo. Prima era
+            // creata per tutta l'azienda e colpiva ogni sensore (es. «temperatura ≥ 8 °C» della catena
+            // del freddo su un sensore di una caldaia).
+            let dref = dev_id.to_string();
+            let dup: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.sensor_rules WHERE metric=$1 AND op=$2 AND etype=$3 AND threshold IS NOT DISTINCT FROM $4 AND scope_kind='device' AND scope_ref=$5)")
+                .bind(metric).bind(op).bind(etype).bind(threshold).bind(&dref).fetch_one(&mut *tx).await.map_err(ise)?;
             if dup { continue; }
-            sqlx::query("INSERT INTO app.sensor_rules(tenant_id,metric,op,threshold,etype,label,sort) VALUES($1,$2,$3,$4,$5,$6,100)")
-                .bind(tid).bind(metric).bind(op).bind(threshold).bind(etype).bind(label_r).execute(&mut *tx).await.map_err(ise)?;
+            sqlx::query("INSERT INTO app.sensor_rules(tenant_id,metric,op,threshold,etype,label,sort,scope_kind,scope_ref) VALUES($1,$2,$3,$4,$5,$6,100,'device',$7)")
+                .bind(tid).bind(metric).bind(op).bind(threshold).bind(etype).bind(label_r).bind(&dref).execute(&mut *tx).await.map_err(ise)?;
             rules_added += 1;
         }
     }

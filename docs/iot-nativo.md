@@ -42,6 +42,10 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
   ambiente LoRaWAN) e `POST /api/iot/activate` configura TUTTO da solo — device + token device-bound
   + mappa di normalizzazione + soglie di default — e restituisce le **istruzioni di collegamento** per
   il protocollo (HTTP / MQTT / LoRaWAN). "Quale device per quale lavoro; il resto si sistema."
+  Le soglie di default valgono per il **dispositivo attivato** (ambito «dispositivo», audit
+  30/11/2026, IO-20: prima erano create per tutta l'azienda). Campioni ripetuti sopra soglia dello
+  stesso sensore aprono **un solo** allarme di sicurezza (correlazione per dispositivo, metrica e
+  tipo; gli altri in cronologia, IO-21).
 - **Protocolli di ingest**: HTTP nativo (`/api/ingress/telemetry`), webhook **LoRaWAN/TTN**
   (`/api/ingress/lorawan`, payload decodificato → stessa pipeline), **MQTT nativo** (broker YW
   su TCP 1883, vedi sotto). Tutti confluiscono nella stessa pipeline `persist_telemetry`.

@@ -1155,7 +1155,9 @@ async function vMieiAllarmi(v){
   bindRows(v);
 }
 async function openIncident(id){
-  const canResp=can(['operatore','tenant_admin','reperibile']);
+  // UI-01 (audit 30/11): come il core, conta il permesso «gestione allarmi» (prima il responsabile, che
+  // atterra su «Assegnati a me», vedeva «nessuna azione disponibile»)
+  const canResp=can(['operatore','tenant_admin','reperibile','responsabile'],'incidents.handle');
   const [list,tl,users]=await Promise.all([api('/incidents'),api('/incidents/'+id+'/timeline').catch(()=>[]),
     can(['operatore','tenant_admin'])?api('/users').catch(()=>[]):Promise.resolve([])]);
   const i=list.find(x=>x.id===id)||{};
@@ -1163,7 +1165,7 @@ async function openIncident(id){
   const acts = (i.state==='aperto'&&canResp)?`<button class="btn block" onclick="incAck('${id}')">Prendi in carico</button>`
     :(i.state==='preso_in_carico'&&canResp)?`<button class="btn ok block" onclick="incClose('${id}')">Chiudi con esito</button>`
     :`<div class="chip">${esc(i.outcome||'nessuna azione disponibile')}</div>`;
-  const ops=users.filter(u=>['operatore','tenant_admin','reperibile'].includes(u.role));
+  const ops=users.filter(u=>['operatore','tenant_admin','reperibile','responsabile'].includes(u.role));
   const assignBox = canOp?`<div class="small mut" style="margin-top:var(--s-14)">Assegna a operatore</div>
     <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><select id="asgSel" class="grow">
       <option value="">— nessuno —</option>
