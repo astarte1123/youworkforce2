@@ -85,7 +85,9 @@ AL=$(call A GET /api/iot/alerts | py "[a for a in d if a['device_id']=='$DB_'][0
 echo "$AL" | grep -q "'metric_label'" && echo "$AL" | grep -q "'label': 'Temperatura cella troppo alta'" && ok "IO-36 alert con dati strutturati (nome metrica, unità, etichetta della regola)" || no "alert strutturato" "$AL"
 
 # ---------------- IO-30 campione arretrato ----------------
-T_NOW=$(now_off 0); T_OLD=$(now_off -7200)
+# riferimento = ultimo contatto registrato + 1 min (vale anche con l'orologio di test del core)
+T_NOW=$(python -c "import datetime as d;b='$(sql "SELECT to_char(COALESCE(last_telemetry_at,now()) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM app.devices WHERE id='$DB_'")';t=d.datetime.strptime(b,'%Y-%m-%dT%H:%M:%SZ')+d.timedelta(minutes=1);print(t.strftime('%Y-%m-%dT%H:%M:%SZ'))")
+T_OLD=$(python -c "import datetime as d;t=d.datetime.strptime('$T_NOW','%Y-%m-%dT%H:%M:%SZ')-d.timedelta(hours=2);print(t.strftime('%Y-%m-%dT%H:%M:%SZ'))")
 ing "$TOKB" "{\"ts\":\"$T_NOW\",\"values\":{\"temperature\":5}}" >/dev/null
 ing "$TOKB" "{\"ts\":\"$T_OLD\",\"values\":{\"temperature\":5}}" >/dev/null
 LT=$(sql "SELECT to_char(last_telemetry_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM app.devices WHERE id='$DB_'")

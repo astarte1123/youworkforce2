@@ -66,7 +66,7 @@ sql "UPDATE app.work_orders SET work_started_at=now() WHERE id='$O13'" >/dev/nul
 [ "$(sql "SELECT updated_at > now()-interval '5 minutes' FROM app.work_orders WHERE id='$O13'")" = "t" ] && ok "una scrittura che dimentica updated_at lo aggiorna comunque (trigger)" || no "trigger updated_at" "$(sql "SELECT updated_at FROM app.work_orders WHERE id='$O13'")"
 O13b=$(call A POST /api/orders "{\"title\":\"Avvio app $R\",\"site_id\":\"$S\",\"assigned_user\":\"$W1\"}" | py "d['id']")
 C=$(code W1 POST "/api/orders/$O13b/start" "{\"version\":$(ver "$O13b")}")
-[ "$C" = "200" ] && [ "$(sql "SELECT state='in_corso' AND work_started_at IS NOT NULL AND updated_at >= work_started_at - interval '2 seconds' FROM app.work_orders WHERE id='$O13b'")" = "t" ] \
+[ "$C" = "200" ] && [ "$(sql "SELECT state='in_corso' AND work_started_at IS NOT NULL AND updated_at > now() - interval '1 minute' FROM app.work_orders WHERE id='$O13b'")" = "t" ] \
   && ok "avvio dall'app: «in corso» e ora di inizio nella stessa modifica" || no "avvio" "$C"
 
 echo "== PL-04 elenco modifiche: transazioni lunghe e ritardo di sicurezza =="

@@ -504,8 +504,8 @@ pub async fn iot_command_post(State(st): State<AppState>, h: HeaderMap, Path(dev
         return Err(err(StatusCode::BAD_REQUEST, "metodo non valido: usa un nome di comando (lettere, cifre, _ . : -)"));
     }
     let exp = command_expiry(&st, tid).await; // IO-33
-    let id: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
-        .bind(tid).bind(dev).bind(b.method.trim()).bind(&b.params).bind(s.user_id).bind(exp).fetch_one(&mut *tx).await.map_err(ise)?;
+    let id: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by,expires_at,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id")
+        .bind(tid).bind(dev).bind(b.method.trim()).bind(&b.params).bind(s.user_id).bind(exp).bind(st.clock.now()).fetch_one(&mut *tx).await.map_err(ise)?; // created_at: stesso orologio della scadenza
     tx.commit().await.map_err(ise)?;
     // consegna immediata se il device è sul bridge Teltonika (source gps) di QUESTO tenant;
     // altrimenti resta in coda (il device fa pull)
@@ -1757,8 +1757,8 @@ pub async fn scenario_aeration_set(State(st): State<AppState>, h: HeaderMap, Pat
     let simulated = dev.get::<String,_>("source") == "scenario";
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let exp = command_expiry(&st, tid).await; // IO-33
-    let cid: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by,expires_at) VALUES($1,$2,'set_aeration',$3,$4,$5) RETURNING id")
-        .bind(tid).bind(b.device_id).bind(json!({"on": b.on})).bind(s.user_id).bind(exp).fetch_one(&mut *tx).await.map_err(ise)?;
+    let cid: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by,expires_at,created_at) VALUES($1,$2,'set_aeration',$3,$4,$5,$6) RETURNING id")
+        .bind(tid).bind(b.device_id).bind(json!({"on": b.on})).bind(s.user_id).bind(exp).bind(st.clock.now()).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let mut status = "pending";
     if simulated {

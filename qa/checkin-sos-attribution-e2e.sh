@@ -38,7 +38,7 @@ echo "== SL-10 check-in attivo ripristinabile dall'app =="
 CID=$(call W POST /api/checkins '{"minutes":1}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
 M=$(call W GET /api/checkins/mine | python -c "import sys,json;print((json.load(sys.stdin) or {}).get('id'))")
 [ "$M" = "$CID" ] && ok "l'app ritrova il check-in attivo dopo un ricaricamento" || no "checkins/mine" "$M"
-M=$(call O GET /api/checkins/mine | python -c "import sys,json;print(json.load(sys.stdin))")
+M=$(call O GET /api/checkins/mine | python -c "import sys,json;print((json.load(sys.stdin) or {}).get('id'))")
 [ "$M" = "None" ] && ok "un altro utente non vede il check-in del lavoratore" || no "mine altrui" "$M"
 
 echo "== SL-5/SL-6 check-in mancato =="
