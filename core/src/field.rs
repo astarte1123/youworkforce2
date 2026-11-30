@@ -669,9 +669,12 @@ pub async fn order_assign(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     planner_on_order(&st, &s, id).await?; // CA-05: solo ordini delle proprie sedi
     let uid = b.user_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "Scegli la persona a cui assegnare l'intervento"))?;
     let vs = assign_check(&st, s.tenant_id.unwrap(), id, Some(uid), None).await?;
-    crate::constraints::enforce_audited(&st, s.tenant_id.unwrap(), &s.email, &crate::constraints::force_req(&h), &vs, Some(id), "assegnazione a una persona").await?;
-    order_transition(&st, &s, id, &b, "assegnato",
-        Some("assigned_user"), Some(SetVal::Id(uid)), &["bozza","assegnato"]).await
+    let forced = crate::constraints::enforce_safety(&crate::constraints::force_req(&h), &vs, "assegnazione a una persona")?;
+    let out = order_transition(&st, &s, id, &b, "assegnato",
+        Some("assigned_user"), Some(SetVal::Id(uid)), &["bozza","assegnato"]).await?;
+    // PL-17: la forzatura si registra solo ad assegnazione riuscita
+    if let Some(f) = forced { f.log(&st, s.tenant_id.unwrap(), &s.email, id).await; }
+    Ok(out)
 }
 
 /// Tappa 3: assegna l'ordine a un GRUPPO di persone condiviso. I membri del gruppo lo vedono
@@ -688,9 +691,11 @@ pub async fn order_assign_group(State(st): State<AppState>, h: HeaderMap, Path(i
         return Err(err(StatusCode::NOT_FOUND, "gruppo inesistente"));
     }
     let vs = assign_check(&st, tid, id, None, Some(gid)).await?;
-    crate::constraints::enforce_audited(&st, tid, &s.email, &crate::constraints::force_req(&h), &vs, Some(id), "assegnazione a una squadra").await?;
-    order_transition(&st, &s, id, &b, "assegnato",
-        Some("assigned_group"), Some(SetVal::Id(gid)), &["bozza","assegnato"]).await
+    let forced = crate::constraints::enforce_safety(&crate::constraints::force_req(&h), &vs, "assegnazione a una squadra")?;
+    let out = order_transition(&st, &s, id, &b, "assegnato",
+        Some("assigned_group"), Some(SetVal::Id(gid)), &["bozza","assegnato"]).await?;
+    if let Some(f) = forced { f.log(&st, tid, &s.email, id).await; } // PL-17: solo ad assegnazione riuscita
+    Ok(out)
 }
 pub async fn order_start(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
@@ -2099,7 +2104,7 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
     let now = st.clock.now();
     // tutte le pianificazioni attive: anche di aziende sospese o col modulo spento, solo per segnare
     // il giro (così una sospensione o un modulo spento non sembra un fermo del sistema)
-    let rows = sqlx::query("SELECT sc.id, sc.tenant_id, sc.route_id, rt.name AS route_name, si.name AS site_name,
+    let rows = sqlx::query("SELECT sc.id, sc.tenant_id, sc.route_id, rt.name AS route_name, si.id AS site_id, si.name AS site_name,
             sc.days_mask, sc.from_time, sc.to_time, sc.every_minutes, sc.early_min, sc.late_min,
             GREATEST(sc.created_at, sc.active_since) AS created_at, COALESCE(si.timezone,t.timezone) AS tz,
             (rt.active AND t.status<>'sospeso' AND COALESCE(tm.state,'')='attivo') AS eligible
@@ -2123,7 +2128,7 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
         // state controllate. Al massimo 14 giorni indietro (oltre, il riepilogo lo dice).
         let gap_from = last.filter(|l| *l < now - win && eligible);
         let gap_floor = now - Duration::days(14);
-        let mut unverified: Vec<(String, chrono::DateTime<chrono::Utc>, chrono_tz::Tz)> = vec![];
+        let mut unverified: Vec<Unverified> = vec![];
         let mut ok_run = true;
         for r in rs.iter().filter(|r| is_on(r)) {
             let sid: Uuid = r.get("id"); let rid: Uuid = r.get("route_id");
@@ -2147,15 +2152,28 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
                 .bind(tid).bind(rid).bind(first - early).bind(last_s + late).fetch_all(&st.owner_pool).await {
                 Ok(v) => v, Err(_) => { ok_run = false; continue } }; // DB non leggibile: si riprova al prossimo giro
             let covered = patrol_match(&slots, &rts, early, late);
+            // revisione D3: gli allarmi già aperti per gli orari del fermo si leggono con UNA query per
+            // pianificazione (prima una per orario: dopo un fermo lungo migliaia di letture in fila nel
+            // giro del worker, davanti all'invio delle notifiche). Se la lettura fallisce il giro non si
+            // segna e il fermo si ricalcola al prossimo (prima l'orario spariva dal riepilogo).
+            let alarmed: std::collections::HashSet<chrono::DateTime<chrono::Utc>> = match gap_from {
+                None => Default::default(),
+                Some(g) => match sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>("SELECT slot_at FROM app.patrol_missed
+                        WHERE tenant_id=$1 AND schedule_id=$2 AND slot_at > $3 AND slot_at <= $4")
+                    .bind(tid).bind(sid).bind(g.max(gap_floor) - late).bind(now - win).fetch_all(&st.owner_pool).await {
+                    Ok(v) => v.into_iter().collect(),
+                    Err(e) => { tracing::warn!(tenant=%tid, schedule=%sid, "ronde nel fermo: lettura non riuscita, si riprova: {e}"); ok_run = false; continue }
+                },
+            };
             for (slot, cov) in slots.into_iter().zip(covered) {
                 let deadline = slot + late;
                 if deadline > now || slot < created || cov { continue; }
                 if deadline < now - win {
                     // fuori finestra: conta solo se cade nel fermo (mai controllata) e non ha già un allarme
-                    if let Some(g) = gap_from { if deadline > g.max(gap_floor) {
-                        let had: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.patrol_missed WHERE tenant_id=$1 AND schedule_id=$2 AND slot_at=$3)")
-                            .bind(tid).bind(sid).bind(slot).fetch_one(&st.owner_pool).await.unwrap_or(true);
-                        if !had { unverified.push((r.get::<String,_>("route_name"), slot, tz)); }
+                    if let Some(g) = gap_from { if deadline > g.max(gap_floor) && !alarmed.contains(&slot) {
+                        unverified.push(Unverified { site_id: r.try_get::<Option<Uuid>,_>("site_id").ok().flatten(),
+                            site_name: r.try_get::<Option<String>,_>("site_name").ok().flatten(),
+                            route: r.get::<String,_>("route_name"), slot, tz });
                     } }
                     continue;
                 }
@@ -2194,8 +2212,15 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
                 }
             }
         }
-        if let (Some(g), false) = (gap_from, unverified.is_empty()) {
-            if Box::pin(patrol_downtime_summary(st, tid, g, now, win_h, g < gap_floor, &mut unverified)).await.is_err() { ok_run = false; }
+        // revisione D3: il riepilogo si apre solo se TUTTI i percorsi sono stati letti (altrimenti la
+        // chiave idempotente lo fisserebbe senza quelli mancanti) ed è UNO PER SEDE, così chi vede solo
+        // alcune sedi non riceve percorsi e orari delle altre e l'escalation è quella della sede.
+        if let (Some(g), true, false) = (gap_from, ok_run, unverified.is_empty()) {
+            let mut by_site: std::collections::BTreeMap<Option<Uuid>, Vec<Unverified>> = Default::default();
+            for u in unverified { by_site.entry(u.site_id).or_default().push(u); }
+            for (site, mut items) in by_site {
+                if Box::pin(patrol_downtime_summary(st, tid, site, g, now, win_h, g < gap_floor, &mut items)).await.is_err() { ok_run = false; }
+            }
         }
         // il giro si segna solo se è andato a buon fine: altrimenti il fermo si ricalcola al prossimo
         if ok_run {
@@ -2207,32 +2232,38 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
     }
 }
 
-/// CA-17: UN incidente riepilogativo per le ronde non verificate durante un fermo del sistema.
-/// Idempotente sulla chiave (azienda + inizio del fermo): ripetere il giro non lo duplica.
-async fn patrol_downtime_summary(st: &AppState, tid: Uuid, gap_from: chrono::DateTime<chrono::Utc>, now: chrono::DateTime<chrono::Utc>,
-    win_h: i64, capped: bool, items: &mut Vec<(String, chrono::DateTime<chrono::Utc>, chrono_tz::Tz)>) -> Result<(), String> {
-    items.sort_by_key(|x| x.1);
+/// CA-17: orario di ronda mai controllato durante un fermo del sistema.
+struct Unverified { site_id: Option<Uuid>, site_name: Option<String>, route: String, slot: chrono::DateTime<chrono::Utc>, tz: chrono_tz::Tz }
+
+/// CA-17: UN incidente riepilogativo per le ronde non verificate durante un fermo del sistema, uno
+/// per sede (revisione D3). Idempotente sulla chiave (azienda + sede + inizio del fermo): ripetere il
+/// giro non lo duplica.
+#[allow(clippy::too_many_arguments)]
+async fn patrol_downtime_summary(st: &AppState, tid: Uuid, site: Option<Uuid>, gap_from: chrono::DateTime<chrono::Utc>, now: chrono::DateTime<chrono::Utc>,
+    win_h: i64, capped: bool, items: &mut [Unverified]) -> Result<(), String> {
+    items.sort_by_key(|x| x.slot);
     let n = items.len();
-    let tz = items.first().map(|x| x.2).unwrap_or(chrono_tz::Europe::Rome);
+    let tz = items.first().map(|x| x.tz).unwrap_or(chrono_tz::Europe::Rome);
+    let site_name = items.iter().find_map(|x| x.site_name.clone());
     let mut per_route: std::collections::BTreeMap<String, usize> = Default::default();
-    for (r, _, _) in items.iter() { *per_route.entry(r.clone()).or_default() += 1; }
-    let key = format!("ronde-fermo-{tid}-{}", gap_from.timestamp());
+    for u in items.iter() { *per_route.entry(u.route.clone()).or_default() += 1; }
+    let key = format!("ronde-fermo-{tid}-{}-{}", site.map(|s| s.to_string()).unwrap_or_else(|| "senza-sede".into()), gap_from.timestamp());
     let fmt = |t: chrono::DateTime<chrono::Utc>| t.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string();
     let msg = format!("{n} {} durante il fermo del sistema", if n == 1 { "ronda non verificata" } else { "ronde non verificate" });
     let res = persist_ingest(st, tid, Normalized{ device_id: None,
         source: "giri".into(), source_event: key.clone(), idem: key.clone(), etype: "ronde_non_verificate".into(),
-        device_external_id: None, site_name: None, lat: None, lon: None, accuracy_m: None, correlation: key.clone(),
-        payload: json!({"messaggio": msg, "ronde_non_verificate": n,
+        device_external_id: None, site_name: site_name.clone(), lat: None, lon: None, accuracy_m: None, correlation: key.clone(),
+        payload: json!({"messaggio": msg, "ronde_non_verificate": n, "sede": site_name,
             "fermo_dal": fmt(gap_from), "controllo_ripreso": fmt(now), "finestra_recupero_ore": win_h,
             "oltre_14_giorni": capped,
             "per_percorso": per_route.iter().map(|(k, v)| json!({"percorso": k, "ronde": v})).collect::<Vec<_>>(),
-            "orari": items.iter().take(30).map(|(r, s, z)| format!("{r} {}", s.with_timezone(z).format("%d/%m %H:%M"))).collect::<Vec<_>>(),
+            "orari": items.iter().take(30).map(|u| format!("{} {}", u.route, u.slot.with_timezone(&u.tz).format("%d/%m %H:%M"))).collect::<Vec<_>>(),
             "fuso": tz.name()}),
         indoor: false, beacon_uid: None, zone: None }).await;
     match res {
         Ok(_) => {
             tracing::warn!(tenant=%tid, n, "ronde non verificate durante un fermo del sistema: un solo allarme riepilogativo");
-            crate::api::audit(st, tid, "sistema", "ronde_non_verificate", json!({"ronde": n, "fermo_dal": gap_from, "finestra_ore": win_h})).await;
+            crate::api::audit(st, tid, "sistema", "ronde_non_verificate", json!({"ronde": n, "sede": site_name, "fermo_dal": gap_from, "finestra_ore": win_h})).await;
             Ok(())
         }
         Err((_, e)) => { tracing::warn!(tenant=%tid, "riepilogo ronde non verificate non creato, si riprova: {e}"); Err(e) }
@@ -2968,10 +2999,29 @@ pub struct CommessaPatch {
     #[serde(default)] pub reason: Option<String>,
 }
 /// CA-04b (decisione PO 30/11/2026): stati della commessa. «chiuso» è lo stato DEFINITIVO: allegati
-/// non cancellabili (si aggiungono solo note e documenti), commessa non eliminabile, riapertura solo
+/// non cancellabili, si aggiungono solo note del giornale, commessa non eliminabile, riapertura solo
 /// da chi pianifica con il motivo nel registro attività.
 pub(crate) const COMMESSA_STATI: &[&str] = &["pianificato", "in_corso", "sospeso", "chiuso"];
 pub(crate) const COMMESSA_CHIUSA: &str = "chiuso";
+pub(crate) const COMMESSA_STATO_ERR: &str = "stato della commessa: pianificato, in corso, sospeso o chiuso";
+/// CA-04b (decisione A, revisione D3): su una commessa chiusa si aggiungono SOLO note del giornale
+/// (anche con foto). Lavorazioni, SAL, costi, fatture e documenti non si aggiungono, non si cambiano e
+/// non si eliminano: se serve, la si riapre scrivendo il motivo. `FOR SHARE`: una chiusura in
+/// corso aspetta questa scrittura (o viceversa), mai un documento aggiunto a commessa già chiusa.
+pub(crate) async fn commessa_not_closed(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, tid: Uuid, cid: Uuid, what: &str) -> Result<(), (StatusCode, String)> {
+    let stt: Option<String> = sqlx::query_scalar("SELECT status FROM app.commesse WHERE id=$1 AND tenant_id=$2 FOR SHARE")
+        .bind(cid).bind(tid).fetch_optional(&mut **tx).await.map_err(ise)?;
+    match stt.as_deref() {
+        None => Err(err(StatusCode::NOT_FOUND, "commessa non trovata")),
+        Some(COMMESSA_CHIUSA) => Err(err(StatusCode::CONFLICT, &format!("La commessa è chiusa: {what}. Su una commessa chiusa si possono solo aggiungere note nel giornale; se serve davvero, riaprila scrivendo il motivo."))),
+        _ => Ok(()),
+    }
+}
+/// Commessa di una lavorazione: per il controllo di `commessa_not_closed`.
+async fn lavorazione_commessa(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, tid: Uuid, id: Uuid) -> Result<Uuid, (StatusCode, String)> {
+    sqlx::query_scalar("SELECT commessa_id FROM app.commessa_lavorazioni WHERE id=$1 AND tenant_id=$2").bind(id).bind(tid)
+        .fetch_optional(&mut **tx).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND, "lavorazione non trovata"))
+}
 /// Motivo di riapertura: almeno 5 caratteri, al massimo 500.
 pub(crate) fn reopen_reason(r: &Option<String>) -> Result<String, (StatusCode, String)> {
     let t = r.as_deref().map(str::trim).unwrap_or("");
@@ -3013,6 +3063,8 @@ pub async fn create_commessa(State(st): State<AppState>, h: HeaderMap, Json(b): 
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
     if b.code.trim().is_empty() || b.name.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "codice e nome richiesti")); }
+    // CA-04b: stati sconosciuti rifiutati anche alla creazione (es. «Chiuso» o «closed» sfuggirebbero ai blocchi)
+    if let Some(x) = b.status.as_deref() { if !COMMESSA_STATI.contains(&x) { return Err(err(StatusCode::BAD_REQUEST, COMMESSA_STATO_ERR)); } }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let dup: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.commesse WHERE code=$1").bind(b.code.trim()).fetch_optional(&mut *tx).await.map_err(ise)?;
     if dup.is_some() { return Err(err(StatusCode::CONFLICT, "codice commessa già esistente")); }
@@ -3149,7 +3201,7 @@ pub async fn update_commessa(State(st): State<AppState>, h: HeaderMap, Path(id):
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
     if let Some(x) = b.status.as_deref() { if !COMMESSA_STATI.contains(&x) {
-        return Err(err(StatusCode::BAD_REQUEST, "stato della commessa: pianificato, in corso, sospeso o chiuso")); } }
+        return Err(err(StatusCode::BAD_REQUEST, COMMESSA_STATO_ERR)); } }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let cur: Option<String> = sqlx::query_scalar("SELECT status FROM app.commesse WHERE id=$1 AND tenant_id=$2 FOR UPDATE")
         .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
@@ -3202,6 +3254,7 @@ pub async fn create_lavorazione(State(st): State<AppState>, h: HeaderMap, Path(c
     let (sd,ed)=(parse_date_opt(&b.start_date),parse_date_opt(&b.end_date));
     if let (Some(a),Some(z))=(sd,ed) { if z<a { return Err(err(StatusCode::BAD_REQUEST, "fine prima dell'inizio")); } }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    commessa_not_closed(&mut tx, tid, cid, "non si aggiungono lavorazioni").await?; // CA-04b
     let pos = match b.position { Some(p)=>p, None=> sqlx::query_scalar::<_,Option<i32>>("SELECT max(position) FROM app.commessa_lavorazioni WHERE commessa_id=$1").bind(cid).fetch_one(&mut *tx).await.map_err(ise)?.unwrap_or(0)+1 };
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO app.commessa_lavorazioni(tenant_id,commessa_id,name,position,weight,note,start_date,end_date) VALUES($1,$2,$3,$4,COALESCE($5::numeric,1),$6,$7,$8) RETURNING id")
@@ -3222,6 +3275,8 @@ pub async fn update_lavorazione(State(st): State<AppState>, h: HeaderMap, Path(i
     let (sd,ed)=(parse_date_opt(&b.start_date),parse_date_opt(&b.end_date));
     let clear_dep=b.clear_dep.unwrap_or(false);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let cm = lavorazione_commessa(&mut tx, tid, id).await?;
+    commessa_not_closed(&mut tx, tid, cm, "le lavorazioni non si modificano").await?; // CA-04b
     // se status='fatto' porta a 100; date e dipendenza con COALESCE (clear_dep azzera la dipendenza)
     let n = sqlx::query(
         "UPDATE app.commessa_lavorazioni SET name=COALESCE($2,name),weight=COALESCE($3::numeric,weight),
@@ -3259,7 +3314,9 @@ pub async fn delete_lavorazione(State(st): State<AppState>, h: HeaderMap, Path(i
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    sqlx::query("DELETE FROM app.commessa_lavorazioni WHERE id=$1").bind(id).execute(&mut *tx).await.map_err(ise)?;
+    let cm = lavorazione_commessa(&mut tx, tid, id).await?;
+    commessa_not_closed(&mut tx, tid, cm, "le lavorazioni non si eliminano").await?; // CA-04b
+    sqlx::query("DELETE FROM app.commessa_lavorazioni WHERE id=$1 AND tenant_id=$2").bind(id).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"ok":true})))
 }
@@ -3271,6 +3328,7 @@ pub async fn create_sal(State(st): State<AppState>, h: HeaderMap, Path(cid): Pat
     if !(0..=100).contains(&b.pct) { return Err(err(StatusCode::BAD_REQUEST, "pct 0..100")); }
     let d = parse_date_opt(&b.sal_date).unwrap_or_else(|| st.clock.now().date_naive());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    commessa_not_closed(&mut tx, tid, cid, "non si aggiungono SAL").await?; // CA-04b
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO app.commessa_sal(tenant_id,commessa_id,sal_date,pct,amount,note,created_by) VALUES($1,$2,$3,$4,$5::numeric,$6,$7) RETURNING id")
         .bind(tid).bind(cid).bind(d).bind(b.pct).bind(b.amount).bind(&b.note).bind(s.user_id)
@@ -3356,6 +3414,7 @@ pub async fn add_commessa_costo(State(st): State<AppState>, h: HeaderMap, Path(c
     if b.description.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "descrizione richiesta")); }
     let d = parse_date_opt(&b.cost_date).unwrap_or_else(|| st.clock.now().date_naive());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    commessa_not_closed(&mut tx, tid, cid, "non si aggiungono costi").await?; // CA-04b
     let id: Uuid = sqlx::query_scalar("INSERT INTO app.commessa_costi(tenant_id,commessa_id,description,category,amount,cost_date,created_by) VALUES($1,$2,$3,COALESCE($4,'materiale'),$5::numeric,$6,$7) RETURNING id")
         .bind(tid).bind(cid).bind(b.description.trim()).bind(&b.category).bind(b.amount).bind(d).bind(s.user_id)
         .fetch_one(&mut *tx).await.map_err(ise)?;
@@ -3366,8 +3425,14 @@ pub async fn delete_commessa_costo(State(st): State<AppState>, h: HeaderMap, Pat
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    sqlx::query("DELETE FROM app.commessa_costi WHERE id=$1").bind(id).execute(&mut *tx).await.map_err(ise)?;
+    let row: Option<(Uuid, String, Option<f64>)> = sqlx::query_as("SELECT commessa_id, description, amount::float8 FROM app.commessa_costi WHERE id=$1 AND tenant_id=$2")
+        .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    let Some((cm, descr, amount)) = row else { return Err(err(StatusCode::NOT_FOUND, "costo non trovato")); };
+    commessa_not_closed(&mut tx, tid, cm, "i costi non si eliminano").await?; // CA-04b
+    sqlx::query("DELETE FROM app.commessa_costi WHERE id=$1 AND tenant_id=$2").bind(id).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    // revisione D3: la cancellazione di un costo resta tracciata con cosa era
+    audit(&st, tid, &s.email, "commessa_costo_delete", json!({"costo": id, "commessa": cm, "descrizione": descr, "importo": amount})).await;
     Ok(Json(json!({"ok":true})))
 }
 // ----- Cantieri C4: giornale di cantiere -----
@@ -3415,6 +3480,7 @@ pub async fn add_commessa_fattura(State(st): State<AppState>, h: HeaderMap, Path
     let dup: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.commessa_fatture WHERE tenant_id=$1 AND number=$2)")
         .bind(tid).bind(b.number.trim()).fetch_one(&mut *tx).await.map_err(ise)?;
     if dup { return Err(err(StatusCode::CONFLICT, "numero di fattura già usato")); }
+    commessa_not_closed(&mut tx, tid, cid, "non si emettono fatture").await?; // CA-04b
     let id: Uuid = sqlx::query_scalar("INSERT INTO app.commessa_fatture(tenant_id,commessa_id,sal_id,number,amount,issue_date,note,created_by) VALUES($1,$2,$3,$4,$5::numeric,$6,$7,$8) RETURNING id")
         .bind(tid).bind(cid).bind(b.sal_id).bind(b.number.trim()).bind(b.amount).bind(d).bind(&b.note).bind(s.user_id)
         .fetch_one(&mut *tx).await.map_err(ise)?;
@@ -3472,6 +3538,8 @@ pub async fn commessa_attachment_add(State(st): State<AppState>, h: HeaderMap, P
     let filename = q.get("filename").map(|x| x.trim().to_string());
     let caption = q.get("caption").map(|x| x.trim().to_string());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // CA-04b: a commessa chiusa si allegano solo foto e documenti delle note del giornale
+    if ek != "diario" { commessa_not_closed(&mut tx, tid, cid, "non si aggiungono documenti (solo note del giornale, anche con foto)").await?; }
     // AR-1: fatture e SAL solo a chi vede i costi; foto e diario a chi pianifica o a chi lavora
     // sulla commessa (membro di un gruppo assegnato; se nessun gruppo è assegnato, chiunque del modulo)
     if matches!(ek, "fattura" | "sal") && !can_see_costs(&s) {
@@ -3523,7 +3591,7 @@ pub async fn commessa_attachment_del(State(st): State<AppState>, h: HeaderMap, P
     // CA-04b (decisione PO 30/11/2026): commessa chiusa = documenti definitivi. Il DELETE ricontrolla lo
     // stato nella stessa istruzione: una chiusura arrivata nel frattempo vince.
     if row.try_get::<String,_>("status").ok().as_deref() == Some(COMMESSA_CHIUSA) {
-        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: gli allegati non si eliminano. Per correggere un documento aggiungi una nota nel giornale della commessa o carica la versione giusta."));
+        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: gli allegati non si eliminano. Per correggere un documento aggiungi una nota nel giornale della commessa."));
     }
     let n = sqlx::query("DELETE FROM app.commessa_attachments a WHERE a.id=$1 AND a.tenant_id=$2
             AND NOT EXISTS (SELECT 1 FROM app.commesse c WHERE c.id=a.commessa_id AND c.tenant_id=a.tenant_id AND c.status='chiuso')")

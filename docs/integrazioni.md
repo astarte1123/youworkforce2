@@ -59,7 +59,8 @@ ripetute non creano doppioni, aggiornano. I campi non passati restano com'erano.
 
 **Commesse chiuse** (CA-04b): una commessa in stato `chiuso` si riapre (stato diverso da `chiuso`)
 solo con `reopen_reason` (almeno 5 caratteri), che resta nel registro attività (`commessa_riaperta`);
-senza → 409.
+senza → 409. `status` accetta solo `pianificato`, `in_corso`, `sospeso`, `chiuso` (altro → 400; anche
+vincolo nel database, mig 0189).
 
 Risposta: `{"id", "ref", "created": true|false}` (per gli interventi anche `warnings`). Un codice di
 riferimento sconosciuto (`client_ref`, `site_ref`, …) → 400 con il motivo.
@@ -69,7 +70,11 @@ riferimento sconosciuto (`client_ref`, `site_ref`, …) → 400 con il motivo.
 mancante, persona assente, mezzo fermo o già prenotato) → 409 «Conflitto: …»; con `x-force: 1` si
 procede comunque. Un **limite meteo di sicurezza** del tipo di attività (temporale, vento o caldo oltre
 soglia; PL-17) si forza solo con il motivo nell'intestazione `x-force-note` (testo UTF-8 codificato
-come nei link, almeno 10 caratteri), che resta nel registro attività (`meteo_sicurezza_forzato`). Senza fine indicata la fine si calcola dalla durata del tipo di attività. Un
+come nei link, almeno 10 caratteri), che resta nel registro attività (`meteo_sicurezza_forzato`, con
+l'id dell'intervento, scritto solo a salvataggio riuscito). Su un intervento esistente il vincolo duro
+vale solo se l'aggiornamento cambia orario, assegnatario, squadra, sede o tipo di attività: aggiornare
+titolo, istruzioni, priorità o quantità (anche di un intervento in corso) dà solo l'avviso in
+`warnings`. Senza fine indicata la fine si calcola dalla durata del tipo di attività. Un
 intervento completato o annullato non si modifica (409). Un intervento **in corso** (l'operaio ci sta
 lavorando) non cambia assegnatario, squadra, sede né orari (409 con il motivo): si aggiornano solo
 titolo, istruzioni, priorità, quantità e lavoro extra; rimandare gli stessi valori attuali è ammesso.

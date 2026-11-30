@@ -4,8 +4,10 @@
 #         della finestra UN solo allarme «N ronde non verificate durante il fermo del sistema» (mai una
 #         raffica di allarmi vecchi, mai il silenzio); ora delle manutenzioni per piano con predefinito
 #         in Parametri (prima 09:00 fisse)
-#  CA-04b commessa chiusa: allegati non cancellabili, commessa non eliminabile; riapertura solo da chi
-#         pianifica e solo col motivo nel registro attività (console e gestionale)
+#  CA-04b commessa chiusa: allegati non cancellabili, commessa non eliminabile, si aggiungono solo note
+#         del giornale (niente documenti, lavorazioni, SAL, costi, fatture); riapertura solo da chi
+#         pianifica e solo col motivo nel registro attività (console e gestionale); stati sconosciuti
+#         rifiutati anche alla creazione e nel DB
 #  PL-17  limiti meteo «di sicurezza» per tipo di attività: temporale (anche con poca pioggia), vento e
 #         caldo oltre soglia = vincolo duro in pianificazione a mano, controllo, motore di base, proposta
 #         esterna e applicazione; si forza solo con una nota che resta nel registro attività
@@ -55,27 +57,37 @@ SITE=$(call A POST /api/sites "{\"name\":\"Magazzino $R\",\"timezone\":\"Europe/
 RT=$(call A POST /api/patrol-routes "{\"name\":\"Giro notte $R\",\"site_id\":\"$SITE\"}" | jget "d['id']")
 call A POST "/api/patrol-routes/$RT/checkpoints" '{"name":"Cancello","kind":"qr"}' >/dev/null
 call A POST /api/patrol-schedules "{\"route_id\":\"$RT\",\"days_mask\":\"1111111\",\"from_time\":\"00:00\",\"to_time\":\"23:00\",\"every_minutes\":60}" >/dev/null
+# revisione D3: un secondo percorso in un'ALTRA sede -> un riepilogo per sede
+SITE2=$(call A POST /api/sites "{\"name\":\"Uffici $R\",\"timezone\":\"Europe/Rome\",\"lat\":45.48,\"lon\":9.20}" | jget "d['id']")
+RT2=$(call A POST /api/patrol-routes "{\"name\":\"Giro uffici $R\",\"site_id\":\"$SITE2\"}" | jget "d['id']")
+call A POST "/api/patrol-routes/$RT2/checkpoints" '{"name":"Ingresso","kind":"qr"}' >/dev/null
+call A POST /api/patrol-schedules "{\"route_id\":\"$RT2\",\"days_mask\":\"1111111\",\"from_time\":\"00:00\",\"to_time\":\"23:00\",\"every_minutes\":60}" >/dev/null
 # pianificazione attiva da 2 giorni; il controllo ronde di QUESTO tenant si era fermato 20 ore fa
 sqlx "UPDATE app.patrol_schedules SET created_at=now()-interval '2 days', active_since=now()-interval '2 days' WHERE tenant_id='$TID'"
 sqlx "INSERT INTO app.patrol_watchdog_state(tenant_id,last_run_at) VALUES('$TID', now()-interval '20 hours') ON CONFLICT (tenant_id) DO UPDATE SET last_run_at=EXCLUDED.last_run_at"
 nsum(){ q "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND etype='ronde_non_verificate'"; }
 nmiss(){ q "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND etype='ronda_mancata'"; }
 for i in $(seq 1 45); do [ "$(nsum)" != "0" ] && break; sleep 1; done
-[ "$(nsum)" = "1" ] && ok "dopo il fermo di 20 ore: UN solo allarme riepilogativo" || no "riepilogo" "$(nsum)"
-N=$(q "SELECT (e.payload_ref->>'ronde_non_verificate') FROM app.events e JOIN app.incidents i ON i.correlation=e.correlation AND i.tenant_id=e.tenant_id WHERE i.tenant_id='$TID' AND i.etype='ronde_non_verificate' LIMIT 1")
+sleep 2
+[ "$(nsum)" = "2" ] && ok "dopo il fermo di 20 ore: UN solo allarme riepilogativo per sede (2 sedi = 2), non uno per ronda" || no "riepilogo" "$(nsum)"
+[ "$(q "SELECT count(DISTINCT site_id) FROM app.incidents WHERE tenant_id='$TID' AND etype='ronde_non_verificate' AND site_id IN ('$SITE','$SITE2')")" = "2" ] \
+  && ok "ogni riepilogo appartiene alla sua sede (visibilità ed escalation della sede)" || no "sede del riepilogo" "-"
+N=$(q "SELECT (e.payload_ref->>'ronde_non_verificate') FROM app.events e JOIN app.incidents i ON i.correlation=e.correlation AND i.tenant_id=e.tenant_id WHERE i.tenant_id='$TID' AND i.etype='ronde_non_verificate' AND i.site_id='$SITE' LIMIT 1")
 [ -n "$N" ] && [ "$N" -ge 15 ] && [ "$N" -le 18 ] && ok "il riepilogo conta le ronde del fermo: $N (scadute tra 20 e 2 ore fa)" || no "conteggio riepilogo" "N=$N"
+OTHER=$(q "SELECT count(*) FROM app.events e JOIN app.incidents i ON i.correlation=e.correlation AND i.tenant_id=e.tenant_id WHERE i.tenant_id='$TID' AND i.etype='ronde_non_verificate' AND i.site_id='$SITE' AND e.payload_ref::text LIKE '%Giro uffici%'")
+[ "$OTHER" = "0" ] && ok "il riepilogo di una sede non elenca percorsi e orari dell'altra" || no "dati di altra sede" "$OTHER"
 MSG=$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT e.payload_ref->>'messaggio' FROM app.events e JOIN app.incidents i ON i.correlation=e.correlation AND i.tenant_id=e.tenant_id WHERE i.tenant_id='$TID' AND i.etype='ronde_non_verificate' LIMIT 1")
 echo "$MSG" | grep -q "ronde non verificate durante il fermo del sistema" && ok "testo dell'allarme: «$MSG»" || no "testo" "$MSG"
-M=$(nmiss); [ "$M" -ge 1 ] && [ "$M" -le 3 ] && ok "dentro la finestra di 2 ore: $M «Ronda mancata» singole (nessuna raffica di allarmi vecchi)" || no "ronde mancate nella finestra" "$M"
+M=$(nmiss); [ "$M" -ge 2 ] && [ "$M" -le 6 ] && ok "dentro la finestra di 2 ore: $M «Ronda mancata» singole (nessuna raffica di allarmi vecchi)" || no "ronde mancate nella finestra" "$M"
 [ "$(q "SELECT count(*) FROM app.patrol_watchdog_state WHERE tenant_id='$TID' AND last_run_at > now()-interval '2 minutes'")" = "1" ] && ok "giro del controllo registrato (il prossimo fermo si misura da qui)" || no "stato del controllo" "-"
-[ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='ronde_non_verificate'")" = "1" ] && ok "registro attività: riepilogo del fermo" || no "audit fermo" "-"
+[ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='ronde_non_verificate'")" = "2" ] && ok "registro attività: riepilogo del fermo (uno per sede)" || no "audit fermo" "-"
 call A GET /api/incidents | python -c "import sys,json;d=json.load(sys.stdin);L=d if isinstance(d,list) else d.get('incidents',[]);print(any(i.get('etype')=='ronde_non_verificate' for i in L))" | grep -q True && ok "il riepilogo compare in Centrale" || no "centrale" "-"
 sleep 32
-[ "$(nsum)" = "1" ] && [ "$(nmiss)" = "$M" ] && ok "al giro successivo nessun doppione" || no "doppioni" "sum=$(nsum) miss=$(nmiss)"
+[ "$(nsum)" = "2" ] && [ "$(nmiss)" = "$M" ] && ok "al giro successivo nessun doppione" || no "doppioni" "sum=$(nsum) miss=$(nmiss)"
 # fermo più breve della finestra: nessun riepilogo nuovo
 sqlx "UPDATE app.patrol_watchdog_state SET last_run_at=now()-interval '90 minutes' WHERE tenant_id='$TID'"
 sleep 32
-[ "$(nsum)" = "1" ] && ok "fermo di 90 minuti (sotto la finestra di 2 ore): nessun riepilogo, controllate una per una" || no "fermo breve" "$(nsum)"
+[ "$(nsum)" = "2" ] && ok "fermo di 90 minuti (sotto la finestra di 2 ore): nessun riepilogo, controllate una per una" || no "fermo breve" "$(nsum)"
 
 echo "== CA-17: ora delle manutenzioni =="
 C=$(code A POST /api/settings/params '{"key":"interventi.manutenzione_ora","value":24}'); [ "$C" = "400" ] && ok "ora 24 rifiutata (0-23)" || no "validazione ora" "$C"
@@ -92,6 +104,9 @@ O2=$(call A POST "/api/maintenance-plans/$PL2/generate" '{}' | jget "d['id']")
 [ "$(q "SELECT to_char(scheduled_start AT TIME ZONE 'Europe/Rome','HH24:MI') FROM app.work_orders WHERE id='$O2' AND tenant_id='$TID'")" = "06:30" ] && ok "piano con ora propria: appuntamento alle 06:30 locali" || no "ora del piano" "-"
 call A POST "/api/maintenance-plans/$PL2" "{\"title\":\"Pulizia filtri $R\",\"every_days\":30,\"start_time\":\"\"}" >/dev/null
 [ "$(q "SELECT start_time IS NULL FROM app.maintenance_plans WHERE id='$PL2' AND tenant_id='$TID'")" = "t" ] && ok "ora tolta: il piano torna all'ora predefinita" || no "togli ora" "-"
+# le manutenzioni generate qui (senza squadra, tra 20 giorni) entrerebbero nella pianificazione del
+# PL-17 e, a seconda dell'ordine in cui il DB le restituisce, cambierebbero il motivo di «non pianificato»
+sqlx "UPDATE app.work_orders SET state='annullato' WHERE tenant_id='$TID' AND id IN ('$O','$O2')"
 
 # =====================================================================================
 echo "== CA-04b: commessa chiusa =="
@@ -104,10 +119,25 @@ A1=$(up P sal1.txt); A2=$(up P sal2.txt)
 DI=$(call P POST "/api/commesse/$CID/diario" '{"body":"Getto del solaio completato"}' | jget "d['id']")
 FA=$(call P POST "/api/commesse/$CID/fatture" "{\"number\":\"F-$R\",\"amount\":1200}" | jget "d['id']")
 C=$(code P POST "/api/commesse/$CID" '{"status":"archiviata"}'); [ "$C" = "400" ] && ok "stato sconosciuto rifiutato" || no "stato non valido" "$C"
+C=$(code P POST /api/commesse "{\"code\":\"CX-$R\",\"name\":\"Stato strano\",\"status\":\"Chiuso\"}"); [ "$C" = "400" ] && ok "anche alla creazione uno stato sconosciuto («Chiuso») è rifiutato" || no "stato in creazione" "$C"
+DBX=$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "UPDATE app.commesse SET status='closed' WHERE id='$CID' AND tenant_id='$TID'" 2>&1)
+echo "$DBX" | grep -q "commesse_status_known" && ok "nel DB uno stato sconosciuto è impossibile (vincolo, mig 0189)" || no "vincolo DB stato" "$DBX"
+LV=$(call P POST "/api/commesse/$CID/lavorazioni" '{"name":"Scavi"}' | jget "d['id']")
+KC=$(call P POST "/api/commesse/$CID/costi" '{"description":"Nolo gru","amount":350}' | jget "d['id']")
 C=$(code P POST "/api/commesse/$CID" '{"status":"chiuso"}'); [ "$C" = "200" ] && ok "commessa chiusa" || no "chiusura" "$C"
 C=$(code P DELETE "/api/commessa-attachments/$A1"); [ "$C" = "409" ] && ok "commessa chiusa: l'allegato non si elimina (409)" || no "cancellazione bloccata" "$C"
 [ "$(q "SELECT count(*) FROM app.commessa_attachments WHERE commessa_id='$CID' AND tenant_id='$TID'")" = "2" ] && ok "gli allegati restano nel DB" || no "allegati" "-"
-A3=$(up P nota-correttiva.txt); [ -n "$A3" ] && ok "a commessa chiusa si possono ancora aggiungere documenti (correzione = nuovo documento)" || no "aggiunta" "-"
+A3=$(up P nota-correttiva.txt); [ -z "$A3" ] && ok "a commessa chiusa non si aggiungono documenti (solo note)" || no "documento aggiunto a commessa chiusa" "$A3"
+upd(){ local c; c=$(awk '$6=="yw_csrf"{print $7}' "$J/$1" | tail -1)
+  curl -s -b "$J/$1" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $c" -H 'content-type: text/plain' --data-binary @"$J/sal.txt" "$BASE/api/commesse/$CID/attachments?kind=doc&filename=$2&entity_kind=diario" | jget "d.get('id','')"; }
+A4=$(upd P foto-nota.txt); [ -n "$A4" ] && ok "a commessa chiusa si allega ancora un file a una nota del giornale" || no "allegato al giornale" "-"
+C=$(code P POST "/api/commesse/$CID/lavorazioni" '{"name":"Finiture"}'); [ "$C" = "409" ] && ok "commessa chiusa: nessuna lavorazione nuova (409)" || no "lavorazione nuova" "$C"
+C=$(code P POST "/api/lavorazioni/$LV" '{"progress_pct":50}'); [ "$C" = "409" ] && ok "commessa chiusa: lavorazione non modificabile (409)" || no "lavorazione modificata" "$C"
+C=$(code P DELETE "/api/lavorazioni/$LV"); [ "$C" = "409" ] && ok "commessa chiusa: lavorazione non eliminabile (409)" || no "lavorazione eliminata" "$C"
+C=$(code P POST "/api/commesse/$CID/sal" '{"pct":100}'); [ "$C" = "409" ] && ok "commessa chiusa: nessun SAL nuovo (409)" || no "SAL nuovo" "$C"
+C=$(code P POST "/api/commesse/$CID/costi" '{"description":"Altro","amount":10}'); [ "$C" = "409" ] && ok "commessa chiusa: nessun costo nuovo (409)" || no "costo nuovo" "$C"
+C=$(code P DELETE "/api/commessa-costi/$KC"); [ "$C" = "409" ] && ok "commessa chiusa: costo non eliminabile (409)" || no "costo eliminato" "$C"
+C=$(code P POST "/api/commesse/$CID/fatture" "{\"number\":\"F2-$R\",\"amount\":10}"); [ "$C" = "409" ] && ok "commessa chiusa: nessuna fattura nuova (409)" || no "fattura nuova" "$C"
 C=$(code P DELETE "/api/commesse/$CID"); [ "$C" = "409" ] && ok "commessa chiusa: non si elimina (con lei sparirebbero i documenti)" || no "delete commessa" "$C"
 C=$(code P DELETE "/api/commessa-diario/$DI"); [ "$C" = "409" ] && ok "commessa chiusa: la nota del giornale non si elimina" || no "delete nota" "$C"
 C=$(code P POST "/api/commesse/$CID/diario" '{"body":"Nota a commessa chiusa: SAL 1 sostituito dalla nota correttiva"}'); [ "$C" = "200" ] && ok "commessa chiusa: si aggiunge una nota nel giornale" || no "aggiungi nota" "$C"
@@ -119,6 +149,8 @@ C=$(code P POST "/api/commesse/$CID" '{"status":"in_corso","reason":"boh"}'); [ 
 C=$(code P POST "/api/commesse/$CID" '{"status":"in_corso","reason":"Variante richiesta dal committente il 30/11"}'); [ "$C" = "200" ] && ok "riapertura del pianificatore col motivo" || no "riapertura" "$C"
 [ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='commessa_riaperta' AND detail->>'motivo' LIKE 'Variante richiesta%' AND actor LIKE 'pl@%'")" = "1" ] && ok "registro attività: riapertura con chi, motivo, da «chiuso» a «in corso»" || no "audit riapertura" "-"
 C=$(code P DELETE "/api/commessa-attachments/$A2"); [ "$C" = "200" ] && ok "commessa riaperta: l'allegato si elimina di nuovo (tracciato)" || no "delete dopo riapertura" "$C"
+C=$(code P DELETE "/api/commessa-costi/$KC"); [ "$C" = "200" ] && ok "commessa riaperta: il costo si elimina" || no "delete costo" "$C"
+[ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='commessa_costo_delete' AND detail->>'descrizione'='Nolo gru'")" = "1" ] && ok "registro attività: costo eliminato con descrizione e importo" || no "audit costo" "-"
 # gestionale (chiave di integrazione): stesse regole
 KP=$(call A POST /api/integration/keys '{"name":"ERP commesse","scopes":["plan"],"expires_days":30}' | jget "d['key']")
 K(){ curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $KP" -H 'content-type: application/json' -X PUT "$BASE/api/integration/commesse/ERP-$R" -d "$1"; }
@@ -179,6 +211,17 @@ OUT=$(fh P POST /api/orders "$NEWO" -H 'x-force: 1' -H "x-force-note: $NOTE"); O
 [ "$(echo "$OUT" | tail -1)" = "200" ] && [ -n "$OF" ] && ok "Forza con il motivo: intervento creato" || no "forza con nota" "$OUT"
 [ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='meteo_sicurezza_forzato' AND detail->>'nota' LIKE 'Temporale previsto solo alle 7: si parte alle 10, verificato col preposto' AND detail::text LIKE '%weather_thunder%'")" = "1" ] \
   && ok "registro attività: forzatura con la nota (accenti compresi) e il limite superato" || no "audit forzatura" "$(q "SELECT detail FROM app.audit_log WHERE tenant_id='$TID' AND action='meteo_sicurezza_forzato' LIMIT 1")"
+[ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='meteo_sicurezza_forzato' AND detail->>'intervento'='$OF'")" = "1" ] && ok "la forzatura alla creazione porta l'id dell'intervento creato" || no "id nella forzatura" "-"
+NF(){ q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='meteo_sicurezza_forzato'"; }
+NF0=$(NF)
+OUT=$(fh P POST "/api/orders/$OF/assign" "{\"version\":999,\"user_id\":\"$W1\"}" -H 'x-force: 1' -H "x-force-note: $NOTE"); [ "$(echo "$OUT" | tail -1)" = "409" ] && [ "$(NF)" = "$NF0" ] \
+  && ok "assegnazione forzata che poi fallisce (versione superata): nessuna forzatura nel registro" || no "audit su assegnazione fallita" "$(echo "$OUT" | tail -1) $(NF)/$NF0"
+VF=$(q "SELECT version FROM app.work_orders WHERE id='$OF' AND tenant_id='$TID'")
+OUT=$(fh P POST "/api/orders/$OF/edit" "{\"version\":$VF,\"title\":\"Potatura tigli (viale)\"}")
+[ "$(echo "$OUT" | tail -1)" = "200" ] && echo "$OUT" | head -1 | jget "any(w['code']=='weather_thunder' and not w['hard'] for w in d['warnings'])" | grep -q True \
+  && ok "cambio del solo titolo di un intervento nel temporale: salvato, il limite resta un avviso" || no "edit solo titolo" "$OUT"
+OUT=$(fh P POST "/api/orders/$OF/edit" "{\"version\":$((VF+1)),\"scheduled_start\":\"2027-04-05T06:30:00Z\",\"scheduled_end\":\"2027-04-05T07:30:00Z\"}"); [ "$(echo "$OUT" | tail -1)" = "409" ] \
+  && ok "spostarlo di nuovo nel temporale: 409 (la pianificazione si ricontrolla)" || no "edit orario nel temporale" "$OUT"
 OX=$(call P POST /api/orders "{\"title\":\"Potatura pomeriggio\",\"site_id\":\"$SMI\",\"activity_type_id\":\"$ATS\",\"scheduled_start\":\"2027-04-05T11:00:00Z\",\"scheduled_end\":\"2027-04-05T12:00:00Z\"}" | jget "d['id']")
 V=$(q "SELECT version FROM app.work_orders WHERE id='$OX' AND tenant_id='$TID'")
 OUT=$(fh P POST "/api/orders/$OX/edit" "{\"version\":$V,\"scheduled_start\":\"2027-04-05T09:00:00Z\",\"scheduled_end\":\"2027-04-05T10:00:00Z\"}"); [ "$(echo "$OUT" | tail -1)" = "409" ] && ok "spostamento nell'ora dei 38 °C: 409" || no "edit caldo" "$OUT"
@@ -200,6 +243,11 @@ EO2(){ curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $KO" -H 
   -d "{\"title\":\"Potatura da ERP\",\"site_ref\":\"S-MI-$R\",\"activity_type\":\"Potatura con piattaforma\",\"scheduled_start\":\"2027-04-05T06:00:00Z\",\"scheduled_end\":\"2027-04-05T07:00:00Z\"}"; }
 C=$(EO2 -H 'x-force: 1'); [ "$C" = "409" ] && ok "gestionale: forzare senza nota non basta (409)" || no "erp forza" "$C"
 C=$(EO2 -H 'x-force: 1' -H "x-force-note: $NOTE"); [ "$C" = "200" ] && ok "gestionale: forzare con la nota (x-force-note) passa e resta nel registro" || no "erp forza nota" "$C"
+EOID=$(q "SELECT id FROM app.work_orders WHERE tenant_id='$TID' AND external_ref='ERP-O-$R'")
+[ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='meteo_sicurezza_forzato' AND detail->>'intervento'='$EOID'")" = "1" ] && ok "gestionale: la forzatura porta l'id dell'intervento creato" || no "id forzatura erp" "-"
+C=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $KO" -H 'content-type: application/json' -X PUT "$BASE/api/integration/orders/ERP-O-$R" \
+  -d "{\"title\":\"Potatura da ERP (istruzioni aggiornate)\",\"site_ref\":\"S-MI-$R\",\"activity_type\":\"Potatura con piattaforma\",\"scheduled_start\":\"2027-04-05T06:00:00Z\",\"scheduled_end\":\"2027-04-05T07:00:00Z\",\"instructions\":\"Portare imbracature\"}")
+[ "$C" = "200" ] && ok "gestionale: aggiornare titolo e istruzioni senza cambiare orario non richiede di forzare (avviso)" || no "erp aggiornamento descrittivo" "$C"
 
 # =====================================================================================
 echo "== PL-18: chiavi di integrazione =="

@@ -70,3 +70,7 @@ ultimo giro e l
 chiave di integrazione usata da un indirizzo non ammesso
 ronde non verificate durante un fermo del sistema: un solo allarme riepilogativo
 riepilogo ronde non verificate non creato, si riprova: {0}
+ronde nel fermo: lettura non riuscita, si riprova: {0}
+gli altri vincoli duri restano duri
+il limite di sicurezza diventa avviso
+motivo valido e lungo

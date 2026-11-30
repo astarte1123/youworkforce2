@@ -3267,6 +3267,9 @@ async function openCommessa(id){
   let c, allTeams=[]; try{ c=await api('/commesse/'+id); }catch(e){ toast(e,'bad'); return; }
   if(planner){ try{ allTeams=await api('/teams'); }catch(e){} }
   $('#view')._curCommessa=id; $('#view')._allTeams=allTeams;
+  // CA-04b: commessa chiusa = si aggiungono solo note del giornale (anche con foto); niente
+  // lavorazioni, SAL, costi, fatture o documenti nuovi, nulla si elimina
+  const closed=c.status==='chiuso', pl=planner&&!closed;
   const statusSel=planner?`<select id="cmStatus" data-prev="${esc(c.status)}" onchange="comSetStatus('${id}',this.value,this)">${Object.entries(COMM_STATI).map(([k,l])=>`<option value="${k}" ${k===c.status?'selected':''}>${l}</option>`).join('')}</select>`:`<span class="chip">${esc(COMM_STATI[c.status]||humanizeCode(c.status))}</span>`;
   const lavById={}; (c.lavorazioni||[]).forEach(l=>lavById[l.id]=l);
   const lavDates=l=>{ if(!l.start_date&&!l.end_date)return ''; const a=l.start_date||'?',z=l.end_date||'?'; return `<span class="small mut">📅 ${esc(a)} → ${esc(z)}</span>`; };
@@ -3274,13 +3277,13 @@ async function openCommessa(id){
     <div class="spread"><b class="small">${esc(l.name)}${l.late?' <span class="chip" style="background:var(--bad);color:#fff">in ritardo</span>':''}</b><span class="small mut">peso ${l.weight} · ${esc(LAV_STATI[l.status]||humanizeCode(l.status))}</span></div>
     <div class="small mut" style="margin-top:var(--s-2)">${lavDates(l)}${(l.deps&&l.deps.length)?` · dopo: ${l.deps.map(d=>esc((lavById[d]||{}).name||'?')).join(', ')}`:''}</div>
     <div class="row" style="gap:var(--s-8);align-items:center;margin-top:var(--s-6)">${progBar(l.progress_pct)}
-      ${planner?`<input type="range" min="0" max="100" value="${l.progress_pct}" style="flex:1" onchange="lavSetProgress('${l.id}',this.value)">
+      ${pl?`<input type="range" min="0" max="100" value="${l.progress_pct}" style="flex:1" onchange="lavSetProgress('${l.id}',this.value)">
       <span class="small" style="width:38px;text-align:right">${l.progress_pct}%</span>
       <button class="btn ghost small" onclick="lavPlan('${id}','${l.id}')">pianifica</button>
       <button class="btn-ico btn ghost" onclick="lavDel('${l.id}')">${ICON.x}</button>`:`<span class="small">${l.progress_pct}%</span>`}</div></div>`).join('')
     ||'<div class="small mut">Nessuna lavorazione. Aggiungine per misurare l\'avanzamento.</div>';
   const gantt=ganttHtml(c.lavorazioni||[]);
-  const sal=(c.sal||[]).map(s=>`<tr><td class="small">${esc(s.sal_date)}</td><td>${s.pct}%</td><td class="small">${s.amount!=null?eur(s.amount):'—'}</td><td class="small mut">${esc(s.note||'')}</td><td style="text-align:right">${planner?`<button class="btn ghost small" onclick='fatturaNew("${id}",${jattr(s)})'>fattura</button>`:''}</td></tr>`).join('')
+  const sal=(c.sal||[]).map(s=>`<tr><td class="small">${esc(s.sal_date)}</td><td>${s.pct}%</td><td class="small">${s.amount!=null?eur(s.amount):'—'}</td><td class="small mut">${esc(s.note||'')}</td><td style="text-align:right">${pl?`<button class="btn ghost small" onclick='fatturaNew("${id}",${jattr(s)})'>fattura</button>`:''}</td></tr>`).join('')
     ||`<tr><td colspan="5" class="empty">Nessun SAL registrato</td></tr>`;
   const shifts=(c.shifts||[]).map(s=>`<tr><td class="small">${esc(s.email)}</td><td class="small">${dtLocal(s.starts_at)} → ${dtLocal(s.ends_at)}</td><td>${chip(s.state)}</td></tr>`).join('')
     ||`<tr><td colspan="3" class="empty">Nessun turno legato</td></tr>`;
@@ -3303,9 +3306,9 @@ async function openCommessa(id){
   const presenzeSection=`<div><div class="spread"><h3 style="margin:0">Presenze in cantiere</h3>${clockBtn}</div>
     <table class="table" style="margin-top:var(--s-6)"><thead><tr><th>Persona</th><th>Entrata</th><th>Uscita</th></tr></thead><tbody>${presRows}</tbody></table></div>`;
   // C3 — costi vs budget
-  const cs=c.cost||{}; const costiRows=(c.costi||[]).map(k=>`<tr><td class="small">${esc(k.description)}<div class="small mut">${esc(COSTO_CAT[k.category]||humanizeCode(k.category))} · ${esc(k.cost_date)}</div></td><td style="text-align:right">${eur(k.amount)}</td><td style="text-align:right">${planner?`<button class="btn-ico btn ghost" onclick="costoDel('${id}','${k.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">Nessun costo</td></tr>`;
+  const cs=c.cost||{}; const costiRows=(c.costi||[]).map(k=>`<tr><td class="small">${esc(k.description)}<div class="small mut">${esc(COSTO_CAT[k.category]||humanizeCode(k.category))} · ${esc(k.cost_date)}</div></td><td style="text-align:right">${eur(k.amount)}</td><td style="text-align:right">${pl?`<button class="btn-ico btn ghost" aria-label="Elimina costo" onclick="costoDel('${id}','${k.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">Nessun costo</td></tr>`;
   const vClass=cs.variance==null?'':(cs.variance>=0?'color:var(--ok,#16a34a)':'color:var(--bad)');
-  const costiSection=c.costs_hidden?costsHidden('Costi e budget'):`<div><div class="spread"><h3 style="margin:0">Costi e budget</h3>${planner?`<button class="btn ghost small" onclick="costoNew('${id}')">+ costo</button>`:''}</div>
+  const costiSection=c.costs_hidden?costsHidden('Costi e budget'):`<div><div class="spread"><h3 style="margin:0">Costi e budget</h3>${pl?`<button class="btn ghost small" onclick="costoNew('${id}')">+ costo</button>`:''}</div>
     <div class="row" style="gap:var(--s-8);align-items:center;margin:var(--s-8) 0">${planner?`<label class="small mut">Costo orario manodopera (€)<input id="cmRate" type="number" step="0.01" value="${c.labor_rate||0}" style="width:min(110px,100%)"> <button class="btn ghost small" onclick="comRate('${id}')">salva</button></label>`:`<span class="small mut">Costo orario: ${eur(c.labor_rate)}</span>`}</div>
     <table class="table"><tbody>
       <tr><td class="small">Manodopera (${cs.labor_hours||0} h × ${eur(c.labor_rate)})</td><td style="text-align:right">${eur(cs.labor_cost)}</td><td></td></tr>
@@ -3338,11 +3341,11 @@ async function openCommessa(id){
   const attRows=(c.attachments||[]).map(a=>`<div class="spread" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-6) var(--s-8);margin:var(--s-4) 0">
     <div style="min-width:0"><a href="/api/commessa-attachments/${a.id}" target="_blank" rel="noopener" class="small"><b>${esc(a.filename||a.kind)}</b></a>
       <div class="small mut">${esc(a.entity_kind)}${a.caption?' · '+esc(a.caption):''}${a.created_by?' · '+esc(a.created_by):''}</div></div>
-    ${c.status==='chiuso'?'':`<button class="btn-ico btn ghost" title="Elimina" aria-label="Elimina allegato" onclick="comAttDel('${id}','${a.id}')">${ICON.x}</button>`}</div>`).join('')
+    ${closed?'':`<button class="btn-ico btn ghost" title="Elimina" aria-label="Elimina allegato" onclick="comAttDel('${id}','${a.id}')">${ICON.x}</button>`}</div>`).join('')
     ||'<div class="small mut">Nessun allegato.</div>';
   const attSection=`<div><div class="spread"><h3 style="margin:0">Documenti e allegati</h3>
-      <span><input type="file" id="cmFile" accept="image/*,application/pdf" style="font-size:12px"><button class="btn ghost small" onclick="comAttUpload('${id}')">⬆ Carica</button></span></div>
-    ${c.status==='chiuso'?`<div class="small mut" id="cmClosedNote" style="margin-top:var(--s-6)">🔒 Commessa chiusa: i documenti sono definitivi e non si eliminano. Per correggerne uno carica la versione giusta o aggiungi una nota nel giornale. Per riaprire la commessa (solo chi pianifica) cambia lo stato: ti verrà chiesto il motivo, che resta nel registro attività.</div>`:''}
+      <span><input type="file" id="cmFile" accept="image/*,application/pdf" style="font-size:12px"><button class="btn ghost small" onclick="comAttUpload('${id}',${closed})">${closed?'⬆ Allega al giornale':'⬆ Carica'}</button></span></div>
+    ${closed?`<div class="small mut" id="cmClosedNote" style="margin-top:var(--s-6)">🔒 Commessa chiusa: documenti, lavorazioni, SAL, costi e fatture sono definitivi, non si eliminano e non se ne aggiungono. Si possono solo aggiungere note nel giornale, anche con una foto o un documento allegato. Per riaprire la commessa (solo chi pianifica) cambia lo stato: ti verrà chiesto il motivo, che resta nel registro attività.</div>`:''}
     <div style="margin-top:var(--s-8)">${attRows}</div></div>`;
   drawer('Commessa · '+esc(c.code),`<div class="col" style="gap:var(--s-12)">
     <div class="row" style="gap:var(--s-6);flex-wrap:wrap"><button class="btn ghost small" onclick="comPrint('${id}')">📄 Stampa dossier</button>
@@ -3356,10 +3359,10 @@ async function openCommessa(id){
       <button class="seg-btn" data-ct="economia" onclick="comTab('economia')">Economia</button>
       <button class="seg-btn" data-ct="diario" onclick="comTab('diario')">Diario &amp; Documenti</button></div>
     <div class="comtab" data-ct="avanzamento"><div class="col" style="gap:var(--s-12)">
-      <div><div class="spread"><h3 style="margin:0">Lavorazioni (WBS)</h3>${planner?`<button class="btn ghost small" onclick="lavNew('${id}')">+ aggiungi</button>`:''}</div>
+      <div><div class="spread"><h3 style="margin:0">Lavorazioni (WBS)</h3>${pl?`<button class="btn ghost small" onclick="lavNew('${id}')">+ aggiungi</button>`:''}</div>
         <div style="margin-top:var(--s-8)">${lav}</div></div>
       ${gantt}
-      <div><div class="spread"><h3 style="margin:0">SAL — stato avanzamento</h3>${planner?`<button class="btn ghost small" onclick="salNew('${id}')">+ registra SAL</button>`:''}</div>
+      <div><div class="spread"><h3 style="margin:0">SAL — stato avanzamento</h3>${pl?`<button class="btn ghost small" onclick="salNew('${id}')">+ registra SAL</button>`:''}</div>
         <table class="table" style="margin-top:var(--s-6)"><thead><tr><th>Data</th><th>%</th><th>Importo</th><th>Note</th><th></th></tr></thead><tbody>${sal}</tbody></table></div>
     </div></div>
     <div class="comtab" data-ct="persone" style="display:none"><div class="col" style="gap:var(--s-12)">
@@ -3441,10 +3444,11 @@ async function fatturaSave(cid,salId){ const m=$('.cfg-msg'); const num=$('#fnNu
 async function fatturaStatus(cid,id,st){ try{await api('/commessa-fatture/'+id,{method:'POST',body:JSON.stringify({status:st})}); toast('Stato fattura: '+(FATT_STATI[st]||humanizeCode(st)),'ok'); openCommessa(cid);}catch(e){toast(e,'bad');} }
 async function fatturaDel(cid,id){ if(!await askConfirm('Eliminare la fattura?'))return;
   try{await api('/commessa-fatture/'+id,{method:'DELETE'}); toast('Eliminata','ok'); openCommessa(cid);}catch(e){toast(e,'bad');} }
-async function comAttUpload(cid){ const f=$('#cmFile'); if(!f||!f.files||!f.files[0])return toast('scegli un file','warn'); const file=f.files[0];
+async function comAttUpload(cid,closed){ const f=$('#cmFile'); if(!f||!f.files||!f.files[0])return toast('scegli un file','warn'); const file=f.files[0];
   if(file.size>10e6)return toast('File troppo grande (max 10MB)','bad');
   const kind=file.type.startsWith('image/')?'photo':'doc';
-  const q=new URLSearchParams({kind,filename:file.name});
+  // CA-04b: a commessa chiusa il file si allega al giornale (l'unica aggiunta ammessa)
+  const q=new URLSearchParams(closed?{kind,filename:file.name,entity_kind:'diario'}:{kind,filename:file.name});
   try{ const res=await fetch('/api/commesse/'+cid+'/attachments?'+q.toString(),{method:'POST',credentials:'include',
       headers:{'x-tenant-slug':store.slug,'x-csrf-token':csrfToken(),'content-type':file.type||'application/octet-stream'},body:file});
     if(!res.ok) throw new Error('HTTP '+res.status); toast('Allegato caricato','ok'); openCommessa(cid);

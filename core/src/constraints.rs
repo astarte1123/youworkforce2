@@ -49,19 +49,36 @@ pub(crate) fn pct_decode(s: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-/// Come `enforce`, ma un limite meteo DI SICUREZZA si forza solo con il motivo (almeno 10 caratteri),
-/// che finisce nel registro attività («meteo_sicurezza_forzato») con i limiti superati.
-pub(crate) async fn enforce_audited(st: &AppState, tid: Uuid, actor: &str, f: &ForceReq, vs: &[Violation], order: Option<Uuid>, what: &str) -> Result<(), (StatusCode, String)> {
+/// Forzatura approvata di un limite meteo di sicurezza: si registra con `log` SOLO dopo che la
+/// modifica è stata salvata (revisione D3: prima finiva nel registro anche se poi il salvataggio
+/// falliva, e alla creazione mancava l'id dell'intervento).
+#[must_use = "registrare la forzatura con log() dopo il salvataggio"]
+pub(crate) struct ForcedSafety { context: String, note: String, limits: Vec<Value> }
+impl ForcedSafety {
+    pub(crate) async fn log(self, st: &AppState, tid: Uuid, actor: &str, order: Uuid) {
+        audit(st, tid, actor, "meteo_sicurezza_forzato", json!({"intervento": order, "contesto": self.context, "nota": self.note, "limiti": self.limits})).await;
+    }
+}
+/// Revisione D3: il vincolo duro sui limiti meteo di sicurezza vale per la PIANIFICAZIONE (orario,
+/// persona o squadra, sede, tipo di attività). Una modifica che non tocca nessuno di questi (titolo,
+/// istruzioni, priorità, quantità senza cambio di orario) non resta bloccata da una previsione
+/// arrivata dopo: i limiti di sicurezza tornano avvisi.
+pub(crate) fn soften_safety(vs: &mut [Violation]) {
+    for v in vs.iter_mut().filter(|v| crate::weather::is_safety_violation(v)) { v.hard = false; }
+}
+/// Come `enforce`, ma un limite meteo DI SICUREZZA si forza solo con il motivo (almeno 10 caratteri).
+/// Restituisce la forzatura da registrare («meteo_sicurezza_forzato», con i limiti superati) dopo il
+/// salvataggio riuscito.
+pub(crate) fn enforce_safety(f: &ForceReq, vs: &[Violation], what: &str) -> Result<Option<ForcedSafety>, (StatusCode, String)> {
     enforce(vs, f.on)?;
     let safety: Vec<&Violation> = vs.iter().filter(|v| crate::weather::is_safety_violation(v)).collect();
-    if safety.is_empty() { return Ok(()); }
+    if safety.is_empty() { return Ok(None); }
     let Some(note) = f.note.as_ref().filter(|n| n.chars().count() >= FORCE_NOTE_MIN) else {
         let msg = safety.iter().map(|x| x.message.clone()).collect::<Vec<_>>().join(" ");
         return Err(err(StatusCode::CONFLICT, &format!("Conflitto: per forzare un limite meteo di sicurezza scrivi il motivo (almeno {FORCE_NOTE_MIN} caratteri), che resta nel registro attività. {msg} (usa Forza per procedere)")));
     };
-    audit(st, tid, actor, "meteo_sicurezza_forzato", json!({"intervento": order, "contesto": what, "nota": note,
-        "limiti": safety.iter().map(|v| json!({"codice": v.code, "messaggio": v.message})).collect::<Vec<_>>()})).await;
-    Ok(())
+    Ok(Some(ForcedSafety { context: what.to_string(), note: note.clone(),
+        limits: safety.iter().map(|v| json!({"codice": v.code, "messaggio": v.message})).collect() }))
 }
 
 /// Durata stimata: base + minuti per unità × quantità (mai meno di 1 minuto).
@@ -689,6 +706,19 @@ mod tests {
         assert_eq!(pct_decode("Vento%20calato%2C%20verificato%20in%20cantiere%20%C3%A8%20ok"), "Vento calato, verificato in cantiere è ok");
         assert_eq!(pct_decode("100%"), "100%");
         assert_eq!(pct_decode("a+b"), "a+b");
+    }
+    /// Revisione D3: una modifica che non ripianifica abbassa ad avviso SOLO i limiti meteo di
+    /// sicurezza; gli altri vincoli duri restano. La forzatura col motivo si restituisce (da registrare
+    /// dopo il salvataggio), senza motivo resta 409.
+    #[test] fn soften_safety_only_weather() {
+        let mut vs = vec![v("weather_thunder", true, "temporale".into()), v("window", true, "orari".into()), v("weather_rain", false, "pioggia".into())];
+        soften_safety(&mut vs);
+        assert!(!vs[0].hard, "il limite di sicurezza diventa avviso");
+        assert!(vs[1].hard, "gli altri vincoli duri restano duri");
+        let hard = vec![v("weather_thunder", true, "temporale".into())];
+        assert!(enforce_safety(&ForceReq { on: true, note: None }, &hard, "x").is_err(), "forzare senza motivo: 409");
+        assert!(enforce_safety(&ForceReq { on: true, note: Some("motivo valido e lungo".into()) }, &hard, "x").unwrap().is_some());
+        assert!(enforce_safety(&ForceReq { on: false, note: None }, &vs[..1], "x").unwrap().is_none(), "avviso: nulla da forzare");
     }
     #[test] fn estimate_adds_units() {
         assert_eq!(estimate_minutes(30, 0.05, Some(2000.0)), 130);

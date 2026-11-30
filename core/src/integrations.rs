@@ -401,9 +401,18 @@ pub(crate) async fn upsert_order(st: &AppState, s: &Session, r: &str, b: &OrderU
     if let (Some(a), Some(z)) = (start, se) { if z <= a { return Err(err(StatusCode::BAD_REQUEST, "la fine deve essere dopo l'inizio")); } }
     let plan = crate::constraints::OrderPlan { order_id: cur.as_ref().map(|c| c.get("id")), site_id: site.or(g("site_id")), activity_type_id: at2,
         start, end: se, user: user.or(g("assigned_user")), group: group.or(g("assigned_group")), asset_ids: None };
-    let vs = crate::constraints::check_order(st, tid, &plan).await?;
+    let mut vs = crate::constraints::check_order(st, tid, &plan).await?;
+    // revisione D3: su un intervento esistente il vincolo duro dei limiti meteo di sicurezza vale solo
+    // se l'aggiornamento cambia la pianificazione (orario, persona, squadra, sede, tipo di attività).
+    // Un gestionale che aggiorna titolo, istruzioni o priorità (anche di un intervento in corso, PL-08)
+    // riceve l'avviso, non un 409.
+    if cur.is_some() {
+        let replans = plan.start != gt("scheduled_start") || plan.end != gt("scheduled_end") || plan.user != g("assigned_user")
+            || plan.group != g("assigned_group") || plan.site_id != g("site_id") || plan.activity_type_id != g("activity_type_id");
+        if !replans { crate::constraints::soften_safety(&mut vs); }
+    }
     // PL-17: anche dal gestionale un limite meteo di sicurezza si forza solo col motivo (x-force-note)
-    crate::constraints::enforce_audited(st, tid, &s.email, forced, &vs, plan.order_id, &format!("gestionale, intervento «{r}»")).await?;
+    let forced_safety = crate::constraints::enforce_safety(forced, &vs, &format!("gestionale, intervento «{r}»"))?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let (id, created) = if let Some(c) = cur {
         let id: Uuid = c.get("id");
@@ -434,6 +443,8 @@ pub(crate) async fn upsert_order(st: &AppState, s: &Session, r: &str, b: &OrderU
         (id, true)
     };
     tx.commit().await.map_err(ise)?;
+    // PL-17: la forzatura si registra solo a intervento salvato, con il suo id
+    if let Some(f) = forced_safety { f.log(st, tid, &s.email, id).await; }
     Ok((id, created, crate::constraints::vjson(&vs)))
 }
 

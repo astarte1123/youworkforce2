@@ -1184,7 +1184,10 @@ Menu **Lavoro sul campo → Tipi di attività** (pianificatore). Per ogni lavoro
   modifica, assegnazione), né dalla pianificazione automatica, né da una proposta esterna o dal
   gestionale (D.Lgs 81/08: rischio fulmini e stress termico). Le soglie vuote valgono quelle di
   **Parametri → Meteo** (45 km/h e 35 °C). Si può forzare solo scrivendo il **motivo** (almeno 10
-  caratteri): resta nel registro attività con chi ha forzato e i limiti superati.
+  caratteri): resta nel registro attività con chi ha forzato, l'intervento e i limiti superati, ma solo
+  se la modifica è stata davvero salvata. Cambiare solo titolo, istruzioni o priorità di un intervento
+  già pianificato (senza toccare orario, persona, squadra, sede o tipo di attività) non chiede di
+  forzare: il limite resta segnalato come avviso.
 
 Un tipo usato da interventi o piani non si elimina: si disattiva. Anche i **piani di manutenzione**
 hanno tipo e quantità, e l'intervento generato li eredita.
@@ -1292,9 +1295,11 @@ La scheda della commessa ha quattro schede:
 *annullata*, poi lo stato non cambia. Una fattura pagata non si cancella, si annulla.
 
 **Commessa chiusa.** *Chiuso* è lo stato definitivo: i documenti e gli allegati (anche fatture e SAL)
-**non si eliminano**, come le note del giornale e le fatture (una fattura sbagliata si annulla), e la
-commessa non si elimina. Si possono ancora aggiungere documenti e note nel giornale (per correggere
-un documento si carica la versione giusta o si scrive una nota). Per
+**non si eliminano**, come le note del giornale, le fatture (una fattura sbagliata si annulla), i costi
+e le lavorazioni, e la commessa non si elimina. Si possono **solo aggiungere note nel giornale**,
+anche con una foto o un documento allegato («⬆ Allega al giornale»): niente nuovi documenti della
+commessa, lavorazioni, SAL, costi o fatture (le fatture già emesse si possono ancora segnare pagate o
+annullate). Per correggere un documento si scrive una nota. Per
 **riaprirla** (solo chi pianifica) si cambia lo stato: la console chiede il **motivo** (almeno 5
 caratteri), che resta nel registro attività con chi l'ha riaperta. Lo stesso vale dal gestionale
 (campo `reopen_reason`).
@@ -1355,8 +1360,10 @@ arretrati: le ronde dovute partono da quel momento.
 **Parametri → Ronde → Ronda mancata: finestra di recupero** (predefinito 6). Se YouWorkforce resta
 fermo più a lungo (aggiornamento, guasto), alla ripartenza le ronde scadute prima della finestra non
 aprono un allarme ciascuna: arriva **un solo** allarme **«N ronde non verificate durante il fermo del
-sistema»**, con l'elenco dei percorsi e degli orari, da controllare con le guardie. Le ronde scadute dentro
-la finestra aprono la loro «Ronda mancata» come sempre.
+sistema»** per ogni sede, con l'elenco dei percorsi e degli orari di quella sede, da controllare con le
+guardie (chi vede solo alcune sedi vede solo i loro riepiloghi). Le ronde scadute dentro la finestra
+aprono la loro «Ronda mancata» come sempre. Se durante il controllo il database non risponde, il
+riepilogo non parte incompleto: il controllo si ripete al passaggio successivo (ogni mezzo minuto circa).
 
 **Revisione**: nel dettaglio della ronda, esito per punto, modo di punzonatura, distanza,
 tentativi e motivo dell'ultimo fallito.

@@ -3272,7 +3272,7 @@ pub async fn create_order(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
         user: b.assigned_user, group: b.assigned_group, asset_ids: Some(assets.clone()) };
     let vs = check_order(&st, tid, &plan).await?;
     // PL-17: un limite meteo di sicurezza si forza solo col motivo (registro attività)
-    enforce_audited(&st, tid, &s.email, &force_req(&h), &vs, None, &format!("nuovo intervento «{}»", b.title.trim())).await?;
+    let forced = enforce_safety(&force_req(&h), &vs, &format!("nuovo intervento «{}»", b.title.trim()))?;
     let pri = b.priority.unwrap_or(2).clamp(1,3);
     // assegnato se c'è un assegnatario (utente o gruppo)
     let state = if b.assigned_user.is_some() || b.assigned_group.is_some() { "assegnato" } else { "bozza" };
@@ -3289,6 +3289,8 @@ pub async fn create_order(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let id: Uuid = row.get("id");
     if !assets.is_empty() { book_order_assets(&mut tx, tid, id, &assets, ss.unwrap(), se.unwrap(), Some(s.user_id)).await?; }
     tx.commit().await.map_err(ise)?;
+    // PL-17: la forzatura si registra solo a intervento creato, con il suo id
+    if let Some(f) = forced { f.log(&st, tid, &s.email, id).await; }
     Ok(Json(json!({"id":id,"state":state,"estimated_minutes":est,"warnings":vjson(&vs)})))
 }
 
@@ -3341,8 +3343,16 @@ pub async fn edit_order(State(st): State<AppState>, h: HeaderMap, Path(id): Path
     let plan = OrderPlan { order_id: Some(id), site_id: b.site_id.or(cur.try_get("site_id").ok()), activity_type_id: at, start: new_start, end: new_end,
         user: b.assigned_user.or(cur.try_get("assigned_user").ok()),
         group: if clear_g { None } else { b.assigned_group.or(cur.try_get("assigned_group").ok()) }, asset_ids: b.asset_ids.clone() };
-    let vs = check_order(&st, tid, &plan).await?;
-    enforce_audited(&st, tid, &s.email, &force_req(&h), &vs, Some(id), "modifica dell'intervento").await?;
+    let mut vs = check_order(&st, tid, &plan).await?;
+    // revisione D3: il vincolo duro dei limiti meteo di sicurezza vale quando la modifica tocca la
+    // pianificazione (orario, persona, squadra, sede, tipo di attività); su titolo, istruzioni o
+    // priorità di un intervento già pianificato resta un avviso
+    let cur_t = |c: &str| cur.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>(c).ok().flatten();
+    let cur_u = |c: &str| cur.try_get::<Option<Uuid>,_>(c).ok().flatten();
+    let replans = plan.start != cur_t("scheduled_start") || plan.end != cur_t("scheduled_end") || plan.user != cur_u("assigned_user")
+        || plan.group != cur_u("assigned_group") || plan.site_id != cur_u("site_id") || plan.activity_type_id != cur_u("activity_type_id");
+    if !replans { soften_safety(&mut vs); }
+    let forced = enforce_safety(&force_req(&h), &vs, "modifica dell'intervento")?;
     let se = if se.is_none() && new_end != cur.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("scheduled_end").ok().flatten() { new_end } else { se };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // COALESCE mantiene i valori esistenti quando il campo non è passato; clear_schedule/clear_group azzerano.
@@ -3377,6 +3387,7 @@ pub async fn edit_order(State(st): State<AppState>, h: HeaderMap, Path(id): Path
     }
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "edit_order", json!({"id":id})).await;
+    if let Some(f) = forced { f.log(&st, tid, &s.email, id).await; } // PL-17: solo a modifica salvata
     Ok(Json(json!({"ok":true,"estimated_minutes":est,"warnings":vjson(&vs)})))
 }
 

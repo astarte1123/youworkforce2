@@ -74,7 +74,9 @@ mai l'intervento in quelle fasce (anche con politica meteo «ignora»; se nessun
 bene resta non pianificato col motivo), una proposta esterna che ce lo mette è segnata come vincolo
 duro, l'applicazione forzata richiede `force_note`. Si forza solo con il motivo (almeno 10 caratteri:
 intestazione `x-force-note` o `force_note` nell'applicazione), che resta nel registro attività
-(`meteo_sicurezza_forzato`, con i limiti superati). La pioggia di una fascia coperta solo in parte conta
+(`meteo_sicurezza_forzato`, con l'intervento e i limiti superati, scritto solo quando la modifica è
+salvata). Il vincolo duro vale quando si pianifica: una modifica che non tocca orario, persona,
+squadra, sede o tipo di attività (titolo, istruzioni, priorità) riceve il limite come avviso. La pioggia di una fascia coperta solo in parte conta
 in proporzione (1 ora di una fascia da 4 mm in 3 ore = 1,3 mm). Il messaggio nomina zona, giorno,
 orario, valore previsto e limite.
 
