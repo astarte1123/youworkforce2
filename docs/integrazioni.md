@@ -59,9 +59,16 @@ intervento completato o annullato non si modifica (409).
 - `timesheets` (con `timesheets.view_all` o `approve` e modulo Consuntivi): consuntivi cambiati, con
   stato, intervento collegato (`order_ref`), persona e minuti.
 
-`until` è il valore da usare come prossimo `since`. Se `more` è vero ci sono altre modifiche: si
-richiama subito. Le modifiche si leggono a un istante del database, quindi nessuna cade tra due
-chiamate.
+**Usare il cursore** (audit 30/11/2026, PL-03): ogni risposta ha `cursor`, un valore opaco da passare
+alla chiamata successiva come `?cursor=…` (al posto di `since`). Se `more` è vero ci sono altre
+modifiche: si richiama subito con il cursore; quando `more` è falso il cursore va conservato per il
+giro successivo. Il cursore tiene istante e identificativo per interventi e consuntivi separatamente:
+anche centinaia di modifiche nello stesso istante (es. una proposta di pianificazione applicata) si
+leggono tutte, ognuna una volta. Prima il «prossimo since» era la modifica più vecchia restituita e le
+modifiche oltre `limit` nello stesso istante andavano perse. `until` resta per i client che usano
+ancora `since`, ma con `more` vero può perdere modifiche: passare al cursore. Le modifiche si leggono
+a un istante del database, quindi nessuna cade tra due chiamate. e2e
+`qa/integration-changes-cursor-e2e.sh`.
 
 ## Importazione CSV
 

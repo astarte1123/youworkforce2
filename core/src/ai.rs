@@ -661,20 +661,34 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
             let model_code = gs("model_code").ok_or("model_code richiesto")?;
             let external_id = gs("external_id").ok_or("external_id richiesto")?;
             // risolvi lavoratore e gruppo per nome/email (comodo per l'AI)
-            let user_id = if let Some(em) = gs("worker_email") {
-                sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.users WHERE tenant_id=$1 AND lower(email)=lower($2)")
-                    .bind(tid).bind(em.trim()).fetch_optional(&st.owner_pool).await.map_err(|e| e.to_string())?
-            } else { None };
-            let group_id = if let Some(gn) = gs("group_name") {
-                sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.alarm_groups WHERE tenant_id=$1 AND lower(name)=lower($2)")
-                    .bind(tid).bind(gn.trim()).fetch_optional(&st.owner_pool).await.map_err(|e| e.to_string())?
-            } else { None };
+            // AI-01 (audit 30/11/2026): un lavoratore o un gruppo indicati ma inesistenti sono un errore.
+            // Prima diventavano «nessuno» in silenzio: il dispositivo era attivato senza lavoratore, senza
+            // profilo di protezione e senza instradamento degli allarmi.
+            let (user_id, group_id) = dok_resolve_people(st, tid, a).await?;
             let req = DokReq{ model_code, external_id, label: gs("label"), site_id:None, user_id, group_id,
                 make_profile: a.get("make_profile").and_then(|v| v.as_bool()) };
             dok_build(st, tid, &s.email, req).await.map_err(|e| e.1)
         }
         _ => Err("tool sconosciuto".into()),
     }
+}
+
+/// Lavoratore (email) e gruppo di escalation (nome) del kit di attivazione: indicati e non trovati = errore.
+pub(crate) async fn dok_resolve_people(st: &AppState, tid: Uuid, a: &Value) -> Result<(Option<Uuid>, Option<Uuid>), String> {
+    let gs = |k: &str| a.get(k).and_then(|v| v.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+    let user_id = match gs("worker_email") {
+        Some(em) => Some(sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.users WHERE tenant_id=$1 AND lower(email)=lower($2)")
+            .bind(tid).bind(&em).fetch_optional(&st.owner_pool).await.map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("lavoratore «{em}» non trovato: controlla l'email"))?),
+        None => None,
+    };
+    let group_id = match gs("group_name") {
+        Some(gn) => Some(sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.alarm_groups WHERE tenant_id=$1 AND lower(name)=lower($2)")
+            .bind(tid).bind(&gn).fetch_optional(&st.owner_pool).await.map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("gruppo di escalation «{gn}» non trovato: controlla il nome"))?),
+        None => None,
+    };
+    Ok((user_id, group_id))
 }
 
 pub(crate) async fn ai_report_save(st: &AppState, s: &Session, kind: &str, title: &str, body: &str, params: Value) -> Result<Uuid,(StatusCode,String)> {
@@ -812,6 +826,13 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
             match ag_meta(&call.name) {
                 None => turns.push(AgTurn::ToolResult{ id: call.id.clone(), content: "tool sconosciuto".into() }),
                 Some(m) if m.sensitive || (m.writes && read_data) => {
+                    // AI-01: lavoratore e gruppo verificati PRIMA di proporre: l'AI riceve l'errore e corregge
+                    if call.name == "onboard_device" {
+                        if let Err(e) = dok_resolve_people(&st, tid, &call.args).await {
+                            turns.push(AgTurn::ToolResult{ id: call.id.clone(), content: format!("ERRORE: {e}. Nessuna proposta creata.") });
+                            continue;
+                        }
+                    }
                     // IO-5: la proposta vive sul server; il browser conferma solo il suo id
                     let pid: Uuid = sqlx::query_scalar("INSERT INTO app.ai_agent_pending(tenant_id,user_id,name,args) VALUES($1,$2,$3,$4) RETURNING id")
                         .bind(tid).bind(s.user_id).bind(&call.name).bind(&call.args).fetch_one(&st.owner_pool).await.map_err(ise)?;

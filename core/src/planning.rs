@@ -417,6 +417,9 @@ impl<'a> Engine<'a> {
             y.priority.cmp(&x.priority).then(x.pref.map(|t| t.timestamp()).unwrap_or(i64::MAX).cmp(&y.pref.map(|t| t.timestamp()).unwrap_or(i64::MAX))).then(y.dur.cmp(&x.dur)) });
         let mut unplanned = HashMap::new();
         for oi in todo.clone() {
+            // PL-02 (audit 30/11): il tempo concesso vale anche per il primo inserimento (prima solo per
+            // il miglioramento: con molti interventi il calcolo non aveva limite)
+            if t0.elapsed() >= budget { unplanned.insert(oi, "budget".to_string()); continue; }
             match self.best_insert(oi) { Ok((_, ti, di, ev)) => self.commit(ti, di, ev), Err(e) => { unplanned.insert(oi, e); } }
         }
         // miglioramento: togli e reinserisci dove costa meno
@@ -434,7 +437,7 @@ impl<'a> Engine<'a> {
                 }
             }
             // chi non era entrato riprova dopo i miglioramenti
-            for oi in unplanned.keys().cloned().collect::<Vec<_>>() {
+            for oi in unplanned.iter().filter(|(_, r)| r.as_str() != "budget").map(|(k, _)| *k).collect::<Vec<_>>() {
                 if let Ok((_, ti, di, ev)) = self.best_insert(oi) { self.commit(ti, di, ev); unplanned.remove(&oi); improved = true; }
             }
         }
@@ -459,10 +462,20 @@ fn day_overtime(p: &Problem, depot: Option<(f64, f64)>, stops: &[(DateTime<Utc>,
     ((last.1 + Duration::minutes(back)) - local(p, d, p.s.day_end)).num_minutes().max(0)
 }
 
+/// PL-02 (audit 30/11/2026): il calcolo (fino a 20 s di CPU) girava sui thread condivisi con il
+/// motore degli allarmi. Ora `block_in_place` fa spostare gli altri lavori (consegne degli SOS
+/// comprese) su altri thread mentre questo calcola, e al massimo 2 calcoli girano insieme in tutto il
+/// sistema (gli altri aspettano il loro turno).
+pub(crate) static SOLVE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+pub(crate) async fn solve_off_runtime(e: &mut Engine<'_>, budget: std::time::Duration) -> HashMap<usize, String> {
+    let _slot = SOLVE_SLOTS.acquire().await.ok();
+    tokio::task::block_in_place(|| e.solve(budget))
+}
 /// Minuti lavorabili in una giornata, straordinario compreso.
 pub(crate) fn day_capacity(s: &Settings) -> i64 { (s.day_end - s.day_start).num_minutes() + s.overtime }
 
 fn reason_text(p: &Problem, code: &str) -> String {
+    if code == "budget" { return "Calcolo interrotto: troppi interventi per il tempo disponibile. Riprova su un periodo più breve o con meno squadre.".into(); }
     if code == "long" { return format!("Dura più di una giornata di lavoro ({} min compreso lo straordinario): dividilo in più interventi o aumenta lo straordinario ammesso.", day_capacity(&p.s)); }
     if code == "loc" { return "La sede non ha la posizione: non si possono stimare gli spostamenti.".into(); }
     if code == "noteam" { return "Nessuna squadra da pianificare.".into(); }
@@ -495,7 +508,7 @@ pub async fn planning_run(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let p = load_problem(&st, tid, from, to, replan, b.group_ids.as_deref()).await?;
     let t0 = std::time::Instant::now();
     let mut e = Engine::new(&p);
-    let unplanned = e.solve(std::time::Duration::from_secs(20));
+    let unplanned = solve_off_runtime(&mut e, std::time::Duration::from_secs(20)).await;
     let ms = t0.elapsed().as_millis() as i64;
     let mut items: Vec<Item> = vec![];
     for ((ti, di), r) in &e.routes {
@@ -795,7 +808,7 @@ pub async fn planning_backtest(State(st): State<AppState>, h: HeaderMap, Json(b)
     if to > st.clock.now() { return Err(err(StatusCode::BAD_REQUEST, "la prova sullo storico riguarda solo periodi passati")); }
     let p = load_problem_ex(&st, tid, from, to, true, b.group_ids.as_deref(), true).await?;
     let mut e = Engine::new(&p);
-    let unplanned = e.solve(std::time::Duration::from_secs(20));
+    let unplanned = solve_off_runtime(&mut e, std::time::Duration::from_secs(20)).await;
     let mut items: Vec<Item> = vec![];
     for ((ti, di), r) in &e.routes {
         let seq: Vec<usize> = r.iter().map(|x| x.o).collect();

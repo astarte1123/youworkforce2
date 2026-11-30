@@ -153,6 +153,8 @@ pub async fn analytics_accuracy(State(st): State<AppState>, h: HeaderMap, Query(
     tx.commit().await.map_err(ise)?;
     let (mut n, mut e_hist, mut e_std, mut in20_h, mut in20_s) = (0usize, 0f64, 0f64, 0usize, 0usize);
     let mut per: HashMap<Uuid, (usize, f64, f64)> = HashMap::new();
+    // PL-02 (audit 30/11): calcolo quadratico sulle chiusure: fuori dai thread degli allarmi
+    tokio::task::block_in_place(|| {
     for (i, d) in done.iter().enumerate() {
         if d.when < since { continue; }
         let Some((_, base, mpu)) = types.get(&d.at) else { continue };
@@ -164,6 +166,7 @@ pub async fn analytics_accuracy(State(st): State<AppState>, h: HeaderMap, Query(
         if eh <= 0.2 * d.minutes { in20_h += 1; } if es <= 0.2 * d.minutes { in20_s += 1; }
         let p = per.entry(d.at).or_insert((0, 0.0, 0.0)); p.0 += 1; p.1 += eh; p.2 += es;
     }
+    });
     let f = |x: f64| if n > 0 { (x / n as f64).round() as i64 } else { 0 };
     let pctn = |x: usize| if n > 0 { (x as f64 * 100.0 / n as f64).round() as i64 } else { 0 };
     let mut by_type: Vec<Value> = per.iter().map(|(k, (c, h, s))| json!({"activity_type_id": k, "activity_type": types.get(k).map(|t| t.0.clone()),

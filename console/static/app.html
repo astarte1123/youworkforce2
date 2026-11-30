@@ -5098,8 +5098,14 @@ async function agentRun(btn){
 let AG_PENDING=[];
 // IO-5: si conferma la proposta salvata dal server (per id), non nome e argomenti del browser
 async function agentConfirm(btn,i){ const p=AG_PENDING[i]; if(!p) return; btn.disabled=true;
-  try{ await api('/ai/agent/confirm',{method:'POST',body:JSON.stringify({pending_id:p.id})});
-    toast('Azione eseguita','ok'); const row=btn.closest('.spread'); if(row){ row.innerHTML=`<span>${esc(agLab(p.name))}</span><span class="chip s-attivo">scritto su DB</span>`; }
+  try{ const r=await api('/ai/agent/confirm',{method:'POST',body:JSON.stringify({pending_id:p.id})});
+    // AI-01: si dice cosa è stato fatto davvero (lavoratore, profilo, allarmi instradati)
+    const x=(r&&r.result)||{};
+    if(p.name==='onboard_device'){
+      const parts=[x.external_id?('dispositivo '+x.external_id):'dispositivo attivato', (p.args&&p.args.worker_email)?('assegnato a '+p.args.worker_email):'nessun lavoratore assegnato',
+        x.profile_id?'profilo di protezione creato':'nessun profilo di protezione', (x.routed_etypes||[]).length?('allarmi instradati: '+x.routed_etypes.map(etypeLabel).join(', ')):'instradamento invariato'];
+      toast(parts.join(' · '), (p.args&&p.args.worker_email)?'ok':'warn');
+    } else toast('Azione eseguita','ok'); const row=btn.closest('.spread'); if(row){ row.innerHTML=`<span>${esc(agLab(p.name))}</span><span class="chip s-attivo">scritto su DB</span>`; }
   }catch(e){ btn.disabled=false; toast(e,'bad'); } }
 async function reportGen(btn){
   const prompt=$('#repPrompt').value.trim(); if(!prompt)return toast('Scrivi la richiesta del report','warn');

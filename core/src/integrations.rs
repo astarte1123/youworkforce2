@@ -331,14 +331,35 @@ pub async fn put_order(State(st): State<AppState>, h: HeaderMap, Path(r): Path<S
 // Elenco delle modifiche (verso l'ERP)
 // =============================================================================================
 #[derive(Deserialize)]
-pub struct ChangesQ { pub since: String, #[serde(default)] pub limit: Option<i64> }
+pub struct ChangesQ { #[serde(default)] pub since: Option<String>, #[serde(default)] pub limit: Option<i64>,
+    /// PL-03: cursore opaco restituito dalla chiamata precedente (da preferire a `since`)
+    #[serde(default)] pub cursor: Option<String> }
+// PL-03 (audit 30/11/2026): prima il prossimo `since` era la modifica PIÙ VECCHIA restituita (il
+// cursore avanzava di un istante per volta) e con più di `limit` modifiche nello stesso istante (es.
+// una proposta di pianificazione applicata in una transazione) il resto si perdeva. Ora un cursore
+// composto (istante, id) per ciascun elenco.
+const MAX_UUID: Uuid = Uuid::from_u128(u128::MAX);
+fn enc_cursor(o: (DateTime<Utc>, Uuid), t: (DateTime<Utc>, Uuid)) -> String {
+    format!("v1.{}.{}.{}.{}", o.0.timestamp_micros(), o.1.simple(), t.0.timestamp_micros(), t.1.simple())
+}
+fn dec_cursor(c: &str) -> Option<((DateTime<Utc>, Uuid), (DateTime<Utc>, Uuid))> {
+    let p: Vec<&str> = c.split('.').collect();
+    if p.len() != 5 || p[0] != "v1" { return None; }
+    let ts = |x: &str| x.parse::<i64>().ok().and_then(DateTime::<Utc>::from_timestamp_micros);
+    Some(((ts(p[1])?, Uuid::parse_str(p[2]).ok()?), (ts(p[3])?, Uuid::parse_str(p[4]).ok()?)))
+}
 /// GET /api/integration/changes?since=… — interventi e consuntivi cambiati dopo `since`, fino a
 /// `until` (da usare come prossimo `since`). Al massimo `limit` per tipo (1..1000, default 500): se
 /// `more` è vero si richiama subito con il nuovo `since`.
 pub async fn changes(State(st): State<AppState>, h: HeaderMap, Query(q): Query<ChangesQ>) -> R {
     let s = require_tenant(&st, &h).await?; require_any_cap(&s, &["orders.view_all", "plan"])?;
     let tid = s.tenant_id.unwrap();
-    let since = parse_ts(&q.since)?;
+    let (co, ct) = match (&q.cursor, &q.since) {
+        (Some(c), _) => dec_cursor(c).ok_or_else(|| err(StatusCode::BAD_REQUEST, "cursore non valido"))?,
+        (None, Some(sn)) => { let t = parse_ts(sn)?; ((t, MAX_UUID), (t, MAX_UUID)) }
+        (None, None) => return Err(err(StatusCode::BAD_REQUEST, "serve since oppure cursor")),
+    };
+    let since = co.0.min(ct.0);
     let limit = q.limit.unwrap_or(500).clamp(1, 1000);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // l'istante di lettura del DB: nessuna modifica cade tra due chiamate consecutive
@@ -348,22 +369,28 @@ pub async fn changes(State(st): State<AppState>, h: HeaderMap, Query(q): Query<C
                 o.work_minutes,o.signed_by,o.updated_at,s.external_ref AS site_ref,c.external_ref AS client_ref,at.name AS activity_type,g.name AS team,u.email AS assignee
              FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id LEFT JOIN app.clients c ON c.id=o.client_id
              LEFT JOIN app.activity_types at ON at.id=o.activity_type_id LEFT JOIN app.user_groups g ON g.id=o.assigned_group LEFT JOIN app.users u ON u.id=o.assigned_user
-             WHERE o.updated_at > $1 AND o.updated_at <= $2 ORDER BY o.updated_at LIMIT $3")
-            .bind(since).bind(until).bind(limit).fetch_all(&mut *tx).await.map_err(ise)?
+             WHERE (o.updated_at, o.id) > ($1, $4) AND o.updated_at <= $2 ORDER BY o.updated_at, o.id LIMIT $3")
+            .bind(co.0).bind(until).bind(limit).bind(co.1).fetch_all(&mut *tx).await.map_err(ise)?
     } else { vec![] };
     let sheets = if module_active(&st, tid, "consuntivi").await && (has_cap(&s, "timesheets.view_all") || has_cap(&s, "approve")) {
         sqlx::query("SELECT t.id,t.state,t.updated_at,t.work_order_id,o.external_ref AS order_ref,u.email,
                 (SELECT COALESCE(sum(l.minutes),0) FROM app.timesheet_lines l WHERE l.timesheet_id=t.id)::int AS minutes
              FROM app.timesheets t LEFT JOIN app.work_orders o ON o.id=t.work_order_id LEFT JOIN app.users u ON u.id=t.user_id
-             WHERE t.updated_at > $1 AND t.updated_at <= $2 ORDER BY t.updated_at LIMIT $3")
-            .bind(since).bind(until).bind(limit).fetch_all(&mut *tx).await.map_err(ise)?
+             WHERE (t.updated_at, t.id) > ($1, $4) AND t.updated_at <= $2 ORDER BY t.updated_at, t.id LIMIT $3")
+            .bind(ct.0).bind(until).bind(limit).bind(ct.1).fetch_all(&mut *tx).await.map_err(ise)?
     } else { vec![] };
     tx.commit().await.map_err(ise)?;
-    let more = orders.len() as i64 == limit || sheets.len() as i64 == limit;
-    // con troppe modifiche il prossimo `since` è l'ultima restituita (nessuna si perde)
-    let next = if more { orders.iter().map(|r| r.get::<DateTime<Utc>,_>("updated_at")).chain(sheets.iter().map(|r| r.get::<DateTime<Utc>,_>("updated_at"))).min().unwrap_or(until) } else { until };
+    let (om, sm) = (orders.len() as i64 == limit, sheets.len() as i64 == limit);
+    let more = om || sm;
+    let last = |rows: &Vec<sqlx::postgres::PgRow>| rows.last().map(|r| (r.get::<DateTime<Utc>,_>("updated_at"), r.get::<Uuid,_>("id")));
+    // elenco pieno: riparte dall'ultima riga restituita; elenco esaurito: da `until`
+    let no = if om { last(&orders).unwrap_or(co) } else { (until, MAX_UUID) };
+    let nt = if sm { last(&sheets).unwrap_or(ct) } else { (until, MAX_UUID) };
+    let cursor = enc_cursor(no, nt);
+    // `until` resta per i client che usano ancora `since` (con `more` è l'istante più vecchio da cui ripartire)
+    let next = if more { no.0.min(nt.0) } else { until };
     let ts = |r: &sqlx::postgres::PgRow, c: &str| r.try_get::<Option<DateTime<Utc>>,_>(c).ok().flatten();
-    Ok(Json(json!({"since": since, "until": next, "more": more,
+    Ok(Json(json!({"since": since, "until": next, "more": more, "cursor": cursor,
         "orders": orders.iter().map(|r| json!({"id": r.get::<Uuid,_>("id"), "ref": r.try_get::<Option<String>,_>("external_ref").ok().flatten(),
             "title": r.get::<String,_>("title"), "state": r.get::<String,_>("state"), "outcome": r.try_get::<Option<String>,_>("outcome").ok().flatten(),
             "outcome_kind": r.try_get::<Option<String>,_>("outcome_kind").ok().flatten(),

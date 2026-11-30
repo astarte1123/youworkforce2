@@ -902,6 +902,16 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   pulsanti «Prendi in carico» e «Chiudi» in console (UI-01, provato cliccando). e2e
   `qa/iot-thresholds-e2e.sh` 4/4; 13 suite IoT verdi (iot-alerts e iot-monitor: le prove dei sensori
   offline richiedono l'orologio di test).
+- Pianificazione, integrazioni, AI: il calcolo del pianificatore (fino a 20 s) e la precisione delle
+  stime giravano sui thread del motore degli allarmi; ora `block_in_place` sposta gli altri lavori,
+  massimo 2 calcoli insieme, e il limite di tempo vale anche per il primo inserimento (gli interventi
+  esclusi hanno il motivo «Calcolo interrotto», PL-02). Elenco delle modifiche per l'ERP con cursore
+  composto: prima con più di `limit` modifiche nello stesso istante il resto si perdeva (PL-03).
+  L'assistente AI attivava un dispositivo senza lavoratore né profilo se l'email o il gruppo non
+  esistevano; ora la proposta non nasce e l'AI riceve l'errore, e dopo la conferma la console dice
+  cosa è stato fatto (AI-01). e2e `qa/integration-changes-cursor-e2e.sh` 2/2,
+  `qa/ai-onboard-guard-e2e.sh` 4/4; planning 31, pilot 20, planning-params 18, analytics 14,
+  integrations 27, ai-agent 19, ai 19, kit 13.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
