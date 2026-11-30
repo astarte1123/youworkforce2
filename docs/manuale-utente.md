@@ -1558,7 +1558,7 @@ solo:
 | Anomalie check-in | schemi ricorrenti nei check-in mancati |
 | Assistenza interventi | promemoria operativo su un intervento |
 | Sintesi consuntivi | riepilogo di ore e spese per chi approva |
-| Diario vocale | trascrizione dell'audio delle note di lavoro |
+| Diario vocale | trascrizione dell'audio delle note di lavoro (non disponibile con Anthropic, che non trascrive l'audio: il processo risulta spento con il motivo) |
 
 I processi che inviano al fornitore AI **dati personali** (segnati «dati personali») partono
 **spenti**. Per accenderli l'amministratore legge e conferma un **avviso privacy**: va fatto solo
@@ -1567,13 +1567,40 @@ nel registro attività. Il suggerimento delle regole sensori non usa dati person
 
 **Usare l'agente** — **Operatività → Agente AI** in console, o **Assistente AI sul campo**
 nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone le azioni.
-- Le azioni sensibili compaiono come **proposte da confermare**, descritte in chiaro. La conferma
-  vale una volta, per te, entro 30 minuti.
+- Le azioni sensibili compaiono come **proposte da confermare**, descritte in chiaro (per
+  l'attivazione di un dispositivo: modello, identificativo, lavoratore, gruppo di allarme e profilo;
+  per una regola sensori: condizione e tipo di allarme). La conferma vale una volta, per te, entro
+  il tempo impostato in Parametri (iniziale 30 minuti). Anche nell'app del lavoratore la proposta
+  si conferma con un tocco.
+- Quando confermi l'**attivazione di un dispositivo** si apre la stessa guida di collegamento del
+  kit manuale, con la credenziale: copiala subito, si mostra una sola volta.
 - Se l'agente ha letto testi dell'azienda (note, diari, messaggi dei dispositivi), **ogni**
   scrittura diventa una proposta da confermare: un testo letto non può far agire l'agente da solo.
-- L'agente rispetta gli stessi permessi e le stesse sedi della console.
+- L'agente rispetta gli stessi permessi e le stesse sedi della console: la prontezza di un
+  dispositivo la vede solo chi amministra i dispositivi, una nota su un allarme la scrive solo chi
+  gestisce la sua sede. Lo stesso vale per la sintesi AI di un allarme, l'analisi dei check-in
+  mancati e le risposte dell'assistente (check-in scaduti, ultimo allarme, ordini attivi).
 - Le azioni sulla catena di sicurezza restano sempre manuali. Spegnere l'AI non toglie mai
   l'inserimento manuale, il check-in o l'SOS.
+
+**Limiti e parametri** — **Parametri → Assistente AI** (amministratore; valori iniziali = quelli di
+prima):
+- **Lunghezza massima di una richiesta** (200–20 000 caratteri, iniziale 4 000): domanda
+  all'assistente, compito dell'agente, richiesta di report. Oltre, la richiesta è rifiutata e non
+  parte verso il fornitore.
+- **Richieste per persona** in un minuto (iniziale 10) e nelle 24 ore (iniziale 300); 0 = nessun
+  limite. Oltre il limite compare «troppe richieste all'AI»; l'assistente risponde comunque senza AI.
+- **Passi massimi dell'agente** (1–12, iniziale 6), **validità di una proposta** (5–1 440 minuti,
+  iniziale 30), **periodo dell'analisi dei check-in mancati** (iniziale 14 giorni), **periodo del
+  report AI** (iniziale 30 giorni), **dimensione massima della nota vocale** (1–24 MB, iniziale 20).
+- Il superadmin fissa in **Parametri → Assistente AI** il limite di richieste **per azienda** nelle 24
+  ore (iniziale 5 000) e vede i consumi di ogni azienda (richieste e chiamate al fornitore, ultime 24
+  ore e 30 giorni) nella sua **connessione AI**.
+
+**Privacy dei dati AI** — i report AI e le proposte dell'agente sono nell'export dei dati della
+persona; con l'anonimizzazione il suo nome sparisce dai report (anche la richiesta che aveva
+scritto) e le sue proposte si cancellano; la conservazione dei dati cancella anche i report AI
+oltre il limite. Le proposte usate o scadute si cancellano da sole entro un giorno.
 
 ---
 

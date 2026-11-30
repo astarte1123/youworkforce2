@@ -29,6 +29,7 @@ pub async fn assistant_query(State(st): State<AppState>, h: HeaderMap, Json(b): 
     if !module_active(&st, tid, "assistant").await {
         return Err(err(StatusCode::FORBIDDEN, "assistente non abilitato per questo tenant"));
     }
+    ai_text_check(&st, tid, &b.q).await?; // AI-10
     let q = b.q.to_lowercase();
     // audit of the operational request (minimal data, not the raw prompt indiscriminately)
     let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,'assistant_query',$3)")
@@ -50,7 +51,12 @@ pub async fn assistant_query(State(st): State<AppState>, h: HeaderMap, Json(b): 
     // Se youworker.ai e' attivo per questo tenant, riformula in linguaggio naturale usando
     // ESCLUSIVAMENTE i fatti del grounding. Se la chiamata fallisce -> resta il deterministico.
     if ai_feature_on(&st, tid, "assistant").await {
-        if let Some(c) = ai_conn(&st, tid).await {
+        // AI-10: oltre i limiti di richieste resta la risposta deterministica, con l'avviso
+        let admitted = match ai_admit(&st, &s, "assistant", &b.q).await {
+            Ok(_) => true,
+            Err(e) => { if let Value::Object(ref mut m) = plan { m.insert("nota".into(), json!(e.1)); } false }
+        };
+        if let Some(c) = ai_conn(&st, tid).await.filter(|_| admitted) {
             let sys = "Sei l'assistente operativo di YouWorkforce, piattaforma di sicurezza lavoratori. \
                 Rispondi in italiano, breve e preciso. Usa SOLO i fatti forniti nel contesto: non inventare \
                 numeri, eventi, nomi o siti. Se il contesto dice zero eventi, dillo chiaramente. Non proporre \
@@ -76,14 +82,22 @@ pub(crate) async fn assistant_plan(st: &AppState, s: &Session, q: &str) -> Resul
     let now = st.clock.now();
 
     // --- intent routing (local deterministic planner) ---
+    // AI-03 (audit 30/11/2026): ogni ramo che legge allarmi o eventi applica la stessa regola della
+    // Centrale (ag_safety_scope: permesso sugli allarmi + modulo + sedi consentite). Prima chiunque
+    // con l'assistente leggeva check-in scaduti e cronologia dell'ultimo allarme di tutte le sedi.
+    let denied = |intent: &str, e: String| json!({"provider":"SIMULATO","intent":intent,
+        "answer":format!("Dato non disponibile: {e}."),"sources":[],"period":null});
     if has(&["check-in","check in","checkin","scadut","mancato"]) {
+        let acl = match ag_safety_scope(st, s, &["loneworker"]).await { Ok(a) => a, Err(e) => return Ok(denied("checkins_scaduti", e)) };
+        let sites: Option<Vec<Uuid>> = acl.as_ref().map(|a| a.iter().copied().collect());
         let site = match_site(st, tid, q).await?;
         let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
         let rows = sqlx::query(
             "SELECT i.id,i.correlation,i.opened_at,s.name AS site FROM app.incidents i
              LEFT JOIN app.sites s ON s.id=i.site_id
              WHERE i.etype='mancato_checkin' AND i.state<>'chiuso' AND ($1::uuid IS NULL OR i.site_id=$1)
-             ORDER BY i.opened_at DESC").bind(site.0).fetch_all(&mut *tx).await.map_err(ise)?;
+               AND ($2::uuid[] IS NULL OR i.site_id IS NULL OR i.site_id=ANY($2))
+             ORDER BY i.opened_at DESC").bind(site.0).bind(&sites).fetch_all(&mut *tx).await.map_err(ise)?;
         tx.commit().await.map_err(ise)?;
         let srcs: Vec<Value> = rows.iter().map(|r| json!({"type":"incident","id":r.get::<Uuid,_>("id"),
             "site":r.try_get::<String,_>("site").ok(),"at":r.get::<chrono::DateTime<chrono::Utc>,_>("opened_at").to_rfc3339()})).collect();
@@ -94,14 +108,17 @@ pub(crate) async fn assistant_plan(st: &AppState, s: &Session, q: &str) -> Resul
     }
 
     if has(&["sensor","offline","non comunica","comunica"]) {
+        let acl = match ag_safety_scope(st, s, DEVICE_MODS).await { Ok(a) => a, Err(e) => return Ok(denied("sensori_offline", e)) };
+        let sites: Option<Vec<Uuid>> = acl.as_ref().map(|a| a.iter().copied().collect());
         let hours: i64 = 1;
         let since = now - chrono::Duration::hours(hours);
         let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
         let rows = sqlx::query(
             "SELECT e.id,e.device_id,e.origin_ts,d.external_id FROM app.events e
              LEFT JOIN app.devices d ON d.id=e.device_id
-             WHERE e.etype='device_offline' AND e.origin_ts>=$1 ORDER BY e.origin_ts DESC")
-            .bind(since).fetch_all(&mut *tx).await.map_err(ise)?;
+             WHERE e.etype='device_offline' AND e.origin_ts>=$1
+               AND ($2::uuid[] IS NULL OR e.site_id IS NULL OR e.site_id=ANY($2)) ORDER BY e.origin_ts DESC")
+            .bind(since).bind(&sites).fetch_all(&mut *tx).await.map_err(ise)?;
         tx.commit().await.map_err(ise)?;
         let srcs: Vec<Value> = rows.iter().map(|r| json!({"type":"event","id":r.get::<Uuid,_>("id"),
             "device":r.try_get::<String,_>("external_id").ok()})).collect();
@@ -111,9 +128,12 @@ pub(crate) async fn assistant_plan(st: &AppState, s: &Session, q: &str) -> Resul
     }
 
     if has(&["sequenza","storia","cronologia","ultimo esito","allarme","incidente","ricostruisci"]) {
+        let acl = match ag_safety_scope(st, s, ESCALATION_MODS).await { Ok(a) => a, Err(e) => return Ok(denied("incidente_storia", e)) };
+        let sites: Option<Vec<Uuid>> = acl.as_ref().map(|a| a.iter().copied().collect());
         let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-        let inc = sqlx::query("SELECT id,etype,state,correlation,outcome FROM app.incidents ORDER BY opened_at DESC LIMIT 1")
-            .fetch_optional(&mut *tx).await.map_err(ise)?;
+        let inc = sqlx::query("SELECT id,etype,state,correlation,outcome FROM app.incidents
+                WHERE ($1::uuid[] IS NULL OR site_id IS NULL OR site_id=ANY($1)) ORDER BY opened_at DESC LIMIT 1")
+            .bind(&sites).fetch_optional(&mut *tx).await.map_err(ise)?;
         let (ans, srcs) = if let Some(i) = inc {
             let iid: Uuid = i.get("id");
             let tl = sqlx::query("SELECT kind,at FROM app.incident_timeline WHERE incident_id=$1 ORDER BY at").bind(iid)
@@ -146,8 +166,16 @@ pub(crate) async fn assistant_plan(st: &AppState, s: &Session, q: &str) -> Resul
         if !module_active(st, tid, "interventi").await {
             return Ok(json!({"provider":"SIMULATO","intent":"ordini_aperti","answer":"Modulo interventi non abilitato: dato non disponibile.","sources":[],"period":null}));
         }
+        // AI-03: stessa regola di list_orders (CA-10): chi non vede tutto vede i propri ordini e quelli
+        // del suo gruppo; chi vede tutto, solo nelle sue sedi se è ristretto per sede
+        let see_all = is_planner(s) || has_cap(s, "orders.view_all");
+        let sites: Option<Vec<Uuid>> = if see_all { allowed_sites(st, s).await.map(|a| a.into_iter().collect()) } else { None };
         let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-        let rows = sqlx::query("SELECT id,title,state FROM app.work_orders WHERE state IN ('assegnato','in_corso') ORDER BY updated_at DESC").fetch_all(&mut *tx).await.map_err(ise)?;
+        let rows = sqlx::query("SELECT o.id,o.title,o.state FROM app.work_orders o WHERE o.state IN ('assegnato','in_corso')
+                AND ($1 OR o.assigned_user=$2 OR o.assigned_group IN (SELECT group_id FROM app.user_group_members WHERE user_id=$2))
+                AND ($3::uuid[] IS NULL OR o.site_id IS NULL OR o.site_id=ANY($3))
+                ORDER BY o.updated_at DESC")
+            .bind(see_all).bind(s.user_id).bind(&sites).fetch_all(&mut *tx).await.map_err(ise)?;
         tx.commit().await.map_err(ise)?;
         let srcs: Vec<Value> = rows.iter().map(|r| json!({"type":"order","id":r.get::<Uuid,_>("id"),"title":r.get::<String,_>("title"),"state":r.get::<String,_>("state")})).collect();
         let ans = if rows.is_empty() { "Nessun ordine attivo.".into() } else { format!("{} ordini attivi.", rows.len()) };
@@ -184,6 +212,57 @@ pub(crate) async fn ai_gate(st: &AppState, tid: Uuid, feature: &str) -> Result<A
     }
     ai_conn(st, tid).await.ok_or_else(|| err(StatusCode::BAD_REQUEST, "connessione youworker.ai non configurata"))
 }
+/// AI-10 (audit 30/11/2026): lunghezza massima di una richiesta (Parametri «ai.testo_max_caratteri»).
+pub(crate) async fn ai_text_check(st: &AppState, tid: Uuid, text: &str) -> Result<i64, (StatusCode,String)> {
+    let max = crate::settings::tenant_int(st, tid, "ai.testo_max_caratteri").await.max(200);
+    let n = text.chars().count() as i64;
+    if n > max {
+        return Err(err(StatusCode::PAYLOAD_TOO_LARGE, &format!("richiesta troppo lunga ({n} caratteri): il massimo è {max}. Accorciala o dividila in più richieste")));
+    }
+    Ok(n)
+}
+/// AI-10: prima di chiamare il fornitore AI si controllano la lunghezza e i limiti di richieste per
+/// persona (Parametri dell'azienda) e per azienda (Parametri della piattaforma), poi la richiesta
+/// viene registrata in app.ai_usage (solo lunghezza, mai il testo). Ritorna l'id della registrazione.
+/// I limiti usano l'orologio del database: sono una protezione dal consumo, non tempo di dominio.
+pub(crate) async fn ai_admit(st: &AppState, s: &Session, feature: &str, text: &str) -> Result<i64, (StatusCode,String)> {
+    let tid = s.tenant_id.unwrap();
+    let chars = ai_text_check(st, tid, text).await?;
+    let per_min = crate::settings::tenant_int(st, tid, "ai.richieste_utente_minuto").await;
+    let per_day = crate::settings::tenant_int(st, tid, "ai.richieste_utente_giorno").await;
+    let co_day = crate::settings::platform_int("ai.richieste_azienda_giorno");
+    let r = sqlx::query("SELECT count(*) FILTER (WHERE user_id=$2 AND at > now()-interval '1 minute') AS um,
+            count(*) FILTER (WHERE user_id=$2) AS ud, count(*) AS td
+          FROM app.ai_usage WHERE tenant_id=$1 AND at > now()-interval '1 day'")
+        .bind(tid).bind(s.user_id).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    let (um, ud, td): (i64, i64, i64) = (r.get("um"), r.get("ud"), r.get("td"));
+    if per_min > 0 && um >= per_min {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, &format!("troppe richieste all'AI in un minuto (massimo {per_min}): riprova tra poco")));
+    }
+    if per_day > 0 && ud >= per_day {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, &format!("hai raggiunto il limite di richieste all'AI nelle 24 ore ({per_day} richieste): lo fissa l'amministratore in Parametri")));
+    }
+    if co_day > 0 && td >= co_day {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, &format!("l'azienda ha raggiunto il limite di richieste all'AI nelle 24 ore ({co_day} richieste): riprova più tardi o chiedi al gestore della piattaforma")));
+    }
+    let id: i64 = sqlx::query_scalar("INSERT INTO app.ai_usage(tenant_id,user_id,feature,calls,chars) VALUES($1,$2,$3,1,$4) RETURNING id")
+        .bind(tid).bind(s.user_id).bind(feature).bind(chars.min(i32::MAX as i64) as i32)
+        .fetch_one(&st.owner_pool).await.map_err(ise)?;
+    Ok(id)
+}
+/// AI-10: numero reale di chiamate al fornitore di una richiesta (l'agente ne fa più d'una).
+pub(crate) async fn ai_usage_calls(st: &AppState, tid: Uuid, id: i64, calls: i32) {
+    let _ = sqlx::query("UPDATE app.ai_usage SET calls=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(tid).bind(id).bind(calls).execute(&st.owner_pool).await;
+}
+/// AI-11: proposte dell'agente già usate o scadute da oltre un giorno (la validità massima è 24 ore)
+/// e registro dei consumi AI oltre 400 giorni: pulizia di sistema su tutte le aziende (worker).
+pub(crate) async fn ai_housekeeping(st: &AppState) {
+    let _ = sqlx::query("DELETE FROM app.ai_agent_pending WHERE used_at IS NOT NULL OR created_at < now() - interval '1 day'")
+        .execute(&st.owner_pool).await;
+    let _ = sqlx::query("DELETE FROM app.ai_usage WHERE at < now() - interval '400 days'")
+        .execute(&st.owner_pool).await;
+}
 pub(crate) const AI_SAFE: &str = "Non proporre ne' eseguire azioni sulla catena di sicurezza (SOS, allarmi, escalation, reperibilita'): restano manuali in centrale. Usa solo i fatti forniti, non inventare.";
 
 /// Sintesi operativa di un incidente (sola lettura): sequenza + esito + prossime verifiche.
@@ -191,7 +270,12 @@ pub async fn incident_ai_summary(State(st): State<AppState>, h: HeaderMap, Path(
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
     let tid = s.tenant_id.unwrap();
+    // AI-03 (audit 30/11/2026): permesso sugli allarmi e sede, come la Centrale (prima bastava
+    // l'accesso: un lavoratore leggeva la cronologia completa di qualunque allarme del tenant)
+    require_any_cap(&s, &["incidents.view","incidents.handle"])?;
+    guard_incident_site(&st, &s, id).await?;
     let c = ai_gate(&st, tid, "incident_summary").await?;
+    ai_admit(&st, &s, "incident_summary", "").await?; // AI-10
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let head = sqlx::query("SELECT i.etype,i.state,i.correlation,i.outcome,i.opened_at,i.priority,s.name AS site
         FROM app.incidents i LEFT JOIN app.sites s ON s.id=i.site_id WHERE i.id=$1")
@@ -235,6 +319,7 @@ pub async fn sensor_rules_suggest(State(st): State<AppState>, h: HeaderMap) -> R
     let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, &["iot"]).await?;
     let c = ai_gate(&st, tid, "sensor_suggest").await?;
+    ai_admit(&st, &s, "sensor_suggest", "").await?; // AI-10
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // AI-06 (audit 30/11/2026): solo sensori IoT, mai badge o app del lavoratore, mai allarmi
     // salva-vita; dal payload solo le misure numeriche (niente posizioni né identificativi). Prima
@@ -269,17 +354,25 @@ pub async fn checkin_ai_anomaly(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "loneworker").await?;
+    // AI-03 (audit 30/11/2026): permesso sugli allarmi e sedi consentite, come la Centrale
+    let acl = ag_safety_scope(&st, &s, &["loneworker"]).await.map_err(|e| err(StatusCode::FORBIDDEN, &e))?;
+    let sites: Option<Vec<Uuid>> = acl.as_ref().map(|a| a.iter().copied().collect());
     let c = ai_gate(&st, tid, "checkin_anomaly").await?;
+    ai_admit(&st, &s, "checkin_anomaly", "").await?; // AI-10
+    // AI-14 / AI-15: finestra dall'orologio di dominio, lunghezza da Parametri
+    let days = crate::settings::tenant_int(&st, tid, "ai.anomalie_checkin_giorni").await.clamp(1, 90);
+    let since = st.clock.now() - chrono::Duration::days(days);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query("SELECT i.state,i.outcome,i.opened_at,s.name AS site FROM app.incidents i
         LEFT JOIN app.sites s ON s.id=i.site_id
-        WHERE i.etype='mancato_checkin' AND i.opened_at > now()-interval '14 days'
-        ORDER BY i.opened_at DESC LIMIT 60").fetch_all(&mut *tx).await.map_err(ise)?;
+        WHERE i.etype='mancato_checkin' AND i.opened_at > $1
+          AND ($2::uuid[] IS NULL OR i.site_id IS NULL OR i.site_id=ANY($2))
+        ORDER BY i.opened_at DESC LIMIT 60").bind(since).bind(&sites).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let events: Vec<Value> = rows.iter().map(|r| json!({"stato":r.get::<String,_>("state"),
         "esito":r.try_get::<String,_>("outcome").ok(),"sito":r.try_get::<String,_>("site").ok(),
         "quando":r.get::<Dt,_>("opened_at").to_rfc3339()})).collect();
-    let facts = json!({"finestra":"ultimi 14 giorni","mancati_checkin":events});
+    let facts = json!({"finestra":format!("ultimi {days} giorni"),"mancati_checkin":events});
     let sys = format!("Sei l'analista di sicurezza di YouWorkforce. Dai mancati check-in recenti, evidenzia pattern \
         o anomalie (siti/orari ricorrenti, concentrazioni) e suggerisci verifiche. Se zero eventi, dillo. {AI_SAFE}");
     let out = match ai_chat(&st, &c, &sys, &serde_json::to_string(&facts).unwrap_or_default()).await {
@@ -295,6 +388,7 @@ pub async fn work_order_ai_assist(State(st): State<AppState>, h: HeaderMap, Path
     let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
     let c = ai_gate(&st, tid, "interventi_assist").await?;
+    ai_admit(&st, &s, "interventi_assist", "").await?; // AI-10
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let head = sqlx::query("SELECT o.title,o.state,o.instructions,o.priority,o.assigned_user,s.name AS site,u.email AS assignee
         FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id LEFT JOIN app.users u ON u.id=o.assigned_user WHERE o.id=$1")
@@ -333,6 +427,7 @@ pub async fn consuntivo_ai_summary(State(st): State<AppState>, h: HeaderMap, Pat
     require_module(&st, tid, "consuntivi").await?; // CA-9
     let d = timesheet_detail(&st, tid, id).await?;
     guard_timesheet_access(&st, &s, &d).await?; // stessa regola della UI (proprietario, view_all, sedi)
+    ai_admit(&st, &s, "consuntivi_summary", "").await?; // AI-10
     let sys = format!("Sei un amministrativo di YouWorkforce. Riassumi il consuntivo in modo chiaro per un \
         approvatore: totale ore, spese, importo, eventuali tariffe mancanti o anomalie. {AI_SAFE}");
     let out = match ai_chat(&st, &c, &sys, &serde_json::to_string(&d).unwrap_or_default()).await {
@@ -350,7 +445,10 @@ pub async fn diary_transcribe(State(st): State<AppState>, h: HeaderMap, body: ax
     let tid = s.tenant_id.unwrap();
     let c = ai_gate(&st, tid, "voice_diary").await?;
     if body.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "audio mancante")); }
-    if body.len() > 20*1024*1024 { return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "audio troppo grande (max 20MB)")); }
+    // AI-15: dimensione massima da Parametri (predefinito 20 MB, come prima)
+    let max_mb = crate::settings::tenant_int(&st, tid, "ai.audio_max_mb").await.clamp(1, 24);
+    if body.len() as i64 > max_mb*1024*1024 { return Err(err(StatusCode::PAYLOAD_TOO_LARGE, &format!("nota vocale troppo grande (massimo {max_mb} MB): registra una nota più breve"))); }
+    ai_admit(&st, &s, "voice_diary", "").await?; // AI-10
     let mime = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("audio/webm").to_string();
     let fname = if mime.contains("mp3")||mime.contains("mpeg") { "audio.mp3" }
         else if mime.contains("wav") { "audio.wav" } else if mime.contains("m4a")||mime.contains("mp4") { "audio.m4a" }
@@ -465,9 +563,11 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
             let acl = ag_safety_scope(st, s, DEVICE_MODS).await?; // IO-3
             let hours = gi("hours").unwrap_or(24).clamp(1,168);
             let mut t = tx!();
+            // AI-14: finestra dall'orologio di dominio (come la Centrale), non dal now() del database
+            let since = st.clock.now() - chrono::Duration::hours(hours);
             let rows = sqlx::query("SELECT e.etype,e.origin_ts,e.site_id,d.external_id FROM app.events e
-                LEFT JOIN app.devices d ON d.id=e.device_id WHERE e.origin_ts > now()-($1||' hours')::interval
-                ORDER BY e.origin_ts DESC LIMIT 100").bind(hours.to_string()).fetch_all(&mut *t).await.map_err(|e| e.to_string())?;
+                LEFT JOIN app.devices d ON d.id=e.device_id WHERE e.origin_ts > $1
+                ORDER BY e.origin_ts DESC LIMIT 100").bind(since).fetch_all(&mut *t).await.map_err(|e| e.to_string())?;
             t.commit().await.ok();
             Ok(json!({"finestra_ore":hours,"eventi":rows.iter().filter(|r| site_allowed(&acl, r.try_get::<Uuid,_>("site_id").ok())).map(|r| json!({"etype":r.get::<String,_>("etype"),
                 "device":r.try_get::<String,_>("external_id").ok(),"ts":r.get::<Dt,_>("origin_ts").to_rfc3339()})).collect::<Vec<_>>()}))
@@ -550,6 +650,9 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
         "add_incident_note" => {
             if !has_cap(&s,"incidents.handle") { return Err("ruolo non abilitato alle note incidente".into()); }
             let iid = gu("incident_id").ok_or("incident_id non valido")?;
+            // AI-05 (audit 30/11/2026): stessa guardia di sede dell'endpoint REST (la timeline è la
+            // traccia probatoria dell'allarme: solo chi gestisce quella sede ci scrive)
+            guard_incident_site(st, s, iid).await.map_err(|e| e.1)?;
             let text = gs("text").unwrap_or_default(); let text=text.trim();
             if text.is_empty() { return Err("nota vuota".into()); }
             let mut t = tx!();
@@ -649,6 +752,10 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
             Ok(json!({"matches":out,"nota":"Scegli il model_code e usa onboard_device (richiede conferma)."}))
         }
         "device_readiness" => {
+            // AI-05 (audit 30/11/2026): stesso permesso e moduli dell'endpoint REST (prima qualunque
+            // utente con l'agente leggeva stato, ultimo contatto e protezione dei badge dei colleghi)
+            require_cap(s, "devices.admin").map_err(|e| e.1)?;
+            require_any_module(st, tid, crate::modules::feature_modules("devices")).await.map_err(|e| e.1)?;
             let ext = gs("device_external_id").unwrap_or_default();
             if ext.trim().is_empty() { return Err("device_external_id richiesto".into()); }
             let did: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.devices WHERE tenant_id=$1 AND external_id=$2")
@@ -694,8 +801,9 @@ pub(crate) async fn dok_resolve_people(st: &AppState, tid: Uuid, a: &Value) -> R
 pub(crate) async fn ai_report_save(st: &AppState, s: &Session, kind: &str, title: &str, body: &str, params: Value) -> Result<Uuid,(StatusCode,String)> {
     let tid = s.tenant_id.unwrap();
     let mut t = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let row = sqlx::query("INSERT INTO app.ai_reports(tenant_id,kind,title,body,params,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
-        .bind(tid).bind(kind).bind(title).bind(body).bind(params).bind(&s.email).fetch_one(&mut *t).await.map_err(ise)?;
+    // AI-11: autore anche per id (export, anonimizzazione e conservazione lo ritrovano)
+    let row = sqlx::query("INSERT INTO app.ai_reports(tenant_id,kind,title,body,params,created_by,created_by_user) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id")
+        .bind(tid).bind(kind).bind(title).bind(body).bind(params).bind(&s.email).bind(s.user_id).fetch_one(&mut *t).await.map_err(ise)?;
     t.commit().await.map_err(ise)?;
     let id: Uuid = row.get("id");
     audit(st, tid, &s.email, "ai_report_save", json!({"id":id,"kind":kind})).await;
@@ -726,7 +834,9 @@ pub(crate) async fn ai_complete(st: &AppState, c: &AiConn, system: &str, turns: 
             }
         }
         let tdefs: Vec<Value> = tools.iter().map(|(n,d,s)| json!({"name":n,"description":d,"input_schema":s})).collect();
-        let body = json!({"model":c.model,"max_tokens":1024,"system":system,"messages":msgs,"tools":tdefs});
+        // AI-16: i modelli Claude attuali ragionano prima di rispondere e quel ragionamento conta nei
+        // token: un tetto troppo basso tronca la risposta
+        let body = json!({"model":c.model,"max_tokens":4096,"system":system,"messages":msgs,"tools":tdefs});
         let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key)
             .header("anthropic-version","2023-06-01").json(&body).send().await.map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
         if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
@@ -801,6 +911,7 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
     let tid = s.tenant_id.unwrap();
     let c = ai_gate(&st, tid, "agent").await?;
     if b.goal.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "richiesta vuota")); }
+    let usage = ai_admit(&st, &s, "agent", &b.goal).await?; // AI-10: lunghezza e limiti di richieste
     audit(&st, tid, &s.email, "ai_agent_goal", json!({"len":b.goal.len()})).await;
     let mut turns: Vec<AgTurn> = vec![AgTurn::User(b.goal.clone())];
     let mut actions: Vec<Value> = Vec::new();
@@ -809,8 +920,15 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
     // IO-14: dopo aver letto dati del tenant (testi di utenti e dispositivi) ogni scrittura diventa
     // una PROPOSTA da confermare: un testo malevolo letto non può far scrivere l'agente da solo
     let mut read_data = false;
-    for _step in 0..6u8 {
-        let reply = ai_complete(&st, &c, AG_SYSTEM, &turns).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+    // AI-15: passi massimi da Parametri (predefinito 6, come prima)
+    let max_steps = crate::settings::tenant_int(&st, tid, "ai.agente_passi").await.clamp(1, 12) as i32;
+    let mut calls_made: i32 = 0;
+    for _step in 0..max_steps {
+        calls_made += 1;
+        let reply = match ai_complete(&st, &c, AG_SYSTEM, &turns).await {
+            Ok(r) => r,
+            Err(e) => { ai_usage_calls(&st, tid, usage, calls_made).await; return Err(err(StatusCode::BAD_GATEWAY, &e)); }
+        };
         if reply.calls.is_empty() { answer = reply.text; break; }
         let calls = reply.calls.clone();
         turns.push(AgTurn::Assistant{ text: reply.text.clone(), calls: reply.calls });
@@ -836,7 +954,7 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
                     // IO-5: la proposta vive sul server; il browser conferma solo il suo id
                     let pid: Uuid = sqlx::query_scalar("INSERT INTO app.ai_agent_pending(tenant_id,user_id,name,args) VALUES($1,$2,$3,$4) RETURNING id")
                         .bind(tid).bind(s.user_id).bind(&call.name).bind(&call.args).fetch_one(&st.owner_pool).await.map_err(ise)?;
-                    pending.push(json!({"id":pid,"name":call.name,"args":call.args,"summary":ag_summary(&call.name,&call.args),
+                    pending.push(json!({"id":pid,"name":call.name,"args":call.args,"summary":ag_summary_for(&st, &call.name, &call.args).await,
                         "reason":"azione sensibile: richiede conferma dell'operatore"}));
                     turns.push(AgTurn::ToolResult{ id: call.id.clone(), content: "In attesa di conferma dell'operatore; NON eseguito.".into() });
                     stop = true;
@@ -852,6 +970,7 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
         }
         if stop { answer = reply.text; break; }
     }
+    ai_usage_calls(&st, tid, usage, calls_made).await;
     Ok(Json(json!({"provider":c.provider,"answer":answer,"actions":actions,"pending":pending})))
 }
 
@@ -865,10 +984,13 @@ pub async fn ai_agent_confirm(State(st): State<AppState>, h: HeaderMap, Json(b):
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
     let tid = s.tenant_id.unwrap();
     let _ = ai_gate(&st, tid, "agent").await?;
+    // AI-15: validità da Parametri (predefinito 30 minuti). Tempo trascorso dal salvataggio: orologio
+    // del database, come created_at (non è tempo di dominio)
+    let valid_min = crate::settings::tenant_int(&st, tid, "ai.proposta_validita_min").await.clamp(5, 1440);
     let row = sqlx::query("UPDATE app.ai_agent_pending SET used_at=now()
-            WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND used_at IS NULL AND created_at > now() - interval '30 minutes'
+            WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND used_at IS NULL AND created_at > now() - make_interval(mins => $4)
             RETURNING name, args")
-        .bind(b.pending_id).bind(tid).bind(s.user_id).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .bind(b.pending_id).bind(tid).bind(s.user_id).bind(valid_min as i32).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "proposta inesistente, già usata o scaduta: chiedi di nuovo all'agente"))?;
     let (name, args): (String, Value) = (row.get("name"), row.get("args"));
     match ag_meta(&name) {
@@ -879,11 +1001,40 @@ pub async fn ai_agent_confirm(State(st): State<AppState>, h: HeaderMap, Json(b):
     audit(&st, tid, &s.email, "ai_agent_confirm", json!({"pending_id":b.pending_id,"azione":name})).await;
     Ok(Json(json!({"ok":true,"result":r})))
 }
+/// AI-13: come ag_summary, con il nome commerciale del modello di dispositivo dal catalogo.
+pub(crate) async fn ag_summary_for(st: &AppState, name: &str, a: &Value) -> String {
+    let model = if name == "onboard_device" {
+        let code = a.get("model_code").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        sqlx::query_scalar::<_, String>("SELECT manufacturer || ' ' || model_name FROM app.device_models WHERE model_code=$1")
+            .bind(&code).fetch_optional(&st.owner_pool).await.ok().flatten()
+    } else { None };
+    ag_summary(name, a, model.as_deref())
+}
+/// Condizione di una regola sensori in parole (come la pagina Regole sensori).
+fn rule_op_label(op: &str) -> &str {
+    match op { ">=" => "≥", "<=" => "≤", "==" => "=", "is_true" => "è vero", "is_false" => "è falso", o => o }
+}
 /// IO-19: descrizione leggibile di un'azione proposta (niente nomi tecnici o JSON in UI).
-pub(crate) fn ag_summary(name: &str, a: &Value) -> String {
+/// AI-13 (audit 30/11/2026): anche attivazione di dispositivo e regola sensori in parole (prima
+/// chiavi interne come «model_code: …» e codici come «sensore_critico»).
+pub(crate) fn ag_summary(name: &str, a: &Value, model_label: Option<&str>) -> String {
     let g = |k: &str| a.get(k).map(|v| v.as_str().map(|x| x.to_string()).unwrap_or_else(|| v.to_string())).unwrap_or_default();
+    let gopt = |k: &str| a.get(k).and_then(|v| v.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
     match name {
-        "create_sensor_rule" => format!("Crea la regola sensori «{} {} {}» → {}", g("metric"), g("op"), g("threshold"), g("etype")),
+        "create_sensor_rule" => {
+            let op = g("op");
+            let cond = if matches!(op.as_str(), "is_true"|"is_false") { format!("{} {}", g("metric"), rule_op_label(&op)) }
+                       else { format!("{} {} {}", g("metric"), rule_op_label(&op), g("threshold")) };
+            format!("Crea la regola sensori «{}»: apre l'allarme «{}»", cond, crate::devices::etype_label(&g("etype")))
+        }
+        "onboard_device" => {
+            let model = model_label.map(|m| m.to_string()).unwrap_or_else(|| "modello non trovato nel catalogo".into());
+            let worker = gopt("worker_email").unwrap_or_else(|| "nessuno".into());
+            let group = gopt("group_name").unwrap_or_else(|| "instradamento dell'azienda".into());
+            let profile = if a.get("make_profile").and_then(|v| v.as_bool()).unwrap_or(false) { "sì" } else { "no" };
+            format!("Attiva il dispositivo {} con identificativo {} · lavoratore: {} · gruppo di allarme: {} · profilo di protezione: {}",
+                model, g("external_id"), worker, group, profile)
+        }
         "create_work_order" => format!("Crea l'intervento «{}»", g("title")),
         "add_timesheet_line" => format!("Aggiunge {} minuti di «{}» al consuntivo", g("minutes"), g("activity")),
         "add_expense" => format!("Aggiunge la spesa «{}» di {} €", g("description"), g("amount_eur")),
@@ -914,19 +1065,25 @@ pub async fn ai_report_generate(State(st): State<AppState>, h: HeaderMap, Json(b
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
     let c = ai_gate(&st, tid, "agent").await?;
+    if b.prompt.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "richiesta vuota")); }
+    ai_admit(&st, &s, "report", &b.prompt).await?; // AI-10: lunghezza e limiti di richieste
+    // AI-14 / AI-15: periodo da Parametri, dall'orologio di dominio
+    let rep_days = crate::settings::tenant_int(&st, tid, "ai.report_giorni").await.clamp(1, 365);
+    let rep_since = st.clock.now() - chrono::Duration::days(rep_days);
     // grounding: snapshot operativo del tenant (RLS). IO-3: solo ciò che l'utente può vedere
     // (permesso allarmi + modulo + sedi consentite); altrimenti il report non li contiene.
     let inc_acl = ag_safety_scope(&st, &s, ESCALATION_MODS).await.ok();
     let ck_ok = ag_safety_scope(&st, &s, &["loneworker"]).await.is_ok() && allowed_sites(&st, &s).await.is_none();
     let mut t = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let inc = if let Some(acl) = &inc_acl {
-        sqlx::query("SELECT etype,state,priority,opened_at,site_id FROM app.incidents WHERE opened_at > now()-interval '30 days' ORDER BY opened_at DESC LIMIT 100")
-            .fetch_all(&mut *t).await.map_err(ise)?.into_iter().filter(|r| site_allowed(acl, r.try_get::<Uuid,_>("site_id").ok())).collect()
+        sqlx::query("SELECT etype,state,priority,opened_at,site_id FROM app.incidents WHERE opened_at > $1 ORDER BY opened_at DESC LIMIT 100")
+            .bind(rep_since).fetch_all(&mut *t).await.map_err(ise)?.into_iter().filter(|r| site_allowed(acl, r.try_get::<Uuid,_>("site_id").ok())).collect()
     } else { Vec::new() };
     let ck = if ck_ok { sqlx::query("SELECT state,count(*) AS n FROM app.checkins GROUP BY state").fetch_all(&mut *t).await.map_err(ise)? } else { Vec::new() };
     t.commit().await.ok();
     let facts = json!({
-        "incidenti_30g": inc.iter().map(|r| json!({"etype":r.get::<String,_>("etype"),"stato":r.get::<String,_>("state"),
+        "periodo_giorni": rep_days,
+        "incidenti_periodo": inc.iter().map(|r| json!({"etype":r.get::<String,_>("etype"),"stato":r.get::<String,_>("state"),
             "priorita":r.get::<i32,_>("priority"),"aperto":r.get::<Dt,_>("opened_at").to_rfc3339()})).collect::<Vec<_>>(),
         "checkin_per_stato": ck.iter().map(|r| json!({"stato":r.get::<String,_>("state"),"n":r.get::<i64,_>("n")})).collect::<Vec<_>>(),
     });
@@ -945,8 +1102,8 @@ pub async fn ai_reports_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let mut t = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     // IO-3: i report contengono dati operativi: li vede chi li ha creati, o chi ha audit.view/admin
     let all = has_cap(&s, "audit.view");
-    let rows = sqlx::query("SELECT id,kind,title,created_by,created_at FROM app.ai_reports WHERE $1 OR created_by=$2 ORDER BY created_at DESC LIMIT 100")
-        .bind(all).bind(&s.email).fetch_all(&mut *t).await.map_err(ise)?;
+    let rows = sqlx::query("SELECT id,kind,title,created_by,created_at FROM app.ai_reports WHERE $1 OR created_by_user=$3 OR (created_by_user IS NULL AND created_by=$2) ORDER BY created_at DESC LIMIT 100")
+        .bind(all).bind(&s.email).bind(s.user_id).fetch_all(&mut *t).await.map_err(ise)?;
     t.commit().await.ok();
     Ok(Json(json!(rows.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"kind":r.get::<String,_>("kind"),
         "title":r.get::<String,_>("title"),"created_by":r.get::<String,_>("created_by"),
@@ -956,8 +1113,8 @@ pub async fn ai_report_get(State(st): State<AppState>, h: HeaderMap, Path(id): P
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
     let mut t = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let r = sqlx::query("SELECT id,kind,title,body,created_by,created_at FROM app.ai_reports WHERE id=$1 AND ($2 OR created_by=$3)")
-        .bind(id).bind(has_cap(&s, "audit.view")).bind(&s.email).fetch_optional(&mut *t).await.map_err(ise)?;
+    let r = sqlx::query("SELECT id,kind,title,body,created_by,created_at FROM app.ai_reports WHERE id=$1 AND ($2 OR created_by_user=$4 OR (created_by_user IS NULL AND created_by=$3))")
+        .bind(id).bind(has_cap(&s, "audit.view")).bind(&s.email).bind(s.user_id).fetch_optional(&mut *t).await.map_err(ise)?;
     t.commit().await.ok();
     let r = r.ok_or_else(|| err(StatusCode::NOT_FOUND, "report non trovato"))?;
     Ok(Json(json!({"id":r.get::<Uuid,_>("id"),"kind":r.get::<String,_>("kind"),"title":r.get::<String,_>("title"),
@@ -995,6 +1152,19 @@ pub struct AiConn { pub provider: String, pub base_url: String, pub api_key: Str
 impl AiConn {
     /// L'adattatore da usare: anthropic nativo, altrimenti OpenAI-compatibile (youworker/openai/deepseek/custom).
     pub fn is_anthropic(&self) -> bool { self.provider.eq_ignore_ascii_case("anthropic") }
+    /// AI-16: la trascrizione vocale esiste solo sui fornitori OpenAI-compatibili con un percorso
+    /// di trascrizione impostato. Anthropic non la offre.
+    pub fn supports_stt(&self) -> bool { !self.is_anthropic() && !self.stt_path.trim().is_empty() }
+}
+/// AI-16: processi che il fornitore configurato non può svolgere, con il motivo in parole.
+pub(crate) fn ai_unsupported(c: &AiConn) -> serde_json::Map<String, Value> {
+    let mut m = serde_json::Map::new();
+    if !c.supports_stt() {
+        m.insert("voice_diary".into(), json!(if c.is_anthropic() {
+            "Il fornitore AI scelto (Anthropic) non offre la trascrizione vocale: la nota vocale non è disponibile."
+        } else { "Nella connessione AI manca il percorso per la trascrizione vocale: la nota vocale non è disponibile." }));
+    }
+    m
 }
 pub const AI_PROVIDERS: &[&str] = &["youworker","openai","deepseek","anthropic","custom"];
 
@@ -1014,7 +1184,8 @@ pub async fn ai_conn(st: &AppState, tid: Uuid) -> Option<AiConn> {
 /// configurata + feature abilitata dall'admin. Qualsiasi mancanza => degrada (false).
 pub async fn ai_feature_on(st: &AppState, tid: Uuid, feature: &str) -> bool {
     if !module_active(st, tid, "assistant").await { return false; }
-    if ai_conn(st, tid).await.is_none() { return false; }
+    let Some(c) = ai_conn(st, tid).await else { return false; };
+    if ai_unsupported(&c).contains_key(feature) { return false; } // AI-16
     // IO-15: i processi su dati personali partono spenti; gli altri accesi con la connessione.
     // La scelta esplicita dell'admin (riga in app.ai_features) vince sempre.
     sqlx::query_scalar::<_, bool>("SELECT enabled FROM app.ai_features WHERE tenant_id=$1 AND feature=$2")
@@ -1038,7 +1209,7 @@ pub fn ai_url(base: &str, path: &str) -> String {
 pub async fn ai_chat(st: &AppState, c: &AiConn, system: &str, user: &str) -> Result<String, String> {
     let url = ai_url(&c.base_url, &c.chat_path);
     if c.is_anthropic() {
-        let body = json!({"model":c.model,"max_tokens":800,"system":system,
+        let body = json!({"model":c.model,"max_tokens":4096,"system":system,
             "messages":[{"role":"user","content":user}]});
         let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key).header("anthropic-version","2023-06-01")
             .json(&body).send().await.map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
@@ -1067,16 +1238,17 @@ pub(crate) fn anthropic_text(v: &Value) -> Option<String> {
 
 /// Speech-to-text youworker.ai (diario vocale lato server). Audio multipart -> testo.
 pub async fn ai_stt(st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, mime: &str) -> Result<String, String> {
+    if !c.supports_stt() { return Err("il fornitore AI configurato non offre la trascrizione vocale".into()); }
     let url = ai_url(&c.base_url, &c.stt_path);
     let part = reqwest::multipart::Part::bytes(audio).file_name(filename.to_string())
         .mime_str(mime).map_err(|e| format!("audio non valido: {e}"))?;
     let form = reqwest::multipart::Form::new().text("model", c.model.clone()).part("file", part);
     let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).multipart(form).send().await
-        .map_err(|e| format!("youworker.ai irraggiungibile: {e}"))?;
-    if !resp.status().is_success() { return Err(format!("youworker.ai STT HTTP {}", resp.status())); }
+        .map_err(|e| format!("servizio di trascrizione AI irraggiungibile: {e}"))?;
+    if !resp.status().is_success() { return Err(format!("trascrizione AI: il fornitore ha risposto HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
     v.get("text").and_then(|t| t.as_str()).map(|s| s.trim().to_string())
-        .ok_or_else(|| "youworker.ai STT: nessun testo".to_string())
+        .ok_or_else(|| "trascrizione AI: nessun testo nella risposta".to_string())
 }
 
 // ---- Connessione youworker.ai: set/get mascherato/verifica (superadmin) ----
@@ -1090,7 +1262,8 @@ pub(crate) fn ai_provider_defaults(p: &str) -> (&'static str, &'static str, &'st
     match p {
         "openai"    => ("gpt-4o-mini", "/v1/chat/completions", "/v1/audio/transcriptions"),
         "deepseek"  => ("deepseek-chat", "/chat/completions", "/v1/audio/transcriptions"),
-        "anthropic" => ("claude-3-5-sonnet-latest", "/v1/messages", "/v1/audio/transcriptions"),
+        // AI-16: modello Claude attuale (claude-3-5-sonnet è ritirato); niente trascrizione vocale
+        "anthropic" => ("claude-opus-5-5", "/v1/messages", ""),
         _            => ("youworker-1", "/v1/chat/completions", "/v1/audio/transcriptions"),
     }
 }
@@ -1102,7 +1275,8 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
     let base = b.base_url.trim_end_matches('/').to_string();
     let model = b.model.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| dm.into());
     let chat = b.chat_path.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| dc.into());
-    let stt = b.stt_path.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| ds.into());
+    let stt = if provider == "anthropic" { String::new() } // AI-16: Anthropic non trascrive l'audio
+              else { b.stt_path.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| ds.into()) };
     let key = b.api_key.unwrap_or_default();
     if key.is_empty() {
         let n = sqlx::query("UPDATE app.ai_connections SET provider=$2,base_url=$3,model=$4,chat_path=$5,stt_path=$6,updated_at=now() WHERE tenant_id=$1")
@@ -1122,11 +1296,18 @@ pub async fn super_get_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
     require_super(&st, &h).await?;
     let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path FROM app.ai_connections WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    // AI-10: consumi dell'azienda (richieste e chiamate al fornitore) e limite giornaliero
+    let u = sqlx::query("SELECT count(*) FILTER (WHERE at > now()-interval '1 day') AS r1, coalesce(sum(calls) FILTER (WHERE at > now()-interval '1 day'),0)::bigint AS c1,
+            count(*) AS r30, coalesce(sum(calls),0)::bigint AS c30 FROM app.ai_usage WHERE tenant_id=$1 AND at > now()-interval '30 days'")
+        .bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    let usage = json!({"richieste_24h":u.get::<i64,_>("r1"),"chiamate_24h":u.get::<i64,_>("c1"),
+        "richieste_30g":u.get::<i64,_>("r30"),"chiamate_30g":u.get::<i64,_>("c30"),
+        "limite_24h":crate::settings::platform_int("ai.richieste_azienda_giorno")});
     match r {
         Some(r) => Ok(Json(json!({"configured":true,"provider":r.get::<String,_>("provider"),"base_url":r.get::<String,_>("base_url"),
             "model":r.get::<String,_>("model"),"chat_path":r.get::<String,_>("chat_path"),
-            "stt_path":r.get::<String,_>("stt_path"),"has_api_key":!r.get::<String,_>("api_key").is_empty()}))),
-        None => Ok(Json(json!({"configured":false,"provider":"youworker","model":"youworker-1","chat_path":"/v1/chat/completions","stt_path":"/v1/audio/transcriptions","providers":AI_PROVIDERS}))),
+            "stt_path":r.get::<String,_>("stt_path"),"has_api_key":!r.get::<String,_>("api_key").is_empty(),"usage":usage}))),
+        None => Ok(Json(json!({"configured":false,"provider":"youworker","model":"youworker-1","chat_path":"/v1/chat/completions","stt_path":"/v1/audio/transcriptions","providers":AI_PROVIDERS,"usage":usage}))),
     }
 }
 
@@ -1146,14 +1327,18 @@ pub async fn ai_features_get(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
     let tid = s.tenant_id.unwrap();
-    let configured = ai_conn(&st, tid).await.is_some();
+    let conn = ai_conn(&st, tid).await;
+    let configured = conn.is_some();
+    let unsupported = conn.as_ref().map(ai_unsupported).unwrap_or_default();
     let rows = sqlx::query("SELECT feature,enabled FROM app.ai_features WHERE tenant_id=$1")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
     // IO-15: processi su dati personali spenti finché l'admin non li accende; l'override vince.
     let mut map = serde_json::Map::new();
     for f in AI_FEATURES { map.insert((*f).to_string(), json!(ai_feature_default(f, configured))); }
     for r in rows { map.insert(r.get::<String,_>("feature"), json!(r.get::<bool,_>("enabled"))); }
-    Ok(Json(json!({"connection_configured":configured,"features":map,"personal":AI_PERSONAL_FEATURES})))
+    // AI-16: un processo che il fornitore non sa svolgere risulta spento, con il motivo
+    for k in unsupported.keys() { map.insert(k.clone(), json!(false)); }
+    Ok(Json(json!({"connection_configured":configured,"features":map,"personal":AI_PERSONAL_FEATURES,"unsupported":unsupported})))
 }
 
 #[derive(Deserialize)]
@@ -1165,6 +1350,11 @@ pub async fn ai_features_set(State(st): State<AppState>, h: HeaderMap, Json(b): 
     let tid = s.tenant_id.unwrap();
     if !AI_FEATURES.contains(&b.feature.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "feature AI sconosciuta")); }
     let personal = AI_PERSONAL_FEATURES.contains(&b.feature.as_str());
+    if b.enabled {
+        if let Some(why) = ai_conn(&st, tid).await.as_ref().map(ai_unsupported).and_then(|m| m.get(&b.feature).cloned()) {
+            return Err(err(StatusCode::BAD_REQUEST, why.as_str().unwrap_or("processo non disponibile con il fornitore AI scelto")));
+        }
+    }
     if b.enabled && personal && !b.privacy_ack {
         return Err(err(StatusCode::BAD_REQUEST, "questo processo invia dati personali al provider AI: conferma l'avviso privacy per attivarlo"));
     }

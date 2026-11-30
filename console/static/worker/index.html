@@ -928,15 +928,25 @@ async function agentGo(btn){
   const box=$('#agOut'); btn.disabled=true; box.innerHTML='<div class="small mut">L\'agente lavora…</div>';
   try{ const r=await api('/ai/agent',{method:'POST',body:JSON.stringify({goal})});
     let h=''; if(r.answer) h+=`<div class="card pad mb-8">${esc(r.answer)}</div>`;
-    (r.actions||[]).forEach(a=>{ h+=`<div class="small">${a.error?'⚠ ':'✓ '}${esc(a.name)}${a.wrote?' — salvato':''}${a.error?' ('+esc(a.error)+')':''}</div>`; });
-    (r.pending||[]).forEach(p=>{ h+=`<div class="card pad mt-6"><div class="small">Confermi: <b>${esc(p.name)}</b>?</div>
-      <button class="btn block" onclick='agentConf(this,${jattr(p)})'>Conferma</button></div>`; });
+    (r.actions||[]).forEach(a=>{ h+=`<div class="small">${a.error?'⚠ ':'✓ '}${esc(wAgLab(a.name))}${a.wrote?' — salvato':''}${a.error?' ('+esc(a.error)+')':''}</div>`; });
+    // AI-08 (audit 30/11/2026): la proposta si conferma col suo id (come in console) e si descrive in
+    // parole; prima l'app mandava nome e argomenti, il server la rifiutava sempre e mostrava codici interni
+    W_AG_PENDING=r.pending||[];
+    W_AG_PENDING.forEach((p,i)=>{ h+=`<div class="card pad mt-6"><div class="small"><b>${esc(wAgLab(p.name))}</b></div>
+      ${p.summary?`<div class="small mut">${esc(p.summary)}</div>`:''}
+      <button class="btn block mt-6" onclick="agentConf(this,${i})">Conferma</button></div>`; });
     box.innerHTML=h||'<div class="small mut">Nessuna azione.</div>'; loadDiary();
   }catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
-async function agentConf(btn,p){ btn.disabled=true;
-  try{ await api('/ai/agent/confirm',{method:'POST',body:JSON.stringify({name:p.name,args:p.args})}); toast('Fatto','ok'); btn.outerHTML='<span class="small">✓ salvato</span>'; loadDiary(); }
+let W_AG_PENDING=[];
+const W_AG_LAB={query_incidents:'Letto: allarmi',query_checkins:'Letto: check-in',query_events:'Letto: eventi dei dispositivi',query_work_orders:'Letto: interventi',get_consuntivo:'Letto: consuntivo',
+  query_iot_alerts:'Letto: alert IoT',iot_device_telemetry:'Letto: valori di un sensore',suggest_device_model:'Cercato: modello di dispositivo',device_readiness:'Verificato: prontezza di un dispositivo',
+  add_diary_entry:'Nota di diario',add_incident_note:'Nota su un allarme',add_timesheet_line:'Riga di consuntivo',add_expense:'Spesa',save_report:'Report',
+  create_work_order:'Nuovo intervento (bozza)',create_sensor_rule:'Nuova regola sensori',onboard_device:'Attivazione di un dispositivo'};
+function wAgLab(n){ return W_AG_LAB[n]||'Azione dell\'assistente'; }
+async function agentConf(btn,i){ const p=W_AG_PENDING[i]; if(!p) return; btn.disabled=true;
+  try{ await api('/ai/agent/confirm',{method:'POST',body:JSON.stringify({pending_id:p.id})}); toast('Fatto','ok'); btn.outerHTML='<span class="small">✓ salvato</span>'; loadDiary(); }
   catch(e){ btn.disabled=false; toast(e,'bad'); } }
 function toggleDictation(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;

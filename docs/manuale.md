@@ -267,12 +267,22 @@ Modulo **assistant**.
 - **Conferma delle azioni sensibili:** l'agente salva la proposta sul server
   (`app.ai_agent_pending`). La console mostra una descrizione leggibile e conferma **solo l'id**
   (`POST /api/ai/agent/confirm {pending_id}`). La conferma vale una volta, per lo stesso utente,
-  entro 30 minuti. Un'azione costruita a mano dal browser non si esegue più.
+  entro la validità in Parametri (`ai.proposta_validita_min`, iniziale 30 minuti). Un'azione
+  costruita a mano dal browser non si esegue più; anche l'app del lavoratore conferma per id (AI-08).
 - **Letture con le regole della Centrale:** incidenti, check-in ed eventi letti dall'agente, e i
   dati usati nei report AI, richiedono il permesso «vedere/gestire allarmi», il modulo giusto e
   rispettano le sedi consentite. I report AI li vede chi li ha creati, oppure chi ha `audit.view`.
 - **Regole sensori create dall'agente:** servono `iot.manage` e il modulo IoT. Una regola «uomo a
   terra» si crea solo a mano.
+- **Audit 30/11/2026, lotto AI medi/bassi (mig `0185`):** sintesi AI dell'allarme, anomalie check-in
+  e assistente (check-in scaduti, ultimo allarme, ordini attivi) con permesso sugli allarmi e sedi
+  (AI-03); strumento `device_readiness` solo con `devices.admin`, `add_incident_note` con la guardia
+  di sede (AI-05); kit confermato dall'agente → guida di collegamento con la credenziale (AI-02);
+  proposte descritte in parole (AI-13); lunghezza massima, richieste per persona e per azienda,
+  consumi in `app.ai_usage` visibili al superadmin (AI-10); report AI legati all'id dell'autore, in
+  export/anonimizzazione/conservazione, proposte usate o scadute ripulite (AI-11); finestre dall'orologio
+  di dominio (AI-14); passi, validità, periodi e audio in Parametri (AI-15); Anthropic con modello
+  attuale e senza trascrizione vocale (AI-16). e2e `qa/ai-guards-e2e.sh`.
 - **Console:** gli oggetti passati ai pulsanti sono codificati per intero (`jattr` in `app.js`) e
   `esc` codifica anche l'apostrofo. Prima un dato con `&quot;`, per esempio nel nome di una commessa
   o in un argomento scelto dal modello, poteva eseguire codice nella pagina (XSS).

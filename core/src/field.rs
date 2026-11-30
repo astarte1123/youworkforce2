@@ -289,7 +289,9 @@ pub async fn suggest_order_tech(State(st): State<AppState>, h: HeaderMap, Path(i
         }
     };
     let mut summary = det.clone();
-    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await {
+    // AI-10: la frase AI è un di più; oltre i limiti di richieste resta il consiglio calcolato
+    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await
+        && ai_admit(&st, &s, "assistant", "").await.is_ok() {
         if let Some(c) = ai_conn(&st, tid).await {
             let sys = "Assistente dispatch YouWorkforce. In UNA frase consiglia il tecnico migliore usando SOLO i fatti (carico, assenze). Italiano, conciso.";
             let ctx = format!("Intervento: {}. Candidati: {}", ord.get::<String,_>("title"), serde_json::to_string(&out).unwrap_or_default());
@@ -2618,7 +2620,9 @@ pub async fn shift_substitutes(State(st): State<AppState>, h: HeaderMap, Path(id
         None => "Nessun sostituto idoneo (tutti in conflitto, assenti o senza la competenza richiesta).".into(),
     };
     let mut summary = det.clone();
-    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await {
+    // AI-10: la frase AI è un di più; oltre i limiti di richieste resta il consiglio calcolato
+    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await
+        && ai_admit(&st, &s, "assistant", "").await.is_ok() {
         if let Some(c) = ai_conn(&st, tid).await {
             let sys = "Sei l'assistente di pianificazione turni di YouWorkforce. In UNA frase, consiglia il \
                 sostituto migliore usando SOLO i fatti forniti (equità=meno ore, nessun avviso meglio). Italiano, conciso.";
@@ -2774,7 +2778,9 @@ pub async fn shift_suggest(State(st): State<AppState>, h: HeaderMap, Json(b): Js
     let det = format!("{} assegnazioni proposte su {}–{} ({} persone/giorno), bilanciate per equità.",
         proposals.len(), b.from, b.to, need);
     let mut summary = det.clone();
-    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await {
+    // AI-10: la frase AI è un di più; oltre i limiti di richieste resta il consiglio calcolato
+    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await
+        && ai_admit(&st, &s, "assistant", "").await.is_ok() {
         if let Some(c) = ai_conn(&st, tid).await {
             let sys = "Assistente pianificazione turni YouWorkforce. In UNA frase riassumi la proposta usando SOLO i fatti. Italiano, conciso.";
             let ctx = format!("Proposte: {}", serde_json::to_string(&proposals).unwrap_or_default());

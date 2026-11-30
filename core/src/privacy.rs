@@ -104,6 +104,9 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     ("prenotazioni_mezzi", "asset_bookings", "user_id"),
     ("righe_pianificazione", "planning_run_items", "user_id"),
     ("richieste_assistente_ai", "ai_agent_pending", "user_id"),
+    // AI-11 (audit 30/11/2026): report generati con l'AI dalla persona e registro dei suoi consumi AI
+    ("report_ai", "ai_reports", "created_by_user"),
+    ("uso_assistente_ai", "ai_usage", "user_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).
@@ -114,6 +117,8 @@ const PII_REMOVE: &[(&str, &str)] = &[
     ("esc_overrides", "add_user"), ("esc_overrides", "remove_user"), ("esc_policy_steps", "target_user_id"),
     ("protection_profile_members", "user_id"), ("user_group_members", "user_id"),
     ("operator_sites", "user_id"), ("user_custom_roles", "user_id"),
+    // AI-11: proposte dell'agente (argomenti con email e testi di note)
+    ("ai_agent_pending", "user_id"),
 ];
 
 /// Anonimizza un utente (diritto all'oblio). Non elimina la riga utente per non rompere l'integrità
@@ -175,6 +180,12 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
         .bind(uid).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     sqlx::query("UPDATE app.diary_entries SET body='[rimosso: anonimizzato]' WHERE user_id=$1 AND tenant_id=$2")
         .bind(uid).bind(tid).execute(&mut *tx).await.map_err(ise)?;
+    // AI-11 (audit 30/11/2026): report AI della persona: autore pseudonimo e richiesta scritta da lei
+    // rimossa (il testo del report resta: è un'analisi dei dati dell'azienda)
+    sqlx::query("UPDATE app.ai_reports SET created_by=$4,
+                   params = CASE WHEN params ? 'prompt' THEN jsonb_set(params, '{prompt}', '\"[rimosso: anonimizzato]\"') ELSE params END
+                 WHERE tenant_id=$2 AND (created_by_user=$1 OR lower(created_by)=lower($3))")
+        .bind(uid).bind(tid).bind(&old_email).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
     // email/telefono in chiaro in audit, log di consegna e comandi: sostituiti
     let mut idents: Vec<String> = vec![old_email.clone()];
     if let Some(p) = old_phone.clone().filter(|p| !p.is_empty()) { idents.push(p); }
@@ -362,7 +373,7 @@ pub async fn gdpr_retention_info(State(st): State<AppState>, h: HeaderMap) -> R 
         "days": days,
         "enabled": days > 0,
         "audit_min_days": AUDIT_MIN_DAYS,
-        "note": "Si cancellano, oltre il limite: gli allarmi chiusi, le segnalazioni dei dispositivi non collegate ad allarmi, le misure dei sensori IoT, gli alert IoT chiusi e i comandi ai dispositivi già conclusi. Il registro attività si conserva almeno 365 giorni. Si imposta in Parametri."
+        "note": "Si cancellano, oltre il limite: gli allarmi chiusi, le segnalazioni dei dispositivi non collegate ad allarmi, le misure dei sensori IoT, gli alert IoT chiusi, i comandi ai dispositivi già conclusi e i report generati con l'AI. Il registro attività si conserva almeno 365 giorni. Si imposta in Parametri."
     })))
 }
 
@@ -403,6 +414,10 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
     let n_tel = del("DELETE FROM app.device_telemetry WHERE tenant_id=$2 AND ts < $1").await;
     let n_al = del("DELETE FROM app.iot_alerts WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1").await;
     let n_cmd = del("DELETE FROM app.iot_commands WHERE tenant_id=$2 AND status<>'pending' AND created_at < $1").await;
+    // AI-11 (audit 30/11/2026): report AI, proposte dell'agente e registro dei consumi AI
+    let n_ai = del("DELETE FROM app.ai_reports WHERE tenant_id=$2 AND created_at < $1").await;
+    let _ = del("DELETE FROM app.ai_agent_pending WHERE tenant_id=$2 AND created_at < $1").await;
+    let _ = del("DELETE FROM app.ai_usage WHERE tenant_id=$2 AND at < $1").await;
     // AC-06: registro in sola aggiunta; la conservazione è l'altra operazione ammessa (transazione dichiarata)
     let n_aud = async {
         let mut tx = st.owner_pool.begin().await?;
@@ -415,5 +430,5 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
     if n_inc + n_ev + n_tel + n_al + n_cmd > 0 {
         tracing::info!("conservazione: azienda {tid}, oltre {days} giorni cancellati {n_inc} allarmi chiusi, {n_ev} segnalazioni, {n_tel} misure, {n_al} alert IoT chiusi, {n_cmd} comandi conclusi");
     }
-    json!({"incidents":n_inc,"events":n_ev,"telemetry":n_tel,"iot_alerts":n_al,"iot_commands":n_cmd,"audit":n_aud})
+    json!({"incidents":n_inc,"events":n_ev,"telemetry":n_tel,"iot_alerts":n_al,"iot_commands":n_cmd,"ai_reports":n_ai,"audit":n_aud})
 }

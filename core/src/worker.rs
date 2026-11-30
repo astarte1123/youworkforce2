@@ -48,6 +48,7 @@ async fn tick(st: &AppState) -> anyhow::Result<()> {
     // #7 conservazione dei dati per azienda (Parametri «privacy.retention_days», 0 = mai): ~ogni ora (1800 tick * 2s)
     if n % 1800 == 0 { Box::pin(privacy::purge_retention(st)).await; }
     if n % 1800 == 900 { api::purge_connect_attempts(st).await; }
+    if n % 1800 == 450 { api::ai_housekeeping(st).await; } // AI-11: proposte dell'agente usate o scadute
     // #4 escalation nativo FASE 2 (consegna in ombra): ~ogni 30s, verso sink di prova, idempotente
     if n % 15 == 7 { Box::pin(api::escalation_delivery_scan(st)).await; }
     // F3 annunci Slack on-call (onchange/schedulati): ~ogni minuto, best-effort

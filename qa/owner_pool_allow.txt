@@ -44,3 +44,5 @@ purge_retention:audit_log # ritenzione GDPR di sistema su tutti i tenant
 drain_outbox:outbox # riga appena presa in carico dal worker
 oidc_start:oidc_pending # pulizia dei login in corso scaduti di tutti i tenant
 finish_login:sessions # sessione appena creata, identificata dal proprio token
+ai_housekeeping:ai_agent_pending # AI-11: pulizia di sistema delle proposte dell'agente usate o scadute, tutte le aziende
+ai_housekeeping:ai_usage # AI-11: pulizia di sistema del registro consumi AI oltre 400 giorni, tutte le aziende

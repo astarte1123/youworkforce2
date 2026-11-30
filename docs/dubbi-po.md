@@ -247,6 +247,12 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: —
   - **Decisione PO**: —
 
+- **AI-10 (seguito)** · Assistente AI · Limiti e costi — Chi fissa il tetto di richieste AI di un'azienda, e con quali valori iniziali
+  - **Contesto**: Corretto AI-10 con limiti di richieste. Il costo del fornitore AI può essere a carico di YouCo o del cliente: se il tetto per azienda fosse un parametro dell'azienda, il suo amministratore potrebbe alzarselo da solo. Valori iniziali scelti senza dati di consumo reali: 10 richieste al minuto e 300 nelle 24 ore per persona (Parametri dell'azienda), 5 000 nelle 24 ore per azienda (Parametri della piattaforma, uguale per tutte). Si conta la richiesta (l'agente può fare fino a 6 chiamate per richiesta, registrate a parte), non i token.
+  - **Opzioni**: A) com'è ora: tetto per azienda deciso dal superadmin, uguale per tutte, limiti per persona decisi dall'azienda (default più sicuro, applicato). B) tetto per azienda diverso per ciascun cliente (legato alla licenza/contratto), impostato dal superadmin nella scheda dell'azienda. C) conteggio a token/costo invece che a richieste, con un budget mensile.
+  - **Applicato nel frattempo**: A, con i valori iniziali sopra; consumi visibili in Superadmin → Connessione AI dell'azienda.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»

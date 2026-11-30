@@ -35,7 +35,9 @@ AC-19 (audit 30/11/2026): il file comprende anche `ore_lavorate` (work_hours), `
 (asset_bookings), `righe_pianificazione` (planning_run_items), `richieste_assistente_ai`
 (ai_agent_pending), `posizioni_gps` (app personale della persona e badge/dispositivi solo negli
 intervalli di `device_assignments`) e `azioni_registrate` (righe del registro con la persona come
-autore).
+autore). AI-11 (audit 30/11/2026): anche `report_ai` (ai_reports creati dalla persona, ora legati al
+suo id `created_by_user`, mig 0185) e `uso_assistente_ai` (ai_usage: solo data, processo e lunghezza
+delle richieste, mai il testo).
 
 ### Anonimizza (diritto all'oblio)
 `POST /api/gdpr/anonymize/:uid`. Non elimina la riga utente (preserva l'integrità storica di
@@ -53,7 +55,10 @@ sola transazione, sempre filtrata per tenant:
   l'email;
 - **tracce testuali**: email e telefono in chiaro sostituiti con `anonimizzato-<8hex>` nel registro
   attività (attore e dettaglio), nei log di consegna degli avvisi e nei comandi ai dispositivi; corpo
-  delle voci di diario → `[rimosso: anonimizzato]`.
+  delle voci di diario → `[rimosso: anonimizzato]`;
+- **AI** (AI-11): nei report AI della persona l'autore diventa `anonimizzato-<8hex>` e la richiesta
+  scritta da lei → `[rimosso: anonimizzato]` (il testo del report resta: analizza dati dell'azienda);
+  le sue proposte dell'agente (`ai_agent_pending`, con email e testi negli argomenti) sono cancellate.
 
 Una seconda richiesta sullo stesso utente risponde `409` (già anonimizzato).
 e2e: `qa/gdpr-anonymize-full-e2e.sh`.
@@ -72,6 +77,10 @@ Il worker `purge_retention` lavora azienda per azienda (ogni cancellazione filtr
 timeline) ed eventi non referenziati; il registro attività oltre **max(N, 365)** giorni, così la
 traccia di chi ha fatto cosa (anche di chi ha cambiato la conservazione) resta almeno un anno.
 La variabile `YW_RETENTION_DAYS` non è più letta.
+AI-11 (audit 30/11/2026): oltre N giorni si cancellano anche i **report AI** (`ai_reports`), le
+proposte dell'agente (`ai_agent_pending`) e il registro dei consumi AI (`ai_usage`). Indipendentemente
+dalla conservazione, il worker (`ai_housekeeping`, circa ogni ora) cancella le proposte già usate o
+scadute (validità massima 24 ore) e i consumi AI oltre 400 giorni.
 
 ## Registro attività (audit log)
 

@@ -370,6 +370,24 @@ Dettagli in [integrazioni.md](integrazioni.md).
 
 Senza connessione le funzioni AI restano spente; il resto non cambia.
 
+Audit 30/11/2026 (lotto AI medi/bassi):
+- **Limiti e consumi** (AI-10): ogni richiesta a un processo AI passa da `ai_admit` (core/src/ai.rs):
+  lunghezza massima (`ai.testo_max_caratteri`), richieste per persona al minuto e nelle 24 ore
+  (`ai.richieste_utente_minuto` / `_giorno`, Parametri dell'azienda) e per azienda nelle 24 ore
+  (`ai.richieste_azienda_giorno`, Parametri della piattaforma). Ogni richiesta è registrata in
+  `app.ai_usage` (mig 0185: processo, chiamate al fornitore, lunghezza; mai il testo). Superadmin →
+  Connessione AI mostra richieste e chiamate delle ultime 24 ore e 30 giorni.
+- **Parametri** (AI-15): passi dell'agente, validità delle proposte, periodi dell'analisi check-in e
+  dei report, dimensione della nota vocale (sezione «Assistente AI»). Le finestre temporali usano
+  l'orologio di dominio (`st.clock`, AI-14).
+- **Anthropic** (AI-16): modello predefinito `claude-opus-5-5`; con Anthropic la trascrizione vocale
+  non esiste (`ai_unsupported`): il diario vocale risulta spento con il motivo e non si accende.
+  Il tetto di token delle risposte Anthropic è 4096 (i modelli attuali ragionano prima di rispondere).
+- **Stesse guardie della UI** (AI-03/AI-05): sintesi AI dell'allarme, anomalie check-in, assistente e
+  strumenti dell'agente applicano permesso sugli allarmi, sedi consentite, `devices.admin` per la
+  prontezza dei dispositivi e la guardia di sede per le note sugli allarmi.
+- e2e: `qa/ai-guards-e2e.sh` (finto fornitore locale, nessuna chiamata a fornitori reali).
+
 ---
 
 <a id="cap5"></a>

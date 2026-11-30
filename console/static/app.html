@@ -4512,6 +4512,47 @@ function iotSetupGuide(r){
     ],
     note:'Decodifica nativa pronta per Teltonika e smartphone (OsmAnd); gli altri dispositivi possono inviare dati in formato JSON HTTP.' };
 }
+// AI-02 (audit 30/11/2026): guida di collegamento del kit, la stessa per il kit manuale e per quello
+// confermato dall'Agente AI (prima dall'agente la credenziale, mostrata una sola volta, andava persa).
+function dokKitShow(r,keep){ // keep: resta sulla pagina (es. Agente AI)
+  const et=(r.etypes||[]).map(e=>`<span class="tag">${esc(etypeLabel(e))}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza</span>';
+  const S=iotSetupGuide(r);
+  const steps=(S.steps||[]).map((s,i)=>`<div class="row" style="gap:var(--s-8);align-items:flex-start;margin:var(--s-4) 0"><span class="chip s-attivo" style="min-width:20px;text-align:center">${i+1}</span><div class="small">${esc(s)}</div></div>`).join('');
+  const prim=S.primary?`<div class="row" style="gap:var(--s-8);align-items:center;margin-top:var(--s-8);flex-wrap:wrap">
+      <div><div class="small mut">${esc(S.primary.label||'')}</div><div class="mono" style="word-break:break-all">${esc(S.primary.value||'')}</div></div>
+      <button class="btn" onclick="navigator.clipboard.writeText(${jattr(S.primary.value||'')});toast('Copiato','ok')">📋 Copia</button></div>`:'';
+  // canali grezzi SOLO come ripiego avanzato, nascosti di default
+  const adv=`<details style="margin-top:var(--s-4)"><summary class="small mut" style="cursor:pointer">Altre opzioni (avanzate: chiave e invio JSON HTTP)</summary>
+    <div class="card pad" style="margin-top:var(--s-6)">
+      <div class="small mut">Credenziale di ingest (mostrata una sola volta)</div>
+      <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.token)}</div>
+      <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.token)});toast('Token copiato','ok')">copia token</button>
+      <div class="small mut" style="margin-top:var(--s-8)">Invio di eventi in formato JSON HTTP (gateway o tracker compatibili)</div>
+      <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.ingress_url)}</div>
+      <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.ingress_url)});toast('URL copiato','ok')">copia URL</button>
+      ${r.osmand_url?`<div class="small mut" style="margin-top:var(--s-8)">HTTP OsmAnd manuale (template)</div>
+      <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.osmand_url)}</div>
+      <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.osmand_url)});toast('URL OsmAnd copiato','ok')">copia URL OsmAnd</button>`:''}
+    </div></details>`;
+  drawer('✅ Dispositivo pronto · '+esc(r.manufacturer||'')+' '+esc(r.model_name||''), `<div class="col" style="gap:var(--s-10)">
+    <div class="card pad"><div class="spread"><b>${esc(r.manufacturer||'')} ${esc(r.model_name||'')}</b><span class="chip">${esc(r.category_label||r.category)}</span></div>
+      <div class="small mut" style="margin-top:var(--s-4)">Identificativo <span class="mono">${esc(r.external_id)}</span> · già registrato in YouWorkforce</div>
+      <div class="row" style="flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-6)">${et}</div>
+      ${!r.routed_group?'<div class="small mut" style="margin-top:var(--s-4)">Allarmi con l\'instradamento già configurato per l\'azienda.</div>'
+        :(r.profile_id?'<div class="small mut" style="margin-top:var(--s-4)">Gli allarmi di questo lavoratore vanno al gruppo scelto (profilo di protezione). L\'instradamento degli altri non cambia.</div>'
+        :`<div class="small mut" style="margin-top:var(--s-4)">${(r.routed_etypes||[]).length?'Tipi di allarme senza gruppo ora instradati al gruppo scelto: '+r.routed_etypes.map(e=>esc(etypeLabel(e))).join(', ')+'.':''}
+           ${(r.routing_kept||[]).length?' Già instradati a un gruppo (invariati, valgono per tutta l\'azienda): '+r.routing_kept.map(e=>esc(etypeLabel(e))).join(', ')+'. Per mandare solo questo lavoratore al gruppo scelto crea il profilo di protezione.':''}</div>`)}
+      ${r.profile_id?`<div class="small" style="margin-top:var(--s-4);color:var(--ok,green)">✓ Profilo di protezione creato/aggiornato.</div>`:''}</div>
+    <div class="card pad" style="border-left:4px solid var(--ok,green)">
+      <b>${esc(S.title||'Come collegarlo')}</b>
+      ${steps}
+      ${prim}
+      ${S.note?`<div class="small mut" style="margin-top:var(--s-8)">${esc(S.note)}</div>`:''}
+      ${S.token_needed?`<div class="small" style="margin-top:var(--s-8);color:var(--warn)">⚠ Copia ora i dati di collegamento: la credenziale si mostra una sola volta e dopo non sarà più visibile.</div>`:''}
+    </div>
+    ${adv}
+    <button class="btn" onclick="closeDrawer();${keep?'':'route()'}">Fatto</button></div>`);
+}
 // Device Onboarding Kit: genera device + credenziale + routing + profilo in un colpo.
 async function wizardKit(model_code){
   const m=$('.cfg-msg'); const k=$('#wzKind').value;
@@ -4524,42 +4565,7 @@ async function wizardKit(model_code){
     user_id:uid, group_id:$('#wzGrp').value||null, make_profile:$('#wzProf').checked};
   if(!b.external_id){ m.textContent='IMEI/uniqueId richiesto'; m.style.color='var(--bad)'; return; }
   try{ const r=await api('/devices/onboarding-kit',{method:'POST',body:JSON.stringify(b)});
-    const et=(r.etypes||[]).map(e=>`<span class="tag">${esc(etypeLabel(e))}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza</span>';
-    const S=iotSetupGuide(r);
-    const steps=(S.steps||[]).map((s,i)=>`<div class="row" style="gap:var(--s-8);align-items:flex-start;margin:var(--s-4) 0"><span class="chip s-attivo" style="min-width:20px;text-align:center">${i+1}</span><div class="small">${esc(s)}</div></div>`).join('');
-    const prim=S.primary?`<div class="row" style="gap:var(--s-8);align-items:center;margin-top:var(--s-8);flex-wrap:wrap">
-        <div><div class="small mut">${esc(S.primary.label||'')}</div><div class="mono" style="word-break:break-all">${esc(S.primary.value||'')}</div></div>
-        <button class="btn" onclick="navigator.clipboard.writeText(${jattr(S.primary.value||'')});toast('Copiato','ok')">📋 Copia</button></div>`:'';
-    // canali grezzi SOLO come ripiego avanzato, nascosti di default
-    const adv=`<details style="margin-top:var(--s-4)"><summary class="small mut" style="cursor:pointer">Altre opzioni (avanzate: chiave e invio JSON HTTP)</summary>
-      <div class="card pad" style="margin-top:var(--s-6)">
-        <div class="small mut">Credenziale di ingest (mostrata una sola volta)</div>
-        <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.token)}</div>
-        <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.token)});toast('Token copiato','ok')">copia token</button>
-        <div class="small mut" style="margin-top:var(--s-8)">Invio di eventi in formato JSON HTTP (gateway o tracker compatibili)</div>
-        <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.ingress_url)}</div>
-        <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.ingress_url)});toast('URL copiato','ok')">copia URL</button>
-        ${r.osmand_url?`<div class="small mut" style="margin-top:var(--s-8)">HTTP OsmAnd manuale (template)</div>
-        <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.osmand_url)}</div>
-        <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.osmand_url)});toast('URL OsmAnd copiato','ok')">copia URL OsmAnd</button>`:''}
-      </div></details>`;
-    drawer('✅ Dispositivo pronto · '+esc(r.manufacturer||'')+' '+esc(r.model_name||''), `<div class="col" style="gap:var(--s-10)">
-      <div class="card pad"><div class="spread"><b>${esc(r.manufacturer||'')} ${esc(r.model_name||'')}</b><span class="chip">${esc(r.category_label||r.category)}</span></div>
-        <div class="small mut" style="margin-top:var(--s-4)">Identificativo <span class="mono">${esc(r.external_id)}</span> · già registrato in YouWorkforce</div>
-        <div class="row" style="flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-6)">${et}</div>
-        ${!r.routed_group?'<div class="small mut" style="margin-top:var(--s-4)">Allarmi con l\'instradamento già configurato per l\'azienda.</div>'
-          :(r.profile_id?'<div class="small mut" style="margin-top:var(--s-4)">Gli allarmi di questo lavoratore vanno al gruppo scelto (profilo di protezione). L\'instradamento degli altri non cambia.</div>'
-          :`<div class="small mut" style="margin-top:var(--s-4)">${(r.routed_etypes||[]).length?'Tipi di allarme senza gruppo ora instradati al gruppo scelto: '+r.routed_etypes.map(e=>esc(etypeLabel(e))).join(', ')+'.':''}
-             ${(r.routing_kept||[]).length?' Già instradati a un gruppo (invariati, valgono per tutta l\'azienda): '+r.routing_kept.map(e=>esc(etypeLabel(e))).join(', ')+'. Per mandare solo questo lavoratore al gruppo scelto crea il profilo di protezione.':''}</div>`)}
-        ${r.profile_id?`<div class="small" style="margin-top:var(--s-4);color:var(--ok,green)">✓ Profilo di protezione creato/aggiornato.</div>`:''}</div>
-      <div class="card pad" style="border-left:4px solid var(--ok,green)">
-        <b>${esc(S.title||'Come collegarlo')}</b>
-        ${steps}
-        ${prim}
-        ${S.note?`<div class="small mut" style="margin-top:var(--s-8)">${esc(S.note)}</div>`:''}
-      </div>
-      ${adv}
-      <button class="btn" onclick="closeDrawer();route()">Fatto</button></div>`);
+    dokKitShow(r);
     toast('Dispositivo pronto','ok');
   }catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; }
 }
@@ -5049,13 +5055,13 @@ const AI_FEAT_LAB={
   checkin_anomaly:['Anomalie check-in','Pattern e anomalie sui mancati check-in (in Centrale).'],
   interventi_assist:['Assistenza interventi','Brief operativo su un ordine di lavoro.'],
   consuntivi_summary:['Sintesi consuntivi','Riepilogo leggibile di ore/spese per l\'approvatore.'],
-  voice_diary:['Diario vocale (STT)','Trascrizione server-side dell\'audio del diario via youworker.ai.'],
+  voice_diary:['Diario vocale (trascrizione)','Trascrizione dell\'audio delle note di diario fatta dal fornitore AI.'],
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
 };
 const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis'];
 async function vAI(v){
   let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; return; }
-  const conf=d.connection_configured, F=d.features||{}; AI_PERSONAL=d.personal||[];
+  const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
   v.innerHTML=`<div class="page-h"><div><h1>AI · youworker.ai</h1><div class="mut">la piattaforma AI di YouCo, integrata nei processi della suite</div></div></div>
   <div class="card pad" style="margin-bottom:var(--s-14)"><div class="spread"><b>Connessione youworker.ai</b>
     ${conf?'<span class="chip s-attivo">configurata</span>':'<span class="chip">assente</span>'}</div>
@@ -5064,8 +5070,8 @@ async function vAI(v){
   <div class="card pad"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Processi AI</h2></div>
     <div class="col" style="gap:var(--s-10)">${AI_FEAT_ORDER.map(k=>{const L=AI_FEAT_LAB[k]||[k,''];const on=!!F[k];return `
       <div class="spread" style="align-items:flex-start;gap:var(--s-12);padding:var(--s-8) 0;border-bottom:1px solid var(--line)">
-        <div><b>${esc(L[0])}</b>${AI_PERSONAL.includes(k)?' <span class="chip" title="Invia al provider AI dati personali: si attiva solo dopo l’avviso privacy">dati personali</span>':''}<div class="small mut">${esc(L[1])}</div></div>
-        <label class="switch"><input type="checkbox" ${on?'checked':''} ${conf?'':'disabled'} onchange="aiFeatSet('${k}',this)"><span class="sl"></span></label>
+        <div><b>${esc(L[0])}</b>${AI_PERSONAL.includes(k)?' <span class="chip" title="Invia al provider AI dati personali: si attiva solo dopo l’avviso privacy">dati personali</span>':''}<div class="small mut">${esc(L[1])}</div>${U[k]?`<div class="small" style="color:var(--warn)">${esc(U[k])}</div>`:''}</div>
+        <label class="switch"><input type="checkbox" ${on?'checked':''} ${conf&&!U[k]?'':'disabled'} onchange="aiFeatSet('${k}',this)" aria-label="${esc(L[0])}"><span class="sl"></span></label>
       </div>`;}).join('')}</div>
     <div class="small mut" style="margin-top:var(--s-10)">Ogni processo è indipendente. Spegnere l'AI non rimuove mai l'inserimento manuale, il check-in o l'SOS. Le azioni sulla catena di sicurezza restano sempre manuali.</div></div>`;
 }
@@ -5156,6 +5162,8 @@ async function agentConfirm(btn,i){ const p=AG_PENDING[i]; if(!p) return; btn.di
       const parts=[x.external_id?('dispositivo '+x.external_id):'dispositivo attivato', (p.args&&p.args.worker_email)?('assegnato a '+p.args.worker_email):'nessun lavoratore assegnato',
         x.profile_id?'profilo di protezione creato':'nessun profilo di protezione', (x.routed_etypes||[]).length?('allarmi instradati: '+x.routed_etypes.map(etypeLabel).join(', ')):'instradamento invariato'];
       toast(parts.join(' · '), (p.args&&p.args.worker_email)?'ok':'warn');
+      // AI-02: la guida di collegamento con la credenziale (mostrata una sola volta), come il kit manuale
+      if(x.token) dokKitShow(x,true);
     } else toast('Azione eseguita','ok'); const row=btn.closest('.spread'); if(row){ row.innerHTML=`<span>${esc(agLab(p.name))}</span><span class="chip s-attivo">scritto su DB</span>`; }
   }catch(e){ btn.disabled=false; toast(e,'bad'); } }
 async function reportGen(btn){

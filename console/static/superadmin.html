@@ -1055,13 +1055,18 @@ async function aiConn(tid,btn){
     <div class="row gap-8 mt-6"><button class="btn" onclick="aiConnSave('${tid}')">Salva</button>
       <button class="btn ghost" onclick="aiVerify('${tid}')">Verifica collegamento</button>
       ${c.configured?'<span class="chip s-attivo">configurata</span>':'<span class="chip">assente</span>'}</div>
+    ${prov==='anthropic'?'<div class="small mut mt-6">Con Anthropic la nota vocale del diario non è disponibile: il fornitore non offre la trascrizione della voce.</div>':''}
+    ${aiUsageLine(c.usage)}
     <div id="ai_msg_${tid}" class="small mut mt-6" role="status" aria-live="polite"></div></div>`;
 }
+// AI-10 (audit 30/11/2026): consumi AI dell'azienda e limite giornaliero (Parametri della piattaforma)
+function aiUsageLine(u){ if(!u) return '';
+  return `<div class="small mut mt-6">Uso dell'AI: ${u.richieste_24h} richieste nelle ultime 24 ore (${u.chiamate_24h} chiamate al fornitore, limite ${u.limite_24h} richieste) · ${u.richieste_30g} richieste negli ultimi 30 giorni (${u.chiamate_30g} chiamate)</div>`; }
 const AI_PROV_DEF={
   youworker:{base:'https://api.youworker.ai',model:'youworker-1',chat:'/v1/chat/completions',stt:'/v1/audio/transcriptions'},
   openai:{base:'https://api.openai.com',model:'gpt-4o-mini',chat:'/v1/chat/completions',stt:'/v1/audio/transcriptions'},
   deepseek:{base:'https://api.deepseek.com',model:'deepseek-chat',chat:'/chat/completions',stt:'/v1/audio/transcriptions'},
-  anthropic:{base:'https://api.anthropic.com',model:'claude-3-5-sonnet-latest',chat:'/v1/messages',stt:'/v1/audio/transcriptions'},
+  anthropic:{base:'https://api.anthropic.com',model:'claude-opus-5-5',chat:'/v1/messages',stt:''}, // AI-16: Anthropic non offre la trascrizione vocale
   custom:{base:'',model:'',chat:'/v1/chat/completions',stt:'/v1/audio/transcriptions'},
 };
 function aiProvDefaults(tid){ const p=document.getElementById('ai_prov_'+tid).value; const d=AI_PROV_DEF[p]||AI_PROV_DEF.custom;

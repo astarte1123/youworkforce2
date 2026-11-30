@@ -1790,6 +1790,7 @@ pub async fn scenario_ai_analysis(State(st): State<AppState>, h: HeaderMap, Path
     let scn = scenario_applied(&st, tid, &code, &cat).await?;
     if !module_active(&st, tid, "assistant").await { return Err(err(StatusCode::FORBIDDEN, "modulo assistant non abilitato")); }
     let c = ai_gate(&st, tid, "scenario_analysis").await?;
+    ai_admit(&st, &s, "scenario_analysis", "").await?; // AI-10
     let facts = scenario_dash_json(&st, tid, scn).await?;
     let sys = format!("Sei un analista IoT di YouWorkforce per lo scenario «{}» (settore {}). {} \
         Usa SOLO i fatti forniti (widget con valori/serie, KPI, incidenti). Non inventare numeri. \
