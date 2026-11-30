@@ -215,6 +215,24 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: —
   - **Decisione PO**: —
 
+- **AC-06 (seguito)** · core/privacy · Integrità dimostrabile del registro attività — Il registro ora è in sola aggiunta (trigger + permessi), ma non c'è ancora una prova crittografica d'integrità (catena di hash o export firmato)
+  - **Contesto**: Una catena di hash riga per riga si rompe per costruzione quando l'anonimizzazione GDPR riscrive email e telefoni nelle righe passate: i due obblighi (integrità dei log ACN/NIS2 e diritto all'oblio) vanno conciliati con una scelta di prodotto. Il proprietario del database può comunque disattivare il trigger.
+  - **Opzioni**: A) Catena di hash calcolata su attore/dettaglio pseudonimizzati fin dall'inizio (impronta dell'email al posto dell'email), così l'anonimizzazione non tocca le righe; B) export periodico firmato verso un archivio WORM esterno (S3 Object Lock o simile), conservato N giorni; C) solo sola aggiunta (stato attuale).
+  - **Applicato nel frattempo**: C) trigger append-only (anonimizzazione e conservazione sono le sole eccezioni dichiarate), REVOKE UPDATE/DELETE al ruolo applicativo, sostituzione esatta dei valori (mig 0184).
+  - **Decisione PO**: —
+
+- **AC-13 (seguito)** · core/users · Disattivazione accesso e instradamento allarmi — Disattivando l'accesso di una persona, la si toglie anche da escalation, gruppi di allarme e reperibilità future?
+  - **Contesto**: Chi lascia l'azienda non dovrebbe più ricevere allarmi (privacy, e l'escalation perde tempo su chi non risponde). Ma togliere in automatico una persona può lasciare un gruppo o un turno senza nessuno: un allarme salva-vita non deve mai restare senza destinatari.
+  - **Opzioni**: A) Rimozione automatica (come l'anonimizzazione) con avviso se un gruppo/turno resta vuoto; B) nessuna rimozione automatica: l'amministratore vede dove la persona compare e riassegna (più prudente per la catena di sicurezza).
+  - **Applicato nel frattempo**: B) la risposta e la console elencano dove la persona compare ancora (gruppi di allarme, assegnazioni e passi di escalation, profili di protezione, turni di reperibilità futuri) e chiedono di riassegnare.
+  - **Decisione PO**: —
+
+- **AC-09 (seguito)** · core/api · Esenzione MFA superadmin in sviluppo — L'audit chiede l'esenzione dall'MFA solo con TEST_CLOCK=1; l'ambiente locale (decisione utente 26/11) gira senza TEST_CLOCK e senza MFA
+  - **Contesto**: Legare l'esenzione a TEST_CLOCK obbligherebbe l'ambiente locale di prova con orologio reale (GH-5200) ad attivare l'MFA sull'account superadmin di sviluppo e romperebbe le suite e2e.
+  - **Opzioni**: A) Esenzione solo con TEST_CLOCK=1 (come da audit); B) esenzione con YW_SEED_DEMO=1 ma SOLO per accessi dalla macchina stessa (loopback).
+  - **Applicato nel frattempo**: B) un'installazione esposta in rete con YW_SEED_DEMO=1 dimenticato chiede comunque l'MFA a chi arriva da un altro indirizzo.
+  - **Decisione PO**: —
+
 ### Assistente AI
 
 - **AI-07** · Assistente AI · Conferma privacy e cambio provider — La conferma privacy resta valida anche quando il superadmin cambia provider, e l'admin conferma senza sapere a chi vanno i dati
@@ -234,7 +252,7 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»
   - **Contesto**: Rischio di supply chain: un CDN compromesso esegue codice in tutte le console, anche quella con i permessi di gestione allarmi. Con il CDN irraggiungibile (rete aziendale chiusa) la Centrale perde mappe ed export. Dal browser escono verso terzi posizioni e indirizzi, cioè dati personali dei lavoratori. La memoria di progetto ammette come uniche esterne AI e meteo.
   - **Opzioni**: A) Tutto in casa: librerie in /static/vendor, tile e geocodifica configurabili da Parametri con default «nessun servizio esterno» (più sicuro, coerente con self-contained). B) Restano i CDN con SRI obbligatorio e OSM dichiarato nell'informativa privacy come destinatario (più rapido). Default consigliato: A per le librerie subito; tile/geocodifica secondo la decisione PO.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: integrity (SRI) e crossorigin su tutte le librerie da CDN, controllo in CI (`qa/sri-check.sh`); SheetJS aggiornata a 0.20.3 e servita da `/vendor` (lotto AC, AC-10).
   - **Decisione PO**: —
 
 - **UI-11** · Centrale allarmi · Popup e suono di nuovo allarme — Allarme in console: un solo bip di 0,8 s, muto finché l'operatore non clicca (anche dopo un ricaricamento automatico), finestra chiudibile cliccando fuori, nessuna notifica di sistema né annuncio accessibile

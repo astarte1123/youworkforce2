@@ -31,6 +31,11 @@ profili di protezione, gruppi di persone, squadre, sedi visibili, dispositivi as
 turni e piani turno, assenze, consuntivi, ronde e punzonature, presenze di cantiere, qualifiche,
 interventi assegnati, incidenti in cui è il lavoratore coinvolto (max 5000 righe per categoria).
 La console scarica il file `gdpr-<email>.json`. Ogni export è tracciato in audit (`gdpr_export`).
+AC-19 (audit 30/11/2026): il file comprende anche `ore_lavorate` (work_hours), `prenotazioni_mezzi`
+(asset_bookings), `righe_pianificazione` (planning_run_items), `richieste_assistente_ai`
+(ai_agent_pending), `posizioni_gps` (app personale della persona e badge/dispositivi solo negli
+intervalli di `device_assignments`) e `azioni_registrate` (righe del registro con la persona come
+autore).
 
 ### Anonimizza (diritto all'oblio)
 `POST /api/gdpr/anonymize/:uid`. Non elimina la riga utente (preserva l'integrità storica di
@@ -86,6 +91,14 @@ paginazione); `actions` è l'elenco distinto per popolare il filtro a tendina.
 l'export stesso è tracciato (`audit_export`).
 
 La tabella
+**Sola aggiunta (AC-06, mig 0184).** Un trigger rifiuta UPDATE e DELETE su `app.audit_log`
+(errore `YW_AUDIT_APPEND_ONLY`); il ruolo applicativo non ha questi permessi. Le due eccezioni
+previste dichiarano `app.audit_maintenance=on` nella propria transazione: l'anonimizzazione GDPR
+(che sostituisce SOLO valori esatti: l'autore uguale all'email, la parte «come <email>»
+dell'impersonazione e le stringhe JSON uguali, con `app.yw_jsonb_replace_exact`; prima un
+`replace()` sul testo riscriveva anche «anna.mario@…» anonimizzando «mario@…») e la conservazione
+oltre il limite. La prova crittografica (catena di hash o export firmato WORM) è un dubbio PO.
+
 `app.audit_log` (colonne `tenant_id, actor, action, detail jsonb, at`) è scritta in tutta
 l'applicazione (login/impersonate, set modulo/connettore, config tool, operazioni GDPR,
 ecc.); questa è la **prima** interfaccia di lettura.

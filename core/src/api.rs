@@ -148,6 +148,8 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
         }
     }
     let tok = get_cookie(h, "yw_session")?;
+    // AC-07: nel DB c'è solo l'impronta del token, mai il token.
+    let tok_h = hash_token(&tok);
     // persistent sessions: survive core restarts; expired rows are ignored.
     let r = sqlx::query(
         // TA-2: per le sessioni di tenant ruolo ed esistenza dell'utente si rileggono a OGNI richiesta
@@ -162,9 +164,13 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
          WHERE s.token=$1 AND s.expires_at > now()
            AND (s.tenant_id IS NULL OR s.impersonator IS NOT NULL OR t.status IS DISTINCT FROM 'sospeso')
            AND (s.tenant_id IS NULL OR (u.id IS NOT NULL AND u.anonymized_at IS NULL))
+           -- AC-13: accesso disattivato dall'amministratore -> sessione non valida
+           AND (s.tenant_id IS NULL OR s.impersonator IS NOT NULL OR u.disabled_at IS NULL)
            -- SA-12: superadmin (anche in attivazione MFA) disattivato -> sessione non valida
-           AND (s.tenant_id IS NOT NULL OR EXISTS (SELECT 1 FROM app.superadmins sa WHERE sa.id=s.user_id AND NOT sa.disabled))")
-        .bind(&tok).fetch_optional(&state.owner_pool).await.ok().flatten()?;
+           AND (s.tenant_id IS NOT NULL OR EXISTS (SELECT 1 FROM app.superadmins sa WHERE sa.id=s.user_id AND NOT sa.disabled))
+           -- AC-04: anche l'impersonazione cade se il superadmin che la sta facendo viene disattivato
+           AND (s.impersonator IS NULL OR EXISTS (SELECT 1 FROM app.superadmins sa WHERE sa.email=s.impersonator AND NOT sa.disabled))")
+        .bind(&tok_h).fetch_optional(&state.owner_pool).await.ok().flatten()?;
     let tenant_id = r.try_get::<Option<Uuid>, _>("tenant_id").ok().flatten();
     let role: String = r.get("role");
     let uid: Uuid = r.get("user_id");
@@ -175,7 +181,7 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
     if r.try_get::<String,_>("client").ok().as_deref() == Some("app") && r.try_get::<bool,_>("renew").unwrap_or(false)
         && role != "tenant_admin" && !caps.iter().any(|c| c.ends_with(".manage")) {
         let _ = sqlx::query("UPDATE app.sessions SET expires_at = now() + make_interval(secs => ttl_s) WHERE token=$1")
-            .bind(&tok).execute(&state.owner_pool).await;
+            .bind(&tok_h).execute(&state.owner_pool).await;
     }
     let impersonator = r.try_get::<Option<String>, _>("impersonator").ok().flatten();
     // AC-03: chi impersona resta noto per tutta la richiesta (registro attività)
@@ -225,7 +231,7 @@ pub(crate) async fn persist_session_as(state: &AppState, tok: &str, s: &Session,
     let _ = sqlx::query(
         "INSERT INTO app.sessions(token,user_id,tenant_id,email,role,is_super,impersonator,client,ttl_s,expires_at)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + make_interval(secs => $9))")
-        .bind(tok).bind(s.user_id).bind(s.tenant_id).bind(&s.email).bind(&s.role).bind(s.is_super).bind(&s.impersonator)
+        .bind(hash_token(tok)).bind(s.user_id).bind(s.tenant_id).bind(&s.email).bind(&s.role).bind(s.is_super).bind(&s.impersonator)
         .bind(if app { "app" } else { "console" }).bind(ttl_s as i32)
         .execute(&state.owner_pool).await;
     app
@@ -245,6 +251,49 @@ pub(crate) fn cookie_secure() -> &'static str {
         Some("1") | Some("true") | Some("yes") => "; Secure",
         _ => "",
     })
+}
+/// AC-09 (audit 30/11/2026): `Secure` sui cookie per impostazione predefinita. Resta spento solo
+/// quando la richiesta arriva in HTTP (non HTTPS) su `localhost`, `*.localhost` o un indirizzo IP
+/// (prove locali e in rete interna). Il parametro della piattaforma «Cookie di accesso solo su
+/// connessione cifrata» (rete.cookie_sicuri, superadmin → Parametri) a 0 lo spegne del tutto (solo prove).
+pub(crate) fn request_wants_secure_cookie(h: &HeaderMap) -> bool {
+    if !cookie_secure().is_empty() { return true; }
+    if crate::settings::platform_int("rete.cookie_sicuri") == 0 { return false; }
+    let https = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https")).unwrap_or(false);
+    if https { return true; }
+    let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_lowercase();
+    // host senza porta (gestisce anche [::1]:8081)
+    let name = if host.starts_with('[') { host.split(']').next().unwrap_or("").trim_start_matches('[').to_string() }
+               else { host.rsplitn(2, ':').last().unwrap_or("").to_string() };
+    let local = name.is_empty() || name == "localhost" || name.ends_with(".localhost") || name.parse::<std::net::IpAddr>().is_ok();
+    !local
+}
+/// AC-08 + AC-09: intestazioni di sicurezza su TUTTE le risposte del core e `Secure` sui cookie
+/// di accesso quando la richiesta lo richiede (vedi `request_wants_secure_cookie`).
+pub async fn security_headers_mw(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let secure = request_wants_secure_cookie(req.headers());
+    let https = req.headers().get("x-forwarded-proto").and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().eq_ignore_ascii_case("https")).unwrap_or(false);
+    let mut resp = next.run(req).await;
+    let hm = resp.headers_mut();
+    if secure {
+        let cookies: Vec<String> = hm.get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        if cookies.iter().any(|c| !c.to_ascii_lowercase().contains("; secure")) {
+            hm.remove(header::SET_COOKIE);
+            for c in cookies {
+                let c = if c.to_ascii_lowercase().contains("; secure") { c } else { format!("{c}; Secure") };
+                if let Ok(v) = c.parse() { hm.append(header::SET_COOKIE, v); }
+            }
+        }
+    }
+    let set = |hm: &mut HeaderMap, k: header::HeaderName, v: &'static str| { if !hm.contains_key(&k) { hm.insert(k, header::HeaderValue::from_static(v)); } };
+    set(hm, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(hm, header::X_FRAME_OPTIONS, "DENY");
+    set(hm, header::REFERRER_POLICY, "no-referrer");
+    set(hm, header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+    if https { set(hm, header::STRICT_TRANSPORT_SECURITY, "max-age=31536000; includeSubDomains"); }
+    resp
 }
 pub(crate) fn set_cookie_header(tok: &str, csrf: &str) -> HeaderMap { cookie_headers(tok, csrf, false) }
 /// `persistent`: cookie che sopravvive alla chiusura del telefono/browser (app del lavoratore). La
@@ -418,6 +467,14 @@ pub fn superadmin_mfa_required() -> bool {
     let dev = std::env::var("YW_SEED_DEMO").ok().as_deref() == Some("1");
     !dev || std::env::var("YW_SUPERADMIN_MFA").ok().as_deref() == Some("on")
 }
+/// AC-09 (audit 30/11/2026): l'esenzione di sviluppo vale SOLO per chi accede dalla macchina stessa
+/// (indirizzo di loopback). Un'installazione esposta in rete che ha lasciato YW_SEED_DEMO=1 chiede
+/// comunque il secondo fattore a chi arriva da un altro indirizzo.
+pub fn superadmin_mfa_required_for(h: &HeaderMap) -> bool {
+    if superadmin_mfa_required() { return true; }
+    let ip = h.get(CLIENT_IP_HDR).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    !ip.parse::<std::net::IpAddr>().map(|a| a.is_loopback()).unwrap_or(false)
+}
 /// Superadmin completo OPPURE in attivazione dell'MFA (password già verificata).
 pub(crate) async fn require_super_or_setup(state: &AppState, h: &HeaderMap) -> Result<Session, (StatusCode, String)> {
     let s = session_of(state, h).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "no session"))?;
@@ -434,7 +491,7 @@ pub async fn super_mfa_status(State(st): State<AppState>, h: HeaderMap) -> R {
     let r = sqlx::query("SELECT totp_secret IS NOT NULL AS on, totp_enabled_at FROM app.superadmins WHERE id=$1").bind(s.user_id)
         .fetch_one(&st.owner_pool).await.map_err(ise)?;
     Ok(Json(json!({"enabled": r.get::<bool,_>("on"), "enabled_at": r.try_get::<Option<Dt>,_>("totp_enabled_at").ok().flatten().map(|d| d.to_rfc3339()),
-        "required": superadmin_mfa_required(), "setup_session": !s.is_super, "secrets_locked": !st.secrets.enabled(), "email": s.email})))
+        "required": superadmin_mfa_required_for(&h), "setup_session": !s.is_super, "secrets_locked": !st.secrets.enabled(), "email": s.email})))
 }
 /// Avvia l'attivazione: nuovo segreto (cifrato, in attesa) + URI otpauth per l'app di autenticazione.
 pub async fn super_mfa_setup(State(st): State<AppState>, h: HeaderMap) -> R {
@@ -456,7 +513,8 @@ pub async fn super_mfa_enable(State(st): State<AppState>, h: HeaderMap, Json(b):
         .fetch_one(&st.owner_pool).await.ok().flatten();
     let Some(pend) = pend else { return err(StatusCode::BAD_REQUEST, "avvia prima l'attivazione").into_response() };
     let secret = st.secrets.decrypt(&pend);
-    let Some(step) = auth::totp_verify(&secret, &b.code, st.clock.now().timestamp(), None) else {
+    // AC-24: il codice dell'app di autenticazione si verifica con l'orologio reale (mai il TEST_CLOCK)
+    let Some(step) = auth::totp_verify(&secret, &b.code, chrono::Utc::now().timestamp(), None) else {
         return err(StatusCode::BAD_REQUEST, "codice non valido: controlla l'ora del telefono e riprova").into_response() };
     if sqlx::query("UPDATE app.superadmins SET totp_secret=totp_pending, totp_pending=NULL, totp_enabled_at=now(), totp_last_step=$2 WHERE id=$1")
         .bind(s.user_id).bind(step).execute(&st.owner_pool).await.is_err() { return err(StatusCode::INTERNAL_SERVER_ERROR, "salvataggio non riuscito").into_response(); }
@@ -465,7 +523,7 @@ pub async fn super_mfa_enable(State(st): State<AppState>, h: HeaderMap, Json(b):
     // sessione di attivazione -> nuova sessione completa (password + codice verificati)
     let (tok, csrf) = (auth::new_token(), auth::new_token());
     let sess = Session { user_id: s.user_id, tenant_id: None, email: s.email.clone(), role: "superadmin".into(), is_super: true, impersonator: None, caps: vec![], via_key: None };
-    if let Some(old) = get_cookie(&h, "yw_session") { let _ = sqlx::query("DELETE FROM app.sessions WHERE token=$1").bind(old).execute(&st.owner_pool).await; }
+    if let Some(old) = get_cookie(&h, "yw_session") { let _ = sqlx::query("DELETE FROM app.sessions WHERE token=$1").bind(hash_token(&old)).execute(&st.owner_pool).await; }
     persist_session(&st, &tok, &sess).await;
     (StatusCode::OK, set_cookie_header(&tok, &csrf), Json(json!({"ok":true,"csrf":csrf}))).into_response()
 }
@@ -474,7 +532,7 @@ pub async fn super_admins_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let me = require_super(&st, &h).await?;
     let rows = sqlx::query("SELECT id,email,disabled,created_at,created_by,last_login_at,totp_secret IS NOT NULL AS mfa FROM app.superadmins ORDER BY email")
         .fetch_all(&st.owner_pool).await.map_err(ise)?;
-    Ok(Json(json!({"me": me.user_id, "mfa_required": superadmin_mfa_required(), "admins": rows.iter().map(|r| json!({
+    Ok(Json(json!({"me": me.user_id, "mfa_required": superadmin_mfa_required_for(&h), "admins": rows.iter().map(|r| json!({
         "id": r.get::<Uuid,_>("id"), "email": r.get::<String,_>("email"), "disabled": r.get::<bool,_>("disabled"),
         "mfa": r.get::<bool,_>("mfa"), "created_at": r.get::<Dt,_>("created_at").to_rfc3339(),
         "created_by": r.try_get::<Option<String>,_>("created_by").ok().flatten(),
@@ -509,24 +567,30 @@ pub async fn super_admins_update(State(st): State<AppState>, h: HeaderMap, Path(
             if active == 0 { return Err(err(StatusCode::BAD_REQUEST, "deve restare almeno un superadmin attivo")); }
         }
         sqlx::query("UPDATE app.superadmins SET disabled=$2 WHERE id=$1").bind(id).bind(d).execute(&st.owner_pool).await.map_err(ise)?;
-        if d { let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id IS NULL").bind(id).execute(&st.owner_pool).await; }
+        if d { revoke_super_sessions(&st, id, &email).await; }
         sa_audit(&st, &me.email, if d { "superadmin_disable" } else { "superadmin_enable" }, json!({"account":email})).await;
     }
     if b.reset_mfa == Some(true) {
         if id == me.user_id { return Err(err(StatusCode::BAD_REQUEST, "l'MFA del tuo account la cambi riattivandola, non azzerandola")); }
         sqlx::query("UPDATE app.superadmins SET totp_secret=NULL, totp_pending=NULL, totp_enabled_at=NULL, totp_last_step=NULL WHERE id=$1")
             .bind(id).execute(&st.owner_pool).await.map_err(ise)?;
-        let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id IS NULL").bind(id).execute(&st.owner_pool).await;
+        revoke_super_sessions(&st, id, &email).await;
         sa_audit(&st, &me.email, "superadmin_mfa_reset", json!({"account":email})).await;
     }
     if let Some(p) = b.password.as_deref() {
         if id == me.user_id { return Err(err(StatusCode::BAD_REQUEST, "per la tua password usa «cambia password»")); }
         sa_pass_ok(p)?;
         sqlx::query("UPDATE app.superadmins SET pass_hash=$2 WHERE id=$1").bind(id).bind(auth::hash_password(p)).execute(&st.owner_pool).await.map_err(ise)?;
-        let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id IS NULL").bind(id).execute(&st.owner_pool).await;
+        revoke_super_sessions(&st, id, &email).await;
         sa_audit(&st, &me.email, "superadmin_password_reset", json!({"account":email})).await;
     }
     Ok(Json(json!({"ok":true})))
+}
+/// AC-04: chiude TUTTE le sessioni di un superadmin, comprese le impersonazioni che sta facendo
+/// (hanno l'utente dell'azienda, non il suo: prima restavano valide fino a 12 ore).
+pub(crate) async fn revoke_super_sessions(st: &AppState, id: Uuid, email: &str) {
+    let _ = sqlx::query("DELETE FROM app.sessions WHERE (user_id=$1 AND tenant_id IS NULL) OR impersonator=$2")
+        .bind(id).bind(email).execute(&st.owner_pool).await;
 }
 #[derive(Deserialize)] pub struct OwnPass { pub current: String, pub new: String }
 pub async fn super_own_password(State(st): State<AppState>, h: HeaderMap, Json(b): Json<OwnPass>) -> R {
@@ -537,7 +601,9 @@ pub async fn super_own_password(State(st): State<AppState>, h: HeaderMap, Json(b
     sqlx::query("UPDATE app.superadmins SET pass_hash=$2 WHERE id=$1").bind(me.user_id).bind(auth::hash_password(&b.new)).execute(&st.owner_pool).await.map_err(ise)?;
     // le altre sessioni dello stesso account si chiudono
     if let Some(cur) = get_cookie(&h, "yw_session") {
-        let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id IS NULL AND token<>$2").bind(me.user_id).bind(cur).execute(&st.owner_pool).await;
+        let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id IS NULL AND token<>$2").bind(me.user_id).bind(hash_token(&cur)).execute(&st.owner_pool).await;
+        // AC-04: anche le impersonazioni aperte con la vecchia password
+        let _ = sqlx::query("DELETE FROM app.sessions WHERE impersonator=$1").bind(&me.email).execute(&st.owner_pool).await;
     }
     sa_audit(&st, &me.email, "superadmin_password_change", json!({"account":me.email})).await;
     Ok(Json(json!({"ok":true})))
@@ -564,12 +630,21 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
         return too_many(ra);
     }
     // user lookup under tenant context
+    // AC-16: l'email si confronta senza differenza tra maiuscole e minuscole
     let mut tx = match db::begin_tenant(&st.rt_pool, tid).await { Ok(t)=>t, Err(_)=>return ise_resp() };
-    let urow = sqlx::query("SELECT id,pass_hash,role FROM app.users WHERE email=$1")
-        .bind(&b.email).fetch_optional(&mut *tx).await.ok().flatten();
+    let urow = sqlx::query("SELECT id,email,pass_hash,role,disabled_at IS NOT NULL AS disabled FROM app.users WHERE lower(email)=lower($1)")
+        .bind(b.email.trim()).fetch_optional(&mut *tx).await.ok().flatten();
     let _ = tx.commit().await;
+    // AC-17: anche per un'email inesistente si calcola un Argon2 (su un'impronta fittizia), così il
+    // tempo di risposta non rivela quali email sono registrate.
+    let pass_ok = match &urow {
+        Some(r) => auth::verify_password(&b.password, &r.get::<String,_>("pass_hash")),
+        None => { let _ = auth::verify_password(&b.password, dummy_hash()); false }
+    };
+    // AC-13: accesso disattivato dall'amministratore: stessa risposta di una password errata
+    let disabled = urow.as_ref().map(|r| r.get::<bool,_>("disabled")).unwrap_or(false);
     match urow {
-        Some(r) if auth::verify_password(&b.password, &r.get::<String,_>("pass_hash")) => {
+        Some(r) if pass_ok && !disabled => {
             rl_clear_all(&st, &key).await;
             let tok = auth::new_token();
             let uid: Uuid = r.get("id"); let role: String = r.get("role");
@@ -581,7 +656,7 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
                 }
             }
             let csrf = auth::new_token();
-            let sess = Session { user_id: uid, tenant_id: Some(tid), email: b.email.clone(), role: role.clone(), is_super: false, impersonator: None, caps: effective_caps_user(&st, tid, &role, uid).await, via_key: None };
+            let sess = Session { user_id: uid, tenant_id: Some(tid), email: r.get::<String,_>("email"), role: role.clone(), is_super: false, impersonator: None, caps: effective_caps_user(&st, tid, &role, uid).await, via_key: None };
             let app = persist_session_as(&st, &tok, &sess, b.client.as_deref() == Some("app")).await;
             login_audit(&st, Some(tid), &b.email, "login_ok", None, &h, b.client.as_deref()).await;
             (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"}}))).into_response()
@@ -589,10 +664,16 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
         other => {
             rl_fail_all(&st, &key).await;
             login_audit(&st, Some(tid), &b.email, "login_fallito",
-                Some(if other.is_some() { "password errata" } else { "utente inesistente" }), &h, b.client.as_deref()).await;
+                Some(if other.is_none() { "utente inesistente" } else if disabled && pass_ok { "accesso disattivato" } else { "password errata" }), &h, b.client.as_deref()).await;
             (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad credentials"}))).into_response()
         }
     }
+}
+
+/// AC-17: impronta Argon2 fittizia (calcolata una volta) per i login con email inesistente.
+pub(crate) fn dummy_hash() -> &'static str {
+    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    H.get_or_init(|| auth::hash_password(&auth::new_token()))
 }
 
 pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
@@ -617,9 +698,10 @@ pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
 pub async fn logout(State(st): State<AppState>, h: HeaderMap) -> impl IntoResponse {
     if let Some(tok) = get_cookie(&h, "yw_session") {
         // sessione nata da Autentika: chiude anche quella di Autentika (best effort, non blocca il logout)
-        let r = sqlx::query("DELETE FROM app.sessions WHERE token=$1 RETURNING tenant_id, auth_id_token").bind(&tok).fetch_optional(&st.owner_pool).await.ok().flatten();
+        let r = sqlx::query("DELETE FROM app.sessions WHERE token=$1 RETURNING tenant_id, auth_id_token").bind(hash_token(&tok)).fetch_optional(&st.owner_pool).await.ok().flatten();
         if let Some(r) = r {
-            if let (Some(tid), Some(idt)) = (r.try_get::<Option<Uuid>,_>("tenant_id").ok().flatten(), r.try_get::<Option<String>,_>("auth_id_token").ok().flatten()) {
+            // AC-07: l'id_token di Autentika è cifrato con la chiave dei segreti
+            if let (Some(tid), Some(idt)) = (r.try_get::<Option<Uuid>,_>("tenant_id").ok().flatten(), r.try_get::<Option<String>,_>("auth_id_token").ok().flatten().map(|v| st.secrets.decrypt(&v)).filter(|v| !v.starts_with("enc:"))) {
                 let st2 = st.clone(); tokio::spawn(async move { crate::autentika::end_remote_session(&st2, tid, &idt).await; });
             }
         }
@@ -2255,8 +2337,14 @@ pub(crate) fn ise<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
     let m = e.to_string();
     // TA-11/CA-19 (mig 0144): riferimento a un dato di un'altra azienda -> richiesta non valida
     if m.contains("YW_TENANT_MISMATCH") { return (StatusCode::BAD_REQUEST, "riferimento non valido: il dato indicato non appartiene alla tua azienda".into()); }
-    (StatusCode::INTERNAL_SERVER_ERROR, m)
+    // AC-18 (audit 30/11/2026): il testo grezzo di Postgres/sqlx (tabelle, vincoli, SQL) resta nel log
+    // del server, con un codice; a chi usa la console arriva un messaggio comprensibile con lo stesso codice.
+    let code = err_code();
+    tracing::error!(code = %code, "errore interno: {m}");
+    (StatusCode::INTERNAL_SERVER_ERROR, format!("Operazione non riuscita, riprova. Codice: {code}"))
 }
+/// Codice breve di correlazione tra il messaggio mostrato e la riga del log del server.
+pub(crate) fn err_code() -> String { Uuid::new_v4().simple().to_string()[..8].to_uppercase() }
 pub(crate) fn ise_resp() -> axum::response::Response { (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"db"}))).into_response() }
 
 /// Host -> tenant slug. Control host returns None.

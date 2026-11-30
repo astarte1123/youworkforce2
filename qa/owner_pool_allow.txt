@@ -6,6 +6,8 @@ session_of:sessions # rinnovo dell'accesso app, sessione identificata dal propri
 super_mfa_enable:sessions # sessione identificata dal proprio token
 impersonate_stop:sessions # sessione identificata dal proprio token
 logout:sessions # sessione identificata dal proprio token
+super_own_password:sessions # AC-04: impersonazioni del superadmin stesso (piano di controllo, tutte le aziende)
+super_impersonate:sessions # AC-04: sessioni identificate dal proprio token (superadmin e impersonazione appena creata)
 secrets_status:ai_connections # stato della cifratura di sistema (superadmin, conteggi globali)
 secrets_sync:ai_connections # chiave dei segreti di sistema: verifica che nessun segreto la usi
 super_scenario_get:tenant_scenarios # catalogo scenari (superadmin): quanti tenant lo usano

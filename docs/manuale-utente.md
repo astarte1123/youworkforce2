@@ -1420,6 +1420,22 @@ ruoli»).
 - Il telefono dei colleghi lo vede solo chi gestisce persone, allarmi o pianificazione. Chi non
   coordina nessuno vede solo sé stesso nell'elenco.
 - Un utente retrocesso ha subito i nuovi permessi; uno eliminato perde la sessione.
+- **Disattiva accesso** (scheda della persona): per chi lascia l'azienda o ha l'account
+  compromesso. La persona esce subito da console e app, non entra più (nemmeno con Autentika), le
+  sue chiavi di integrazione vengono revocate e i link di invito annullati. Lo storico (interventi,
+  consuntivi, ronde, allarmi) resta intatto: per questo è la strada giusta quando l'eliminazione è
+  bloccata da uno storico. Gli instradamenti degli allarmi **non** si toccano da soli: un avviso
+  elenca dove la persona compare ancora (gruppi di allarme, escalation, profili di protezione,
+  reperibilità future) perché tu la sostituisca con chi è in servizio. **Riattiva accesso** la fa
+  rientrare. Non si disattiva sé stessi né l'ultimo amministratore; tutto finisce nel registro.
+- **Email di accesso**: maiuscole e minuscole non contano (Mario.Rossi@… e mario.rossi@… sono la
+  stessa persona); l'email si salva in minuscolo.
+- Quando l'amministratore reimposta la password di una persona, o la persona sceglie una nuova
+  password da un link di invito, le sessioni già aperte si chiudono e nel registro compare
+  «password reimpostata» (mai la password). La propria password si cambia solo dal profilo, con
+  quella attuale; durante l'accesso assistito del superadmin non si cambia nessuna password.
+- Nel link di invito la password vale esattamente come la scrivi: non può iniziare o finire con
+  uno spazio. Il link si usa una volta sola, anche se lo si apre due volte insieme.
 
 **Gruppi di persone**: insiemi di persone riusabili ovunque (squadre, reparti, zone, turni). Un
 gruppo ha nome e **tipo**; le **squadre** sono gruppi di tipo «squadra». Si usano per assegnare
@@ -1502,7 +1518,9 @@ attività»; di default l'amministratore).
 - **Dati personali**: elenco delle persone filtrabile per email, ruolo, stato, con export CSV.
 - **Esporta** (diritto d'accesso): scarica un file con tutti i dati della persona: profilo,
   check-in, diario, reperibilità, allarmi, recapiti, gruppi, dispositivi, turni, assenze,
-  consuntivi, ronde, presenze, qualifiche, interventi.
+  consuntivi, ronde, presenze, qualifiche, interventi, **posizioni GPS** (app personale e badge
+  nei periodi in cui erano assegnati a lei), ore lavorate, prenotazioni dei mezzi, righe di
+  pianificazione, richieste all'assistente AI e le **azioni registrate** a suo nome.
 - **Anonimizza** (diritto all'oblio): sostituisce email e telefono con valori anonimi, blocca
   l'accesso, toglie la persona da gruppi, reperibilità future e ruoli, libera badge e app,
   cancella le posizioni dell'app personale e il testo del diario. Lo storico di allarmi,
@@ -1515,7 +1533,9 @@ attività»; di default l'amministratore).
   dopo una conferma, e dice quanti dati ha cancellato.
 - **Registro attività**: chi ha fatto cosa e quando, con filtri per azione, persona, testo e date,
   ed export CSV. Le azioni sono descritte in chiaro (es. «Campo: valore»). Anche gli export sono
-  registrati.
+  registrati. Il registro è **in sola aggiunta**: nessuno lo modifica o cancella, salvo
+  l'anonimizzazione (che sostituisce solo l'email e il telefono esatti della persona, mai parti di
+  altre email) e la conservazione oltre il limite.
 
 ---
 
@@ -1573,7 +1593,15 @@ La console superadmin gestisce tutte le aziende della piattaforma. Ha cinque sch
   impostato in Parametri), disattiva o
   riattiva (mai sé stessi, sempre almeno uno attivo), nuova password, **azzeramento della
   verifica** (telefono perso), cambio della propria password. Quando un account viene disattivato
-  o cambia password o verifica, le sue sessioni aperte si chiudono.
+  o cambia password o verifica, le sue sessioni aperte si chiudono, **compresi gli accessi
+  assistiti** (impersonazioni) che sta facendo.
+- L'accesso assistito a un'azienda non dura più della sessione superadmin da cui parte; tornando al
+  pannello si riprende la scadenza di prima (non si rinnova senza un nuovo accesso).
+- Con la verifica attiva, se manca il codice la risposta è sempre «inserisci il codice», giusta o
+  sbagliata che sia la password (la risposta non rivela se la password è giusta); un errore conta
+  come tentativo sbagliato. L'email non distingue maiuscole e minuscole.
+- In un'installazione di prova (`YW_SEED_DEMO=1`) la verifica non è imposta solo a chi accede dalla
+  macchina stessa; da qualsiasi altro indirizzo serve comunque.
 
 ### Panoramica
 Riepilogo: aziende totali, operative, da configurare, sospese, utenti, dispositivi, allarmi
@@ -1804,7 +1832,7 @@ prodotto. Ogni modifica finisce nel registro attività.
 | `YW_SUPERADMIN_MFA=on` | impone la verifica in due passaggi anche in sviluppo |
 | `YW_KEYSTORE_DIR` | su Linux, cartella della chiave di macchina (predefinita `/var/lib/youworkforce`, non va scritta a mano) |
 | `YW_SECRET_KEY` | solo per convertire segreti di versioni vecchie; dopo la conversione si toglie |
-| `YW_COOKIE_SECURE=1` | obbligatoria in HTTPS (staging e produzione) |
+| `YW_COOKIE_SECURE=1` | forza `Secure` sempre; non serve più: `Secure` è già il comportamento predefinito (vedi **Parametri → Rete**) |
 | `YW_TRUSTED_PROXIES` | proxy fidati da cui leggere l'indirizzo reale del client; solo valore iniziale: si gestisce in superadmin → Parametri → Rete |
 | `YW_METNO_URL` | indirizzo del servizio MET Norway (predefinito `https://api.met.no`; nei test un finto servizio locale) |
 | `YW_ESC_TWILIO_*`, `YW_ESC_FROM`, `YW_ESC_SLACK_TOKEN`, `YW_ESC_SMTP_RELAY_URL`, `YW_ESC_SINK_URL` | solo valori iniziali dei canali di consegna: il superadmin li sovrascrive da *Sistema* |
@@ -1822,7 +1850,7 @@ prodotto. Ogni modifica finisce nel registro attività.
   Ogni riferimento tra dati è verificato nel database: un dato di un'altra azienda viene rifiutato.
 - Segreti (chiavi AI, canali di consegna, codici di verifica) cifrati con la chiave gestita da YW.
   Conservare la passphrase di recupero.
-- Per la produzione: HTTPS davanti a console e core, `YW_COOKIE_SECURE=1`, MQTT su TLS, porta 5027
+- Per la produzione: HTTPS davanti a console e core (il proxy deve passare `X-Forwarded-Proto: https`), MQTT su TLS, porta 5027
   protetta da rete privata, VPN o allowlist.
 - Più istanze del core possono funzionare insieme (eventi in tempo reale tramite il database).
 - La ricerca degli indirizzi la fa il browser dell'utente: il server non invia posizioni a servizi

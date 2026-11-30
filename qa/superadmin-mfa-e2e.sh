@@ -21,7 +21,8 @@ sac(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" 
 login(){ curl -s -c "$J/n" -w "\n%{http_code}" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$1"; }
 NC(){ awk '$6=="yw_csrf"{print $7}' "$J/n" | tail -1; }
 na(){ curl -s -b "$J/n" -H "x-csrf-token: $(NC)" -H 'content-type: application/json' "$@"; }
-srvnow(){ curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' | py "d['now']"; }
+# AC-24: il codice si verifica con l'orologio REALE del server (mai il TEST_CLOCK)
+srvnow(){ python -c "import datetime;print(datetime.datetime.now(datetime.timezone.utc).isoformat())"; }
 totp(){ python - "$1" "$2" "${3:-0}" <<'PY'
 import sys,hmac,hashlib,base64,struct,datetime
 sec,now,off=sys.argv[1],sys.argv[2],int(sys.argv[3])

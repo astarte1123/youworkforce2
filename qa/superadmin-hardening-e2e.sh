@@ -48,7 +48,7 @@ SAID=$(q "SELECT id FROM app.superadmins WHERE email='admin@loneworker.eu'")
 C=$(S -o /dev/null -w "%{http_code}" -c "$J/imp" -X POST "$BASE/api/superadmin/tenants/$TID/impersonate"); [ "$C" = "200" ] && ok "impersona l'amministratore reale" || no "imp" "$C"
 IC=$(awk '$6=="yw_csrf"{print $7}' "$J/imp" | tail -1)
 C=$(curl -s -o /dev/null -w "%{http_code}" -b "$J/imp" -c "$J/back" -H "x-csrf-token: $IC" -X POST "$BASE/api/impersonate/stop"); [ "$C" = "200" ] && ok "uscita dall'impersonazione" || no "stop" "$C"
-TOK=$(awk '$6=="yw_session"{print $7}' "$J/back" | tail -1)
+TOK=$(awk '$6=="yw_session"{print $7}' "$J/back" | tail -1 | python -c "import hashlib,sys;print(hashlib.sha256(sys.stdin.read().strip().encode()).hexdigest())") # AC-07: impronta
 U=$(q "SELECT user_id FROM app.sessions WHERE token='$TOK'")
 [ "$U" = "$SAID" ] && ok "sessione di ritorno con l'id del superadmin" || no "id ritorno" "$U vs $SAID"
 docker exec -i ywdb psql -U postgres -d youworkforce -tAc "UPDATE app.users SET role='lavoratore' WHERE tenant_id='$TID'" >/dev/null

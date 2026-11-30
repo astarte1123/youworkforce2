@@ -306,8 +306,12 @@ non c'è nulla da collegare all'esterno.
   console. Il logo è servito con `nosniff` e CSP chiusa.
 - **Impersonazione**: si entra solo come un **amministratore reale** del tenant (se manca, `409`:
   crearlo o reinviare l'invito); all'uscita la sessione superadmin torna con la propria identità.
-- **Cookie di sessione**: in staging/produzione (HTTPS) impostare `YW_COOKIE_SECURE=1` per
-  l'attributo `Secure`; in locale (http://localhost) resta spento.
+- **Cookie di sessione**: `Secure` per impostazione predefinita (AC-09, 30/11/2026), deciso a ogni
+  richiesta: spento solo in HTTP su `localhost`, `*.localhost` o un indirizzo IP (prove locali e in
+  rete interna), acceso su un dominio vero o con `X-Forwarded-Proto: https`. Parametro piattaforma
+  `rete.cookie_sicuri` (0 = mai, solo prove in HTTP con un dominio); `YW_COOKIE_SECURE=1` lo forza
+  sempre. Nel DB la sessione è salvata come impronta SHA-256 del token (AC-07, mig 0184) e l'id_token
+  di Autentika cifrato con la chiave dei segreti.
 
 **Creazione tenant — onboarding admin sicuro.** Il form valida lo **slug** (normalizzato a
 `a-z0-9-`, con anteprima dell'indirizzo `slug.<host>`) e l'**email** admin. Per l'attivazione
@@ -486,9 +490,14 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
   - Se su un server nuovo la chiave dei segreti è bloccata, il codice non si può verificare:
     password + passphrase di recupero permettono solo di sbloccarla, poi si rientra con il codice.
   - Account disattivato, password cambiata o MFA azzerata: le sessioni aperte di quell'account si
-    chiudono. Tutto nel registro attività (`superadmin_*`).
+    chiudono, comprese le impersonazioni che sta facendo (AC-04: prima restavano valide fino a 12 h).
+    Una sessione d'impersonazione non dura più della sessione superadmin da cui nasce e «torna al
+    pannello» ne riprende la scadenza (`sessions.restore_expires_at`, mig 0184): prima ogni ritorno
+    dava altre 12 ore senza nuovo accesso. Tutto nel registro attività (`superadmin_*`).
   - In sviluppo (`YW_SEED_DEMO=1`) l'MFA non è imposta, per i test automatici, salvo
-    `YW_SUPERADMIN_MFA=on`; un account che l'ha attivata la usa sempre. e2e
+    `YW_SUPERADMIN_MFA=on`, e **solo per gli accessi dalla macchina stessa** (loopback, AC-09); un
+    account che l'ha attivata la usa sempre. Il codice si verifica con l'orologio reale (mai il
+    TEST_CLOCK) e l'anti-replay è atomico (AC-24). e2e
     `qa/superadmin-mfa-e2e.sh` 20/20, unit test TOTP con i vettori dell'RFC.
 
 ## 13-quater. Decisioni PO del 26/11/2026 (prima parte)

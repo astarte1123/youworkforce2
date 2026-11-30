@@ -24,7 +24,8 @@ echo "$ME" | grep -q 'operatore@acme' && ok "sessione valida (/me)" || no "me" "
 
 # scadenza: forzo expires_at nel passato -> la sessione non deve più valere
 # la sessione di QUESTO test (dal cookie), non «l'ultima creata»: altri test in parallelo ne creano
-TOK=$(awk '$6=="yw_session"{print $7}' "$JAR" | tail -1)
+# AC-07: nel DB c'è l'impronta SHA-256 del token, non il token
+TOK=$(awk '$6=="yw_session"{print $7}' "$JAR" | tail -1 | python -c "import hashlib,sys;print(hashlib.sha256(sys.stdin.read().strip().encode()).hexdigest())")
 dbq "UPDATE app.sessions SET expires_at = now() - interval '1 minute' WHERE token='$TOK';" >/dev/null
 EXP=$(curl -s -o /dev/null -w "%{http_code}" -b "$JAR" -H 'x-tenant-slug: acme' "$BASE/api/me")
 [ "$EXP" = "401" ] && ok "sessione scaduta rifiutata (401)" || no "expiry" "$EXP"

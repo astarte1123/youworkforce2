@@ -38,6 +38,25 @@ pub async fn gdpr_export(State(st): State<AppState>, h: HeaderMap, Path(uid): Pa
         let rows: Vec<Value> = sqlx::query_scalar(&sql).bind(uid).bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
         extra.insert(key.to_string(), json!(rows));
     }
+    // AC-19: posizioni GPS dei dispositivi assegnati alla persona: l'app personale (sempre sua) e i
+    // badge/dispositivi solo negli intervalli in cui erano assegnati a lei (device_assignments).
+    let email: String = u.get("email");
+    let positions: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(x) FROM (
+           SELECT p.device_id, d.label AS dispositivo, p.fixed_at, p.received_at, p.lat, p.lon, p.speed
+             FROM app.device_positions p JOIN app.devices d ON d.id=p.device_id AND d.tenant_id=$2
+            WHERE p.tenant_id=$2 AND (
+                  (d.source='pwa' AND d.assigned_user=$1)
+               OR EXISTS (SELECT 1 FROM app.device_assignments a
+                           WHERE a.tenant_id=$2 AND a.user_id=$1 AND a.device_id=p.device_id
+                             AND coalesce(p.fixed_at,p.received_at) >= a.assigned_at AND (a.unassigned_at IS NULL OR coalesce(p.fixed_at,p.received_at) < a.unassigned_at)))
+            ORDER BY coalesce(p.fixed_at,p.received_at) DESC LIMIT 20000) x")
+        .bind(uid).bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    extra.insert("posizioni_gps".into(), json!(positions));
+    // AC-19: le azioni fatte dalla persona nel registro attività
+    let acts: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(x) FROM (SELECT at,action,detail FROM app.audit_log WHERE tenant_id=$1 AND actor=$2 ORDER BY at DESC LIMIT 5000) x")
+        .bind(tid).bind(&email).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    extra.insert("azioni_registrate".into(), json!(acts));
     audit(&st, tid, &s.email, "gdpr_export", json!({"user":uid})).await;
     Ok(Json(json!({
         "profile": profile,
@@ -80,6 +99,11 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     ("qualifiche", "user_qualifications", "user_id"),
     ("interventi_assegnati", "work_orders", "assigned_user"),
     ("incidenti_come_lavoratore", "incidents", "worker_user_id"),
+    // AC-19 (audit 30/11/2026): mancavano proprio ore lavorate, prenotazioni e piani
+    ("ore_lavorate", "work_hours", "user_id"),
+    ("prenotazioni_mezzi", "asset_bookings", "user_id"),
+    ("righe_pianificazione", "planning_run_items", "user_id"),
+    ("richieste_assistente_ai", "ai_agent_pending", "user_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).
@@ -125,6 +149,9 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
     let lock = auth::new_token();
     let now = st.clock.now();
     let mut tx = st.owner_pool.begin().await.map_err(ise)?;
+    // AC-06: il registro attività è in sola aggiunta; l'anonimizzazione (obbligo di legge) è una delle
+    // due sole operazioni che possono riscriverlo, e lo dichiara per questa transazione.
+    sqlx::query("SELECT set_config('app.audit_maintenance','on',true)").execute(&mut *tx).await.map_err(ise)?;
     sqlx::query("UPDATE app.users SET email=$2, phone=NULL, pass_hash=$3, phone_verified_at=NULL, phone_verify_code=NULL,
                  phone_verify_expires=NULL, phone_opt_out_at=NULL, cal_color=NULL, full_name=NULL, anonymized_at=now() WHERE id=$1 AND tenant_id=$4")
         .bind(uid).bind(&anon_email).bind(&lock).bind(tid).execute(&mut *tx).await.map_err(ise)?;
@@ -152,9 +179,17 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
     let mut idents: Vec<String> = vec![old_email.clone()];
     if let Some(p) = old_phone.clone().filter(|p| !p.is_empty()) { idents.push(p); }
     for ident in &idents {
-        sqlx::query("UPDATE app.audit_log SET actor=CASE WHEN actor=$2 THEN $3 ELSE actor END,
-                     detail=CASE WHEN detail::text LIKE '%'||$2||'%' THEN replace(detail::text,$2,$3)::jsonb ELSE detail END
-                     WHERE tenant_id=$1 AND (actor=$2 OR detail::text LIKE '%'||$2||'%')")
+        // AC-06: si sostituiscono solo valori ESATTI (l'autore, o una stringa JSON del dettaglio uguale
+        // all'email/telefono), mai sottostringhe: «mario@acme.it» non tocca più «anna.mario@acme.it».
+        // L'autore «superadmin:X come <email>» (impersonazione) perde solo la parte della persona.
+        sqlx::query("UPDATE app.audit_log SET
+                       actor = CASE WHEN actor=$2 THEN $3
+                                    WHEN actor LIKE 'superadmin:% come ' || $2 AND right(actor, length($2)+6) = ' come ' || $2
+                                      THEN left(actor, length(actor)-length($2)) || $3
+                                    ELSE actor END,
+                       detail = app.yw_jsonb_replace_exact(detail, $2, $3)
+                     WHERE tenant_id=$1 AND (actor=$2 OR right(actor, length($2)+6) = ' come ' || $2
+                           OR jsonb_path_exists(detail, '$.** ? (@ == $v)', jsonb_build_object('v', $2::text)))")
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
         sqlx::query("UPDATE app.esc_delivery_log SET to_value=$3 WHERE tenant_id=$1 AND to_value=$2")
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
@@ -368,8 +403,15 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
     let n_tel = del("DELETE FROM app.device_telemetry WHERE tenant_id=$2 AND ts < $1").await;
     let n_al = del("DELETE FROM app.iot_alerts WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1").await;
     let n_cmd = del("DELETE FROM app.iot_commands WHERE tenant_id=$2 AND status<>'pending' AND created_at < $1").await;
-    let n_aud = sqlx::query("DELETE FROM app.audit_log WHERE tenant_id=$2 AND at < $1").bind(audit_cutoff).bind(tid)
-        .execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0);
+    // AC-06: registro in sola aggiunta; la conservazione è l'altra operazione ammessa (transazione dichiarata)
+    let n_aud = async {
+        let mut tx = st.owner_pool.begin().await?;
+        sqlx::query("SELECT set_config('app.audit_maintenance','on',true)").execute(&mut *tx).await?;
+        let n = sqlx::query("DELETE FROM app.audit_log WHERE tenant_id=$2 AND at < $1").bind(audit_cutoff).bind(tid)
+            .execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        Ok::<u64, sqlx::Error>(n)
+    }.await.unwrap_or(0);
     if n_inc + n_ev + n_tel + n_al + n_cmd > 0 {
         tracing::info!("conservazione: azienda {tid}, oltre {days} giorni cancellati {n_inc} allarmi chiusi, {n_ev} segnalazioni, {n_tel} misure, {n_al} alert IoT chiusi, {n_cmd} comandi conclusi");
     }

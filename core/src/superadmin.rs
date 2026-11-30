@@ -25,13 +25,28 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
         crate::api::login_audit(&st, None, &b.email, "superadmin_login_bloccato", Some("troppi tentativi sbagliati"), &h, None).await;
         return too_many(ra);
     }
-    let row = sqlx::query("SELECT id, pass_hash, disabled, totp_secret, totp_last_step FROM app.superadmins WHERE email=$1")
-        .bind(&b.email).fetch_optional(&st.owner_pool).await;
+    // AC-16: email senza differenza tra maiuscole e minuscole
+    let row = sqlx::query("SELECT id, email, pass_hash, disabled, totp_secret, totp_last_step FROM app.superadmins WHERE lower(email)=lower($1)")
+        .bind(b.email.trim()).fetch_optional(&st.owner_pool).await;
+    let otp_given = b.otp.as_deref().map(|o| !o.trim().is_empty()).unwrap_or(false);
     match row {
         Ok(Some(r)) => {
             let id: Uuid = r.get("id");
             let hash: String = r.get("pass_hash");
-            if auth::verify_password(&b.password, &hash) {
+            let email: String = r.get("email");
+            let pass_ok = auth::verify_password(&b.password, &hash);
+            // AC-17: per un account con MFA attiva, senza codice si risponde SEMPRE «inserisci il codice»,
+            // giusta o sbagliata che sia la password (prima la risposta confermava la password giusta).
+            // Una password sbagliata conta comunque come tentativo fallito.
+            let has_totp = r.try_get::<Option<String>,_>("totp_secret").ok().flatten().map(|e| !st.secrets.decrypt(&e).starts_with("enc:")).unwrap_or(false);
+            if has_totp && !otp_given && !r.get::<bool,_>("disabled") {
+                if !pass_ok {
+                    rl_fail_all(&st, &key).await;
+                    crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("password errata"), &h, None).await;
+                }
+                return (StatusCode::UNAUTHORIZED, Json(json!({"error":"inserisci il codice dell'app di autenticazione","mfa_required":true}))).into_response();
+            }
+            if pass_ok {
                 if r.get::<bool,_>("disabled") {
                     rl_fail_all(&st, &key).await;
                     crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("account disattivato"), &h, None).await;
@@ -55,16 +70,25 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
                         let Some(otp) = b.otp.as_deref().filter(|o| !o.trim().is_empty()) else {
                             return (StatusCode::UNAUTHORIZED, Json(json!({"error":"inserisci il codice dell'app di autenticazione","mfa_required":true}))).into_response();
                         };
-                        match auth::totp_verify(&secret, otp, st.clock.now().timestamp(), r.try_get::<Option<i64>,_>("totp_last_step").ok().flatten()) {
-                            Some(step) => { let _ = sqlx::query("UPDATE app.superadmins SET totp_last_step=$2 WHERE id=$1").bind(id).bind(step).execute(&st.owner_pool).await; }
-                            None => {
+                        // AC-24: orologio REALE (il TEST_CLOCK non deve cambiare i codici accettati) e
+                        // anti-replay atomico: lo stesso codice vale una sola volta anche con due accessi
+                        // simultanei (vince solo chi aggiorna l'ultimo passo usato).
+                        let step = auth::totp_verify(&secret, otp, chrono::Utc::now().timestamp(), r.try_get::<Option<i64>,_>("totp_last_step").ok().flatten());
+                        let won = match step {
+                            Some(step) => sqlx::query("UPDATE app.superadmins SET totp_last_step=$2 WHERE id=$1 AND (totp_last_step IS NULL OR totp_last_step < $2)")
+                                .bind(id).bind(step).execute(&st.owner_pool).await.map(|x| x.rows_affected() == 1).unwrap_or(false),
+                            None => false,
+                        };
+                        match won {
+                            true => {}
+                            false => {
                                 rl_fail_all(&st, &key).await;
                                 crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("codice MFA non valido"), &h, None).await;
                                 return (StatusCode::UNAUTHORIZED, Json(json!({"error":"codice dell'app di autenticazione non valido","mfa_required":true}))).into_response();
                             }
                         }
                     }
-                } else if superadmin_mfa_required() {
+                } else if superadmin_mfa_required_for(&h) {
                     setup_reason = Some("mfa_da_attivare");
                 }
                 rl_clear_all(&st, &key).await;
@@ -72,7 +96,7 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
                 let tok = auth::new_token();
                 let csrf = auth::new_token();
                 let full = setup_reason.is_none();
-                let sess = Session { user_id: id, tenant_id: None, email: b.email.clone(),
+                let sess = Session { user_id: id, tenant_id: None, email: email.clone(),
                     role: if full { "superadmin".into() } else { "superadmin_setup".into() }, is_super: full, impersonator: None, caps: vec![], via_key: None };
                 persist_session(&st, &tok, &sess).await;
                 crate::api::login_audit(&st, None, &b.email, "superadmin_login_ok", setup_reason, &h, None).await;
@@ -85,8 +109,13 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
             }
         }
         _ => {
+            // AC-17: stesso tempo (Argon2) e, dove l'MFA è obbligatoria, stessa risposta di un account esistente
+            let _ = auth::verify_password(&b.password, crate::api::dummy_hash());
             rl_fail_all(&st, &key).await;
             crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("utente inesistente"), &h, None).await;
+            if superadmin_mfa_required_for(&h) && !otp_given {
+                return (StatusCode::UNAUTHORIZED, Json(json!({"error":"inserisci il codice dell'app di autenticazione","mfa_required":true}))).into_response();
+            }
             (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad credentials"}))).into_response()
         }
     }
@@ -123,8 +152,9 @@ pub fn valid_email(e: &str) -> bool {
         && !e.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>`\\(),;:[]".contains(c))
 }
 
-pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(b): Json<CreateTenant>) -> R {
-    require_super(&st, &h).await?;
+pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(mut b): Json<CreateTenant>) -> R {
+    let sa = require_super(&st, &h).await?;
+    b.admin_email = b.admin_email.trim().to_lowercase(); // AC-16
     let slug = clean_slug(&b.slug)?;
     const RESERVED: &[&str] = &["tenants","www","admin","api","app","invite","static","health"];
     if RESERVED.contains(&slug.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "slug riservato")); }
@@ -178,9 +208,10 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(b): Js
             .execute(&mut *tx).await.map_err(ise)?;
         invite_token = Some(tok);
     }
-    sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,'superadmin','create_tenant',$1)")
+    // AC-20: autore = il superadmin che ha agito (prima la sola parola «superadmin»)
+    sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$2,'create_tenant',$1)")
         .bind(json!({"slug":slug,"onboarding": if invite_token.is_some() {"invite"} else {"password"},
-            "plan":b.plan,"scenario":b.scenario})).execute(&mut *tx).await.map_err(ise)?;
+            "plan":b.plan,"scenario":b.scenario})).bind(format!("superadmin:{}", sa.email)).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     // Scenario opzionale (attiva i suoi moduli + eventuale demo): riusa il motore scenari, post-commit.
     let mut scenario_applied: Option<String> = None;
@@ -198,21 +229,36 @@ pub struct InviteAccept { pub slug: String, pub token: String, pub password: Str
 pub async fn accept_invite(State(st): State<AppState>, Json(b): Json<InviteAccept>) -> R {
     // TA-8: la password scelta dalla persona ha almeno N caratteri (parametro della piattaforma)
     let min = crate::users::min_own_password();
-    if b.password.trim().chars().count() < min { return Err(err(StatusCode::BAD_REQUEST, &format!("la password deve avere almeno {min} caratteri"))); }
+    // AC-15: la password si salva ESATTAMENTE come digitata (il login non la accorcia). Prima si
+    // toglievano gli spazi ai bordi e chi li aveva messi non riusciva più a entrare: ora si rifiuta.
+    if b.password.trim() != b.password { return Err(err(StatusCode::BAD_REQUEST, "la password non può iniziare o finire con uno spazio")); }
+    if b.password.chars().count() < min { return Err(err(StatusCode::BAD_REQUEST, &format!("la password deve avere almeno {min} caratteri"))); }
     let tid: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.tenants WHERE slug=$1").bind(b.slug.trim().to_lowercase())
         .fetch_optional(&st.owner_pool).await.map_err(ise)?;
     let tid = tid.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant inesistente"))?;
-    let row = sqlx::query("SELECT user_id,expires_at,used_at FROM app.user_invites WHERE token_hash=$1 AND tenant_id=$2")
-        .bind(hash_token(b.token.trim())).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let th = hash_token(b.token.trim());
+    let row = sqlx::query("SELECT user_id,email,expires_at,used_at FROM app.user_invites WHERE token_hash=$1 AND tenant_id=$2")
+        .bind(&th).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
     let row = row.ok_or_else(|| err(StatusCode::NOT_FOUND, "invito non valido"))?;
     if row.try_get::<chrono::DateTime<chrono::Utc>,_>("used_at").is_ok() { return Err(err(StatusCode::CONFLICT, "invito già usato")); }
     let exp: chrono::DateTime<chrono::Utc> = row.get("expires_at");
-    if exp < st.clock.now() { return Err(err(StatusCode::GONE, "invito scaduto")); }
+    let now = st.clock.now();
+    if exp < now { return Err(err(StatusCode::GONE, "invito scaduto")); }
     let uid: Uuid = row.get("user_id");
     let mut tx = st.owner_pool.begin().await.map_err(ise)?;
-    sqlx::query("UPDATE app.users SET pass_hash=$1 WHERE id=$2").bind(auth::hash_password(b.password.trim())).bind(uid).execute(&mut *tx).await.map_err(ise)?;
-    sqlx::query("UPDATE app.user_invites SET used_at=now() WHERE token_hash=$1").bind(hash_token(b.token.trim())).execute(&mut *tx).await.map_err(ise)?;
+    // AC-15: monouso anche con due richieste simultanee: si «consuma» l'invito per primo e solo chi
+    // ci riesce (una riga aggiornata) cambia la password, nella stessa transazione.
+    let n = sqlx::query("UPDATE app.user_invites SET used_at=now() WHERE token_hash=$1 AND tenant_id=$2 AND used_at IS NULL AND expires_at >= $3")
+        .bind(&th).bind(tid).bind(now).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+    if n != 1 { let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "invito già usato")); }
+    // AC-13: un accesso disattivato non si riattiva con un vecchio invito
+    let ok = sqlx::query("UPDATE app.users SET pass_hash=$1 WHERE id=$2 AND tenant_id=$3 AND disabled_at IS NULL AND anonymized_at IS NULL")
+        .bind(auth::hash_password(&b.password)).bind(uid).bind(tid).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+    if ok != 1 { let _ = tx.rollback().await; return Err(err(StatusCode::FORBIDDEN, "accesso disattivato: chiedi all'amministratore")); }
+    // AC-11: nuova password (anche «password dimenticata») -> le sessioni già aperte si chiudono
+    sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2").bind(uid).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    audit(&st, tid, &row.get::<String,_>("email"), "invite_accepted", json!({"user":uid,"password_set":true})).await;
     Ok(Json(json!({"ok":true,"slug":b.slug.trim().to_lowercase()})))
 }
 /// Verifica un invito (per la pagina di accettazione): ritorna l'email destinataria se valido.
@@ -965,14 +1011,15 @@ pub async fn tenant_suspended(st: &AppState, tid: Uuid) -> bool {
 /// Elimina DEFINITIVAMENTE un tenant e tutti i suoi dati (FK ON DELETE CASCADE). Richiede
 /// la conferma dello slug esatto nel body (anti-errore). Superadmin.
 pub async fn delete_tenant(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>, Json(b): Json<DeleteTenantReq>) -> R {
-    require_super(&st, &h).await?;
+    let sa = require_super(&st, &h).await?;
     let slug: Option<String> = sqlx::query_scalar("SELECT slug FROM app.tenants WHERE id=$1").bind(tid)
         .fetch_optional(&st.owner_pool).await.map_err(ise)?;
     let slug = slug.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant inesistente"))?;
     if b.slug.trim() != slug { return Err(err(StatusCode::BAD_REQUEST, "conferma slug non corrispondente")); }
-    // audit PRIMA della delete (le righe audit del tenant sparirebbero con la cascade): riga globale.
-    sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,'superadmin','delete_tenant',$1)")
-        .bind(json!({"slug":slug,"tenant_id":tid})).execute(&st.owner_pool).await.map_err(ise)?;
+    // audit PRIMA della delete, come riga globale (registro della piattaforma). AC-20: con il
+    // superadmin che ha agito (prima la sola parola «superadmin»).
+    sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$2,'delete_tenant',$1)")
+        .bind(json!({"slug":slug,"tenant_id":tid})).bind(format!("superadmin:{}", sa.email)).execute(&st.owner_pool).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.tenants WHERE id=$1").bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
     Ok(Json(json!({"ok":true,"slug":slug})))
 }
@@ -1000,13 +1047,19 @@ pub async fn super_set_tenant_admin(State(st): State<AppState>, h: HeaderMap, Pa
     let s = require_super(&st, &h).await?;
     let lic = |v: Option<i32>| v.filter(|n| *n >= 0); // negativi -> illimitato
     let (bp, bi, bs, ba) = (clean_color(&b.brand_primary)?, clean_color(&b.brand_ink)?, clean_color(&b.brand_soft)?, clean_color(&b.brand_accent)?);
+    // AC-20: il registro riporta valori PRIMA e DOPO (licenze e colori) e il superadmin che ha agito
+    let snap = "SELECT json_build_object('mobile_app_licenses',mobile_app_licenses,'iot_device_licenses',iot_device_licenses,
+                'brand_primary',brand_primary,'brand_ink',brand_ink,'brand_soft',brand_soft,'brand_accent',brand_accent)::jsonb FROM app.tenants WHERE id=$1";
+    let before: Option<Value> = sqlx::query_scalar(snap).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let before = before.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant inesistente"))?;
     sqlx::query("UPDATE app.tenants SET mobile_app_licenses=$1, iot_device_licenses=$2,
             brand_primary=$3, brand_ink=$4, brand_soft=$5, brand_accent=$6 WHERE id=$7")
         .bind(lic(b.mobile_app_licenses)).bind(lic(b.iot_device_licenses))
         .bind(bp).bind(bi).bind(bs).bind(ba).bind(tid)
         .execute(&st.owner_pool).await.map_err(ise)?;
-    sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,'set_tenant_admin','{}')")
-        .bind(tid).bind(&s.email).execute(&st.owner_pool).await.map_err(ise)?;
+    let after: Value = sqlx::query_scalar(snap).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,'set_tenant_admin',$3)")
+        .bind(tid).bind(format!("superadmin:{}", s.email)).bind(json!({"prima":before,"dopo":after})).execute(&st.owner_pool).await.map_err(ise)?;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -1031,8 +1084,10 @@ pub async fn super_set_logo(State(st): State<AppState>, h: HeaderMap, Path(tid):
     Ok(Json(json!({"ok":true,"type":ct})))
 }
 pub async fn super_del_logo(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>) -> R {
-    require_super(&st, &h).await?;
-    sqlx::query("UPDATE app.tenants SET logo=NULL, logo_ct=NULL WHERE id=$1").bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    let sa_ = require_super(&st, &h).await?;
+    let n = sqlx::query("UPDATE app.tenants SET logo=NULL, logo_ct=NULL WHERE id=$1 AND logo IS NOT NULL").bind(tid).execute(&st.owner_pool).await.map_err(ise)?.rows_affected();
+    // AC-20: anche la rimozione del logo resta nel registro
+    if n > 0 { audit(&st, tid, &format!("superadmin:{}", sa_.email), "tenant_logo_removed", json!({})).await; }
     Ok(Json(json!({"ok":true})))
 }
 
@@ -1080,7 +1135,7 @@ pub async fn super_impersonate(State(st): State<AppState>, h: HeaderMap, Path(ti
     let s = match require_super(&st, &h).await { Ok(s) => s, Err(e) => return e.into_response() };
     // SA-7: si impersona SOLO un amministratore reale del tenant. Prima, senza admin, si entrava come
     // il primo utente qualunque ma con ruolo e permessi di amministratore (identità e audit falsati).
-    let u = sqlx::query("SELECT id AS user_id,email FROM app.users WHERE tenant_id=$1 AND role='tenant_admin' ORDER BY created_at LIMIT 1")
+    let u = sqlx::query("SELECT id AS user_id,email FROM app.users WHERE tenant_id=$1 AND role='tenant_admin' AND anonymized_at IS NULL AND disabled_at IS NULL ORDER BY created_at LIMIT 1")
         .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
     let Some(u) = u else {
         return err(StatusCode::CONFLICT, "il tenant non ha un amministratore: crealo (o reinvia l'invito) prima di impersonarlo").into_response();
@@ -1092,6 +1147,16 @@ pub async fn super_impersonate(State(st): State<AppState>, h: HeaderMap, Path(ti
     };
     let tok = auth::new_token(); let csrf = auth::new_token();
     persist_session(&st, &tok, &sess).await;
+    // AC-04: l'impersonazione non dura più della sessione superadmin da cui nasce, e ne ricorda la
+    // scadenza per il ritorno (prima ogni «torna al pannello» dava altre 12 ore senza nuovo accesso).
+    let parent: Option<chrono::DateTime<chrono::Utc>> = match get_cookie(&h, "yw_session") {
+        Some(t) => sqlx::query_scalar("SELECT expires_at FROM app.sessions WHERE token=$1").bind(hash_token(&t)).fetch_optional(&st.owner_pool).await.ok().flatten(),
+        None => None,
+    };
+    if let Some(p) = parent {
+        let _ = sqlx::query("UPDATE app.sessions SET expires_at=LEAST(expires_at,$2), restore_expires_at=$2 WHERE token=$1")
+            .bind(hash_token(&tok)).bind(p).execute(&st.owner_pool).await;
+    }
     let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,'impersonate_start',$3)")
         .bind(tid).bind(&s.email).bind(json!({"as":sess.email})).execute(&st.owner_pool).await;
     (set_cookie_header(&tok, &csrf), Json(json!({"ok":true,"as":sess.email}))).into_response()
@@ -1101,13 +1166,24 @@ pub async fn impersonate_stop(State(st): State<AppState>, h: HeaderMap) -> impl 
     let s = match session_of(&st, &h).await { Some(s) => s, None => return err(StatusCode::UNAUTHORIZED, "no session").into_response() };
     let imp = match &s.impersonator { Some(e) => e.clone(), None => return err(StatusCode::BAD_REQUEST, "non sei in impersonazione").into_response() };
     // verifica che l'impersonator sia davvero un superadmin
-    let sa = sqlx::query("SELECT id FROM app.superadmins WHERE email=$1").bind(&imp).fetch_optional(&st.owner_pool).await.ok().flatten();
+    let sa = sqlx::query("SELECT id FROM app.superadmins WHERE email=$1 AND NOT disabled").bind(&imp).fetch_optional(&st.owner_pool).await.ok().flatten();
     let Some(sa) = sa else { return err(StatusCode::FORBIDDEN, "impersonator non valido").into_response(); };
-    if let Some(t) = get_cookie(&h, "yw_session") { let _ = sqlx::query("DELETE FROM app.sessions WHERE token=$1").bind(&t).execute(&st.owner_pool).await; }
+    // AC-04: si riprende la scadenza della sessione superadmin originale (salvata all'avvio)
+    let mut restore: Option<chrono::DateTime<chrono::Utc>> = None;
+    if let Some(t) = get_cookie(&h, "yw_session") {
+        restore = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>("DELETE FROM app.sessions WHERE token=$1 RETURNING restore_expires_at")
+            .bind(hash_token(&t)).fetch_optional(&st.owner_pool).await.ok().flatten().flatten();
+    }
+    if restore.map(|r| r <= chrono::Utc::now()).unwrap_or(false) {
+        return err(StatusCode::UNAUTHORIZED, "la sessione superadmin è scaduta: accedi di nuovo").into_response();
+    }
     // SA-7: la sessione superadmin ripristinata porta l'id del SUPERADMIN, non quello dell'utente impersonato.
     let sess = Session { user_id: sa.get("id"), tenant_id: None, email: imp.clone(), role: "superadmin".into(), is_super: true, impersonator: None, caps: vec![], via_key: None };
     let tok = auth::new_token(); let csrf = auth::new_token();
     persist_session(&st, &tok, &sess).await;
+    if let Some(r) = restore {
+        let _ = sqlx::query("UPDATE app.sessions SET expires_at=LEAST(expires_at,$2) WHERE token=$1").bind(hash_token(&tok)).bind(r).execute(&st.owner_pool).await;
+    }
     if let Some(tid) = s.tenant_id {
         let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,'impersonate_stop','{}')")
             .bind(tid).bind(&imp).execute(&st.owner_pool).await;

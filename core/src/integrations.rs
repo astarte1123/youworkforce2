@@ -45,7 +45,7 @@ pub(crate) async fn session_from_key(st: &AppState, key: &str) -> Option<Session
     let r = sqlx::query("SELECT k.id,k.tenant_id,k.name,k.key_hash,k.scopes,k.last_used_at,u.id AS uid,u.email,u.role
          FROM app.api_keys k JOIN app.users u ON u.id=k.owner_user_id AND u.tenant_id=k.tenant_id JOIN app.tenants t ON t.id=k.tenant_id
          WHERE k.prefix=$1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())
-           AND u.anonymized_at IS NULL AND t.status IS DISTINCT FROM 'sospeso'")
+           AND u.anonymized_at IS NULL AND u.disabled_at IS NULL AND t.status IS DISTINCT FROM 'sospeso'")
         .bind(prefix).fetch_optional(&st.owner_pool).await.ok().flatten()?;
     if !ct_eq(&sha(key), &r.get::<String,_>("key_hash")) { return None; }
     let (tid, uid, role): (Uuid, Uuid, String) = (r.get("tenant_id"), r.get("uid"), r.get("role"));

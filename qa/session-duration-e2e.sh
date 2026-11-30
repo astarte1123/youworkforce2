@@ -17,7 +17,8 @@ TMP=$(mktemp -d)
 login(){ # email jar client -> header file in $TMP/<jar>.h
   curl -s -D "$TMP/$2.h" -c "$TMP/$2" -X POST "$BASE/api/login" -H 'content-type: application/json' -H 'x-tenant-slug: acme' \
     -d "{\"email\":\"$1\",\"password\":\"demo\"${3:+,\"client\":\"$3\"}}" | jv 'd.get("csrf","")'; }
-tok(){ awk '$6=="yw_session"{print $7}' "$TMP/$1" | tail -1; }
+# AC-07: nel DB c'è l'impronta SHA-256 del token, non il token
+tok(){ awk '$6=="yw_session"{print $7}' "$TMP/$1" | tail -1 | python -c "import hashlib,sys;print(hashlib.sha256(sys.stdin.read().strip().encode()).hexdigest())"; }
 row(){ one "SELECT client||'|'||ttl_s FROM app.sessions WHERE token='$(tok "$1")'"; }
 me(){ curl -s -o /dev/null -w '%{http_code}' -b "$TMP/$1" -H 'x-tenant-slug: acme' "$BASE/api/me"; }
 TID=$(one "SELECT id FROM app.tenants WHERE slug='acme'")

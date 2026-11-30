@@ -154,15 +154,35 @@ pub async fn oidc_start(State(st): State<AppState>, h: HeaderMap, Query(q): Quer
     if let Some(hint) = p.idp_hint.clone().filter(|x| !x.is_empty()) { qs.push(("idp_hint", hint)); }
     if let Some(res) = p.resource.clone().filter(|x| !x.is_empty()) { qs.push(("resource", res)); }
     let sep = if authz.contains('?') { '&' } else { '?' };
-    redirect(&format!("{authz}{sep}{}", qs.iter().map(|(k, v)| format!("{k}={}", url_escape(v))).collect::<Vec<_>>().join("&")))
+    // AC-14 (audit 30/11/2026): lo state è legato al browser che ha avviato l'accesso (cookie con la sua
+    // impronta, 10 minuti). Senza, un link di ritorno «preparato» da un altro faceva entrare la vittima
+    // con l'account dell'attaccante (login CSRF).
+    let state_h = crate::api::hash_token(&qs.iter().find(|(k, _)| *k == "state").map(|(_, v)| v.clone()).unwrap_or_default());
+    let mut resp = redirect(&format!("{authz}{sep}{}", qs.iter().map(|(k, v)| format!("{k}={}", url_escape(v))).collect::<Vec<_>>().join("&")));
+    if let Ok(v) = format!("yw_oidc={state_h}; Path=/api/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=600{}", crate::api::cookie_secure()).parse() {
+        resp.headers_mut().append(header::SET_COOKIE, v);
+    }
+    resp
+}
+fn clear_oidc_cookie(resp: &mut Response) {
+    if let Ok(v) = "yw_oidc=; Path=/api/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=0".parse() { resp.headers_mut().append(header::SET_COOKIE, v); }
 }
 
 #[derive(Deserialize)]
 pub struct CbQ { #[serde(default)] pub code: Option<String>, #[serde(default)] pub state: Option<String>,
     #[serde(default)] pub error: Option<String>, #[serde(default)] pub error_description: Option<String> }
 /// GET /api/auth/oidc/callback — codice → token, verifiche, utente YW, sessione YW.
-pub async fn oidc_callback(State(st): State<AppState>, Query(q): Query<CbQ>) -> Response {
+pub async fn oidc_callback(State(st): State<AppState>, h: HeaderMap, Query(q): Query<CbQ>) -> Response {
+    let mut resp = oidc_callback_inner(&st, &h, q).await;
+    clear_oidc_cookie(&mut resp);
+    resp
+}
+async fn oidc_callback_inner(st: &AppState, h: &HeaderMap, q: CbQ) -> Response {
+    let st = st.clone();
     let Some(state) = q.state.clone() else { return back_with_error("/", "risposta di Autentika senza state") };
+    // AC-14: il ritorno vale solo nello stesso browser che ha avviato l'accesso (prima di consumare lo state)
+    let bound = crate::api::get_cookie(h, "yw_oidc").map(|c| c == crate::api::hash_token(&state)).unwrap_or(false);
+    if !bound { return back_with_error("/", "accesso non avviato da questo browser: riprova dal pulsante «Login con Autentika»"); }
     let pend = sqlx::query("DELETE FROM app.oidc_pending WHERE state=$1 AND created_at > now() - interval '10 minutes' RETURNING tenant_id,code_verifier,nonce,return_to")
         .bind(&state).fetch_optional(&st.owner_pool).await.ok().flatten();
     let Some(pend) = pend else { return back_with_error("/", "accesso scaduto o già usato: riprova") };
@@ -219,6 +239,10 @@ async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonc
     let mapped = map_role(&p, &roles);
     // utente YW: (tenant, sub) → altrimenti stessa email verificata → altrimenti creato
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(|_| "accesso non disponibile, riprova".to_string())?;
+    // AC-13: accesso disattivato dall'amministratore -> nessun accesso nemmeno da Autentika
+    let off: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM app.users WHERE disabled_at IS NOT NULL AND anonymized_at IS NULL AND (auth_sub=$1 OR ($3 AND lower(email)=$2)))")
+        .bind(&sub).bind(email.clone().unwrap_or_default()).bind(p.link_by_email && verified).fetch_one(&mut *tx).await.map_err(|_| "accesso non disponibile")?;
+    if off { let _ = tx.rollback().await; return Err("accesso disattivato dall'amministratore dell'azienda".into()); }
     let mut user = sqlx::query("SELECT id,email,role FROM app.users WHERE auth_sub=$1 AND anonymized_at IS NULL").bind(&sub).fetch_optional(&mut *tx).await.map_err(|_| "accesso non disponibile")?;
     let mut how = "sub";
     if user.is_none() && p.link_by_email && verified {
@@ -243,7 +267,10 @@ async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonc
     let sess = Session { user_id: uid, tenant_id: Some(tid), email: uemail.clone(), role: role.clone(), is_super: false, impersonator: None,
         caps: effective_caps_user(st, tid, &role, uid).await, via_key: None };
     persist_session(st, &tok, &sess).await;
-    let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3 WHERE token=$1").bind(&tok).bind(&sid).bind(idt).execute(&st.owner_pool).await;
+    // AC-07: sessione cercata per impronta; l'id_token (serve solo per chiudere la sessione di Autentika
+    // al logout) si salva cifrato, o non si salva se la chiave dei segreti è bloccata
+    let idt_enc = st.secrets.encrypt(idt).ok();
+    let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3 WHERE token=$1").bind(crate::api::hash_token(&tok)).bind(&sid).bind(idt_enc).execute(&st.owner_pool).await;
     audit(st, tid, &uemail, "login_autentika", json!({"sub": sub, "match": how, "roles": roles})).await;
     Ok((tok, csrf))
 }

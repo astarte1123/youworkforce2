@@ -333,6 +333,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/policy", get(settings::public_policy))
         .route("/api/invite/accept", post(api::accept_invite))
         .route("/api/users/:id/invite", post(users::user_invite))
+        .route("/api/users/:id/access", post(users::set_user_access)) // AC-13: disattiva/riattiva l'accesso
         .route("/api/me/password", post(users::change_own_password))
         .route("/api/login", post(api::tenant_login))
         .route("/api/auth/providers", get(api::auth_providers))
@@ -672,6 +673,7 @@ async fn run() -> anyhow::Result<()> {
         .layer(axum::middleware::from_fn(api::csrf_guard))
         .layer(axum::middleware::from_fn(api::audit_ctx_mw)) // AC-03: impersonatore nel registro attività
         .layer(axum::middleware::from_fn(api::client_ip_mw)) // IP client dal peer TCP (anti-spoof XFF, SA-4)
+        .layer(axum::middleware::from_fn(api::security_headers_mw)) // AC-08/AC-09: intestazioni di sicurezza + cookie Secure
         .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024)) // upload piantine indoor
         .with_state(st);
 

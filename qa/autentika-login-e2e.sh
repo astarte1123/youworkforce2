@@ -35,13 +35,14 @@ MUSER(){ curl -s -o /dev/null -X POST "$M/_mock/user" -H 'content-type: applicat
 MODE(){ curl -s -o /dev/null -X POST "$M/_mock/mode" -H 'content-type: application/json' -d "{\"mode\":\"$1\"}"; }
 loc(){ curl -s -o /dev/null -D - "$@" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}'; }
 # un «browser»: avvio → Autentika → ritorno a YW; stampa la Location finale, i cookie nel jar $1
+# AC-14: il ritorno vale solo nel browser che ha avviato l'accesso (cookie yw_oidc nel jar)
 flow(){ local jar="$J/$1"; rm -f "$jar"
-  local a; a=$(loc "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html")
+  local a; a=$(loc -c "$jar" "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html")
   case "$a" in http://127.0.0.1:18097/*) ;; *) echo "START:$a"; return;; esac
   local b; b=$(loc "$a")
   case "$b" in "$BASE"/api/auth/oidc/callback*) ;; *) echo "AUTH:$b"; return;; esac
   echo "$b" > "$J/last_cb"
-  loc -c "$jar" "$b"; }
+  loc -b "$jar" -c "$jar" "$b"; }
 ME(){ curl -s -b "$J/$1" -H "x-tenant-slug: $SLUG" "$BASE/api/me"; }
 CFG(){ echo "{\"issuer\":\"$M\",\"client_id\":\"ywf-test\",\"client_secret\":\"s3cret\",\"redirect_uri\":\"$BASE/api/auth/oidc/callback\",\"resource\":\"ywf\",\"enabled\":$1,\"jit\":$2,\"role_map\":{\"admin\":\"tenant_admin\",\"pianificatore\":\"pianificatore\",\"member\":\"lavoratore\"}}"; }
 
@@ -64,6 +65,10 @@ ME G | py "(d['email'], d['role'])" | grep -q "('giulia@example.test', 'pianific
 F=$(loc -c "$J/G2" "$(cat "$J/last_cb")"); echo "$F" | grep -q "auth_error=" && ok "lo stesso ritorno non si usa due volte" || no "state riusato" "$F"
 F=$(flow G3); ME G3 | py "d['email']" | grep -q giulia && ok "secondo accesso: stesso utente (per sub)" || no "secondo accesso" "$F"
 
+rm -f "$J/V"; A=$(loc -c "$J/V" "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html"); B=$(loc "$A")
+F=$(loc -c "$J/V2" "$B"); echo "$F" | grep -q "auth_error=accesso%20non%20avviato" && ok "AC-14: ritorno aperto in un altro browser (login CSRF): rifiutato" || no "login csrf" "$F"
+F=$(loc -b "$J/V" -c "$J/V" "$B"); [ "$F" = "/app.html" ] && ok "AC-14: lo stesso ritorno nel browser giusto funziona ancora" || no "browser giusto" "$F"
+
 echo "== utente esistente =="
 MUSER "{\"sub\":\"user_bbbbbbbb-0000-0000-0000-000000000002\",\"email\":\"mario@$SLUG.test\",\"email_verified\":false,\"roles\":[\"member\"]}"
 F=$(flow X); echo "$F" | grep -q "auth_error=" && ok "email non verificata: nessun collegamento all'utente esistente" || no "non verificata" "$F"
@@ -73,7 +78,7 @@ C=$(curl -s -o /dev/null -w "%{http_code}" -c "$J/MP" -X POST "$BASE/api/login" 
 [ "$C" = "200" ] && ok "lo stesso utente entra ancora con la password" || no "password" "$C"
 
 echo "== errori =="
-MODE deny; F=$(loc "$(loc "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html")" | xargs -I{} curl -s -o /dev/null -D - "{}" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')
+MODE deny; rm -f "$J/D"; F=$(loc "$(loc -c "$J/D" "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html")" | xargs -I{} curl -s -o /dev/null -D - -b "$J/D" "{}" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')
 echo "$F" | grep -q "auth_error=accesso%20negato" && ok "Autentika nega l'accesso: messaggio chiaro" || no "deny" "$F"
 MODE bad_nonce; F=$(flow N); echo "$F" | grep -q "auth_error=" && ok "nonce diverso: rifiutato" || no "nonce" "$F"
 MODE bad_sig; F=$(flow S); echo "$F" | grep -q "auth_error=firma" && ok "firma con un'altra chiave: rifiutata" || no "firma" "$F"

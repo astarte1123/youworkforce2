@@ -79,6 +79,7 @@ POST   /api/commesse/:id/attachments    perm  # regole nel gestore: costi per fa
 
 # --- TA-8: accesso delle persone (nucleo) ---
 POST   /api/users/:id/invite            module  # nuovo link di accesso (users.manage nel gestore)
+POST   /api/users/:id/access            module  # AC-13: disattiva/riattiva l'accesso (users.manage nel gestore)
 POST   /api/me/password                 module  # cambio della propria password
 GET    /api/event-types                 module  # nomi dei tipi di evento (catalogo di prodotto, sola lettura)
 

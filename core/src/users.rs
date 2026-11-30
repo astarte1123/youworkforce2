@@ -27,9 +27,9 @@ pub async fn list_users(State(st): State<AppState>, h: HeaderMap) -> R {
         .iter().any(|c| has_cap(&s, c));
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let rows = if directory {
-        sqlx::query("SELECT id,email,role,phone,full_name FROM app.users ORDER BY role,email").fetch_all(&mut *tx).await
+        sqlx::query("SELECT id,email,role,phone,full_name,disabled_at FROM app.users ORDER BY role,email").fetch_all(&mut *tx).await
     } else {
-        sqlx::query("SELECT id,email,role,phone,full_name FROM app.users WHERE id=$1").bind(s.user_id).fetch_all(&mut *tx).await
+        sqlx::query("SELECT id,email,role,phone,full_name,disabled_at FROM app.users WHERE id=$1").bind(s.user_id).fetch_all(&mut *tx).await
     }.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| {
@@ -37,6 +37,8 @@ pub async fn list_users(State(st): State<AppState>, h: HeaderMap) -> R {
         json!({
         "id": id, "email": r.get::<String,_>("email"), "role": r.get::<String,_>("role"),
         "full_name": r.try_get::<Option<String>,_>("full_name").ok().flatten(),
+        // AC-13: accesso disattivato (dipendente uscito): data, nessun accesso
+        "disabled_at": r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("disabled_at").ok().flatten(),
         "phone": if phones || id == s.user_id { r.try_get::<String,_>("phone").ok() } else { None } }) }).collect();
     Ok(Json(json!(out)))
 }
@@ -109,17 +111,19 @@ pub async fn create_user(State(st): State<AppState>, h: HeaderMap, Json(b): Json
     require_grantable(&s, &effective_caps(&st, tid, &b.role).await)?;
     if let Some(p) = &b.password { initial_password_ok(p)?; }
     if !valid_email(&b.email) { return Err(err(StatusCode::BAD_REQUEST, "email non valida")); }
+    // AC-16: l'email di accesso si salva in minuscolo (il login non distingue maiuscole e minuscole)
+    let email = b.email.trim().to_lowercase();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // TA-8: senza password l'utente riceve un invito e la sceglie lui; fino ad allora nessun accesso
     let pw = b.password.clone().unwrap_or_else(auth::new_token);
     let full_name = clean_full_name(b.full_name.as_deref())?;
     let row = sqlx::query("INSERT INTO app.users(tenant_id,email,pass_hash,role,full_name) VALUES($1,$2,$3,$4,$5) RETURNING id")
-        .bind(tid).bind(b.email.trim()).bind(auth::hash_password(&pw)).bind(&b.role).bind(&full_name)
+        .bind(tid).bind(&email).bind(auth::hash_password(&pw)).bind(&b.role).bind(&full_name)
         .fetch_optional(&mut *tx).await.map_err(|e| conflict_or(e, "email gia' presente"))?;
     tx.commit().await.map_err(ise)?;
     let id = row.ok_or_else(|| err(StatusCode::CONFLICT, "email gia' presente"))?.get::<Uuid,_>("id");
-    let invite = if b.password.is_none() { Some(issue_invite(&st, tid, id, b.email.trim()).await?) } else { None };
-    audit(&st, tid, &s.email, "create_user", json!({"email":b.email,"role":b.role,"invite":invite.is_some()})).await;
+    let invite = if b.password.is_none() { Some(issue_invite(&st, tid, id, &email).await?) } else { None };
+    audit(&st, tid, &s.email, "create_user", json!({"email":email,"role":b.role,"invite":invite.is_some()})).await;
     // SA-6: licenze indicative -> l'utente è creato comunque, la risposta riporta l'eventuale superamento
     Ok(Json(json!({"id":id, "license_warnings": license_overage(&st, tid).await, "invite": invite})))
 }
@@ -140,6 +144,12 @@ pub async fn update_user(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let (cur_role, cur_caps) = user_caps(&st, tid, id).await.ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
     // TA-1: chi ha più permessi di te (es. un amministratore) non si modifica: né ruolo, né password, né telefono
     if id != s.user_id { require_grantable(&s, &cur_caps)?; }
+    if b.password.is_some() {
+        // AC-12: la propria password si cambia solo dal profilo, con quella attuale (/api/me/password)
+        if id == s.user_id { return Err(err(StatusCode::FORBIDDEN, "la tua password si cambia dal tuo profilo, con la password attuale")); }
+        // AC-12: in impersonazione l'assistenza non fissa le password delle persone dell'azienda
+        if s.impersonator.is_some() { return Err(err(StatusCode::FORBIDDEN, "durante l'impersonazione non si cambiano le password: manda un invito")); }
+    }
     if let Some(r) = &b.role {
         if !USER_ROLES.contains(&r.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "ruolo non valido")); }
         // TA-1: il nuovo ruolo non può dare permessi che chi modifica non ha (niente auto-promozione)
@@ -169,7 +179,13 @@ pub async fn update_user(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
         sqlx::query("UPDATE app.users SET full_name=$2 WHERE id=$1").bind(id).bind(&v).execute(&mut *tx).await.map_err(ise)?;
     }
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "update_user", json!({"id":id,"role":b.role,"full_name":b.full_name.is_some()})).await;
+    if b.password.is_some() {
+        // AC-11: password reimpostata dall'amministratore -> chi aveva una sessione aperta (anche
+        // rubata) esce subito (le sessioni stanno fuori dalla RLS: pool proprietario + tenant_id)
+        sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2").bind(id).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    }
+    // AC-11: nel registro si vede che la password è stata reimpostata (mai il valore)
+    audit(&st, tid, &s.email, "update_user", json!({"id":id,"role":b.role,"full_name":b.full_name.is_some(),"password_reset":b.password.is_some()})).await;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -179,8 +195,10 @@ pub async fn user_invite(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let tid = s.tenant_id.unwrap();
     let (_role, caps) = user_caps(&st, tid, id).await.ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
     if id != s.user_id { require_grantable(&s, &caps)?; } // TA-1: non si prende il controllo di chi ha più permessi
-    let email: String = sqlx::query_scalar("SELECT email FROM app.users WHERE id=$1 AND tenant_id=$2 AND anonymized_at IS NULL")
+    let r = sqlx::query("SELECT email, disabled_at IS NOT NULL AS disabled FROM app.users WHERE id=$1 AND tenant_id=$2 AND anonymized_at IS NULL")
         .bind(id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
+    if r.get::<bool,_>("disabled") { return Err(err(StatusCode::CONFLICT, "l'accesso di questa persona è disattivato: riattivalo prima di mandare un invito")); }
+    let email: String = r.get("email");
     let inv = issue_invite(&st, tid, id, &email).await?;
     audit(&st, tid, &s.email, "user_invite", json!({"user":id,"emailed":inv["emailed"]})).await;
     Ok(Json(inv))
@@ -199,7 +217,7 @@ pub async fn change_own_password(State(st): State<AppState>, h: HeaderMap, Json(
         .execute(&st.owner_pool).await.map_err(ise)?;
     let cur = h.get(axum::http::header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("")
         .split(';').find_map(|c| c.trim().strip_prefix("yw_session=").map(|x| x.to_string())).unwrap_or_default();
-    let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2 AND token<>$3").bind(s.user_id).bind(tid).bind(cur)
+    let _ = sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2 AND token<>$3").bind(s.user_id).bind(tid).bind(crate::api::hash_token(&cur))
         .execute(&st.owner_pool).await;
     audit(&st, tid, &s.email, "change_own_password", json!({})).await;
     Ok(Json(json!({"ok":true})))
@@ -215,7 +233,8 @@ pub async fn delete_user(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let n = sqlx::query("DELETE FROM app.users WHERE id=$1").bind(id).execute(&mut *tx).await
         .map_err(|e| match e.as_database_error().and_then(|d| d.code()) {
-            Some(c) if c == "23503" => err(StatusCode::CONFLICT, "utente referenziato (ordini/consuntivi): cambia ruolo invece di eliminarlo"),
+            // AC-13: prima suggeriva «cambia ruolo», ma con qualsiasi ruolo la persona entrava ancora
+            Some(c) if c == "23503" => err(StatusCode::CONFLICT, "la persona ha uno storico (interventi, consuntivi, ronde…) e non si può eliminare: usa «Disattiva accesso» per toglierle l'accesso mantenendo lo storico"),
             _ => ise(e),
         })?.rows_affected();
     tx.commit().await.map_err(ise)?;
@@ -227,8 +246,64 @@ pub async fn delete_user(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
 /// TA-3: deve restare almeno un altro amministratore attivo (non anonimizzato) oltre a `except`.
 async fn ensure_other_admin(st: &AppState, tid: Uuid, except: Uuid) -> Result<(), (StatusCode, String)> {
     let others: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM app.users WHERE tenant_id=$1 AND role='tenant_admin' AND anonymized_at IS NULL AND id<>$2")
+        "SELECT count(*) FROM app.users WHERE tenant_id=$1 AND role='tenant_admin' AND anonymized_at IS NULL AND disabled_at IS NULL AND id<>$2")
         .bind(tid).bind(except).fetch_one(&st.owner_pool).await.map_err(ise)?;
     if others < 1 { return Err(err(StatusCode::CONFLICT, "è l'unico amministratore del tenant: nominane un altro prima")); }
     Ok(())
+}
+
+#[derive(Deserialize)] pub struct UserAccessReq { pub enabled: bool }
+/// AC-13 (audit 30/11/2026): disattiva o riattiva l'accesso di una persona SENZA cancellarne lo
+/// storico (dipendente uscito, account compromesso). Disattivando: nessun accesso (console, app,
+/// Autentika, chiavi di integrazione), sessioni chiuse, chiavi di integrazione revocate, inviti
+/// annullati. Gli instradamenti degli allarmi (escalation, gruppi, reperibilità) NON si toccano in
+/// automatico: la risposta li elenca perché l'amministratore li riassegni (un allarme non deve mai
+/// restare senza destinatari per una disattivazione).
+pub async fn set_user_access(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<UserAccessReq>) -> R {
+    let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
+    let tid = s.tenant_id.unwrap();
+    if id == s.user_id { return Err(err(StatusCode::CONFLICT, "non puoi disattivare il tuo accesso")); }
+    let (cur_role, cur_caps) = user_caps(&st, tid, id).await.ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
+    require_grantable(&s, &cur_caps)?; // TA-1: non si blocca chi ha più permessi di te
+    let anon: bool = sqlx::query_scalar("SELECT anonymized_at IS NOT NULL FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(id).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    if anon { return Err(err(StatusCode::CONFLICT, "utente anonimizzato: l'accesso non si può riattivare")); }
+    if !b.enabled {
+        if cur_role == "tenant_admin" { ensure_other_admin(&st, tid, id).await?; } // TA-3
+        let mut tx = st.owner_pool.begin().await.map_err(ise)?;
+        let n = sqlx::query("UPDATE app.users SET disabled_at=now(), disabled_by=$3 WHERE id=$1 AND tenant_id=$2 AND disabled_at IS NULL")
+            .bind(id).bind(tid).bind(&s.email).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+        sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2").bind(id).bind(tid).execute(&mut *tx).await.map_err(ise)?;
+        let keys = sqlx::query("UPDATE app.api_keys SET revoked_at=now() WHERE owner_user_id=$1 AND tenant_id=$2 AND revoked_at IS NULL")
+            .bind(id).bind(tid).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+        sqlx::query("UPDATE app.user_invites SET expires_at=LEAST(expires_at, now()) WHERE user_id=$1 AND tenant_id=$2 AND used_at IS NULL")
+            .bind(id).bind(tid).execute(&mut *tx).await.map_err(ise)?;
+        tx.commit().await.map_err(ise)?;
+        let routing = alarm_routing_of(&st, tid, id).await;
+        if n > 0 { audit(&st, tid, &s.email, "user_access_disabled", json!({"user":id,"api_keys_revoked":keys,"routing":routing})).await; }
+        return Ok(Json(json!({"ok":true,"enabled":false,"api_keys_revoked":keys,"routing":routing})));
+    }
+    let n = sqlx::query("UPDATE app.users SET disabled_at=NULL, disabled_by=NULL WHERE id=$1 AND tenant_id=$2 AND disabled_at IS NOT NULL")
+        .bind(id).bind(tid).execute(&st.owner_pool).await.map_err(ise)?.rows_affected();
+    if n > 0 { audit(&st, tid, &s.email, "user_access_enabled", json!({"user":id})).await; }
+    Ok(Json(json!({"ok":true,"enabled":true})))
+}
+
+/// Dove compare ancora la persona negli instradamenti degli allarmi (conteggi per voce).
+async fn alarm_routing_of(st: &AppState, tid: Uuid, uid: Uuid) -> Value {
+    let now = st.clock.now();
+    let mut out = serde_json::Map::new();
+    for (k, sql) in [
+        ("gruppi_allarme", "SELECT count(*) FROM app.alarm_group_members WHERE user_id=$1 AND tenant_id=$2"),
+        ("assegnazioni_escalation", "SELECT count(*) FROM app.esc_assignment_members WHERE user_id=$1 AND tenant_id=$2"),
+        ("passi_escalation", "SELECT count(*) FROM app.esc_policy_steps WHERE target_user_id=$1 AND tenant_id=$2"),
+        ("profili_protezione", "SELECT count(*) FROM app.protection_profile_members WHERE user_id=$1 AND tenant_id=$2"),
+    ] {
+        let n: i64 = sqlx::query_scalar(sql).bind(uid).bind(tid).fetch_one(&st.owner_pool).await.unwrap_or(0);
+        if n > 0 { out.insert(k.into(), json!(n)); }
+    }
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.oncall WHERE user_id=$1 AND tenant_id=$2 AND ends_at > $3")
+        .bind(uid).bind(tid).bind(now).fetch_one(&st.owner_pool).await.unwrap_or(0);
+    if n > 0 { out.insert("turni_reperibilita_futuri".into(), json!(n)); }
+    Value::Object(out)
 }

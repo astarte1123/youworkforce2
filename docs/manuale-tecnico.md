@@ -126,7 +126,10 @@ YW è autonomo. Le uniche connessioni verso l'esterno, tutte facoltative e confi
 
 Da fare una volta per server, prima di creare aziende.
 
-- [ ] **HTTPS** davanti a console e core; `YW_COOKIE_SECURE=1`; indirizzi del proxy in
+- [ ] **HTTPS** davanti a console e core, con `X-Forwarded-Proto: https` dal proxy (attiva HSTS;
+  i cookie di accesso sono `Secure` per impostazione predefinita, eccetto le prove in HTTP su
+  localhost o su un indirizzo IP; **Parametri → Rete → Cookie di accesso solo su connessione
+  cifrata** deve restare acceso); indirizzi del proxy in
   superadmin → **Parametri → Rete → Proxy fidati** (la variabile `YW_TRUSTED_PROXIES` vale solo
   finché il parametro non è impostato).
 - [ ] **Dominio:** `YW_BASE_DOMAIN` (le aziende saranno `slug.<dominio>`, serve un DNS jolly
@@ -155,7 +158,13 @@ Da fare una volta per server, prima di creare aziende.
 - [ ] **Durata dell'accesso:** per ogni azienda, Console → Parametri → Accesso: console pari alla
   durata del turno della centrale (predefinito 12 ore), app del lavoratore secondo la politica di
   sicurezza del cliente (predefinito 30 giorni senza utilizzo; l'app in uso non scade mai a metà
-  turno). In HTTPS impostare `YW_COOKIE_SECURE=1`.
+  turno).
+- [ ] **Intestazioni di sicurezza** (lotto AC del 30/11/2026, nessuna configurazione): la console
+  manda CSP (`frame-ancestors 'none'`, script solo dalla console e dai due CDN, con integrity SRI),
+  `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy (`no-referrer` sulla pagina d'invito) e HSTS
+  in HTTPS; il core le stesse sulle API. Timeout della console: 10 s sulle intestazioni, 120 s
+  sulle connessioni inattive (lo stream in tempo reale non ha limite). Se un proxy davanti aggiunge
+  le proprie intestazioni, non deve permettere l'incorniciamento.
 - [ ] **Assenti:** `YW_SEED_DEMO` e `TEST_CLOCK` non devono esserci.
 - [ ] **Backup** (YW non lo fa da solo):
   - `pg_dump` giornaliero del database, conservato fuori dal server, con almeno un ripristino di
