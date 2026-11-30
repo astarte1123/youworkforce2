@@ -2064,30 +2064,69 @@ pub async fn diary_list(State(st): State<AppState>, h: HeaderMap) -> R {
     Ok(Json(json!(out)))
 }
 
-// SSE stream helper module
-pub(crate) mod async_stream {
-    use super::*;
-    use tokio::sync::broadcast::Receiver;
-    use tokio_stream::StreamExt;
-    pub fn stream_hack(rx: Receiver<TenantEvent>, tenant: Uuid)
-        -> impl Stream<Item = Result<SseEvent, Infallible>> {
-        tokio_stream::wrappers::BroadcastStream::new(rx).filter_map(move |msg| {
-            match msg {
-                Ok(te) if te.tenant_id == tenant =>
-                    Some(Ok(SseEvent::default().data(te.payload.to_string()))),
-                _ => None,
-            }
-        })
-    }
-}
 // ----------------------------- SSE -----------------------------
+// Audit 30/11/2026 (SL-08, AC-01, UI-03, UI-02). Prima il flusso live andava a QUALSIASI sessione
+// dell'azienda (anche un lavoratore riceveva le posizioni GPS di tutti i colleghi), senza filtro per
+// sede, continuava dopo revoca o sospensione, scartava in silenzio gli eventi persi (canale intasato)
+// e non aveva keep-alive. Ora:
+//  - solo chi supervisiona (is_supervisor) o gestisce gli allarmi (reperibile/responsabile), altrimenti 403;
+//    posizioni, presenze, telemetria e IoT solo a chi supervisiona;
+//  - eventi d'allarme solo con incidents.view/handle e solo per le sedi ammesse (SL-6: senza sede
+//    restano visibili a tutti);
+//  - sessione ricontrollata ogni 60 s: revocata, scaduta o azienda sospesa = il flusso si chiude;
+//  - eventi persi: si manda {"type":"resync"} e la console ricarica; keep-alive ogni 15 s.
+struct LiveState { st: AppState, h: HeaderMap, tid: Uuid, can_inc: bool, sup: bool, sites: Option<std::collections::HashSet<Uuid>>,
+    rx: tokio::sync::broadcast::Receiver<TenantEvent>, checked: std::time::Instant }
 pub async fn stream(State(st): State<AppState>, h: HeaderMap)
     -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, (StatusCode, String)> {
     let s = require_tenant(&st, &h).await?;
-    let my_tenant = s.tenant_id.unwrap();
+    let tid = s.tenant_id.unwrap();
+    let can_inc = has_cap(&s, "incidents.view") || has_cap(&s, "incidents.handle");
+    let sup = is_supervisor(&s);
+    // reperibile e responsabile (FE-1) gestiscono gli allarmi: ricevono gli eventi d'allarme, non le posizioni
+    if !sup && !can_inc {
+        return Err(err(StatusCode::FORBIDDEN, "aggiornamenti in tempo reale riservati a chi gestisce gli allarmi o supervisiona"));
+    }
+    let sites = allowed_sites(&st, &s).await;
     let rx = st.bus.subscribe();
-    let stream = async_stream::stream_hack(rx, my_tenant);
-    Ok(Sse::new(stream))
+    let init = LiveState { st: st.clone(), h: h.clone(), tid, can_inc, sup, sites, rx, checked: std::time::Instant::now() };
+    let stream = futures::stream::unfold(init, |mut ls| async move {
+        loop {
+            if ls.checked.elapsed() >= std::time::Duration::from_secs(60) {
+                if require_tenant(&ls.st, &ls.h).await.is_err() { return None; }
+                ls.checked = std::time::Instant::now();
+            }
+            let msg = match tokio::time::timeout(std::time::Duration::from_secs(30), ls.rx.recv()).await {
+                Err(_) => continue, // nessun evento: si ricontrolla la sessione
+                Ok(m) => m,
+            };
+            let te = match msg {
+                Ok(te) => te,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =>
+                    return Some((Ok(SseEvent::default().data(r#"{"type":"resync"}"#)), ls)),
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            };
+            if te.tenant_id != ls.tid { continue; }
+            let kind = te.payload.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let alarm_ev = kind.starts_with("incident_") || kind == "notify_sent";
+            // posizioni, presenze, telemetria, IoT, turni: solo a chi supervisiona (CA-11)
+            if !alarm_ev && !ls.sup { continue; }
+            if alarm_ev {
+                if !ls.can_inc { continue; }
+                if ls.sites.is_some() {
+                    let iid = te.payload.get("incident_id").and_then(|v| v.as_str()).and_then(|x| x.parse::<Uuid>().ok());
+                    let site: Option<Uuid> = match iid {
+                        Some(i) => sqlx::query_scalar::<_, Option<Uuid>>("SELECT site_id FROM app.incidents WHERE id=$1 AND tenant_id=$2")
+                            .bind(i).bind(ls.tid).fetch_optional(&ls.st.owner_pool).await.ok().flatten().flatten(),
+                        None => None,
+                    };
+                    if !site_allowed(&ls.sites, site) { continue; }
+                }
+            }
+            return Some((Ok(SseEvent::default().data(te.payload.to_string())), ls));
+        }
+    });
+    Ok(Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15))))
 }
 
 // ----------------------------- test clock -----------------------------

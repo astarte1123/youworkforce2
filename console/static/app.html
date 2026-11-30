@@ -717,14 +717,39 @@ function startExports(){ if(_expStarted) return; _expStarted=true;
 }
 
 // ---------------- SSE ----------------
+// UI-02 (audit 30/11/2026): se il flusso cade gli allarmi nuovi non devono sparire. Riconnessione
+// automatica (e controllo della sessione), riallineamento all'apertura e all'evento «resync» del
+// core (eventi persi), controllo di riserva ogni 30 s quando il flusso non è attivo. Il popup parte
+// una volta sola per allarme (SSE_SEEN).
+let SSE_LIVE=false, SSE_DOWN_AT=null, SSE_RETRY=null, SSE_POLL=null;
+const SSE_SEEN=new Set();
+let SSE_PRIMED=false;
+// silent=true al primo collegamento: si ricordano gli allarmi già presenti senza popup
+async function sseResync(silent){
+  try{ const I=await api('/incidents');
+    if(!silent) (I||[]).filter(x=>x.state==='aperto' && !SSE_SEEN.has(x.id))
+      .forEach(x=>incidentAlert({incident_id:x.id,etype:x.etype,correlation:x.correlation}));
+    (I||[]).forEach(x=>SSE_SEEN.add(x.id)); SSE_PRIMED=true;
+  }catch(e){}
+  if(silent) return;
+  try{ const [k]=(location.hash.replace('#/','')||'dashboard').split('/'); if(['centrale','dashboard','mappa'].includes(k)) route(); }catch(e){}
+}
 function connectSSE(){
   try{SSE&&SSE.close()}catch(e){}
+  clearTimeout(SSE_RETRY);
   SSE=new EventSource('/api/stream',{withCredentials:true});
   const w=()=>$('#liveWrap');
-  SSE.onopen =()=>{ if(w())w().innerHTML='<span class="live on">live</span>'; };
-  SSE.onerror=()=>{ if(w())w().innerHTML='<span class="live off">flusso interrotto</span>'; };
+  if(!SSE_POLL) SSE_POLL=setInterval(()=>{ if(!SSE_LIVE && SSE_PRIMED) sseResync(); }, 30000);
+  SSE.onopen =()=>{ if(w())w().innerHTML='<span class="live on">live</span>';
+    const wasDown=SSE_DOWN_AT!=null; SSE_LIVE=true; if(wasDown && SSE_PRIMED) sseResync(); else if(!SSE_PRIMED) sseResync(true); SSE_DOWN_AT=null; };
+  SSE.onerror=()=>{ if(w())w().innerHTML='<span class="live off">flusso interrotto · riprovo</span>';
+    if(SSE_LIVE||SSE_DOWN_AT==null) SSE_DOWN_AT=Date.now(); SSE_LIVE=false;
+    // flusso chiuso del tutto (es. 401/403): si verifica la sessione e si ricollega
+    if(SSE.readyState===2){ SSE_RETRY=setTimeout(async()=>{ try{ await api('/me'); connectSSE(); }catch(e){ if(e&&e.status===401) sessionExpired('/stream'); else SSE_RETRY=setTimeout(connectSSE,15000); } }, 5000); } };
   SSE.onmessage=e=>{ let d={};try{d=JSON.parse(e.data)}catch(_){}
-    if(d.type==='incident_opened'){ toast('Nuovo allarme: '+etypeLabel(d.etype)+(d.site?' — '+d.site:''),'bad'); incidentAlert(d); }
+    if(d.type==='resync'){ sseResync(!SSE_PRIMED); return; }
+    if(d.type==='incident_opened'){ if(d.incident_id&&SSE_SEEN.has(d.incident_id)) return; if(d.incident_id) SSE_SEEN.add(d.incident_id);
+      toast('Nuovo allarme: '+etypeLabel(d.etype)+(d.site?' — '+d.site:''),'bad'); incidentAlert(d); }
     if(d.type==='device_position' && typeof mapLivePos==='function') mapLivePos(d.device_id,d.lat,d.lon);
     // indirizzi «voce/scheda» (punto 4): #/centrale/assegnati, #/mappa/allarmi, ...
     const [k,sub]=(location.hash.replace('#/','')||'dashboard').split('/');

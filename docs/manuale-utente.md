@@ -679,6 +679,12 @@ Menu **Operatività → Centrale allarmi**.
 - In alto: chi è **di turno** in questo momento, i check-in in corso e scaduti.
 - Ogni riga mostra il lavoratore e la posizione: *Interno* (piantina e zona) oppure coordinate o
   sede. Gli allarmi aperti e non ancora presi in carico **lampeggiano** in rosso.
+- In alto a destra **live** indica che gli allarmi arrivano in tempo reale (con suono e finestra).
+  Se compare «flusso interrotto · riprovo» la console si ricollega da sola e, appena collegata,
+  mostra gli allarmi arrivati nel frattempo; finché non è collegata controlla ogni 30 secondi. Chi
+  è limitato ad alcune sedi riceve solo gli allarmi di quelle sedi (e quelli senza sede); le
+  posizioni dei colleghi in tempo reale le ricevono solo centrale, pianificazione e gestione
+  dispositivi.
 
 **Allarme in arrivo.** Da qualunque pagina della console: suono a tre impulsi, finestra rossa
 «NUOVO ALLARME» (accumula più allarmi), riga lampeggiante. Il browser attiva l'audio dopo il primo

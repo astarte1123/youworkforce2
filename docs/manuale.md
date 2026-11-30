@@ -862,6 +862,15 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   sempre al dispositivo «app» della persona (`pwa-<id>`, creato se manca) e «sorvegliato» è falso se
   l'amministratore lo ha disabilitato. e2e `life-safety-guards` 17/17; silenzio in turno 20,
   immobilità 10, check-in/SOS 9, badge in servizio 25 col core di prova.
+- Flusso live `/api/stream` (SL-08, AC-01, UI-03, UI-02): prima andava a qualsiasi sessione
+  dell'azienda (un lavoratore riceveva le posizioni GPS di tutti i colleghi), senza filtro per sede,
+  continuava dopo revoca o sospensione e perdeva eventi in silenzio. Ora: 403 per chi non
+  supervisiona e non gestisce allarmi; posizioni, presenze, telemetria e IoT solo a chi supervisiona;
+  allarmi solo per le sedi ammesse (senza sede: visibili a tutti, SL-6); sessione ricontrollata ogni
+  60 s; keep-alive ogni 15 s; eventi persi = evento «resync». La console si ricollega da sola,
+  riallinea gli allarmi alla riconnessione (popup per quelli arrivati mentre il flusso era giù,
+  provato fermando il core) e controlla ogni 30 s quando il flusso non è attivo. e2e
+  `qa/live-stream-acl-e2e.sh` 5/5; miei-allarmi 3, sse-scale 2.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
