@@ -3224,6 +3224,7 @@ async function openCommessa(id){
     <div class="row" style="gap:var(--s-8);align-items:center;margin:var(--s-8) 0">${planner?`<label class="small mut">Costo orario manodopera (€)<input id="cmRate" type="number" step="0.01" value="${c.labor_rate||0}" style="width:min(110px,100%)"> <button class="btn ghost small" onclick="comRate('${id}')">salva</button></label>`:`<span class="small mut">Costo orario: ${eur(c.labor_rate)}</span>`}</div>
     <table class="table"><tbody>
       <tr><td class="small">Manodopera (${cs.labor_hours||0} h × ${eur(c.labor_rate)})</td><td style="text-align:right">${eur(cs.labor_cost)}</td><td></td></tr>
+      ${cs.labor_hours_unverified?`<tr><td class="small mut" colspan="3">Ore da verificare: ${cs.labor_hours_unverified} h di presenze chiuse in automatico (uscita dimenticata), non valorizzate nel costo</td></tr>`:''}
       <tr><td class="small">Materiali / noli / varie</td><td style="text-align:right">${eur(cs.materials_cost)}</td><td></td></tr>
       <tr><td class="small"><b>Costo totale</b></td><td style="text-align:right"><b>${eur(cs.total_cost)}</b></td><td></td></tr>
       <tr><td class="small">Budget</td><td style="text-align:right">${cs.budget!=null?eur(cs.budget):'—'}</td><td></td></tr>
@@ -3375,7 +3376,7 @@ async function comPrint(id){
     <h2>Lavorazioni (WBS)</h2>${tbl(['Lavorazione','Peso','Avanz.','Stato','Periodo'],lav)}
     <h2>SAL — stato avanzamento</h2>${tbl(['Data','%','Importo','Note'],sal)}
     <h2>Costi</h2>${tbl(['Voce','Categoria','Importo','Data'],costi)}
-    <div class="tot">Manodopera: € ${cs.labor_cost||0} (${cs.labor_hours||0} h) · Materiali: € ${cs.materials_cost||0} · <b>Totale costi: € ${cs.total_cost||0}</b>${cs.variance!=null?' · Scostamento budget: € '+cs.variance:''}</div>
+    <div class="tot">Manodopera: € ${cs.labor_cost||0} (${cs.labor_hours||0} h${cs.labor_hours_unverified?' + '+cs.labor_hours_unverified+' h da verificare':''}) · Materiali: € ${cs.materials_cost||0} · <b>Totale costi: € ${cs.total_cost||0}</b>${cs.variance!=null?' · Scostamento budget: € '+cs.variance:''}</div>
     <h2>Fatture</h2>${tbl(['Numero','Importo','Stato','Data'],fatt)}
     <div class="meta" style="margin-top:var(--s-20)">Generato da YouWorkforce · ${new Date().toLocaleString(UI_LOCALE())}</div>
     <script>window.onload=function(){window.print();}<\/script></body></html>`;

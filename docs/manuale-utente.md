@@ -880,7 +880,13 @@ Dall'alto in basso, solo i blocchi dei moduli attivi:
   turni).
 
 Se oggi non hai interventi, l'app mostra da sola la **prossima giornata** con lavoro (es. lunedì) e
-lo dice in un riquadro. Senza rete resta l'ultima copia scaricata.
+lo dice in un riquadro. Senza rete resta l'ultima copia scaricata: è legata a chi l'ha scaricata e
+non si mostra mai a un'altra persona che entra sullo stesso telefono. Il telefono tiene solo le
+copie di ieri, oggi e domani.
+
+**Esci** cancella dal telefono la giornata, le bozze di rapporto e le note in attesa (resta solo un
+SOS ancora da consegnare). Prima prova a inviare quello che è in attesa; se manca la rete chiede
+conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / Annulla».
 
 ### Mappa
 La mappa (OpenStreetMap) mostra:
@@ -1055,10 +1061,18 @@ Assegnato, In corso, Completato, Sospeso, Annullato.
   il pianificatore.
 - Le indicazioni di accesso della sede: solo pianificatore e assegnatario.
 - Prezzi dei materiali: solo chi vede i costi.
+- Un pianificatore limitato a certe sedi assegna, riassegna, annulla, chiede il suggerimento del
+  tecnico e genera il consuntivo solo per gli interventi di quelle sedi.
+- Il suggerimento del tecnico non propone mai persone anonimizzate (Privacy) e conta il carico nel
+  giorno locale dell'azienda: un intervento alle 00:30 è del giorno stesso, non del precedente.
+- Se un'altra persona ha appena modificato l'intervento, l'azione viene rifiutata con «ricarica la
+  scheda e riprova»: niente sovrascritture silenziose.
 
 **Revisione**: nella scheda dell'intervento il responsabile vede arrivo, avvio, minuti,
 checklist, materiali, esito, report e allegati (foto, documenti, firma). Un intervento
 **completato o annullato** non si modifica più (rapporto, materiali, allegati, pianificazione).
+Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro (contestazioni,
+81/08, fatturazione). L'avvio lavoro è registrato con lo stesso orologio dell'arrivo.
 
 <a id="cap6-clienti"></a>
 ### Clienti, richieste e contratti
@@ -1187,6 +1201,8 @@ La scheda della commessa ha quattro schede:
 - Una presenza dimenticata aperta oltre 16 ore viene chiusa d'ufficio **a durata zero** e segnata
   «chiusa d'ufficio · da verificare»: nessuna ora o costo inventato.
 - I costi della commessa valorizzano ogni presenza con la tariffa della persona dal listino.
+  Ore e costo di manodopera contano le stesse presenze: quelle chiuse d'ufficio non entrano e
+  compaiono a parte come **«Ore da verificare»** finché il responsabile non le sistema.
 
 **Fatture di commessa**: numero unico nell'azienda, importo positivo. *Emessa* → *pagata* o
 *annullata*, poi lo stato non cambia. Una fattura pagata non si cancella, si annulla.
@@ -1231,7 +1247,9 @@ punti critici usa NFC o punti GPS.
 
 **Ronde pianificate e ronda mancata.** Gli orari dei piani sono nell'ora locale della sede del percorso
 (o dell'azienda: il fuso si imposta in **Sedi e asset**). Se all'orario previsto nessuno avvia la
-ronda, si apre l'allarme **Ronda mancata** in Centrale, con escalation ai reperibili. Nel piano
+ronda, si apre l'allarme **Ronda mancata** in Centrale, con escalation ai reperibili. Se la
+creazione dell'allarme fallisce per un errore momentaneo, YW la ritenta al controllo successivo
+(circa ogni 30 secondi) senza creare doppioni. Un piano deve avere almeno un giorno della settimana. Nel piano
 scegli quanto prima (**anticipo ammesso**) e quanto dopo (**ritardo ammesso**) l'orario la ronda
 può partire; se li lasci vuoti valgono metà intervallo prima e un intervallo dopo. Ogni ronda vale
 per **un solo orario** e conta solo se ha **almeno una tappa punzonata**: una ronda avviata e chiusa
@@ -1308,7 +1326,15 @@ Menu **Lavoro sul campo → Pianificazione**, con quattro schede.
   - **Qualifiche e competenze**: crea le qualifiche e assegnale alle persone (con scadenza). Un turno
     può richiedere una qualifica: lo copre solo chi la possiede, non scaduta;
   - **Copertura minima**: requisiti per giorni e orari, con **verifica copertura** ed **equità**
-    della distribuzione.
+    della distribuzione. Le fasce sono nell'ora locale dell'azienda (08:00–17:00 vuol dire le 8
+    italiane, anche con l'ora legale); una fascia che finisce prima di iniziare (22:00–06:00)
+    scavalca la mezzanotte. Verifica copertura ed equità le usano solo chi pianifica o supervisiona;
+    le qualifiche di un collega le vedono solo chi pianifica o gestisce gli utenti (ognuno vede le
+    proprie).
+  - Un turno **annullato** non conta più: non copre la fascia, non pesa sull'equità e non blocca un
+    nuovo turno nello stesso orario. Non si sposta: se serve se ne crea uno nuovo.
+  - I messaggi di conflitto (assenza, sovrapposizione) mostrano gli orari locali. Sostituti e
+    proposta turni non propongono mai persone anonimizzate.
 
 <a id="cap6-consuntivi"></a>
 ### Consuntivi
@@ -1334,6 +1360,9 @@ Menu **Lavoro sul campo → Consuntivi** (modulo Ore, spese e consuntivi).
 - Minuti da 1 a 1440 per riga, spese maggiori di zero. Importi arrotondati al centesimo.
 - Il totale è nella valuta dell'azienda; righe in altre valute restano a parte, mai sommate.
 - Chi è limitato a certe sedi vede e approva solo i consuntivi di quelle sedi.
+- L'**export CSV** è sicuro da aprire in Excel: un testo che inizia con `=`, `+`, `-` o `@` viene
+  preceduto da un apostrofo (nessuna formula eseguita) e gli a-capo restano dentro la cella. La data
+  di una riga generata dall'intervento è il giorno locale in cui è iniziato il lavoro.
 - Lo **storico** (creazione, righe, invio, correzioni con la nota, tariffe, approvazione) è nella
   scheda.
 

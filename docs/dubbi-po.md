@@ -169,6 +169,12 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: —
   - **Decisione PO**: —
 
+- **CA-04b** · Cantieri · Allegati di una commessa chiusa — Gli allegati di una commessa (anche fatture e SAL) restano cancellabili dal pianificatore o da chi li ha caricati anche a commessa chiusa
+  - **Contesto**: Per gli interventi completati/annullati la cancellazione ora è bloccata (CA-04). Le commesse invece si riaprono cambiando lo stato e non hanno un concetto di «documento chiuso»; bloccare la cancellazione richiede di decidere quali stati sono definitivi. Nel frattempo ogni cancellazione è tracciata nel registro attività con commessa, tipo e nome del file.
+  - **Opzioni**: A) Commessa «chiusa» = allegati non cancellabili (si possono solo aggiungere note), riapertura solo da chi pianifica con motivo nel registro (più sicuro, default consigliato). B) Comportamento attuale con la sola traccia nel registro attività.
+  - **Applicato nel frattempo**: B con traccia completa nel registro attività (commessa_attachment_del).
+  - **Decisione PO**: —
+
 ### Pianificazione, meteo, analisi, integrazioni
 
 - **PL-17** · meteo / sicurezza · Limiti meteo e sicurezza delle persone — SCELTA PO: il meteo è solo avviso e il temporale non viene mai valutato

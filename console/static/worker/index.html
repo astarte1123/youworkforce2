@@ -97,6 +97,7 @@
   .pane{display:none} .pane.on{display:block}
   .pwrap{max-width:520px;margin:0 auto;padding:var(--s-14) var(--s-14) var(--s-20);display:flex;flex-direction:column;gap:var(--s-12)}
   .tcard{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:var(--s-16)}
+  .wconfirm{position:fixed;inset:0;z-index:1300;display:flex;align-items:center;justify-content:center;padding:var(--s-16);background:rgba(0,0,0,.45)} .wconfirm .tcard{max-width:430px;width:100%}
   .kicker{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--brand-ink);text-transform:uppercase}
   .wx{background:linear-gradient(160deg,#1d3a5f,#2f5d8a);color:#fff;border-radius:18px;padding:var(--s-14) var(--s-16)}
   .wx .t{font-size:30px;font-weight:800;line-height:1} .wx .t small{font-size:15px;font-weight:500;opacity:.85}
@@ -139,7 +140,7 @@ let ME=null, CI=null, CITimer=null, ORDERS=[], AIVOICE=false, AIAGENT=false, MOD
 // SL-06 (audit 30/11): senza rete l'app non deve perdere il pulsante SOS. Si ricordano l'ultimo
 // profilo e l'ultimo elenco dei moduli; se l'elenco non è noto l'SOS si mostra comunque (decide il server).
 const BOOT_KEY='yw_worker_boot';
-function bootSave(){ try{ localStorage.setItem(BOOT_KEY, JSON.stringify({me:{id:ME.id,email:ME.email,full_name:ME.full_name,role:ME.role,tenant_id:ME.tenant_id,caps:ME.caps||[]}, mods:[...MODS]})); }catch(e){} }
+function bootSave(){ try{ localStorage.setItem(BOOT_KEY, JSON.stringify({me:{id:ME.user_id||ME.id,user_id:ME.user_id||ME.id,email:ME.email,full_name:ME.full_name,role:ME.role,tenant_id:ME.tenant_id,caps:ME.caps||[]}, mods:[...MODS]})); }catch(e){} }
 function bootLoad(){ try{ return JSON.parse(localStorage.getItem(BOOT_KEY)||'null'); }catch(e){ return null; } }
 async function loadMods(){ try{ const M=await api('/modules'); MODS=new Set((M||[]).filter(m=>m.state==='attivo').map(m=>m.code)); MODS_UNKNOWN=false; }
   catch(e){ const c=bootLoad(); if(c&&c.mods&&c.mods.length){ MODS=new Set(c.mods); } else { MODS=new Set(); MODS_UNKNOWN=true; } } }
@@ -309,7 +310,26 @@ async function loadPlans(){
 }
 async function planConfirm(id){ try{ await api('/shift-plans/'+id,{method:'POST',body:JSON.stringify({action:'confirm'})}); toast('Turno confermato','ok'); loadPlans(); }catch(e){toast(e,'bad');} }
 
-async function out(){ try{ await api('/logout',{method:'POST'}); }catch(e){} location.reload(); }
+// CA-15 (audit 30/11): su un telefono condiviso, dopo «Esci» non deve restare nulla della persona
+// (giornata, clienti, note di accesso, bozze, profilo). Resta solo un eventuale SOS ancora in coda.
+function localKeys(){ const k=[]; try{ for(let i=0;i<localStorage.length;i++){ const x=localStorage.key(i); if(x) k.push(x); } }catch(e){} return k; }
+function pendingDrafts(){ return localKeys().filter(k=>k.startsWith('yw_draft_')).length; }
+function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k==='yw_notes'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
+function askConfirmW(msg,yes){ return new Promise(res=>{
+  const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
+  m.innerHTML=`<div class="tcard"><div class="mb-6" id="_wcMsg">${esc(msg)}</div>
+    <button class="btn block mt-10" data-yes>${esc(yes)}</button><button class="btn ghost block mt-10" data-no>Annulla</button></div>`;
+  m.setAttribute('aria-describedby','_wcMsg');
+  const done=v=>{ try{m.remove();}catch(e){} res(v); };
+  m.querySelector('[data-no]').onclick=()=>done(false); m.querySelector('[data-yes]').onclick=()=>done(true);
+  document.body.appendChild(m); m.querySelector('[data-no]').focus(); }); }
+async function out(){
+  // prima si prova a inviare quello che è ancora sul telefono; se resta qualcosa lo si dice
+  try{ await flushDrafts(); }catch(e){} try{ await flushNotes(); }catch(e){}
+  const n=pendingDrafts()+pend().length;
+  if(n && !await askConfirmW(`Ci sono ${n} rapporti o note non ancora inviati (manca la rete). Uscendo vengono cancellati da questo telefono.`,'Esci e cancella')) return;
+  try{ await api('/logout',{method:'POST'}); }catch(e){}
+  wipeLocal(); location.reload(); }
 
 // ---- SOS (SL-10) ----
 // Ogni pressione ha una chiave stabile: l'SOS resta in coda (anche se l'app viene chiusa o ricaricata)
@@ -522,15 +542,22 @@ const hm=t=>new Date(t).toLocaleTimeString(ywI18n.locale(),{hour:'2-digit',minut
 const dmin=m=>m>=60?Math.floor(m/60)+' h'+(m%60?' '+(m%60)+' min':''):m+' min';
 let DAY=null, DAY_OFF=0;
 function dayDate(off){ const d=new Date(); d.setDate(d.getDate()+off); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+// CA-15: si tengono solo le copie della persona collegata e di oggi/ieri/domani; il resto si cancella
+function dayPrune(uid){ const ok=new Set([dayDate(-1),dayDate(0),dayDate(1),'next']);
+  for(const k of localKeys()){ if(!k.startsWith('yw_day_')) continue;
+    const rest=k.slice(7), keep=uid && rest.startsWith(uid+'_') && ok.has(rest.slice(uid.length+1));
+    if(!keep) try{ localStorage.removeItem(k); }catch(e){} } }
 async function loadDay(off,quiet){ DAY_OFF=off; if(!quiet&&off===1) DAY_AUTO=false; const box=$('#myday'); if(!box) return;
   ['dayT0','dayT1'].forEach((id,i)=>{ const b=$('#'+id); if(b){ b.classList.toggle('ghost',i!==off); b.setAttribute('aria-selected',i===off?'true':'false'); } });
   if(!quiet&&!DAY) box.innerHTML='<div class="tcard mut center">carico…</div>';
-  const key='yw_day_'+(off?'next':dayDate(0));
+  // CA-15: la copia offline è legata alla persona (chiave con il suo id) e non si mostra mai a un altro
+  const uid=(ME&&(ME.user_id||ME.id))||'', key='yw_day_'+uid+'_'+(off?'next':dayDate(0));
   let D; try{ D=await api(off?'/my/day?next=1':'/my/day?date='+dayDate(0)); }catch(e){
     // senza rete: l'ultima giornata scaricata resta leggibile
     try{ D=JSON.parse(localStorage.getItem(key)||'null'); }catch(_){ D=null; }
+    if(D&&D._uid!==uid) D=null;
     if(!D){ box.innerHTML=errorBox(e,'loadDay('+off+')'); return; } D._offline=true; }
-  if(!D._offline) try{ localStorage.setItem(key,JSON.stringify(D)); }catch(e){}
+  if(!D._offline&&uid){ D._uid=uid; dayPrune(uid); try{ localStorage.setItem(key,JSON.stringify(D)); }catch(e){} }
   // oggi senza interventi: si mostra da sola la prossima giornata
   if(off===0) WX_TODAY=D;
   if(off===0&&!quiet&&!D._offline&&!(D.orders||[]).length&&!DAY_AUTO){ DAY_AUTO=true; return loadDay(1,true); }

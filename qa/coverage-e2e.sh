@@ -36,9 +36,10 @@ gaps_on(){ P "$BASE/api/coverage/check?requirement=$1&from=${D}T00:00:00Z&to=${D
 say "2 giorno senza turni -> scoperto (gap present)"
 [ "$(gaps_on $CID)" -ge 1 ] && ok || no "no gap"
 
-# pianifica 2 persone che coprono 08-16 quel giorno
-P -X POST $BASE/api/shift-plans -d "{\"user_id\":\"$MARIO\",\"starts_at\":\"${D}T08:00:00Z\",\"ends_at\":\"${D}T16:00:00Z\"}" -o /dev/null
-P -X POST $BASE/api/shift-plans -d "{\"user_id\":\"$OPER\",\"starts_at\":\"${D}T08:00:00Z\",\"ends_at\":\"${D}T16:00:00Z\"}" -o /dev/null
+# pianifica 2 persone che coprono 08-16 quel giorno. CA-06 (audit 30/11): la fascia è nell'ora LOCALE
+# dell'azienda (Europe/Rome: 07-15Z d'inverno, 06-14Z d'estate); 05-16Z la copre in entrambi i casi.
+P -X POST $BASE/api/shift-plans -d "{\"user_id\":\"$MARIO\",\"starts_at\":\"${D}T05:00:00Z\",\"ends_at\":\"${D}T16:00:00Z\"}" -o /dev/null
+P -X POST $BASE/api/shift-plans -d "{\"user_id\":\"$OPER\",\"starts_at\":\"${D}T05:00:00Z\",\"ends_at\":\"${D}T16:00:00Z\"}" -o /dev/null
 say "3 due persone coprono la fascia -> giorno non più scoperto"
 [ "$(gaps_on $CID)" = "0" ] && ok || no "ancora gap"
 

@@ -253,16 +253,20 @@ pub async fn suggest_order_tech(State(st): State<AppState>, h: HeaderMap, Path(i
     use chrono::TimeZone as _;
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?; require_cap(&s, "plan")?;
+    planner_on_order(&st, &s, id).await?; // CA-05
+    let tz = tenant_tz(&st, tid).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let ord = sqlx::query("SELECT scheduled_start,title FROM app.work_orders WHERE id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     let ord = match ord { Some(r)=>r, None=>{ return Err(err(StatusCode::NOT_FOUND,"intervento non trovato")); } };
     let sched: Option<chrono::DateTime<chrono::Utc>> = ord.try_get("scheduled_start").ok();
-    let day = sched.map(|d| d.date_naive()).unwrap_or_else(|| st.clock.now().date_naive());
-    let day_start = chrono::Utc.from_utc_datetime(&day.and_hms_opt(0,0,0).unwrap());
-    let day_end = day_start + chrono::Duration::days(1);
-    let workers = sqlx::query("SELECT id,email FROM app.users WHERE role IN ('lavoratore','operatore') ORDER BY email").fetch_all(&mut *tx).await.map_err(ise)?;
-    let loads = sqlx::query("SELECT assigned_user, count(*) FILTER (WHERE state IN ('assegnato','in_corso'))::int AS open_load, count(*) FILTER (WHERE scheduled_start::date=$1)::int AS day_load FROM app.work_orders WHERE assigned_user IS NOT NULL GROUP BY assigned_user")
-        .bind(day).fetch_all(&mut *tx).await.map_err(ise)?;
+    // CA-11: giorno LOCALE dell'azienda, non UTC (un intervento alle 00:30 italiane è del giorno stesso)
+    let day = sched.unwrap_or_else(|| st.clock.now()).with_timezone(&tz).date_naive();
+    let day_start = local_midnight_utc(tz, day);
+    let day_end = local_midnight_utc(tz, day.succ_opt().unwrap_or(day));
+    // CA-11: mai proporre persone anonimizzate (GDPR)
+    let workers = sqlx::query("SELECT id,email FROM app.users WHERE role IN ('lavoratore','operatore') AND anonymized_at IS NULL ORDER BY email").fetch_all(&mut *tx).await.map_err(ise)?;
+    let loads = sqlx::query("SELECT assigned_user, count(*) FILTER (WHERE state IN ('assegnato','in_corso'))::int AS open_load, count(*) FILTER (WHERE scheduled_start>=$1 AND scheduled_start<$2)::int AS day_load FROM app.work_orders WHERE assigned_user IS NOT NULL GROUP BY assigned_user")
+        .bind(day_start).bind(day_end).fetch_all(&mut *tx).await.map_err(ise)?;
     let absent = sqlx::query("SELECT DISTINCT user_id FROM app.worker_absences WHERE starts_at < $2 AND ends_at > $1")
         .bind(day_start).bind(day_end).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
@@ -455,6 +459,23 @@ pub(crate) fn local_midnight_utc(tz: chrono_tz::Tz, d: chrono::NaiveDate) -> chr
     tz.from_local_datetime(&d.and_hms_opt(0,0,0).unwrap()).earliest().map(|x| x.with_timezone(&chrono::Utc))
         .unwrap_or_else(|| d.and_hms_opt(0,0,0).unwrap().and_utc())
 }
+/// Ora locale HH:MM di un giorno nel fuso dato, in UTC (CA-06). Al cambio d'ora: prima occorrenza;
+/// un orario che non esiste (salto in avanti) slitta di un'ora.
+pub(crate) fn local_at_utc(tz: chrono_tz::Tz, d: chrono::NaiveDate, h: u32, m: u32) -> chrono::DateTime<chrono::Utc> {
+    use chrono::TimeZone as _;
+    let nt = d.and_hms_opt(h, m, 0).unwrap_or_else(|| d.and_hms_opt(0,0,0).unwrap());
+    tz.from_local_datetime(&nt).earliest()
+        .or_else(|| tz.from_local_datetime(&(nt + chrono::Duration::hours(1))).earliest())
+        .map(|x| x.with_timezone(&chrono::Utc)).unwrap_or_else(|| nt.and_utc())
+}
+/// Fascia locale [inizio, fine) di un giorno; se la fine non è dopo l'inizio la fascia scavalca la mezzanotte.
+pub(crate) fn local_window_utc(tz: chrono_tz::Tz, d: chrono::NaiveDate, a: (u32,u32), z: (u32,u32))
+    -> (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>) {
+    let ws = local_at_utc(tz, d, a.0, a.1);
+    let mut we = local_at_utc(tz, d, z.0, z.1);
+    if we <= ws { we = local_at_utc(tz, d.succ_opt().unwrap_or(d), z.0, z.1); }
+    (ws, we)
+}
 /// Fuso del percorso di ronda: quello della sua sede, altrimenti dell'azienda.
 pub(crate) async fn route_tz(st: &AppState, tid: Uuid, route_id: Uuid) -> chrono_tz::Tz {
     sqlx::query_scalar::<_,String>("SELECT COALESCE(si.timezone,t.timezone) FROM app.patrol_routes r JOIN app.tenants t ON t.id=r.tenant_id
@@ -603,7 +624,7 @@ pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &
     let mut q = sqlx::query(&sql).bind(iid).bind(b.version);
     if let Some(v) = set_val { q = match v { SetVal::Txt(t) => q.bind(t), SetVal::Id(u) => q.bind(u) }; }
     let n = q.execute(&mut *tx).await.map_err(ise)?.rows_affected();
-    if n == 0 { let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "versione superata o stato non valido")); }
+    if n == 0 { let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova")); }
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"ok":true,"state":to})))
 }
@@ -620,8 +641,8 @@ async fn assign_check(st: &AppState, tid: Uuid, id: Uuid, user: Option<Uuid>, gr
 }
 pub async fn order_assign(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
-    if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo pianificatore")); }
-    let uid = b.user_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "user_id richiesto"))?;
+    planner_on_order(&st, &s, id).await?; // CA-05: solo ordini delle proprie sedi
+    let uid = b.user_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "Scegli la persona a cui assegnare l'intervento"))?;
     let vs = assign_check(&st, s.tenant_id.unwrap(), id, Some(uid), None).await?;
     crate::constraints::enforce(&vs, crate::constraints::force(&h))?;
     order_transition(&st, &s, id, &b, "assegnato",
@@ -633,8 +654,8 @@ pub async fn order_assign(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
 pub async fn order_assign_group(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["interventi"]).await?; // AR-1: controllo del modulo dichiarato
-    if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo pianificatore")); }
-    let gid = b.group_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "group_id richiesto"))?;
+    planner_on_order(&st, &s, id).await?; // CA-05
+    let gid = b.group_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "Scegli il gruppo a cui assegnare l'intervento"))?;
     let tid = s.tenant_id.unwrap();
     // il gruppo deve esistere nel tenant (RLS su user_groups)
     if sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.user_groups WHERE id=$1 AND tenant_id=$2").bind(gid).bind(tid)
@@ -653,7 +674,8 @@ pub async fn order_start(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let r = order_transition(&st, &s, id, &b, "in_corso", None, None, &["assegnato"]).await?;
     // avvio lavoro = timestamp dedicato (distinto dall'arrivo)
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let _ = sqlx::query("UPDATE app.work_orders SET work_started_at=COALESCE(work_started_at,now()) WHERE id=$1").bind(id).execute(&mut *tx).await;
+    // CA-14: tempo di dominio dallo stesso orologio dell'arrivo (st.clock), non dal now() SQL
+    let _ = sqlx::query("UPDATE app.work_orders SET work_started_at=COALESCE(work_started_at,$2) WHERE id=$1").bind(id).bind(st.clock.now()).execute(&mut *tx).await;
     let _ = tx.commit().await;
     Ok(r)
 }
@@ -670,7 +692,7 @@ pub async fn order_complete(State(st): State<AppState>, h: HeaderMap, Path(id): 
 pub async fn order_cancel(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["interventi"]).await?; // AR-1: controllo del modulo dichiarato
-    if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo pianificatore")); }
+    planner_on_order(&st, &s, id).await?; // CA-05
     let reason = b.reason.clone().unwrap_or_default();
     order_transition(&st, &s, id, &b, "annullato", Some("cancel_reason"), Some(SetVal::Txt(reason)), &["bozza","assegnato","in_corso"]).await
 }
@@ -701,6 +723,19 @@ pub(crate) async fn order_view_allowed(st: &AppState, s: &Session, oid: Uuid) ->
         if site_allowed(&allowed_sites(st, s).await, site) { return Ok(tid); }
     }
     Err(err(StatusCode::FORBIDDEN, "non autorizzato su questo ordine"))
+}
+/// CA-05: azioni da pianificatore su un ordine (assegna, annulla, suggerisci, consuntiva per altri):
+/// serve il permesso di pianificare E l'ordine deve stare in una delle proprie sedi (come l'elenco).
+pub(crate) async fn planner_on_order(st: &AppState, s: &Session, oid: Uuid) -> Result<(),(StatusCode,String)> {
+    if !is_planner(s) { return Err(err(StatusCode::FORBIDDEN, "solo chi pianifica gli interventi")); }
+    let tid = s.tenant_id.unwrap();
+    let site: Option<Uuid> = sqlx::query_scalar("SELECT site_id FROM app.work_orders WHERE id=$1 AND tenant_id=$2")
+        .bind(oid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "intervento inesistente"))?;
+    if !site_allowed(&allowed_sites(st, s).await, site) {
+        return Err(err(StatusCode::FORBIDDEN, "intervento di una sede che non gestisci"));
+    }
+    Ok(())
 }
 pub(crate) async fn order_edit_allowed(st: &AppState, s: &Session, oid: Uuid) -> Result<Uuid,(StatusCode,String)> {
     let tid = s.tenant_id.unwrap();
@@ -808,12 +843,18 @@ pub async fn order_attachment_del(State(st): State<AppState>, h: HeaderMap, Path
     let tid = s.tenant_id.unwrap();
     if !module_active(&st, tid, "interventi").await { return Err(err(StatusCode::FORBIDDEN, "modulo interventi non abilitato")); }
     // il pianificatore/admin o chi l'ha caricato
-    let owner: Option<String> = sqlx::query_scalar("SELECT created_by FROM app.work_order_attachments WHERE id=$1 AND tenant_id=$2")
+    let row = sqlx::query("SELECT created_by, work_order_id FROM app.work_order_attachments WHERE id=$1 AND tenant_id=$2")
         .bind(aid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allegato inesistente"))?;
-    if !is_planner(&s) && owner.as_deref() != Some(s.email.as_str()) { return Err(err(StatusCode::FORBIDDEN, "non autorizzato")); }
+    let owner: Option<String> = row.try_get::<Option<String>,_>("created_by").ok().flatten();
+    let wo: Uuid = row.get("work_order_id");
+    // CA-04: foto, documenti e firma di un intervento completato o annullato sono prova: non si cancellano
+    order_open(&st, tid, wo).await?;
+    // il pianificatore delle sedi dell'ordine (CA-05) o chi l'ha caricato
+    let planner_ok = planner_on_order(&st, &s, wo).await.is_ok();
+    if !planner_ok && owner.as_deref() != Some(s.email.as_str()) { return Err(err(StatusCode::FORBIDDEN, "non autorizzato")); }
     sqlx::query("DELETE FROM app.work_order_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
-    audit(&st, tid, &s.email, "order_attachment_del", json!({"id":aid})).await;
+    audit(&st, tid, &s.email, "order_attachment_del", json!({"id":aid,"order":wo})).await;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -863,7 +904,8 @@ pub async fn generate_timesheet_from_order(State(st): State<AppState>, h: Header
         .bind(id).fetch_optional(&mut *tx).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND, "ordine non trovato"))?;
     let owner: Uuid = o.try_get::<Uuid,_>("assigned_user").map_err(|_| err(StatusCode::BAD_REQUEST, "ordine non assegnato a una persona"))?;
     // Autorizzazione: l'assegnatario stesso o un pianificatore.
-    if owner != s.user_id && !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo l'assegnatario o il pianificatore")); }
+    // CA-05: il pianificatore solo sugli ordini delle sue sedi
+    if owner != s.user_id && planner_on_order(&st, &s, id).await.is_err() { return Err(err(StatusCode::FORBIDDEN, "solo l'assegnatario o il pianificatore della sede")); }
     // CA-18: si consuntiva un intervento finito, non uno in corso
     if o.get::<String,_>("state") != "completato" {
         return Err(err(StatusCode::CONFLICT, "l'intervento non è ancora completato: il consuntivo si genera a lavoro finito"));
@@ -873,7 +915,9 @@ pub async fn generate_timesheet_from_order(State(st): State<AppState>, h: Header
     let title: String = o.get("title");
     let started: Option<chrono::DateTime<chrono::Utc>> = o.try_get("work_started_at").ok();
     let arrived: Option<chrono::DateTime<chrono::Utc>> = o.try_get("arrived_at").ok();
-    let wd = started.or(arrived).map(|t| t.date_naive()).unwrap_or_else(|| st.clock.now().date_naive());
+    // CA-11: giorno LOCALE dell'azienda (un lavoro iniziato alle 00:30 italiane è del giorno stesso)
+    let tz = tenant_tz(&st, tid).await;
+    let wd = started.or(arrived).unwrap_or_else(|| st.clock.now()).with_timezone(&tz).date_naive();
     let materials: Value = o.try_get("materials").unwrap_or(json!([]));
     let labor_rate = ts_line_rate(&st, &s, None, owner, wd).await?; // CA-6: qualifica di chi ha lavorato
     let def_cur = tool_config(&st, tid, "consuntivi", "rates").await
@@ -1380,7 +1424,25 @@ pub async fn export_timesheet_csv(State(st): State<AppState>, h: HeaderMap, Path
     resp.headers_mut().insert(header::CONTENT_DISPOSITION, format!("attachment; filename=consuntivo-{}.csv", id).parse().unwrap());
     Ok(resp)
 }
-pub(crate) fn csv_esc(s: &str) -> String { if s.contains(',')||s.contains('"') { format!("\"{}\"", s.replace('"',"\"\"")) } else { s.to_string() } }
+/// Campo di testo per CSV. CA-09: un testo che inizia con = + - @ (o tab/CR) viene neutralizzato con
+/// un apostrofo (niente formule eseguite da Excel/LibreOffice, niente DDE); virgole, virgolette,
+/// punto e virgola e a-capo vanno tra virgolette, così una riga non si spezza in due.
+pub(crate) fn csv_esc(s: &str) -> String {
+    let mut v = s.to_string();
+    if v.starts_with(['=', '+', '-', '@', '\t', '\r']) { v.insert(0, '\''); }
+    if v.contains([',', '"', ';', '\n', '\r']) { format!("\"{}\"", v.replace('"', "\"\"")) } else { v }
+}
+#[cfg(test)]
+mod csv_tests {
+    #[test] fn csv_esc_neutralizes_formulas_and_newlines() {
+        assert_eq!(super::csv_esc("=1+1"), "'=1+1");
+        assert_eq!(super::csv_esc("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(super::csv_esc("-2"), "'-2");
+        assert_eq!(super::csv_esc("a\nb"), "\"a\nb\"");
+        assert_eq!(super::csv_esc("x,\"y\""), "\"x,\"\"y\"\"\"");
+        assert_eq!(super::csv_esc("normale"), "normale");
+    }
+}
 
 
 // ============================ Campo Slice 2 — Ronde e punzonature (giri) ============================
@@ -1815,7 +1877,10 @@ pub async fn create_patrol_schedule(State(st): State<AppState>, h: HeaderMap, Js
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "giri").await?; if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN,"solo pianificatore/admin")); }
     let dm = b.days_mask.clone().unwrap_or_else(|| "1111111".to_string());
-    if dm.len()!=7 || !dm.chars().all(|c| c=='0'||c=='1') { return Err(err(StatusCode::BAD_REQUEST,"days_mask 7 cifre 0/1")); }
+    // CA-13: messaggio comprensibile; un piano senza giorni non controllerebbe mai nulla
+    if dm.len()!=7 || !dm.chars().all(|c| c=='0'||c=='1') || !dm.contains('1') {
+        return Err(err(StatusCode::BAD_REQUEST,"Scegli almeno un giorno della settimana"));
+    }
     let ev = b.every_minutes.unwrap_or(60).max(5);
     if let Some(e) = b.early_min { if !(0..=720).contains(&e) { return Err(err(StatusCode::BAD_REQUEST, "anticipo ammesso: tra 0 e 720 minuti (vuoto = metà dell'intervallo)")); } }
     if let Some(l) = b.late_min { if !(1..=720).contains(&l) { return Err(err(StatusCode::BAD_REQUEST, "ritardo ammesso: tra 1 e 720 minuti (vuoto = un intervallo intero)")); } }
@@ -2036,8 +2101,12 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
             let deadline = slot + late;
             if deadline > now || deadline < now - Duration::hours(6) || slot < created { continue; }
             if cov { continue; }
+            // CA-03: la presa dello slot si ripete finché l'incidente non è collegato. Una riga rimasta
+            // senza incident_id (ingest fallito, errore transitorio) viene ripresa al giro successivo
+            // dentro la finestra; persist_ingest è idempotente sulla chiave, quindi niente doppioni.
             let claimed: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.patrol_missed(tenant_id,schedule_id,route_id,slot_at,deadline_at) VALUES($1,$2,$3,$4,$5)
-                    ON CONFLICT (schedule_id,slot_at) DO NOTHING RETURNING id")
+                    ON CONFLICT (schedule_id,slot_at) DO UPDATE SET deadline_at=EXCLUDED.deadline_at
+                    WHERE app.patrol_missed.incident_id IS NULL AND app.patrol_missed.tenant_id=EXCLUDED.tenant_id RETURNING id")
                 .bind(tid).bind(sid).bind(rid).bind(slot).bind(deadline).fetch_optional(&st.owner_pool).await.ok().flatten();
             let Some(mid) = claimed else { continue; };
             let rname: String = r.get("route_name");
@@ -2045,13 +2114,24 @@ pub async fn patrol_missed_watchdog(st: &AppState) {
             let res = persist_ingest(st, tid, Normalized{ device_id: None,
                 source: "giri".into(), source_event: key.clone(), idem: key.clone(), etype: "ronda_mancata".into(),
                 device_external_id: None, site_name: r.try_get::<String,_>("site_name").ok(),
-                lat: None, lon: None, accuracy_m: None, correlation: key,
+                lat: None, lon: None, accuracy_m: None, correlation: key.clone(),
                 payload: json!({"giro": rname, "previsto": slot.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string(),
                     "scadenza": deadline.with_timezone(&tz).format("%H:%M").to_string(), "fuso": tz.name()}),
                 indoor: false, beacon_uid: None, zone: None }).await;
-            if let Ok(Json(v)) = res {
-                if let Some(iid) = v.get("incident_id").and_then(|x| x.as_str()).and_then(|x| Uuid::parse_str(x).ok()) {
-                    let _ = sqlx::query("UPDATE app.patrol_missed SET incident_id=$2 WHERE id=$1").bind(mid).bind(iid).execute(&st.owner_pool).await;
+            match res {
+                Ok(Json(v)) => {
+                    let mut iid = v.get("incident_id").and_then(|x| x.as_str()).and_then(|x| Uuid::parse_str(x).ok());
+                    if iid.is_none() {
+                        // ripresa dopo un collegamento fallito: l'evento c'era già (dedup), l'incidente si ritrova dalla chiave
+                        iid = sqlx::query_scalar("SELECT id FROM app.incidents WHERE tenant_id=$1 AND correlation=$2 ORDER BY opened_at DESC LIMIT 1")
+                            .bind(tid).bind(&key).fetch_optional(&st.owner_pool).await.ok().flatten();
+                    }
+                    if let Some(iid) = iid {
+                        let _ = sqlx::query("UPDATE app.patrol_missed SET incident_id=$2 WHERE id=$1 AND tenant_id=$3").bind(mid).bind(iid).bind(tid).execute(&st.owner_pool).await;
+                    }
+                }
+                Err((_, e)) => {
+                    tracing::warn!(tenant=%tid, schedule=%sid, slot=%slot, "ronda mancata: incidente non creato, si riprova al prossimo giro: {e}");
                 }
             }
         }
@@ -2157,6 +2237,7 @@ pub(crate) async fn scheduling_rules(st: &AppState, tid: Uuid) -> crate::schedul
         min_rest_hours: c.get("min_rest_hours").and_then(|v| v.as_i64()).unwrap_or(d.min_rest_hours),
         max_hours_week: c.get("max_hours_week").and_then(|v| v.as_f64()).unwrap_or(d.max_hours_week),
         max_consec_days: c.get("max_consec_days").and_then(|v| v.as_i64()).unwrap_or(d.max_consec_days),
+        tz: tenant_tz(st, tid).await, // CA-12
     }
 }
 /// Gli altri turni della persona in una finestra ampia attorno al candidato (per i vincoli).
@@ -2164,7 +2245,8 @@ pub(crate) async fn scheduling_rules(st: &AppState, tid: Uuid) -> crate::schedul
 pub(crate) async fn shift_intervals(st: &AppState, tid: Uuid, uid: Uuid,
     a: chrono::DateTime<chrono::Utc>, z: chrono::DateTime<chrono::Utc>, exclude: Option<Uuid>) -> Vec<crate::scheduling::Interval> {
     let from = a - chrono::Duration::days(9); let to = z + chrono::Duration::days(9);
-    sqlx::query("SELECT starts_at,ends_at FROM app.shift_plans WHERE tenant_id=$1 AND user_id=$2 AND ends_at>=$3 AND starts_at<=$4 AND ($5::uuid IS NULL OR id<>$5)")
+    // CA-07: un turno annullato non è più un impegno
+    sqlx::query("SELECT starts_at,ends_at FROM app.shift_plans WHERE tenant_id=$1 AND user_id=$2 AND ends_at>=$3 AND starts_at<=$4 AND ($5::uuid IS NULL OR id<>$5) AND state<>'annullato'")
         .bind(tid).bind(uid).bind(from).bind(to).bind(exclude).fetch_all(&st.owner_pool).await.unwrap_or_default()
         .iter().map(|r| crate::scheduling::Interval{ start: r.get("starts_at"), end: r.get("ends_at") }).collect()
 }
@@ -2304,6 +2386,10 @@ pub async fn delete_qualification(State(st): State<AppState>, h: HeaderMap, Path
 pub async fn list_user_qualifications(State(st): State<AppState>, h: HeaderMap, Path(uid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "qualifiche").await?;
+    // CA-10: le qualifiche (patentini, abilitazioni) di un collega solo a chi pianifica o gestisce gli utenti
+    if uid != s.user_id && !is_planner(&s) && !has_cap(&s, "users.manage") {
+        return Err(err(StatusCode::FORBIDDEN, "puoi vedere solo le tue qualifiche"));
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query("SELECT q.id,q.name,uq.expires_at FROM app.user_qualifications uq JOIN app.qualifications q ON q.id=uq.qualification_id WHERE uq.user_id=$1 ORDER BY q.name")
         .bind(uid).fetch_all(&mut *tx).await.map_err(ise)?;
@@ -2404,6 +2490,9 @@ pub async fn coverage_check(State(st): State<AppState>, h: HeaderMap,
     use chrono::{Datelike, TimeZone};
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "workforce").await?;
+    // CA-10: la copertura (chi è in turno dove) è un dato di pianificazione, non di tutti
+    if !is_planner(&s) && !is_supervisor(&s) { return Err(err(StatusCode::FORBIDDEN, "solo chi pianifica o supervisiona")); }
+    let tz = tenant_tz(&st, tid).await; // CA-06: fasce nell'ora locale dell'azienda
     let now = st.clock.now();
     let pd = |k:&str, def: chrono::DateTime<chrono::Utc>| q.get(k).and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok().map(|t| t.with_timezone(&chrono::Utc))).unwrap_or(def);
     let from = pd("from", now);
@@ -2424,16 +2513,16 @@ pub async fn coverage_check(State(st): State<AppState>, h: HeaderMap,
         let min_people: i32 = r.get("min_people");
         let qual: Option<Uuid> = r.try_get("required_qualification").ok();
         let site_name: Option<String> = r.try_get("site").ok();
-        let mut d = from.date_naive();
-        let last = to.date_naive();
+        let mut d = from.with_timezone(&tz).date_naive();
+        let last = to.with_timezone(&tz).date_naive();
         while d <= last {
             let widx = d.weekday().num_days_from_monday() as usize; // 0=lun
             if dm.chars().nth(widx) == Some('1') {
-                let ws = chrono::Utc.from_utc_datetime(&d.and_hms_opt(sh,sm,0).unwrap());
-                let we = chrono::Utc.from_utc_datetime(&d.and_hms_opt(eh,em,0).unwrap());
+                let (ws, we) = local_window_utc(tz, d, (sh,sm), (eh,em));
+                // CA-07: un turno annullato non copre nulla
                 let count: i64 = sqlx::query_scalar(
                     "SELECT count(DISTINCT sp.user_id) FROM app.shift_plans sp
-                     WHERE sp.tenant_id=$1 AND sp.starts_at<=$2 AND sp.ends_at>=$3
+                     WHERE sp.tenant_id=$1 AND sp.starts_at<=$2 AND sp.ends_at>=$3 AND sp.state<>'annullato'
                        AND ($4::uuid IS NULL OR sp.site_id=$4)
                        AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM app.user_qualifications uq
                               WHERE uq.tenant_id=$1 AND uq.user_id=sp.user_id AND uq.qualification_id=$5
@@ -2457,6 +2546,9 @@ pub async fn fairness_report(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "workforce").await?;
+    // CA-10: ore, notti e weekend di tutti i colleghi solo a chi pianifica o supervisiona (GDPR art. 5.1.c)
+    if !is_planner(&s) && !is_supervisor(&s) { return Err(err(StatusCode::FORBIDDEN, "solo chi pianifica o supervisiona")); }
+    let tz = tenant_tz(&st, tid).await;
     let now = st.clock.now();
     let pd = |k:&str, def: chrono::DateTime<chrono::Utc>| q.get(k).and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok().map(|t| t.with_timezone(&chrono::Utc))).unwrap_or(def);
     let from = pd("from", now - chrono::Duration::days(30));
@@ -2465,12 +2557,12 @@ pub async fn fairness_report(State(st): State<AppState>, h: HeaderMap,
         "SELECT u.email,
             count(*) AS n,
             COALESCE(sum(EXTRACT(EPOCH FROM (sp.ends_at-sp.starts_at))/3600.0),0)::float8 AS hours,
-            count(*) FILTER (WHERE EXTRACT(DOW FROM sp.starts_at) IN (0,6)) AS weekend,
-            count(*) FILTER (WHERE EXTRACT(HOUR FROM sp.starts_at) >= 22 OR EXTRACT(HOUR FROM sp.starts_at) < 6) AS nights
-         FROM app.shift_plans sp JOIN app.users u ON u.id=sp.user_id
-         WHERE sp.tenant_id=$1 AND sp.starts_at>=$2 AND sp.starts_at<$3
+            count(*) FILTER (WHERE EXTRACT(DOW FROM sp.starts_at AT TIME ZONE $4) IN (0,6)) AS weekend,
+            count(*) FILTER (WHERE EXTRACT(HOUR FROM sp.starts_at AT TIME ZONE $4) >= 22 OR EXTRACT(HOUR FROM sp.starts_at AT TIME ZONE $4) < 6) AS nights
+         FROM app.shift_plans sp JOIN app.users u ON u.id=sp.user_id AND u.tenant_id=sp.tenant_id
+         WHERE sp.tenant_id=$1 AND sp.starts_at>=$2 AND sp.starts_at<$3 AND sp.state<>'annullato'
          GROUP BY u.email ORDER BY hours DESC")
-        .bind(tid).bind(from).bind(to).fetch_all(&st.owner_pool).await.unwrap_or_default();
+        .bind(tid).bind(from).bind(to).bind(tz.name()).fetch_all(&st.owner_pool).await.unwrap_or_default();
     let people: Vec<Value> = rows.iter().map(|r| json!({
         "email":r.get::<String,_>("email"),"shifts":r.get::<i64,_>("n"),
         "hours":(r.get::<f64,_>("hours")*10.0).round()/10.0,
@@ -2498,11 +2590,12 @@ pub async fn shift_substitutes(State(st): State<AppState>, h: HeaderMap, Path(id
     let z: chrono::DateTime<chrono::Utc> = sh.get("ends_at");
     let req_qual: Option<Uuid> = sh.try_get("required_qualification").ok();
     // bacino candidati: ruoli assegnabili del tenant
-    let pool = sqlx::query("SELECT id,email FROM app.users WHERE tenant_id=$1 AND role IN ('lavoratore','operatore','reperibile','responsabile','pianificatore') AND id<>$2")
+    // CA-11: mai persone anonimizzate (GDPR)
+    let pool = sqlx::query("SELECT id,email FROM app.users WHERE tenant_id=$1 AND role IN ('lavoratore','operatore','reperibile','responsabile','pianificatore') AND id<>$2 AND anonymized_at IS NULL")
         .bind(tid).bind(cur).fetch_all(&st.owner_pool).await.unwrap_or_default();
-    // carico (ore ultimi 30g) per equità
+    // carico (ore ultimi 30g) per equità; CA-07: i turni annullati non sono carico
     let from30 = a - chrono::Duration::days(30);
-    let load = sqlx::query("SELECT user_id, COALESCE(sum(EXTRACT(EPOCH FROM (ends_at-starts_at))/3600.0),0)::float8 AS hrs FROM app.shift_plans WHERE tenant_id=$1 AND starts_at>=$2 AND starts_at<$3 GROUP BY user_id")
+    let load = sqlx::query("SELECT user_id, COALESCE(sum(EXTRACT(EPOCH FROM (ends_at-starts_at))/3600.0),0)::float8 AS hrs FROM app.shift_plans WHERE tenant_id=$1 AND starts_at>=$2 AND starts_at<$3 AND state<>'annullato' GROUP BY user_id")
         .bind(tid).bind(from30).bind(a).fetch_all(&st.owner_pool).await.unwrap_or_default();
     let hmap: std::collections::HashMap<Uuid,f64> = load.iter().map(|r| (r.get::<Uuid,_>("user_id"), r.get::<f64,_>("hrs"))).collect();
     let mut cands: Vec<(Uuid,String,f64,Vec<crate::scheduling::Violation>)> = Vec::new();
@@ -2596,6 +2689,10 @@ pub async fn shift_plan_move(State(st): State<AppState>, h: HeaderMap, Path(id):
     let cur = sqlx::query("SELECT user_id,required_qualification,state FROM app.shift_plans WHERE id=$1 AND tenant_id=$2")
         .bind(id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "turno inesistente"))?;
+    // CA-07: un turno annullato non si sposta (va ricreato)
+    if cur.get::<String,_>("state") == "annullato" {
+        return Err(err(StatusCode::CONFLICT, "Il turno è annullato: non si può spostare, creane uno nuovo"));
+    }
     let new_uid = b.user_id.unwrap_or_else(|| cur.get::<Uuid,_>("user_id"));
     let req_qual: Option<Uuid> = cur.try_get("required_qualification").ok();
     let force = h.get("x-force").map(|v| v=="1"||v=="true").unwrap_or(false);
@@ -2627,34 +2724,36 @@ pub async fn shift_suggest(State(st): State<AppState>, h: HeaderMap, Json(b): Js
     require_any_module(&st, s.tenant_id.unwrap(), crate::modules::feature_modules("shift_plans")).await?; // CA-21
     need_workforce(&st, tid).await?;
     if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo pianificatore/admin")); }
-    let d0 = chrono::NaiveDate::parse_from_str(&b.from, "%Y-%m-%d").map_err(|_| err(StatusCode::BAD_REQUEST, "from: data YYYY-MM-DD"))?;
-    let mut d1 = chrono::NaiveDate::parse_from_str(&b.to, "%Y-%m-%d").map_err(|_| err(StatusCode::BAD_REQUEST, "to: data YYYY-MM-DD"))?;
+    // CA-13: messaggi comprensibili, senza nomi di campo
+    let d0 = chrono::NaiveDate::parse_from_str(&b.from, "%Y-%m-%d").map_err(|_| err(StatusCode::BAD_REQUEST, "Data di inizio non valida (formato AAAA-MM-GG)"))?;
+    let mut d1 = chrono::NaiveDate::parse_from_str(&b.to, "%Y-%m-%d").map_err(|_| err(StatusCode::BAD_REQUEST, "Data di fine non valida (formato AAAA-MM-GG)"))?;
     if (d1 - d0).num_days() > 62 { d1 = d0 + chrono::Duration::days(62); }
-    let (sh, eh) = (parse_hhmm(&b.cov_start).ok_or_else(|| err(StatusCode::BAD_REQUEST, "cov_start HH:MM"))?,
-                    parse_hhmm(&b.cov_end).ok_or_else(|| err(StatusCode::BAD_REQUEST, "cov_end HH:MM"))?);
+    let (sh, eh) = (parse_hhmm(&b.cov_start).ok_or_else(|| err(StatusCode::BAD_REQUEST, "Ora di inizio fascia non valida (formato HH:MM)"))?,
+                    parse_hhmm(&b.cov_end).ok_or_else(|| err(StatusCode::BAD_REQUEST, "Ora di fine fascia non valida (formato HH:MM)"))?);
+    let tz = tenant_tz(&st, tid).await; // CA-06
     let dm = b.days_mask.clone().unwrap_or_else(|| "1111111".into());
     let need = b.min_people.unwrap_or(1).max(1);
     // pool candidati
     let pool: Vec<(Uuid,String)> = match &b.candidates {
-        Some(ids) if !ids.is_empty() => sqlx::query("SELECT id,email FROM app.users WHERE tenant_id=$1 AND id=ANY($2)")
+        Some(ids) if !ids.is_empty() => sqlx::query("SELECT id,email FROM app.users WHERE tenant_id=$1 AND id=ANY($2) AND anonymized_at IS NULL")
             .bind(tid).bind(ids).fetch_all(&st.owner_pool).await.unwrap_or_default(),
-        _ => sqlx::query("SELECT id,email FROM app.users WHERE tenant_id=$1 AND role IN ('lavoratore','operatore','reperibile','responsabile','pianificatore')")
+        // CA-11: mai persone anonimizzate (GDPR)
+        _ => sqlx::query("SELECT id,email FROM app.users WHERE tenant_id=$1 AND role IN ('lavoratore','operatore','reperibile','responsabile','pianificatore') AND anonymized_at IS NULL")
             .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default(),
     }.iter().map(|r| (r.get::<Uuid,_>("id"), r.get::<String,_>("email"))).collect();
     // carico iniziale (ultimi 30g prima di from) per equità, poi aggiornato man mano
-    let from_dt = chrono::Utc.from_utc_datetime(&d0.and_hms_opt(0,0,0).unwrap());
+    let from_dt = local_midnight_utc(tz, d0);
     let mut hours: std::collections::HashMap<Uuid,f64> = sqlx::query(
-        "SELECT user_id, COALESCE(sum(EXTRACT(EPOCH FROM (ends_at-starts_at))/3600.0),0)::float8 AS hrs FROM app.shift_plans WHERE tenant_id=$1 AND starts_at>=$2 AND starts_at<$3 GROUP BY user_id")
+        "SELECT user_id, COALESCE(sum(EXTRACT(EPOCH FROM (ends_at-starts_at))/3600.0),0)::float8 AS hrs FROM app.shift_plans WHERE tenant_id=$1 AND starts_at>=$2 AND starts_at<$3 AND state<>'annullato' GROUP BY user_id")
         .bind(tid).bind(from_dt - chrono::Duration::days(30)).bind(from_dt).fetch_all(&st.owner_pool).await.unwrap_or_default()
         .iter().map(|r| (r.get::<Uuid,_>("user_id"), r.get::<f64,_>("hrs"))).collect();
-    let shift_hours = ((eh.0*60+eh.1) as f64 - (sh.0*60+sh.1) as f64)/60.0;
     let mut proposals: Vec<Value> = Vec::new();
     let mut d = d0;
     while d <= d1 {
         let widx = d.weekday().num_days_from_monday() as usize;
         if dm.chars().nth(widx) == Some('1') {
-            let ws = chrono::Utc.from_utc_datetime(&d.and_hms_opt(sh.0,sh.1,0).unwrap());
-            let we = chrono::Utc.from_utc_datetime(&d.and_hms_opt(eh.0,eh.1,0).unwrap());
+            let (ws, we) = local_window_utc(tz, d, sh, eh);
+            let shift_hours = (we - ws).num_minutes() as f64 / 60.0;
             // candidati validi per questo giorno, ordinati per meno ore (equità)
             let mut ok_c: Vec<(Uuid,String,f64)> = Vec::new();
             for (uid,em) in &pool {
@@ -2833,7 +2932,10 @@ pub async fn get_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     let my_open: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.commessa_presenze WHERE commessa_id=$1 AND user_id=$2 AND clock_out IS NULL").bind(id).bind(s.user_id).fetch_optional(&mut *tx).await.map_err(ise)?;
     // C3 — costi: voci (materiali/noli/...) + ore di presenza chiuse valorizzate al costo orario
     let costi = sqlx::query("SELECT k.id,k.description,k.category,k.amount::float8 AS amount,k.cost_date,u.email AS author FROM app.commessa_costi k LEFT JOIN app.users u ON u.id=k.created_by WHERE k.commessa_id=$1 ORDER BY k.cost_date DESC,k.created_at DESC").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
-    let labor_hours: f64 = sqlx::query_scalar("SELECT COALESCE(sum(EXTRACT(EPOCH FROM (clock_out-clock_in))/3600.0),0)::float8 FROM app.commessa_presenze WHERE commessa_id=$1 AND clock_out IS NOT NULL").bind(id).fetch_one(&mut *tx).await.map_err(ise)?;
+    // CA-16: ore e costo sulla STESSA base (presenze chiuse dalla persona). Le presenze chiuse in
+    // automatico (uscita dimenticata) sono a parte: «ore da verificare», non valorizzate.
+    let labor_hours: f64 = sqlx::query_scalar("SELECT COALESCE(sum(EXTRACT(EPOCH FROM (clock_out-clock_in))/3600.0),0)::float8 FROM app.commessa_presenze WHERE commessa_id=$1 AND clock_out IS NOT NULL AND NOT auto_closed").bind(id).fetch_one(&mut *tx).await.map_err(ise)?;
+    let labor_hours_unverified: f64 = sqlx::query_scalar("SELECT COALESCE(sum(EXTRACT(EPOCH FROM (clock_out-clock_in))/3600.0),0)::float8 FROM app.commessa_presenze WHERE commessa_id=$1 AND clock_out IS NOT NULL AND auto_closed").bind(id).fetch_one(&mut *tx).await.map_err(ise)?;
     // CA-6: ogni presenza valorizzata con la tariffa della persona (listino per qualifica, valida quel
     // giorno); se il listino non ce l'ha, col costo orario della commessa. In centesimi.
     let labor_cost_cents: i64 = sqlx::query_scalar("SELECT COALESCE(round(sum(EXTRACT(EPOCH FROM (p.clock_out-p.clock_in))/3600.0
@@ -2909,7 +3011,7 @@ pub async fn get_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
         "lavorazioni":lav_out,"sal":sal_out,"shifts":sh_out,
         "teams":team_out,"presenze":pres_out,"my_open":my_open.is_some(),
         "labor_rate":labor_rate,"costi":costi_out,
-        "cost":{"labor_hours":(labor_hours*100.0).round()/100.0,"labor_cost":labor_cost,"materials_cost":materials_cost,
+        "cost":{"labor_hours":(labor_hours*100.0).round()/100.0,"labor_hours_unverified":(labor_hours_unverified*100.0).round()/100.0,"labor_cost":labor_cost,"materials_cost":materials_cost,
                 "total_cost":total_cost,"budget":budget_v,"variance":variance},
         "diario":diario_out,"fatture":fatture_out,"attachments":att_out
     });
@@ -3262,11 +3364,15 @@ pub async fn commessa_attachment_get(State(st): State<AppState>, h: HeaderMap, P
 pub async fn commessa_attachment_del(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?;
-    let owner: Option<String> = sqlx::query_scalar("SELECT created_by FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2")
+    let row = sqlx::query("SELECT created_by, commessa_id, entity_kind, filename FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2")
         .bind(aid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allegato inesistente"))?;
+    let owner: Option<String> = row.try_get::<Option<String>,_>("created_by").ok().flatten();
     if !is_planner(&s) && owner.as_deref() != Some(s.email.as_str()) { return Err(err(StatusCode::FORBIDDEN, "non autorizzato")); }
     sqlx::query("DELETE FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    // CA-04: la cancellazione di un documento resta tracciata con cosa era
+    audit(&st, tid, &s.email, "commessa_attachment_del", json!({"id":aid,"commessa":row.try_get::<Uuid,_>("commessa_id").ok(),
+        "tipo":row.try_get::<Option<String>,_>("entity_kind").ok().flatten(),"file":row.try_get::<Option<String>,_>("filename").ok().flatten()})).await;
     Ok(Json(json!({"ok":true})))
 }
 #[derive(Deserialize)]

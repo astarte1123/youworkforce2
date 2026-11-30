@@ -13,16 +13,18 @@ impl Interval {
 }
 
 /// Regole (vincoli) con default sensati di prodotto (preset "standard").
-pub struct Rules { pub min_rest_hours: i64, pub max_hours_week: f64, pub max_consec_days: i64 }
+/// `tz` = fuso dell'azienda: i messaggi mostrano gli orari locali e la settimana è quella locale (CA-12).
+pub struct Rules { pub min_rest_hours: i64, pub max_hours_week: f64, pub max_consec_days: i64, pub tz: chrono_tz::Tz }
 impl Default for Rules {
-    fn default() -> Self { Rules { min_rest_hours: 11, max_hours_week: 48.0, max_consec_days: 6 } }
+    fn default() -> Self { Rules { min_rest_hours: 11, max_hours_week: 48.0, max_consec_days: 6, tz: chrono_tz::Europe::Rome } }
 }
 
 /// Una violazione. `hard=true` blocca; `hard=false` è un avviso (si può procedere consapevoli).
 #[derive(Clone)]
 pub struct Violation { pub code: &'static str, pub hard: bool, pub message: String }
 
-fn fmt_local(t: DateTime<Utc>) -> String { t.format("%d/%m %H:%M").to_string() }
+/// CA-12: orario nel fuso dell'azienda (prima formattava l'UTC presentandolo come locale).
+fn fmt_local(t: DateTime<Utc>, tz: chrono_tz::Tz) -> String { t.with_timezone(&tz).format("%d/%m %H:%M").to_string() }
 
 /// Competenza richiesta dal turno: `name` = nome qualifica, `satisfied` = la persona la possiede
 /// valida (non scaduta) all'orario del turno (calcolato dall'adapter che legge il DB).
@@ -46,12 +48,12 @@ pub fn validate(cand: &Interval, existing: &[Interval], absences: &[Interval],
     // --- ASSENZA (hard): la persona non è pianificabile durante un'assenza ---
     if let Some(a) = absences.iter().find(|a| cand.overlaps(a)) {
         v.push(Violation{ code:"absence", hard:true,
-            message: format!("La persona è assente nel periodo ({}–{}).", fmt_local(a.start), fmt_local(a.end)) });
+            message: format!("La persona è assente nel periodo ({}–{}).", fmt_local(a.start, r.tz), fmt_local(a.end, r.tz)) });
     }
     // --- OVERLAP (hard): niente due impegni sovrapposti per la stessa persona ---
     if let Some(o) = existing.iter().find(|e| cand.overlaps(e)) {
         v.push(Violation{ code:"overlap", hard:true,
-            message: format!("Si sovrappone a un impegno esistente ({}–{}).", fmt_local(o.start), fmt_local(o.end)) });
+            message: format!("Si sovrappone a un impegno esistente ({}–{}).", fmt_local(o.start, r.tz), fmt_local(o.end, r.tz)) });
     }
     // --- RIPOSO MINIMO (warning): gap troppo corto tra due turni consecutivi ---
     let min_rest = Duration::hours(r.min_rest_hours);
@@ -68,9 +70,9 @@ pub fn validate(cand: &Interval, existing: &[Interval], absences: &[Interval],
         }
     }
     // --- MAX ORE SETTIMANA ISO (warning) ---
-    let iso = cand.start.iso_week();
+    let iso = cand.start.with_timezone(&r.tz).iso_week();
     let week_hours: f64 = cand.hours() + existing.iter()
-        .filter(|e| { let w = e.start.iso_week(); w.year()==iso.year() && w.week()==iso.week() })
+        .filter(|e| { let w = e.start.with_timezone(&r.tz).iso_week(); w.year()==iso.year() && w.week()==iso.week() })
         .map(|e| e.hours()).sum::<f64>();
     if week_hours > r.max_hours_week {
         v.push(Violation{ code:"max_week", hard:false,
@@ -99,6 +101,14 @@ mod tests {
         let ab = vec![iv("2030-03-03T00:00:00Z","2030-03-05T00:00:00Z")]; // ferie
         let v = validate(&c, &[], &ab, None, &Rules::default());
         assert!(has_hard(&v)); assert!(v.iter().any(|x| x.code=="absence"));
+    }
+    #[test] fn messages_use_local_time() {
+        // CA-12: assenza 03/12 00:00-04/12 00:00 ora italiana = 02/12 23:00Z-03/12 23:00Z
+        let c = iv("2030-12-03T07:00:00Z","2030-12-03T15:00:00Z");
+        let ab = vec![iv("2030-12-02T23:00:00Z","2030-12-03T23:00:00Z")];
+        let v = validate(&c, &[], &ab, None, &Rules::default());
+        let m = &v.iter().find(|x| x.code=="absence").unwrap().message;
+        assert!(m.contains("03/12 00:00") && m.contains("04/12 00:00"), "{m}");
     }
     #[test] fn short_rest_is_warning() {
         let c = iv("2030-03-05T06:00:00Z","2030-03-05T14:00:00Z");

@@ -611,7 +611,7 @@ pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
         Some(tid) if has_cap(&s, "admin") || s.impersonator.is_some() => json!(license_overage(&st, tid).await),
         _ => json!([]),
     };
-    Ok(Json(json!({"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice})))
+    Ok(Json(json!({"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice})))
 }
 
 pub async fn logout(State(st): State<AppState>, h: HeaderMap) -> impl IntoResponse {
