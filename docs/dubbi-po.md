@@ -21,6 +21,15 @@ Formato di ogni voce:
 
 ## Sicurezza del lavoratore (loneworker, SOS, check-in, immobilità, silenzio)
 
+- **SL-01b** · Profili di protezione · spegnere check-in mancato e immobilità
+  - **Contesto**: l'audit ha trovato che un profilo poteva spegnere tutti i salva-vita (corretto). Per
+    SOS e uomo a terra non c'è scelta. Per check-in mancato e immobilità il PO potrebbe volere la
+    possibilità di spegnerli per certe mansioni.
+  - **Opzioni**: A) mai spegnibili; B) spegnibili con conferma, audit e avviso visibile al lavoratore
+    nell'app («per te il check-in non è sorvegliato»).
+  - **Applicato nel frattempo**: A (lotto A1).
+  - **Decisione PO**: —
+
 ## Localizzazione GPS e badge
 
 ## Escalation e reperibilità
@@ -90,7 +99,7 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
 - **GP-02** · Device Onboarding Kit · Profilo di protezione creato all'onboarding — Censire un secondo dispositivo più semplice spegne uomo a terra e immobilità per TUTTI i dispositivi del lavoratore
   - **Contesto**: Un lavoratore ha un GH-5200 (caduta e immobilità attive). L'admin gli censisce anche uno smartphone OsmAnd o un GT03 con «crea profilo». Il lavoratore viene spostato in un profilo con man_down=false e immobilita=false. Da quel momento ogni caduta rilevata dal GH-5200 viene soppressa: niente incidente e niente escalation, resta solo una riga di audit. La conseguenza non è visibile in UI.
   - **Opzioni**: A) Un profilo di protezione non può mai sopprimere i salva-vita (sos, man_down, immobilita, mancato_checkin, perdita_contatto): può solo aggiungere trigger. È il default più sicuro. B) Si possono sopprimere, ma solo con un'azione esplicita dell'admin, avviso in UI e conferma; mai in automatico dal DOK.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: A (lotto A1, mig 0178): nessun profilo spegne sos, man_down, immobilita, mancato_checkin. Per tornare a B: togliere chiavi da `api::PROFILE_LOCKED_TRIGGERS` e aggiungere conferma/avviso in UI.
   - **Decisione PO**: —
 
 - **GP-18** · Edge Teltonika TCP · Mappa IO → allarme predefinita — Mappa IO predefinita: DIN1 è sempre SOS, mentre crash (247) e allarme generico (236) non sono critici

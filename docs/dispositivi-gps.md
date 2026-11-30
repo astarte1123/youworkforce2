@@ -157,6 +157,25 @@ effetto. Ora vale per gli allarmi di area reali (ingresso/uscita geofence e sito
 continuano ad arrivare. Spegnerlo in un profilo ora sopprime davvero quegli allarmi per i suoi
 lavoratori.
 
+**Salva-vita mai spenti da un profilo** (audit 30/11/2026, SL-01/GP-02, mig `0178`). Prima un profilo
+con la spunta SOS o uomo a terra tolta sopprimeva l'allarme (l'app diceva comunque «SOS inviato») e il
+kit di attivazione di un dispositivo più semplice creava un profilo con caduta e immobilità spente
+per **tutti** i dispositivi del lavoratore. Ora `api::trigger_suppressed` ignora sos, man_down,
+immobilita e mancato_checkin (`PROFILE_LOCKED_TRIGGERS`), i profili si salvano sempre con quei
+trigger accesi (`clean_profile_triggers`, anche dal kit) e la migrazione `0178` riallinea quelli
+esistenti. Solo il trigger «geofence» resta spegnibile.
+
+**Una regola sensori non declassa un salva-vita** (SL-02). Su `/api/events` una regola alza solo un
+evento non critico: un SOS con `battery:5` resta SOS (prima diventava «batteria critica», fuori dai
+salva-vita).
+
+**Modello obbligatorio per un GPS/badge** (GP-03). Senza modello la mappa degli allarmi è quella
+generica: l'IO 236 del GH-5200 (pulsante SOS) diventava un evento non critico. «Nuovo dispositivo»
+con tipo GPS/badge chiede ora il modello del catalogo (ricerca nel form; il server rifiuta senza
+modello, 400 spiegato) e salva modello, capacità e categoria come il kit. I badge già censiti senza
+modello restano, ma la scheda «Stato» del dispositivo li segnala («modello sconosciuto») e non li dà
+per pronti; il modello si aggiunge modificandoli. e2e `qa/life-safety-guards-e2e.sh` 14/14.
+
 ### Silenzio del dispositivo → Perdita di contatto
 
 Un badge **in servizio** che non trasmette da più della soglia apre un incidente

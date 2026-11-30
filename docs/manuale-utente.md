@@ -564,8 +564,10 @@ dal gruppo di persone o scollegando il gruppo. Una persona ha un solo profilo: s
 altro, resta in quello.
 
 Se il profilo ha un gruppo, gli allarmi di quei lavoratori vanno a quel gruppo, prima di qualunque
-altra regola. Spegnere un trigger nel profilo sopprime davvero quegli allarmi per i suoi
-lavoratori. Il gruppo del profilo vale anche quando il lavoratore usa un badge registrato a nome di
+altra regola. **SOS, uomo a terra, immobilità e check-in mancato sono sempre attivi per tutti**
+(🔒 nella pagina): un profilo non li può spegnere, nemmeno se creato dal kit di attivazione di un
+dispositivo che non li gestisce. Il profilo può spegnere solo gli allarmi di area (ingresso e uscita
+da aree e siti). Il gruppo del profilo vale anche quando il lavoratore usa un badge registrato a nome di
 un collega.
 
 <a id="cap3-escalation"></a>

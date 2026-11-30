@@ -2568,7 +2568,7 @@ pub async fn protection_profile_create(State(st): State<AppState>, h: HeaderMap,
     if name.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "nome obbligatorio")); }
     group_belongs(&st, tid, b.escalation_group_id).await?;
     validate_immobility(&b)?;
-    let triggers = b.triggers.clone().unwrap_or_else(|| json!({"sos":true,"man_down":true,"immobilita":true,"mancato_checkin":true,"geofence":true}));
+    let triggers = clean_profile_triggers(b.triggers.as_ref());
     let row = sqlx::query(
         "INSERT INTO app.protection_profiles(tenant_id,name,descr,escalation_group_id,triggers,checkin_minutes,enabled,
             immobility_enabled,immobility_after_s,immobility_prewarn_s,immobility_min_move_m,immobility_shift_only)
@@ -2591,7 +2591,7 @@ pub async fn protection_profile_update(State(st): State<AppState>, h: HeaderMap,
     if name.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "nome obbligatorio")); }
     group_belongs(&st, tid, b.escalation_group_id).await?;
     validate_immobility(&b)?;
-    let triggers = b.triggers.clone().unwrap_or_else(|| json!({"sos":true,"man_down":true,"immobilita":true,"mancato_checkin":true,"geofence":true}));
+    let triggers = clean_profile_triggers(b.triggers.as_ref());
     let n = sqlx::query(
         "UPDATE app.protection_profiles SET name=$3,descr=$4,escalation_group_id=$5,triggers=$6,checkin_minutes=$7,enabled=$8,
             immobility_enabled=$9,immobility_after_s=$10,immobility_prewarn_s=$11,immobility_min_move_m=$12,immobility_shift_only=$13,updated_at=now()
@@ -2655,6 +2655,19 @@ pub async fn protection_profile_member_del(State(st): State<AppState>, h: Header
     Ok(Json(json!({"ok":true})))
 }
 
+/// Allarmi che un profilo di protezione NON può mai spegnere (audit 30/11/2026, SL-01/GP-02): prima
+/// una spunta tolta nel profilo (o un profilo creato dal kit di attivazione per un dispositivo più
+/// semplice) sopprimeva SOS, uomo a terra, immobilità e check-in mancato, e l'app diceva comunque
+/// «SOS inviato». Il profilo può ancora spegnere solo gli allarmi di area (geofence).
+pub(crate) const PROFILE_LOCKED_TRIGGERS: &[&str] = &["sos", "man_down", "immobilita", "mancato_checkin"];
+/// Trigger di un profilo come vanno salvati: i salva-vita sempre accesi, solo chiavi note.
+pub(crate) fn clean_profile_triggers(v: Option<&Value>) -> Value {
+    let geofence = v.and_then(|t| t.get("geofence")).and_then(|x| x.as_bool()).unwrap_or(true);
+    let mut out = json!({"geofence": geofence});
+    for k in PROFILE_LOCKED_TRIGGERS { out[*k] = json!(true); }
+    out
+}
+
 /// Fase C — gating dei trigger per-profilo. Ritorna true se un Profilo di protezione ATTIVO del
 /// lavoratore DISABILITA ESPLICITAMENTE il trigger per questo etype → l'incidente NON va aperto.
 /// Principio FAIL-OPEN (il single-path critico non si perde per errore): si sopprime SOLO quando
@@ -2662,10 +2675,8 @@ pub async fn protection_profile_member_del(State(st): State<AppState>, h: Header
 /// Nessun profilo / etype non mappato / chiave assente o `true` → false (non sopprime).
 pub(crate) async fn trigger_suppressed(st: &AppState, tid: Uuid, worker: Option<Uuid>, device_id: Option<Uuid>, etype: &str) -> bool {
     let key = match etype {
-        "sos" => "sos",
-        "man_down" => "man_down",
-        "immobilita" => "immobilita",
-        "mancato_checkin" => "mancato_checkin",
+        // salva-vita: MAI soppressi da un profilo (PROFILE_LOCKED_TRIGGERS)
+        "sos" | "man_down" | "immobilita" | "mancato_checkin" => return false,
         // SL-18: tipi REALI degli allarmi di area (prima «attraversamento_geofence», inesistente)
         "geofence_ingresso" | "geofence_uscita" | "ingresso_sito" | "uscita_sito" | "attraversamento_geofence" => "geofence",
         _ => return false, // etype non riconducibile a un trigger di profilo → mai soppresso

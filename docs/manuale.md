@@ -818,6 +818,17 @@ spiegazione, limiti, predefinito; test che ne verificano coerenza e messaggi), v
   reale col worker (conservazione 5 giorni: riga di 10 giorni cancellata, di 3 giorni tenuta, righe vere
   intatte; il worker la esegue ~30 minuti dopo l'avvio e poi ogni ora).
 
+## 13-septies. Audit completo del 30/11/2026
+
+Audit in sola lettura di tutto il prodotto (9 aree, auditor + scettico per area): 170 voci, 167
+confermate o plausibili, registro completo in [audit-2026-11-30](audit-2026-11-30.md), scelte di
+prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le persone in giù.
+- Lotto A1 (mig 0178): un profilo di protezione non spegne più SOS, uomo a terra, immobilità e
+  check-in mancato (anche i profili creati dal kit di attivazione); una regola sensori non declassa
+  un SOS in arrivo; un GPS/badge nuovo richiede il modello del catalogo e la scheda «Stato» segnala
+  quelli senza. e2e `qa/life-safety-guards-e2e.sh` 14/14; dettagli in
+  [dispositivi-gps](dispositivi-gps.md).
+
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 
 Voce menu **«Privacy e audit»** (Configurazione, solo `tenant_admin`): export dei dati personali

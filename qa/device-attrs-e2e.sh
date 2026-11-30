@@ -12,7 +12,7 @@ RUN="$(date +%s)-$$"; EXT="ATTR-$RUN"
 
 JA=$(mktemp); curl -s -o /dev/null -c "$JA" -X POST "$BASE/api/login" -H 'content-type: application/json' -H 'x-tenant-slug: acme' -d '{"email":"admin@acme.loneworker.eu","password":"demo"}'
 CA=$(csrfh "$JA"); A(){ curl -s -b "$JA" -H 'x-tenant-slug: acme' -H "x-csrf-token: $CA" -H 'content-type: application/json' "$@"; }
-DID=$(A -X POST "$BASE/api/devices" -d "{\"external_id\":\"$EXT\",\"source\":\"gps\",\"label\":\"Wearable\"}" | jget 'd["id"]')
+DID=$(A -X POST "$BASE/api/devices" -d "{\"external_id\":\"$EXT\",\"source\":\"gps\",\"model_code\":\"smartphone-osmand\",\"label\":\"Wearable\"}" | jget 'd["id"]')
 [ -n "$DID" ] && ok "device creato" || no "create" "$DID"
 
 curl -s -o /dev/null -X POST "$BASE/api/ingress/gps/position?token=$TOK" -H 'content-type: application/json' \

@@ -41,7 +41,7 @@ DA=$(one "INSERT INTO app.devices(tenant_id,external_id,label,source,assigned_us
 [ -n "$DA" ] && ok "device GPS del tenant A censito" || { no "setup"; exit 1; }
 
 # ============ 1) identità + isolamento Teltonika =================================================
-C=$(B -o /dev/null -w '%{http_code}' -X POST "$BASE/api/devices" -d "{\"external_id\":\"$IMEI\",\"source\":\"gps\",\"label\":\"furto\"}")
+C=$(B -o /dev/null -w '%{http_code}' -X POST "$BASE/api/devices" -d "{\"external_id\":\"$IMEI\",\"source\":\"gps\",\"model_code\":\"smartphone-osmand\",\"label\":\"furto\"}")
 [ "$C" = "409" ] && ok "tenant B non può registrare l'IMEI del tenant A (409)" || no "duplicato via API" "$C"
 
 READY=$(mktemp); GOT=$(mktemp); : > "$GOT"

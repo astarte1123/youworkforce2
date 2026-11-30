@@ -4453,7 +4453,7 @@ async function wizardKit(model_code){
 }
 
 let DEV_OPTS={sites:[],users:[]};
-function devEdit(d){
+function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
   const v=$('#view'); const sites=v._sites||[], users=v._users||[];
   DEV_OPTS={sites,users};
   const isNew=!d; d=d||{source:'manual',enabled:true};
@@ -4478,7 +4478,12 @@ function devEdit(d){
       <div id="dokReady" class="small mut" style="margin-top:var(--s-8)">carico…</div></div>`:''}
     <div class="col" style="gap:var(--s-10)">
     <label class="small mut">Identificativo del dispositivo (IMEI, codice del badge o nome del sensore)<input id="dEx" value="${esc(d.external_id||'')}"></label>
-    <label class="small mut">Tipo<select id="dSrc">${[['manual','Manuale'],['gps','GPS / badge'],['iot','Sensore IoT']].map(([x,l])=>`<option value="${x}" ${x===d.source?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label class="small mut">Tipo<select id="dSrc" onchange="devModelShow()">${[['manual','Manuale'],['gps','GPS / badge'],['iot','Sensore IoT']].map(([x,l])=>`<option value="${x}" ${x===d.source?'selected':''}>${l}</option>`).join('')}</select></label>
+    <div id="dModelBox" class="col" style="gap:var(--s-4);${d.source==='gps'||isNew?'':'display:none'}">
+      <label class="small mut">Modello del GPS/badge (cerca)<input id="dModelQ" autocomplete="off" placeholder="es. Teltonika GH5200" oninput="devModelSearch()"></label>
+      <div id="dModelRes" class="col" style="gap:var(--s-4);max-height:180px;overflow:auto"></div>
+      <div class="small">Modello: <b id="dModelLbl" class="${d.model_code?'':'mut'}">${esc(d.model_code||'— da scegliere —')}</b></div>
+      <div class="small mut">Serve per riconoscere i suoi allarmi (SOS, uomo a terra): senza modello il pulsante SOS di molti badge arriva come evento generico.</div></div>
     <label class="small mut">Etichetta<input id="dLab" value="${esc(d.label||'')}"></label>
     <label class="small mut">Sede (digita per cercare)<input id="dSite" list="dSiteList" autocomplete="off" placeholder="cerca sede…" value="${esc((sites.find(x=>x.id===d.site_id)||{}).name||'')}">
       <datalist id="dSiteList">${sites.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist></label>
@@ -4581,7 +4586,7 @@ async function devMapSave(id){ const rows=[...document.querySelectorAll('#mapRow
 // Readiness del device: 4 stati + segnali dichiarati/verificati (per tipologia d'uso).
 async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
   try{ const r=await api('/devices/'+id+'/readiness');
-    const st=r.states||{}; const chip=(k,v,okset)=>`<span class="chip ${okset.includes(v)?'s-attivo':''}" title="${k}">${k}: ${esc(v)}</span>`;
+    const st=r.states||{}; const chip=(k,v,okset)=>`<span class="chip ${okset.includes(v)?'s-attivo':''}" title="${k}">${k}: ${esc(humanizeCode(v))}</span>`;
     const sig=(r.signals||[]).map(s=>`<span class="tag" style="${s.verified?'':'opacity:.55'}">${s.verified?'✓':'·'} ${esc(etypeLabel(s.etype))}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza dichiarato</span>';
     el.innerHTML=`<div class="row" style="flex-wrap:wrap;gap:var(--s-4)">
         <span class="chip s-attivo">${esc(r.category_label||r.category)}</span>
@@ -4591,6 +4596,7 @@ async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
         ${chip('protezione', st.protezione, ['attiva'])}</div>
       <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → ✓ verificati):</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4)">${sig}</div>
+      ${r.model_unknown?'<div class="small" style="color:var(--bad);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
       <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+(r.missing_signals||[]).join(', ')||'—'}</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
 async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (incidente + escalation).'))return;
@@ -4719,6 +4725,14 @@ async function loadAddr(lat,lon){ const el=$('#addr'); if(!el)return;
     const d=r.ok?await r.json():null;
     el.innerHTML='📍 '+(d&&d.display_name?esc(d.display_name):'<span class="mut">indirizzo non disponibile</span>')+' <span class="small mut">(OpenStreetMap)</span>'; }
   catch(e){ el.innerHTML='📍 <span class="mut">indirizzo non disponibile: OpenStreetMap non raggiungibile da questo browser</span>'; } }
+// GP-03: modello del GPS/badge dal catalogo
+let DEVM={code:null};
+function devModelShow(){ const b=$('#dModelBox'); if(b) b.style.display=$('#dSrc').value==='gps'?'':'none'; }
+async function devModelSearch(){ const q=$('#dModelQ').value.trim(); const box=$('#dModelRes'); if(!q){ box.innerHTML=''; return; }
+  const L=await api('/catalog/devices?'+new URLSearchParams({q})).catch(()=>[]);
+  box.innerHTML=(L||[]).slice(0,8).map(x=>`<div class="card pad clk-card" style="padding:var(--s-6) var(--s-8)" onclick='devModelPick(${jattr({code:x.model_code,label:x.manufacturer+' '+x.model_name})})'>
+    <b class="small">${esc(x.manufacturer)} ${esc(x.model_name)}</b> <span class="chip">${esc(humanizeCode(x.category))}</span></div>`).join('')||'<div class="small mut">nessun modello trovato</div>'; }
+function devModelPick(m){ DEVM={code:m.code}; const l=$('#dModelLbl'); l.textContent=m.label; l.classList.remove('mut'); $('#dModelRes').innerHTML=''; $('#dModelQ').value=''; }
 async function devSave(id){
   const m=$('.cfg-msg');
   const pick=(txt,list,key)=>{ if(!txt||!txt.trim())return null; const t=txt.trim().toLowerCase();
@@ -4728,6 +4742,8 @@ async function devSave(id){
   if(uid==='__NF__'){m.textContent='lavoratore non trovato';m.style.color='var(--bad)';return;}
   const body={external_id:$('#dEx').value.trim(),source:$('#dSrc').value,label:$('#dLab').value.trim()||null,
     site_id:sid,assigned_user:uid,enabled:$('#dEn').checked};
+  if(body.source==='gps' && DEVM.code) body.model_code=DEVM.code;
+  if(!id && body.source==='gps' && !DEVM.code){ m.textContent='Scegli il modello del GPS/badge: senza modello SOS e uomo a terra non vengono riconosciuti'; m.style.color='var(--bad)'; return; }
   if(!body.external_id){m.textContent='Indica l’identificativo del dispositivo (IMEI, codice del badge o nome del sensore)';m.style.color='var(--bad)';return;}
   try{ await api(id?'/devices/'+id:'/devices',{method:'POST',body:JSON.stringify(body)}); toast('Dispositivo salvato','ok'); closeDrawer(); route(); }
   catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; }
@@ -5413,8 +5429,11 @@ async function vProfili(v){
   const groupOpts=(sel)=>`<option value="">— nessuno (routing globale) —</option>`+(D.groups||[]).map(g=>`<option value="${g.id}" ${g.id===sel?'selected':''}>${esc(g.name)}</option>`).join('');
   const card=(p)=>{
     const tg=p.triggers||{};
-    const trg=PROF_TRIGGERS.map(([k,lab])=>`<label class="tag" style="cursor:pointer;display:inline-flex;gap:var(--s-4);align-items:center">
-        <input type="checkbox" data-trg="${k}" ${tg[k]!==false&&tg[k]!==undefined?(tg[k]?'checked':''):(k==='geofence'?'':'checked')}> ${esc(lab)}</label>`).join(' ');
+    // SL-01: gli allarmi salva-vita non si spengono da un profilo (il core li ignora comunque)
+    const trg=PROF_TRIGGERS.map(([k,lab])=>k==='geofence'
+      ?`<label class="tag" style="cursor:pointer;display:inline-flex;gap:var(--s-4);align-items:center"><input type="checkbox" data-trg="${k}" ${tg[k]===false?'':'checked'}> ${esc(lab)}</label>`
+      :`<span class="tag" style="display:inline-flex;gap:var(--s-4);align-items:center" title="Allarme salva-vita: sempre attivo, non si spegne da un profilo">🔒 ${esc(lab)}</span>`).join(' ')
+      +`<div class="small mut" style="margin-top:var(--s-4)">SOS, uomo a terra, immobilità e check-in mancato sono sempre attivi per tutti: un profilo può spegnere solo gli allarmi di area.</div>`;
     const mem=(p.members||[]).map(m=>`<div class="row small" style="justify-content:space-between;margin-top:var(--s-4)">
         <span>${esc(m.email)} <span class="mut">· ${m.devices} device</span></span>
         ${m.via_name?`<span class="small mut" title="Si toglie dal gruppo di persone o scollegando il gruppo">da «${esc(m.via_name)}»</span>`:`<button class="btn-ico btn ghost" onclick="profRm('${p.id}','${m.id}')">${ICON.x}</button>`}</div>`).join('')||'<div class="small mut">nessun lavoratore assegnato</div>';

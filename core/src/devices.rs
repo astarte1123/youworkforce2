@@ -51,8 +51,12 @@ pub async fn ingest_event(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     if let Some(p) = &b.payload {
         let ext = bound_ext.clone().or_else(|| b.device_external_id.clone());
         let dev_id = match &ext { Some(x) => device_id_by_ext(&st, tid, &source, x).await, None => None };
-        if let Some(e) = eval_sensor_rules(&st, tid, dev_id, p).await {
-            if CRITICAL.contains(&e.as_str()) { etype = e; }
+        // SL-02 (audit 30/11): una regola ALZA soltanto. Un evento già critico (SOS, uomo a terra…) resta
+        // com'è: prima un SOS con `battery:5` diventava «batteria critica», non più salva-vita.
+        if !CRITICAL.contains(&etype.as_str()) {
+            if let Some(e) = eval_sensor_rules(&st, tid, dev_id, p).await {
+                if CRITICAL.contains(&e.as_str()) { etype = e; }
+            }
         }
     }
 
@@ -1980,18 +1984,37 @@ pub async fn list_devices(State(st): State<AppState>, h: HeaderMap) -> R {
 }
 #[derive(Deserialize)]
 pub struct DeviceReq { pub external_id: String, pub source: String, pub label: Option<String>,
-    pub site_id: Option<Uuid>, pub assigned_user: Option<Uuid>, pub enabled: Option<bool>, pub config: Option<Value> }
+    pub site_id: Option<Uuid>, pub assigned_user: Option<Uuid>, pub enabled: Option<bool>, pub config: Option<Value>,
+    /// GP-03 (audit 30/11): modello del catalogo, obbligatorio per un nuovo GPS/badge. Senza modello
+    /// la mappa degli allarmi è quella generica: il pulsante SOS del GH-5200 (IO 236) diventava un
+    /// evento non critico.
+    #[serde(default)] pub model_code: Option<String> }
+/// Configurazione di un dispositivo dal modello del catalogo (stessa forma del kit di attivazione).
+async fn model_config(st: &AppState, model_code: &str) -> Result<Value, (StatusCode, String)> {
+    let m = sqlx::query("SELECT protocol,capabilities,category FROM app.device_models WHERE model_code=$1")
+        .bind(model_code).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "modello inesistente nel catalogo"))?;
+    Ok(json!({"model_code": model_code, "capabilities": m.get::<Vec<String>,_>("capabilities"),
+        "protocol": m.get::<String,_>("protocol"), "category": m.try_get::<String,_>("category").unwrap_or_else(|_| "altro".into())}))
+}
 pub async fn create_device(State(st): State<AppState>, h: HeaderMap, Json(b): Json<DeviceReq>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "devices.admin")?;
     require_any_module(&st, s.tenant_id.unwrap(), crate::modules::feature_modules("devices")).await?; // AR-4: servizio abilitato dai moduli
     let tid = s.tenant_id.unwrap();
     if b.external_id.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "external_id richiesto")); }
+    let model = b.model_code.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    if b.source == "gps" && model.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "scegli il modello del GPS/badge: senza modello SOS e uomo a terra non vengono riconosciuti"));
+    }
+    let cfg = match model { Some(m) => { let mut c = model_config(&st, m).await?;
+            if let Some(Value::Object(extra)) = &b.config { for (k, v) in extra { c[k] = v.clone(); } } Some(c) }
+        None => b.config.clone() };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = sqlx::query(
-        "INSERT INTO app.devices(tenant_id,external_id,source,label,site_id,assigned_user,enabled,config)
-         VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,true),COALESCE($8,'{}'::jsonb)) RETURNING id")
+        "INSERT INTO app.devices(tenant_id,external_id,source,label,site_id,assigned_user,enabled,config,model_code)
+         VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,true),COALESCE($8,'{}'::jsonb),$9) RETURNING id")
         .bind(tid).bind(b.external_id.trim()).bind(&b.source).bind(&b.label).bind(b.site_id).bind(b.assigned_user)
-        .bind(b.enabled).bind(b.config.clone())
+        .bind(b.enabled).bind(cfg).bind(model)
         .fetch_optional(&mut *tx).await.map_err(|e| conflict_or(e, "dispositivo gia' presente (source+external_id)"))?;
     let id = row.ok_or_else(|| err(StatusCode::CONFLICT, "dispositivo gia' presente"))?.get::<Uuid,_>("id");
     if b.assigned_user.is_some() { record_device_assignment(&mut tx, tid, id, None, b.assigned_user, st.clock.now()).await.map_err(ise)?; }
@@ -2018,6 +2041,12 @@ pub async fn update_device(State(st): State<AppState>, h: HeaderMap, Path(id): P
             _ => ise(e),
         })?.rows_affected();
     if n>0 { record_device_assignment(&mut tx, tid, id, old, b.assigned_user, st.clock.now()).await.map_err(ise)?; }
+    // GP-03: il modello si può indicare anche dopo (badge già censiti senza modello)
+    if n > 0 { if let Some(m) = b.model_code.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        let c = model_config(&st, m).await?;
+        sqlx::query("UPDATE app.devices SET model_code=$2, config=COALESCE(config,'{}'::jsonb) || $3 WHERE id=$1")
+            .bind(id).bind(m).bind(&c).execute(&mut *tx).await.map_err(ise)?;
+    } }
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "dispositivo inesistente")); }
     audit(&st, tid, &s.email, "update_device", json!({"id":id})).await;
@@ -2392,12 +2421,9 @@ pub async fn dok_build(st: &AppState, tid: Uuid, actor: &str, b: DokReq) -> Resu
     let mut profile_id: Option<Uuid> = None;
     if plan.suggest_profile && b.make_profile.unwrap_or(false) {
         if let Some(uid) = b.user_id {
-            let triggers = json!({
-                "sos": etypes.iter().any(|e|e=="sos"),
-                "man_down": etypes.iter().any(|e|e=="man_down"),
-                "immobilita": etypes.iter().any(|e|e=="immobilita"),
-                "mancato_checkin": plan.needs_checkin,
-                "geofence": true }); // SL-18: allarmi di area attivi come gli altri trigger
+            // GP-02: un dispositivo più semplice NON spegne gli allarmi salva-vita degli altri
+            // dispositivi del lavoratore (prima man_down/immobilita=false per tutti)
+            let triggers = crate::api::clean_profile_triggers(Some(&json!({"geofence": true})));
             let pname = format!("DOK {} · {}", plan.label, label);
             let prow = sqlx::query("INSERT INTO app.protection_profiles(tenant_id,name,descr,escalation_group_id,triggers,checkin_minutes,enabled)
                  VALUES($1,$2,$3,$4,$5,$6,true)
@@ -2448,7 +2474,7 @@ pub async fn device_readiness(State(st): State<AppState>, h: HeaderMap, Path(id)
 }
 /// Readiness come Value (riusabile da endpoint e agente AI).
 pub async fn device_readiness_value(st: &AppState, tid: Uuid, id: Uuid) -> Result<Value,(StatusCode,String)> {
-    let d = sqlx::query("SELECT external_id,label,assigned_user,enabled,config,model_code FROM app.devices WHERE id=$1 AND tenant_id=$2")
+    let d = sqlx::query("SELECT external_id,label,assigned_user,enabled,config,model_code,source FROM app.devices WHERE id=$1 AND tenant_id=$2")
         .bind(id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "device inesistente"))?;
     let cfg: Value = d.try_get("config").unwrap_or(json!({}));
@@ -2481,8 +2507,10 @@ pub async fn device_readiness_value(st: &AppState, tid: Uuid, id: Uuid) -> Resul
         },
         "last_seen": last_seen.map(|t| t.to_rfc3339()),
         "signals": signals, "missing_signals": missing,
-        "ready": missing.is_empty() && assigned.is_some(),
-        "needs_checkin": plan.needs_checkin
+        "ready": missing.is_empty() && assigned.is_some() && !(d.get::<String,_>("source") == "gps" && d.try_get::<Option<String>,_>("model_code").ok().flatten().is_none()),
+        "needs_checkin": plan.needs_checkin,
+        // GP-03: badge senza modello = mappa allarmi generica (SOS/uomo a terra non riconosciuti)
+        "model_unknown": d.get::<String,_>("source") == "gps" && d.try_get::<Option<String>,_>("model_code").ok().flatten().is_none()
     }))
 }
 
