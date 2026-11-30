@@ -66,7 +66,10 @@ orario, valore previsto e limite.
 ## Interventi a rischio e primo giorno buono
 
 `GET /api/weather/at-risk?days=7`: interventi aperti dei prossimi giorni (non in corso) con un avviso
-meteo e, per ciascuno, il **primo giorno buono**: stesso orario, giorni lavorativi, entro 7 giorni,
+meteo e, per ciascuno, il **primo giorno buono**: stesso orario **locale** (anche a cavallo del cambio
+dell'ora), giorni lavorativi **dell'azienda** (quelli di Pianificazione → Impostazioni: un'azienda che
+lavora il sabato se lo vede proporre; audit 30/11/2026, PL-10, prima sabato e domenica erano esclusi
+fissi), entro 7 giorni (Parametri → Meteo → «Ricerca del primo giorno buono»),
 solo dentro il periodo coperto dalla previsione (oltre non si propone nulla). La pagina Meteo li
 elenca con «Sposta» (sposta l'intervento e le prenotazioni dei mezzi, rispettando i vincoli duri con
 la conferma «Forza»). L'Agenda tecnici mostra quanti interventi della settimana hanno un avviso meteo.
@@ -84,6 +87,18 @@ la conferma «Forza»). L'Agenda tecnici mostra quanti interventi della settiman
 | GET | `/api/weather/settings` | fonte scelta, fonti disponibili, stato di scaricamento per zona | Pianificare, Impostazioni o Interventi · Vedere tutti |
 | PUT | `/api/weather/settings` | sceglie la fonte `{provider: "integrazione" \| "metno"}` | Impostazioni |
 | POST | `/api/weather/refresh` | scarica ora da MET Norway le zone nuove o scadute (la cache di 3 ore resta) | Pianificare o Impostazioni |
+
+**Fasce dell'integrazione** (audit 30/11/2026, PL-11): ogni fascia inviata **sostituisce** le fasce già
+salvate della zona (stesso tipo) che si sovrappongono a lei, anche di durata diversa o sfasate: prima
+valeva solo «stesso inizio = stessa fascia» e, mandando prima fasce orarie e poi una di 6 ore, la
+pioggia si sommava due volte (avvisi falsi e interventi spostati senza motivo). Le fasce di uno stesso
+invio non possono sovrapporsi tra loro (400 con le due fasce in conflitto).
+
+**Parametri → Meteo** (valori iniziali = quelli prima fissi nel codice): copertura della previsione
+per proporre un giorno (90%), pioggia che interrompe il «tempo asciutto dopo» (0,5 mm), giorni di
+ricerca del primo giorno buono (7). Per la piattaforma: ogni quanti minuti si controllano le zone MET
+Norway scadute (5). L'elenco degli interventi a rischio arriva al massimo a 800 interventi; oltre lo
+dice (`truncated`, avviso in pagina).
 
 I tipi di attività accettano `weather: {rain_max_mm, wind_max_kmh, temp_min_c, temp_max_c,
 dry_hours_after}` (se presente sostituisce tutti i limiti; `null` = nessun limite) e lo restituiscono

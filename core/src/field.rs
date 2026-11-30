@@ -608,7 +608,9 @@ pub async fn convert_request(State(st): State<AppState>, h: HeaderMap, Path(id):
 pub struct OrderAction { pub version: i32, pub user_id: Option<Uuid>, #[serde(default)] pub group_id: Option<Uuid>, pub outcome: Option<String>, pub reason: Option<String> }
 
 /// Valore (controllato dall'utente) per il campo SET della transizione: sempre BINDATO, mai interpolato.
-pub(crate) enum SetVal { Txt(String), Id(Uuid) }
+pub(crate) enum SetVal { Txt(String), Id(Uuid),
+    /// istante scritto solo se il campo è ancora vuoto (es. inizio lavoro: resta il primo)
+    TsKeep(chrono::DateTime<chrono::Utc>) }
 pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &OrderAction,
     to: &str, set_col: Option<&str>, set_val: Option<SetVal>, from_states: &[&str]) -> R {
     let tid = s.tenant_id.unwrap();
@@ -618,11 +620,12 @@ pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &
     // version/state check dentro l'UPDATE (concorrenza ottimistica). `to`/`from_states` sono
     // costanti interne; il valore utente (outcome/reason/assigned_user) è bindato come $3.
     let states = from_states.iter().map(|x| format!("'{x}'")).collect::<Vec<_>>().join(",");
-    let extra = set_col.map(|c| format!("{c}=$3, ")).unwrap_or_default();
+    let keep = matches!(set_val, Some(SetVal::TsKeep(_)));
+    let extra = set_col.map(|c| if keep { format!("{c}=COALESCE({c},$3), ") } else { format!("{c}=$3, ") }).unwrap_or_default();
     let sql = format!("UPDATE app.work_orders SET {extra}state='{to}', version=version+1, updated_at=now()
          WHERE id=$1 AND version=$2 AND state IN ({states})");
     let mut q = sqlx::query(&sql).bind(iid).bind(b.version);
-    if let Some(v) = set_val { q = match v { SetVal::Txt(t) => q.bind(t), SetVal::Id(u) => q.bind(u) }; }
+    if let Some(v) = set_val { q = match v { SetVal::Txt(t) => q.bind(t), SetVal::Id(u) => q.bind(u), SetVal::TsKeep(t) => q.bind(t) }; }
     let n = q.execute(&mut *tx).await.map_err(ise)?.rows_affected();
     if n == 0 { let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova")); }
     tx.commit().await.map_err(ise)?;
@@ -670,14 +673,12 @@ pub async fn order_assign_group(State(st): State<AppState>, h: HeaderMap, Path(i
 pub async fn order_start(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
     // CA-7: avvia l'assegnatario, un membro del gruppo assegnato o il pianificatore (stessa regola ovunque)
-    let tid = order_edit_allowed(&st, &s, id).await?;
-    let r = order_transition(&st, &s, id, &b, "in_corso", None, None, &["assegnato"]).await?;
-    // avvio lavoro = timestamp dedicato (distinto dall'arrivo)
-    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    // CA-14: tempo di dominio dallo stesso orologio dell'arrivo (st.clock), non dal now() SQL
-    let _ = sqlx::query("UPDATE app.work_orders SET work_started_at=COALESCE(work_started_at,$2) WHERE id=$1").bind(id).bind(st.clock.now()).execute(&mut *tx).await;
-    let _ = tx.commit().await;
-    Ok(r)
+    order_edit_allowed(&st, &s, id).await?;
+    // avvio lavoro = timestamp dedicato (distinto dall'arrivo). CA-14: tempo di dominio dallo stesso
+    // orologio dell'arrivo (st.clock), non dal now() SQL. PL-13 (audit 30/11/2026): scritto nella
+    // STESSA modifica del passaggio a «in corso» (prima in una seconda scrittura senza updated_at:
+    // l'ERP poteva ricevere «in corso» senza ora di inizio e non riceverla più).
+    order_transition(&st, &s, id, &b, "in_corso", Some("work_started_at"), Some(SetVal::TsKeep(st.clock.now())), &["assegnato"]).await
 }
 pub async fn order_complete(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;

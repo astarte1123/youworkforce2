@@ -39,7 +39,9 @@ pub(crate) async fn forecast_covers(st: &AppState, tid: Uuid, site: Uuid, a: Dat
          FROM app.weather_slots WHERE zone_id=$1 AND kind='previsione' AND valid_from < $3 AND valid_to > $2")
         .bind(zid).bind(a).bind(z).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    Ok(secs.unwrap_or(0.0) >= 0.9 * (z - a).num_seconds() as f64)
+    // PL-12 (audit 30/11/2026): copertura minima in Parametri (prima 90% fisso)
+    let pct = crate::settings::tenant_int(st, tid, "meteo.copertura_min_pct").await.clamp(50, 100) as f64 / 100.0;
+    Ok(secs.unwrap_or(0.0) >= pct * (z - a).num_seconds() as f64)
 }
 
 /// Avvisi meteo per un intervento di quel tipo, in quella sede, in quella fascia oraria.
@@ -80,7 +82,8 @@ pub(crate) async fn weather_warnings(st: &AppState, tid: Uuid, at: Option<Uuid>,
     }
     if let Some(h) = dry.filter(|h| *h > 0) {
         let w2 = agg(z, z + chrono::Duration::hours(h as i64)).fetch_one(&mut *tx).await.map_err(ise)?;
-        if let Some(r) = num(&w2, "rain") { if r >= 0.5 {
+        let dry_mm = crate::settings::tenant_int(st, tid, "meteo.asciutto_pioggia_decimi").await.clamp(1, 50) as f64 / 10.0;
+        if let Some(r) = num(&w2, "rain") { if r >= dry_mm {
             out.push(Violation { code: "weather_dry_after", hard: false, message: format!("Meteo {zname}: previsti {} mm di pioggia nelle {h} ore dopo «{name}», che richiede tempo asciutto.", it(r)) }); } }
     }
     tx.commit().await.map_err(ise)?;
@@ -136,7 +139,9 @@ pub(crate) async fn zones_day_summary(st: &AppState, tid: Uuid, names: Vec<Strin
 #[derive(Clone, Debug)]
 pub(crate) struct WSlot { pub from: DateTime<Utc>, pub to: DateTime<Utc>, pub rain: Option<f64>, pub wind: Option<f64>, pub temp: Option<f64> }
 #[derive(Clone, Debug, Default)]
-pub(crate) struct WLimits { pub rain_max: Option<f64>, pub wind_max: Option<f64>, pub tmin: Option<f64>, pub tmax: Option<f64>, pub dry_h: Option<i64> }
+pub(crate) struct WLimits { pub rain_max: Option<f64>, pub wind_max: Option<f64>, pub tmin: Option<f64>, pub tmax: Option<f64>, pub dry_h: Option<i64>,
+    /// PL-12: pioggia (mm) che interrompe il «tempo asciutto dopo» (Parametri; None = 0,5 mm)
+    pub dry_mm: Option<f64> }
 impl WLimits { pub fn any(&self) -> bool { self.rain_max.is_some() || self.wind_max.is_some() || self.tmin.is_some() || self.tmax.is_some() || self.dry_h.map(|h| h > 0).unwrap_or(false) } }
 
 /// Stessa regola di `weather_warnings`: primo limite superato nella fascia [a,z) (pioggia in proporzione,
@@ -159,7 +164,7 @@ pub(crate) fn weather_issue(slots: &[WSlot], lim: &WLimits, a: DateTime<Utc>, z:
     if let Some(h) = lim.dry_h.filter(|h| *h > 0) {
         let z2 = z + chrono::Duration::hours(h);
         let after: Vec<&WSlot> = slots.iter().filter(|s| s.from < z2 && s.to > z).collect();
-        if prorate(&after, z, z2).map(|r| r >= 0.5).unwrap_or(false) { return Some("weather_dry_after"); }
+        if prorate(&after, z, z2).map(|r| r >= lim.dry_mm.unwrap_or(0.5)).unwrap_or(false) { return Some("weather_dry_after"); }
     }
     None
 }
@@ -245,12 +250,25 @@ pub async fn post_weather_slots(State(st): State<AppState>, h: HeaderMap, Json(b
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let zid: Uuid = sqlx::query_scalar("SELECT id FROM app.weather_zones WHERE code=$1").bind(b.zone.trim()).fetch_optional(&mut *tx).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, &format!("zona «{}» inesistente: creala prima con PUT /api/integration/weather/zones/{{codice}}", b.zone)))?;
-    let mut n = 0;
+    // PL-11 (audit 30/11/2026): prima valeva solo «stesso inizio = stessa fascia»: fasce di durata
+    // diversa (6 ore poi orarie) o sfasate restavano tutte e la pioggia si sommava due volte. Ora le
+    // fasce di un invio non possono sovrapporsi tra loro e ognuna sostituisce le fasce già salvate
+    // della zona che si sovrappongono a lei (come la fonte MET Norway).
+    let mut times = vec![];
     for (i, x) in b.slots.iter().enumerate() {
         let (f, t) = (parse_ts(&x.from)?, parse_ts(&x.to)?);
         if t <= f || t - f > chrono::Duration::hours(24) { return Err(err(StatusCode::BAD_REQUEST, &format!("fascia {}: fine dopo l'inizio, al massimo 24 ore", i + 1))); }
         if x.rain_prob.map(|p| !(0..=100).contains(&p)).unwrap_or(false) || x.rain_mm.map(|r| r < 0.0).unwrap_or(false) || x.wind_kmh.map(|w| w < 0.0).unwrap_or(false) {
             return Err(err(StatusCode::BAD_REQUEST, &format!("fascia {}: valori non validi", i + 1))); }
+        times.push((f, t, i));
+    }
+    let mut sorted = times.clone(); sorted.sort();
+    for w in sorted.windows(2) { if w[1].0 < w[0].1 {
+        return Err(err(StatusCode::BAD_REQUEST, &format!("le fasce {} e {} si sovrappongono: in un invio ogni ora deve stare in una sola fascia", w[0].2 + 1, w[1].2 + 1))); } }
+    let mut n = 0;
+    for (x, (f, t, _)) in b.slots.iter().zip(times.into_iter()) {
+        sqlx::query("DELETE FROM app.weather_slots WHERE zone_id=$1 AND kind=$2 AND valid_from < $4 AND valid_to > $3")
+            .bind(zid).bind(kind).bind(f).bind(t).execute(&mut *tx).await.map_err(ise)?;
         sqlx::query("INSERT INTO app.weather_slots(tenant_id,zone_id,kind,valid_from,valid_to,rain_mm,rain_prob,wind_kmh,gust_kmh,temp_c,condition,source,issued_at)
                 VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8::numeric,$9::numeric,$10::numeric,$11,$12,$13)
              ON CONFLICT (zone_id,kind,valid_from) DO UPDATE SET valid_to=EXCLUDED.valid_to, rain_mm=EXCLUDED.rain_mm, rain_prob=EXCLUDED.rain_prob,
@@ -317,12 +335,18 @@ pub async fn weather_at_risk(State(st): State<AppState>, h: HeaderMap, Query(q):
     let now = st.clock.now();
     let tz = crate::field::tenant_tz(&st, tid).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT o.id,o.title,o.version,o.site_id,o.activity_type_id,o.scheduled_start,o.scheduled_end,g.name AS team,u.email
+    let mut rows = sqlx::query("SELECT o.id,o.title,o.version,o.site_id,o.activity_type_id,o.scheduled_start,o.scheduled_end,g.name AS team,u.email
          FROM app.work_orders o LEFT JOIN app.user_groups g ON g.id=o.assigned_group LEFT JOIN app.users u ON u.id=o.assigned_user
          WHERE o.state NOT IN ('completato','annullato','in_corso') AND o.scheduled_start >= $1 AND o.scheduled_start < $2
-           AND o.activity_type_id IS NOT NULL AND o.site_id IS NOT NULL ORDER BY o.scheduled_start LIMIT 800")
+           AND o.activity_type_id IS NOT NULL AND o.site_id IS NOT NULL ORDER BY o.scheduled_start LIMIT 801")
         .bind(now).bind(now + chrono::Duration::days(days)).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    // PL-09 (audit 30/11/2026): oltre 800 interventi l'elenco si tronca, ma lo dice
+    let truncated = rows.len() > 800; rows.truncate(800);
+    // PL-10 (audit 30/11/2026): giorni lavorativi dell'azienda (Pianificazione) invece di sabato e
+    // domenica fissi; PL-12: quanti giorni cercare in Parametri
+    let workdays = crate::planning::load_settings(&st, tid).await?.workdays;
+    let horizon = crate::settings::tenant_int(&st, tid, "meteo.giorno_buono_giorni").await.clamp(1, 14);
     let mut out = vec![];
     for r in &rows {
         let (at, site): (Uuid, Uuid) = (r.get("activity_type_id"), r.get("site_id"));
@@ -330,12 +354,12 @@ pub async fn weather_at_risk(State(st): State<AppState>, h: HeaderMap, Query(q):
         let z = z.unwrap_or(a + chrono::Duration::hours(1));
         let w = weather_warnings(&st, tid, Some(at), Some(site), Some(a), Some(z)).await?;
         if w.is_empty() { continue; }
-        // primo giorno buono a pari orario (salta sabato e domenica), entro 7 giorni
+        // primo giorno buono a pari orario LOCALE (anche col cambio dell'ora), lavorativo, entro N giorni
         let mut better: Option<DateTime<Utc>> = None;
-        for d in 1..=7 {
-            let a2 = a + chrono::Duration::days(d);
+        for d in 1..=horizon {
+            let Some(a2) = same_local_time(&tz, a, d) else { continue };
             let wd = chrono::Datelike::weekday(&a2.with_timezone(&tz));
-            if matches!(wd, chrono::Weekday::Sat | chrono::Weekday::Sun) { continue; }
+            if !workdays[wd.num_days_from_monday() as usize] { continue; }
             if !forecast_covers(&st, tid, site, a2, a2 + (z - a)).await? { break; } // oltre la previsione non si propone
             if weather_warnings(&st, tid, Some(at), Some(site), Some(a2), Some(a2 + (z - a))).await?.is_empty() { better = Some(a2); break; }
         }
@@ -344,7 +368,14 @@ pub async fn weather_at_risk(State(st): State<AppState>, h: HeaderMap, Query(q):
             "assignee": r.try_get::<Option<String>,_>("email").ok().flatten(), "warnings": crate::field::violations_json(&w),
             "suggested_start": better, "suggested_end": better.map(|b| b + (z - a))}));
     }
-    Ok(Json(json!({"days": days, "items": out})))
+    Ok(Json(json!({"days": days, "items": out, "truncated": truncated})))
+}
+
+/// Stesso orario locale `d` giorni dopo (PL-10: sommare 24 ore in UTC sposta l'orario al cambio dell'ora).
+pub(crate) fn same_local_time(tz: &chrono_tz::Tz, a: DateTime<Utc>, d: i64) -> Option<DateTime<Utc>> {
+    use chrono::TimeZone;
+    let l = a.with_timezone(tz).naive_local() + chrono::Duration::days(d);
+    tz.from_local_datetime(&l).earliest().map(|x| x.with_timezone(&Utc))
 }
 
 #[cfg(test)]
@@ -361,5 +392,14 @@ mod tests {
         assert_eq!(weather_issue(&sl, &WLimits { tmin: Some(6.0), ..Default::default() }, t(12), t(13)), None);
         assert_eq!(weather_issue(&sl, &WLimits { dry_h: Some(3), ..Default::default() }, t(6), t(8)), Some("weather_dry_after"));
         assert_eq!(weather_issue(&sl, &rain, t(20), t(22)), None);                     // nessuna previsione
+        // PL-12: soglia del «tempo asciutto dopo» configurabile (1,33 mm in 1 ora: sopra 0,5, sotto 2)
+        assert_eq!(weather_issue(&sl, &WLimits { dry_h: Some(1), dry_mm: Some(2.0), ..Default::default() }, t(9), t(10)), None);
+        assert_eq!(weather_issue(&sl, &WLimits { dry_h: Some(1), ..Default::default() }, t(9), t(10)), Some("weather_dry_after"));
+    }
+    #[test] fn same_local_time_across_dst() {
+        // 24/10/2026 08:00 a Roma = 06:00 UTC (ora legale); il giorno dopo 08:00 = 07:00 UTC (ora solare)
+        let tz: chrono_tz::Tz = "Europe/Rome".parse().unwrap();
+        let a = DateTime::parse_from_rfc3339("2026-10-24T06:00:00Z").unwrap().with_timezone(&Utc);
+        assert_eq!(same_local_time(&tz, a, 1).unwrap().to_rfc3339(), "2026-10-25T07:00:00+00:00");
     }
 }

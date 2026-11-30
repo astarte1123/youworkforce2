@@ -161,7 +161,7 @@ pub(crate) async fn refresh_tenant(st: &AppState, tid: Uuid) -> (usize, usize, u
     (up, nm, fail, slots)
 }
 
-/// Ciclo separato dal worker (una rete lenta non ferma allarmi e timer): ogni 5 minuti le zone scadute
+/// Ciclo separato dal worker (una rete lenta non ferma allarmi e timer): ogni N minuti (Parametri) le zone scadute
 /// dei tenant con fonte MET Norway e modulo meteo attivo.
 pub async fn weather_loop(st: AppState) {
     tokio::time::sleep(std::time::Duration::from_secs(20)).await;
@@ -173,7 +173,9 @@ pub async fn weather_loop(st: AppState) {
             let (up, _, fail, n) = refresh_tenant(&st, tid).await;
             if up + fail > 0 { tracing::info!(tenant = %tid, zones = up, failed = fail, slots = n, "meteo MET Norway aggiornato"); }
         }
-        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        // PL-12 (audit 30/11/2026): intervallo in Parametri (prima 5 minuti fissi)
+        let every = crate::settings::platform_int("platform.metno_ciclo_min").max(1) as u64;
+        tokio::time::sleep(std::time::Duration::from_secs(every * 60)).await;
     }
 }
 

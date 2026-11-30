@@ -22,9 +22,16 @@ use crate::state::AppState;
 use crate::api::{R, require_tenant, require_any_cap, require_module, ise, err, parse_ts};
 use crate::db;
 
-const MIN_SITE: usize = 3;   // interventi simili nella stessa sede per usarli
-const MIN_TEAM: usize = 5;
-const MIN_TYPE: usize = 5;
+/// Soglie della stima dallo storico. PL-12 (audit 30/11/2026): in Parametri (prima costanti nel
+/// codice; i predefiniti sono quelli di allora: 3 / 5 / 5 interventi, scala tra 0,5× e 2×).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HistCfg { pub min_site: usize, pub min_team: usize, pub min_type: usize, pub scale_max: f64 }
+impl Default for HistCfg { fn default() -> Self { HistCfg { min_site: 3, min_team: 5, min_type: 5, scale_max: 2.0 } } }
+pub(crate) async fn hist_cfg(st: &AppState, tid: Uuid) -> HistCfg {
+    let g = |k: &'static str| async move { crate::settings::tenant_int(st, tid, k).await };
+    HistCfg { min_site: g("analisi.minimo_sede").await.clamp(1, 50) as usize, min_team: g("analisi.minimo_squadra").await.clamp(1, 50) as usize,
+        min_type: g("analisi.minimo_tipo").await.clamp(1, 50) as usize, scale_max: g("analisi.scala_quantita_pct").await.clamp(100, 500) as f64 / 100.0 }
+}
 
 fn median(v: &mut Vec<f64>) -> f64 { pct(v, 0.5) }
 fn pct(v: &mut Vec<f64>, p: f64) -> f64 {
@@ -38,26 +45,35 @@ fn pct(v: &mut Vec<f64>, p: f64) -> f64 {
 #[derive(Clone)]
 pub(crate) struct Done { pub at: Uuid, pub site: Option<Uuid>, pub team: Option<Uuid>, pub qty: Option<f64>, pub minutes: f64, pub when: DateTime<Utc> }
 
+/// PL-09 (audit 30/11/2026): prima `ORDER BY t LIMIT 50000` in ordine CRESCENTE: oltre la soglia si
+/// tenevano i 50.000 interventi più VECCHI e le stime ignoravano i recenti. Ora gli ultimi N mesi
+/// (Parametri), i più recenti se oltre il limite; restituiti dal più vecchio (la precisione usa i
+/// soli precedenti di ognuno).
 pub(crate) async fn load_done(st: &AppState, tid: Uuid) -> Result<Vec<Done>, (StatusCode, String)> {
+    let months = crate::settings::tenant_int(st, tid, "analisi.storico_mesi").await.clamp(1, 120);
+    let max = crate::settings::tenant_int(st, tid, "analisi.storico_max").await.clamp(1000, 500000);
+    let since = st.clock.now() - chrono::Duration::days(months * 31);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT activity_type_id, site_id, assigned_group, quantity::float8 AS qty, work_minutes,
+    let mut rows = sqlx::query("SELECT activity_type_id, site_id, assigned_group, quantity::float8 AS qty, work_minutes,
             COALESCE(work_started_at, scheduled_start, updated_at) AS t
          FROM app.work_orders WHERE state='completato' AND activity_type_id IS NOT NULL AND work_minutes > 0
-         ORDER BY 6 LIMIT 50000").fetch_all(&mut *tx).await.map_err(ise)?;
+           AND COALESCE(work_started_at, scheduled_start, updated_at) >= $1
+         ORDER BY 6 DESC LIMIT $2").bind(since).bind(max).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    rows.reverse();
     Ok(rows.iter().map(|r| Done { at: r.get("activity_type_id"), site: r.try_get("site_id").ok(), team: r.try_get("assigned_group").ok(),
         qty: r.try_get::<Option<f64>,_>("qty").ok().flatten(), minutes: r.get::<i32,_>("work_minutes") as f64, when: r.get("t") }).collect())
 }
 
 /// Stima dallo storico. `hist` = interventi chiusi già noti (per la precisione: solo i precedenti).
 /// Restituisce (minuti, base della stima, quanti interventi, 80° percentile).
-pub(crate) fn estimate_from(hist: &[&Done], at: Uuid, site: Option<Uuid>, team: Option<Uuid>, qty: Option<f64>) -> Option<(f64, &'static str, usize, f64)> {
+pub(crate) fn estimate_from(cfg: &HistCfg, hist: &[&Done], at: Uuid, site: Option<Uuid>, team: Option<Uuid>, qty: Option<f64>) -> Option<(f64, &'static str, usize, f64)> {
     let of_type: Vec<&&Done> = hist.iter().filter(|d| d.at == at).collect();
     // quantità: scala la mediana sul rapporto tra la quantità chiesta e quella tipica (tra 0,5× e 2×)
     let scale = |set: &[&&Done], m: f64| -> f64 {
         match qty { Some(q) if q > 0.0 => {
             let mut qs: Vec<f64> = set.iter().filter_map(|d| d.qty).filter(|x| *x > 0.0).collect();
-            if qs.len() >= 3 { let mq = median(&mut qs); if mq > 0.0 { return m * (q / mq).clamp(0.5, 2.0); } }
+            if qs.len() >= 3 { let mq = median(&mut qs); if mq > 0.0 { return m * (q / mq).clamp(1.0 / cfg.scale_max, cfg.scale_max); } }
             m }
           _ => m }
     };
@@ -68,13 +84,13 @@ pub(crate) fn estimate_from(hist: &[&Done], at: Uuid, site: Option<Uuid>, team: 
     };
     if let Some(sid) = site {
         let s: Vec<&&Done> = of_type.iter().filter(|d| d.site == Some(sid)).cloned().collect();
-        if s.len() >= MIN_SITE { return Some(pick(s, "sede")); }
+        if s.len() >= cfg.min_site { return Some(pick(s, "sede")); }
     }
     if let Some(g) = team {
         let s: Vec<&&Done> = of_type.iter().filter(|d| d.team == Some(g)).cloned().collect();
-        if s.len() >= MIN_TEAM { return Some(pick(s, "squadra")); }
+        if s.len() >= cfg.min_team { return Some(pick(s, "squadra")); }
     }
-    if of_type.len() >= MIN_TYPE { return Some(pick(of_type, "tipo")); }
+    if of_type.len() >= cfg.min_type { return Some(pick(of_type, "tipo")); }
     None
 }
 
@@ -88,9 +104,10 @@ pub async fn analytics_estimate(State(st): State<AppState>, h: HeaderMap, Query(
 }
 pub(crate) async fn history_estimate(st: &AppState, tid: Uuid, at: Uuid, site: Option<Uuid>, team: Option<Uuid>, qty: Option<f64>) -> Result<Value, (StatusCode, String)> {
     let done = load_done(st, tid).await?;
+    let cfg = hist_cfg(st, tid).await;
     let refs: Vec<&Done> = done.iter().collect();
     let standard = crate::constraints::activity_estimate(st, tid, Some(at), qty).await?;
-    Ok(match estimate_from(&refs, at, site, team, qty) {
+    Ok(match estimate_from(&cfg, &refs, at, site, team, qty) {
         Some((m, basis, n, p80)) => json!({"minutes": m.round() as i64, "p80_minutes": p80.round() as i64, "basis": basis, "count": n,
             "standard_minutes": standard,
             "explanation": format!("{} {} di questo tipo {}", n, if n == 1 { "intervento" } else { "interventi" },
@@ -147,6 +164,7 @@ pub async fn analytics_accuracy(State(st): State<AppState>, h: HeaderMap, Query(
     let days = q.days.unwrap_or(90).clamp(7, 730);
     let since = st.clock.now() - chrono::Duration::days(days);
     let done = load_done(&st, tid).await?;
+    let cfg = hist_cfg(&st, tid).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let types: HashMap<Uuid, (String, i32, f64)> = sqlx::query("SELECT id,name,base_minutes,minutes_per_unit::float8 AS mpu FROM app.activity_types")
         .fetch_all(&mut *tx).await.map_err(ise)?.iter().map(|r| (r.get("id"), (r.get("name"), r.get("base_minutes"), r.get("mpu")))).collect();
@@ -160,7 +178,7 @@ pub async fn analytics_accuracy(State(st): State<AppState>, h: HeaderMap, Query(
         let Some((_, base, mpu)) = types.get(&d.at) else { continue };
         let prev: Vec<&Done> = done[..i].iter().collect();
         let std = crate::constraints::estimate_minutes(*base, *mpu, d.qty) as f64;
-        let hist = estimate_from(&prev, d.at, d.site, d.team, d.qty).map(|x| x.0).unwrap_or(std);
+        let hist = estimate_from(&cfg, &prev, d.at, d.site, d.team, d.qty).map(|x| x.0).unwrap_or(std);
         let (eh, es) = ((hist - d.minutes).abs(), (std - d.minutes).abs());
         n += 1; e_hist += eh; e_std += es;
         if eh <= 0.2 * d.minutes { in20_h += 1; } if es <= 0.2 * d.minutes { in20_s += 1; }
@@ -186,7 +204,17 @@ pub async fn analytics_extras(State(st): State<AppState>, h: HeaderMap, Query(q)
     require_module(&st, tid, "analisi").await?; require_any_cap(&s, &["plan", "orders.view_all", "costs.view"])?;
     let months = q.months.unwrap_or(12).clamp(1, 36);
     let tz = crate::field::tenant_tz(&st, tid).await;
-    let since = st.clock.now() - chrono::Duration::days(31 * months);
+    // serie completa dei mesi (anche quelli con sole richieste o senza nulla), dal più vecchio a oggi
+    let mut series: Vec<String> = vec![];
+    let today = st.clock.now().with_timezone(&tz).date_naive();
+    let mut d = today.with_day(1).unwrap();
+    let mut first = d;
+    for _ in 0..months { series.push(d.format("%Y-%m").to_string()); first = d; d = (d - chrono::Duration::days(1)).with_day(1).unwrap(); }
+    series.reverse();
+    // PL-15 (audit 30/11/2026): prima `since = adesso - 31×mesi giorni` (parte di un mese in più della
+    // serie, contato nei totali ma non nelle barre). Ora dal primo giorno locale del mese più vecchio.
+    let since = { use chrono::TimeZone; tz.from_local_datetime(&first.and_hms_opt(0, 0, 0).unwrap()).earliest()
+        .map(|x| x.with_timezone(&Utc)).unwrap_or_else(|| st.clock.now() - chrono::Duration::days(31 * months)) };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let tzs = tz.name().to_string();
     let monthly = sqlx::query("SELECT to_char(date_trunc('month', COALESCE(o.scheduled_start,o.created_at) AT TIME ZONE $2),'YYYY-MM') AS m,
@@ -205,15 +233,10 @@ pub async fn analytics_extras(State(st): State<AppState>, h: HeaderMap, Query(q)
          WHERE o.is_extra AND COALESCE(o.scheduled_start,o.created_at) BETWEEN $1 AND $2 GROUP BY s.name ORDER BY n DESC, s.name LIMIT 10")
         .bind(since).bind(st.clock.now()).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    // serie completa dei mesi (anche quelli con sole richieste o senza nulla), dal più vecchio a oggi
-    let mut series: Vec<String> = vec![];
-    let today = st.clock.now().with_timezone(&tz).date_naive();
-    let mut d = today.with_day(1).unwrap();
-    for _ in 0..months { series.push(d.format("%Y-%m").to_string()); d = (d - chrono::Duration::days(1)).with_day(1).unwrap(); }
-    series.reverse();
     let by_m: HashMap<String, (i32, i32, i32)> = monthly.iter().map(|r| (r.get::<String,_>("m"), (r.get("extra"), r.get("total"), r.get("extra_min")))).collect();
-    let tot_extra: i32 = monthly.iter().map(|r| r.get::<i32,_>("extra")).sum();
-    let tot: i32 = monthly.iter().map(|r| r.get::<i32,_>("total")).sum();
+    // totali = somma delle sole barre mostrate
+    let tot_extra: i32 = series.iter().filter_map(|m| by_m.get(m)).map(|x| x.0).sum();
+    let tot: i32 = series.iter().filter_map(|m| by_m.get(m)).map(|x| x.1).sum();
     Ok(Json(json!({"months": months, "extra": tot_extra, "total": tot,
         "extra_pct": if tot > 0 { (tot_extra as f64 * 100.0 / tot as f64).round() as i64 } else { 0 },
         "by_month": series.iter().map(|m| { let (e, t, em) = by_m.get(m).cloned().unwrap_or((0, 0, 0));
@@ -228,6 +251,10 @@ pub async fn analytics_recurrences(State(st): State<AppState>, h: HeaderMap) -> 
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "analisi").await?; require_any_cap(&s, &["plan", "orders.view_all", "costs.view"])?;
     let now = st.clock.now();
+    // PL-12 (audit 30/11/2026): soglie in Parametri (prima 150% / 125% / 75% fissi)
+    let late = crate::settings::tenant_int(&st, tid, "analisi.ricorrenza_ritardo_pct").await.clamp(100, 500) as f64 / 100.0;
+    let sparse = crate::settings::tenant_int(&st, tid, "analisi.ricorrenza_rada_pct").await.clamp(101, 300) as f64 / 100.0;
+    let dense = crate::settings::tenant_int(&st, tid, "analisi.ricorrenza_fitta_pct").await.clamp(10, 99) as f64 / 100.0;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let plans = sqlx::query("SELECT p.id,p.title,p.every_days,p.next_date,p.site_id,p.activity_type_id,s.name AS site,c.name AS client
          FROM app.maintenance_plans p LEFT JOIN app.sites s ON s.id=p.site_id LEFT JOIN app.clients c ON c.id=p.client_id
@@ -247,9 +274,9 @@ pub async fn analytics_recurrences(State(st): State<AppState>, h: HeaderMap) -> 
         let since_last = last.map(|l| (now - l).num_days());
         let status = match (avg, since_last) {
             (_, None) => "nessun intervento svolto",
-            (_, Some(d)) if d as f64 > every as f64 * 1.5 => "in ritardo",
-            (Some(a), _) if a > every as f64 * 1.25 => "meno frequente del contratto",
-            (Some(a), _) if a < every as f64 * 0.75 => "più frequente del contratto",
+            (_, Some(d)) if d as f64 > every as f64 * late => "in ritardo",
+            (Some(a), _) if a > every as f64 * sparse => "meno frequente del contratto",
+            (Some(a), _) if a < every as f64 * dense => "più frequente del contratto",
             (None, _) => "un solo intervento",
             _ => "in linea" };
         json!({"plan_id": p.get::<Uuid,_>("id"), "title": p.get::<String,_>("title"), "client": p.try_get::<Option<String>,_>("client").ok().flatten(),
@@ -308,23 +335,35 @@ mod tests {
         let v = vec![d(at, Some(s1), 200.0, None), d(at, Some(s1), 210.0, None), d(at, Some(s1), 190.0, None),
                      d(at, Some(s2), 60.0, None), d(at, Some(s2), 70.0, None), d(at, Some(s2), 65.0, None)];
         let r: Vec<&Done> = v.iter().collect();
-        let (m, basis, n, _) = estimate_from(&r, at, Some(s1), None, None).unwrap();
+        let (m, basis, n, _) = estimate_from(&HistCfg::default(), &r, at, Some(s1), None, None).unwrap();
         assert_eq!((m as i64, basis, n), (200, "sede", 3));
         // sede nuova: tutte le sedi del tipo
-        let (_, basis, n, _) = estimate_from(&r, at, Some(Uuid::new_v4()), None, None).unwrap();
+        let (_, basis, n, _) = estimate_from(&HistCfg::default(), &r, at, Some(Uuid::new_v4()), None, None).unwrap();
         assert_eq!((basis, n), ("tipo", 6));
     }
     #[test] fn quantity_scales_and_is_capped() {
         let (at, s) = (Uuid::new_v4(), Uuid::new_v4());
         let v: Vec<Done> = (0..5).map(|_| d(at, Some(s), 100.0, Some(1000.0))).collect();
         let r: Vec<&Done> = v.iter().collect();
-        assert_eq!(estimate_from(&r, at, Some(s), None, Some(1500.0)).unwrap().0 as i64, 150);
-        assert_eq!(estimate_from(&r, at, Some(s), None, Some(9000.0)).unwrap().0 as i64, 200); // massimo 2×
+        assert_eq!(estimate_from(&HistCfg::default(), &r, at, Some(s), None, Some(1500.0)).unwrap().0 as i64, 150);
+        assert_eq!(estimate_from(&HistCfg::default(), &r, at, Some(s), None, Some(9000.0)).unwrap().0 as i64, 200); // massimo 2×
+    }
+    #[test] fn thresholds_from_parameters() {
+        // PL-12: con «minimo per sede» 2 bastano due interventi della sede; con correzione massima 150% il 9× si ferma a 1,5×
+        let (at, s1) = (Uuid::new_v4(), Uuid::new_v4());
+        let v = vec![d(at, Some(s1), 200.0, Some(10.0)), d(at, Some(s1), 200.0, Some(10.0)), d(at, None, 50.0, Some(10.0))];
+        let r: Vec<&Done> = v.iter().collect();
+        let cfg = HistCfg { min_site: 2, min_team: 5, min_type: 5, scale_max: 1.5 };
+        assert_eq!(estimate_from(&cfg, &r, at, Some(s1), None, None).map(|x| (x.0 as i64, x.1)), Some((200, "sede")));
+        assert!(estimate_from(&HistCfg::default(), &r, at, Some(s1), None, None).is_none());
+        let v: Vec<Done> = (0..5).map(|_| d(at, Some(s1), 100.0, Some(10.0))).collect();
+        let r: Vec<&Done> = v.iter().collect();
+        assert_eq!(estimate_from(&cfg, &r, at, Some(s1), None, Some(90.0)).unwrap().0 as i64, 150);
     }
     #[test] fn too_little_history_gives_none() {
         let at = Uuid::new_v4();
         let v = vec![d(at, None, 100.0, None)];
         let r: Vec<&Done> = v.iter().collect();
-        assert!(estimate_from(&r, at, None, None, None).is_none());
+        assert!(estimate_from(&HistCfg::default(), &r, at, None, None, None).is_none());
     }
 }

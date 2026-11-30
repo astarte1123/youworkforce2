@@ -48,7 +48,12 @@ riferimento sconosciuto (`client_ref`, `site_ref`, …) → 400 con il motivo.
 ([lavoro-campo-fase1.md](lavoro-campo-fase1.md)): un vincolo duro (fuori orario della sede, patentino
 mancante, persona assente, mezzo fermo o già prenotato) → 409 «Conflitto: …»; con `x-force: 1` si
 procede comunque. Senza fine indicata la fine si calcola dalla durata del tipo di attività. Un
-intervento completato o annullato non si modifica (409).
+intervento completato o annullato non si modifica (409). Un intervento **in corso** (l'operaio ci sta
+lavorando) non cambia assegnatario, squadra, sede né orari (409 con il motivo): si aggiornano solo
+titolo, istruzioni, priorità, quantità e lavoro extra; rimandare gli stessi valori attuali è ammesso.
+La scrittura avviene solo se nel frattempo l'intervento non è cambiato (versione) e non è stato chiuso,
+altrimenti 409 «modificato nel frattempo» (audit 30/11/2026, PL-08: prima una chiusura arrivata tra
+lettura e scrittura veniva sovrascritta).
 
 ## Elenco delle modifiche (verso il gestionale)
 
@@ -66,9 +71,19 @@ giro successivo. Il cursore tiene istante e identificativo per interventi e cons
 anche centinaia di modifiche nello stesso istante (es. una proposta di pianificazione applicata) si
 leggono tutte, ognuna una volta. Prima il «prossimo since» era la modifica più vecchia restituita e le
 modifiche oltre `limit` nello stesso istante andavano perse. `until` resta per i client che usano
-ancora `since`, ma con `more` vero può perdere modifiche: passare al cursore. Le modifiche si leggono
-a un istante del database, quindi nessuna cade tra due chiamate. e2e
+ancora `since`, ma con `more` vero può perdere modifiche: passare al cursore. e2e
 `qa/integration-changes-cursor-e2e.sh`.
+
+**Fino a quando arriva l'elenco** (audit 30/11/2026, PL-04). Ogni modifica porta come istante
+l'**inizio** della transazione che la scrive: una modifica lunga (es. una proposta applicata) iniziata
+prima di una lettura e confermata dopo avrebbe un istante già superato dal cursore e non arriverebbe
+mai. Perciò `until` (e il cursore a elenco esaurito) si ferma **prima dell'inizio della più vecchia
+modifica ancora in corso** nel database e comunque qualche secondo prima di adesso (Parametri →
+Integrazioni → «Elenco delle modifiche per il gestionale: ritardo di sicurezza», iniziale 5 secondi,
+copre le modifiche appena iniziate). Le modifiche più recenti arrivano alla lettura successiva; il
+cursore non torna mai indietro. Ogni modifica di un intervento o di un consuntivo aggiorna
+`updated_at` (trigger del database, mig `0183`): l'ora di inizio lavoro arriva insieme al passaggio a
+«in corso» (PL-13). e2e `qa/planning-guards-e2e.sh`.
 
 ## Importazione CSV
 

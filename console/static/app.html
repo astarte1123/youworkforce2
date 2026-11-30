@@ -2586,6 +2586,7 @@ function apRunHtml(R,canEdit){
       ${kpi('x','Vincoli non rispettati',S.hard,S.hard?'bad':'')}
       ${kpi('map','Spostamenti',`${km(S.travel_km)} km`)}</div>
     <div class="small mut" style="margin-top:var(--s-8)">Piano attuale degli stessi giorni: ${km(S.current_travel_km)} km (${Math.round((S.current_travel_minutes||0)/60)} h di viaggio); proposta: ${km(S.travel_km)} km (${Math.round((S.travel_minutes||0)/60)} h)${dPct!=null?` · <b>${dPct<=0?dPct:'+'+dPct}%</b>`:''}. ${S.fixed?`${S.fixed} interventi restano dove sono (fissati, avviati o già assegnati). `:''}${S.warnings?`${S.warnings} con avvisi (⚠). `:''}Spostamenti stimati in linea d'aria × ${String(S.travel_model?.detour_factor??1.3).replace('.',',')} a ${S.travel_model?.kmh??25} km/h + ${S.travel_model?.setup_minutes??5} min.</div>
+    ${S.excluded?`<div class="small" style="margin-top:var(--s-8);color:var(--warn,#b8860b)">⚠ ${S.excluded} interventi aperti non considerati: oltre il limite di ${S.orders_limit} della proposta. Riduci il periodo o le squadre, oppure alza il limite in Parametri → Pianificazione automatica.</div>`:''}
     ${un.length?`<div style="margin-top:var(--s-12)"><b class="small">Non pianificati (${un.length})</b><table class="table" style="margin-top:var(--s-4)"><tbody>${un.map(i=>`<tr><td class="small"><b>${esc(i.title)}</b><div class="mut">${esc(i.site||'')}</div></td><td class="small">${esc(i.reason||'')}</td></tr>`).join('')}</tbody></table></div>`:''}
     ${teams}
     ${draft?`<div class="row" style="gap:var(--s-8);margin-top:var(--s-14);flex-wrap:wrap"><button class="btn" onclick="apApply('${R.id}',false,this)">Applica i selezionati</button><button class="btn ghost" onclick="apDiscard('${R.id}')">Scarta la proposta</button>
@@ -2725,9 +2726,10 @@ async function vMeteo(v){
     ${canEdit?'<button class="btn" onclick="wxZoneForm()">+ Zona meteo</button>':''}</div>
   <div class="small mut" style="margin:-4px 0 var(--s-12)">Ultimo aggiornamento: <b>${dt(last)}</b>. Gli avvisi meteo non bloccano: compaiono sull'intervento quando la previsione supera i limiti del suo tipo di attività (pioggia, vento, temperatura, ore asciutte dopo).</div>
   <div class="card"><div class="card-h"><h2>Interventi a rischio meteo (${AR.items.length})</h2><span class="small mut">prossimi 7 giorni</span></div>
+    ${AR.truncated?'<div class="small pad" style="color:var(--warn,#b8860b)">⚠ Elenco limitato ai primi 800 interventi in programma: quelli successivi non sono controllati qui.</div>':''}
     <table class="table" data-export="meteo-a-rischio"><thead><tr><th>Quando</th><th>Intervento</th><th>Squadra</th><th>Perché</th><th>Primo giorno buono</th><th></th></tr></thead>
     <tbody>${AR.items.map(o=>`<tr><td class="small">${dt(o.scheduled_start)}</td><td class="small"><b>${esc(o.title)}</b></td><td class="small">${esc(o.team||(o.assignee||'').split('@')[0]||'—')}</td>
-      <td>${vioHtml(o.warnings,true)}</td><td class="small">${o.suggested_start?dt(o.suggested_start):'<span class="mut">nessuno nei 7 giorni dopo</span>'}</td>
+      <td>${vioHtml(o.warnings,true)}</td><td class="small">${o.suggested_start?dt(o.suggested_start):'<span class="mut">nessuno nei giorni lavorativi successivi cercati</span>'}</td>
       <td style="text-align:right">${canEdit&&o.suggested_start?`<button class="btn ghost small" onclick="wxMove('${o.id}',${o.version},'${o.suggested_start}','${o.suggested_end}')">Sposta</button>`:''}</td></tr>`).join('')
       ||emptyRow(6,null,'Nessun intervento a rischio','Nei prossimi 7 giorni la previsione rispetta i limiti meteo dei tipi di attività.',null)}</tbody></table></div>
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Previsioni per zona</h2></div><div style="overflow-x:auto">

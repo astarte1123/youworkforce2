@@ -261,12 +261,27 @@ pub(crate) async fn upsert_order(st: &AppState, s: &Session, r: &str, b: &OrderU
     if let Some(c) = &cur { let stt: String = c.get("state");
         if stt == "completato" || stt == "annullato" { return Err(err(StatusCode::CONFLICT, &format!("intervento «{r}» {stt}: non si modifica"))); } }
     let g = |col: &str| cur.as_ref().and_then(|c| c.try_get::<Option<Uuid>,_>(col).ok().flatten());
+    let gt = |col: &str| cur.as_ref().and_then(|c| c.try_get::<Option<DateTime<Utc>>,_>(col).ok().flatten());
+    // PL-08 (audit 30/11/2026): mentre l'operaio ci lavora (in corso) il gestionale non cambia
+    // assegnatario, squadra, sede né orari (l'app non glielo mostrerebbe più come suo e ore e
+    // consuntivo finirebbero altrove). I campi descrittivi si aggiornano; valori uguali a quelli
+    // attuali sono ammessi (un ERP che rimanda il record intero non riceve errori).
+    let in_corso = cur.as_ref().map(|c| c.get::<String,_>("state") == "in_corso").unwrap_or(false);
+    if in_corso {
+        let ch = |new: Option<Uuid>, col: &str| new.is_some() && new != g(col);
+        let cht = |new: Option<DateTime<Utc>>, col: &str| new.is_some() && new != gt(col);
+        let explicit_end = b.scheduled_end.as_deref().filter(|x| !x.is_empty()).map(parse_ts).transpose()?;
+        if ch(site, "site_id") || ch(user, "assigned_user") || ch(group, "assigned_group") || cht(ss, "scheduled_start") || cht(explicit_end, "scheduled_end") {
+            return Err(err(StatusCode::CONFLICT, &format!("intervento «{r}» in corso: assegnatario, squadra, sede e orari non si cambiano mentre l'operaio ci lavora (si aggiornano solo titolo, istruzioni, priorità, quantità e lavoro extra)")));
+        }
+        se = gt("scheduled_end"); // la durata stimata non sposta la fine di un lavoro già iniziato
+    }
     let at2 = at.or(g("activity_type_id"));
     let qty = b.quantity.or(cur.as_ref().and_then(|c| c.try_get::<Option<f64>,_>("qty").ok().flatten()));
     let est = crate::constraints::activity_estimate(st, tid, at2, qty).await?;
     let start = ss.or(cur.as_ref().and_then(|c| c.try_get::<Option<DateTime<Utc>>,_>("scheduled_start").ok().flatten()));
     if se.is_none() { se = cur.as_ref().and_then(|c| c.try_get::<Option<DateTime<Utc>>,_>("scheduled_end").ok().flatten()); }
-    if (se.is_none() || ss.is_some() && b.scheduled_end.is_none() && b.quantity.is_some()) && est.is_some() && start.is_some() {
+    if !in_corso && (se.is_none() || ss.is_some() && b.scheduled_end.is_none() && b.quantity.is_some()) && est.is_some() && start.is_some() {
         se = Some(start.unwrap() + chrono::Duration::minutes(est.unwrap() as i64)); }
     if let (Some(a), Some(z)) = (start, se) { if z <= a { return Err(err(StatusCode::BAD_REQUEST, "la fine deve essere dopo l'inizio")); } }
     let plan = crate::constraints::OrderPlan { order_id: cur.as_ref().map(|c| c.get("id")), site_id: site.or(g("site_id")), activity_type_id: at2,
@@ -276,17 +291,21 @@ pub(crate) async fn upsert_order(st: &AppState, s: &Session, r: &str, b: &OrderU
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let (id, created) = if let Some(c) = cur {
         let id: Uuid = c.get("id");
-        sqlx::query("UPDATE app.work_orders SET title=$2, site_id=COALESCE($3,site_id), client_id=COALESCE($4,client_id),
+        let n = sqlx::query("UPDATE app.work_orders SET title=$2, site_id=COALESCE($3,site_id), client_id=COALESCE($4,client_id),
                 activity_type_id=COALESCE($5,activity_type_id), quantity=COALESCE($6::numeric,quantity), estimated_minutes=COALESCE($7,estimated_minutes),
                 scheduled_start=COALESCE($8,scheduled_start), scheduled_end=COALESCE($9,scheduled_end),
                 assigned_user=COALESCE($10,assigned_user), assigned_group=COALESCE($11,assigned_group), priority=COALESCE($12,priority),
                 instructions=COALESCE($13,instructions), is_extra=COALESCE($14,is_extra),
                 state=CASE WHEN state='bozza' AND ($10 IS NOT NULL OR $11 IS NOT NULL) THEN 'assegnato' ELSE state END,
-                version=version+1, updated_at=now() WHERE id=$1")
+                version=version+1, updated_at=now()
+             WHERE id=$1 AND version=$15 AND state NOT IN ('completato','annullato')")
             .bind(id).bind(b.title.trim()).bind(site).bind(client).bind(at).bind(b.quantity).bind(est).bind(ss).bind(se)
-            .bind(user).bind(group).bind(b.priority.map(|p| p.clamp(1, 3))).bind(&b.instructions).bind(b.extra)
-            .execute(&mut *tx).await.map_err(|e| conflict_or(e, "dati dell'intervento non validi"))?;
-        if let (Some(a), Some(z)) = (start, se) { crate::constraints::move_order_bookings(&mut tx, id, a, z).await?; }
+            .bind(user).bind(group).bind(b.priority.map(|p| p.clamp(1, 3))).bind(&b.instructions).bind(b.extra).bind(c.get::<i32,_>("version"))
+            .execute(&mut *tx).await.map_err(|e| conflict_or(e, "dati dell'intervento non validi"))?.rows_affected();
+        // PL-08: lettura e scrittura non sono nella stessa transazione: se nel frattempo l'intervento
+        // è cambiato (es. chiuso dall'operaio) non si sovrascrive
+        if n == 0 { return Err(err(StatusCode::CONFLICT, &format!("intervento «{r}» modificato nel frattempo (o chiuso): rileggilo e riprova"))); }
+        if !in_corso { if let (Some(a), Some(z)) = (start, se) { crate::constraints::move_order_bookings(&mut tx, id, a, z).await?; } }
         (id, false)
     } else {
         let state = if user.is_some() || group.is_some() { "assegnato" } else { "bozza" };
@@ -362,8 +381,14 @@ pub async fn changes(State(st): State<AppState>, h: HeaderMap, Query(q): Query<C
     let since = co.0.min(ct.0);
     let limit = q.limit.unwrap_or(500).clamp(1, 1000);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    // l'istante di lettura del DB: nessuna modifica cade tra due chiamate consecutive
-    let until: DateTime<Utc> = sqlx::query_scalar("SELECT now()").fetch_one(&mut *tx).await.map_err(ise)?;
+    // PL-04 (audit 30/11/2026): prima `until` era now() della lettura. Chi scrive mette
+    // updated_at=now() = INIZIO della sua transazione: una scrittura iniziata prima della lettura e
+    // confermata dopo restava sotto `until` e alla chiamata successiva era già superata → persa.
+    // Ora `until` si ferma prima della più vecchia transazione di scrittura ancora aperta e, per le
+    // transazioni appena iniziate che non hanno ancora scritto, qualche secondo prima (Parametri).
+    let margin = crate::settings::tenant_int(&st, tid, "integrazione.modifiche_margine_s").await.clamp(0, 600);
+    let until: DateTime<Utc> = sqlx::query_scalar("SELECT LEAST(now() - make_interval(secs => $1), COALESCE(app.yw_oldest_write_xact() - interval '1 microsecond', 'infinity'::timestamptz))")
+        .bind(margin as f64).fetch_one(&mut *tx).await.map_err(ise)?;
     let orders = if module_active(&st, tid, "interventi").await {
         sqlx::query("SELECT o.id,o.external_ref,o.title,o.state,o.outcome,o.outcome_kind,o.scheduled_start,o.scheduled_end,o.arrived_at,o.work_started_at,
                 o.work_minutes,o.signed_by,o.updated_at,s.external_ref AS site_ref,c.external_ref AS client_ref,at.name AS activity_type,g.name AS team,u.email AS assignee
@@ -384,11 +409,12 @@ pub async fn changes(State(st): State<AppState>, h: HeaderMap, Query(q): Query<C
     let more = om || sm;
     let last = |rows: &Vec<sqlx::postgres::PgRow>| rows.last().map(|r| (r.get::<DateTime<Utc>,_>("updated_at"), r.get::<Uuid,_>("id")));
     // elenco pieno: riparte dall'ultima riga restituita; elenco esaurito: da `until`
-    let no = if om { last(&orders).unwrap_or(co) } else { (until, MAX_UUID) };
-    let nt = if sm { last(&sheets).unwrap_or(ct) } else { (until, MAX_UUID) };
+    // (PL-04: il cursore non torna mai indietro, anche se `until` è prima della posizione attuale)
+    let no = if om { last(&orders).unwrap_or(co) } else { co.max((until, MAX_UUID)) };
+    let nt = if sm { last(&sheets).unwrap_or(ct) } else { ct.max((until, MAX_UUID)) };
     let cursor = enc_cursor(no, nt);
     // `until` resta per i client che usano ancora `since` (con `more` è l'istante più vecchio da cui ripartire)
-    let next = if more { no.0.min(nt.0) } else { until };
+    let next = no.0.min(nt.0);
     let ts = |r: &sqlx::postgres::PgRow, c: &str| r.try_get::<Option<DateTime<Utc>>,_>(c).ok().flatten();
     Ok(Json(json!({"since": since, "until": next, "more": more, "cursor": cursor,
         "orders": orders.iter().map(|r| json!({"id": r.get::<Uuid,_>("id"), "ref": r.try_get::<Option<String>,_>("external_ref").ok().flatten(),

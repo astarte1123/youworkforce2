@@ -94,6 +94,10 @@ pub(crate) struct Problem {
     pub depot: Option<(f64, f64)>, pub teams: Vec<Team>, pub orders: Vec<Ord>, pub assets: Vec<Asset>,
     pub quals: HashMap<Uuid, Vec<(Uuid, Option<DateTime<Utc>>)>>, pub absences: HashMap<Uuid, Vec<(DateTime<Utc>, DateTime<Utc>)>>,
     pub days: Vec<NaiveDate>, pub weather: HashMap<Uuid, Vec<WSlot>>, pub site_zone: HashMap<Uuid, Uuid>, pub qual_names: HashMap<Uuid, String>,
+    /// PL-09/PL-12 (audit 30/11/2026): interventi aperti rimasti fuori dal limite (Parametri) e il limite
+    pub excluded: usize, pub limit: i64,
+    /// PL-12: tempo massimo di calcolo e passaggi di miglioramento (Parametri)
+    pub budget: std::time::Duration, pub rounds: usize,
 }
 
 /// Carica il problema del periodo. `replan`: anche gli interventi già pianificati e assegnati (non
@@ -110,6 +114,11 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
     let quals_on = module_active(st, tid, "qualifiche").await;
     let mezzi_on = module_active(st, tid, "mezzi").await;
     let meteo_on = module_active(st, tid, "meteo").await;
+    // PL-12 (audit 30/11/2026): limiti in Parametri (prima 3000 interventi, 20 s, 6 passaggi fissi)
+    let limit = crate::settings::tenant_int(st, tid, "pianificazione.interventi_max").await.clamp(100, 10000);
+    let budget = std::time::Duration::from_secs(crate::settings::tenant_int(st, tid, "pianificazione.tempo_calcolo_s").await.clamp(5, 60) as u64);
+    let rounds = crate::settings::tenant_int(st, tid, "pianificazione.passaggi_miglioramento").await.clamp(0, 20) as usize;
+    let dry_mm = if meteo_on { crate::settings::tenant_int(st, tid, "meteo.asciutto_pioggia_decimi").await.clamp(1, 50) as f64 / 10.0 } else { 0.5 };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let depot = match s.depot { Some(d) => sqlx::query("SELECT lat,lon FROM app.sites WHERE id=$1 AND lat IS NOT NULL AND lon IS NOT NULL").bind(d).fetch_optional(&mut *tx).await.map_err(ise)?
         .map(|r| (r.get::<f64,_>("lat"), r.get::<f64,_>("lon"))), None => None };
@@ -134,12 +143,15 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
     // interventi aperti: nel periodo, oppure senza data o senza assegnazione
     let rows = sqlx::query("SELECT o.id,o.version,o.title,o.site_id,s.name AS site_name,s.lat,s.lon,s.access_windows,o.activity_type_id,o.quantity::float8 AS qty,
             o.estimated_minutes,o.priority,o.scheduled_start,o.scheduled_end,o.assigned_group,o.assigned_user,o.plan_locked,o.state,
-            a.crew_size,a.base_minutes,a.minutes_per_unit::float8 AS mpu,a.rain_max_mm::float8 AS rain_max,a.wind_max_kmh,a.temp_min_c,a.temp_max_c,a.dry_hours_after
+            a.crew_size,a.base_minutes,a.minutes_per_unit::float8 AS mpu,a.rain_max_mm::float8 AS rain_max,a.wind_max_kmh,a.temp_min_c,a.temp_max_c,a.dry_hours_after,
+            count(*) OVER () AS total_rows
          FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id LEFT JOIN app.activity_types a ON a.id=o.activity_type_id
          WHERE CASE WHEN $4 THEN o.state='completato' AND o.scheduled_start >= $1 AND o.scheduled_start < $2 AND o.assigned_group IS NOT NULL
                ELSE o.state NOT IN ('completato','annullato')
                 AND ((o.scheduled_start >= $1 AND o.scheduled_start < $2) OR o.scheduled_start IS NULL OR (o.assigned_group IS NULL AND o.assigned_user IS NULL AND o.scheduled_start >= $3)) END
-         ORDER BY o.scheduled_start NULLS LAST LIMIT 3000").bind(from).bind(to).bind(now - Duration::days(1)).bind(history).fetch_all(&mut *tx).await.map_err(ise)?;
+         ORDER BY o.scheduled_start NULLS LAST LIMIT $5").bind(from).bind(to).bind(now - Duration::days(1)).bind(history).bind(limit).fetch_all(&mut *tx).await.map_err(ise)?;
+    // PL-09: prima gli interventi oltre il limite sparivano senza dirlo (per primi quelli senza data)
+    let excluded = rows.first().map(|r| r.get::<i64,_>("total_rows") as usize).unwrap_or(0).saturating_sub(rows.len());
     let tq = sqlx::query("SELECT aq.activity_type_id, aq.qualification_id, q.name FROM app.activity_type_qualifications aq JOIN app.qualifications q ON q.id=aq.qualification_id")
         .fetch_all(&mut *tx).await.map_err(ise)?;
     let ta = sqlx::query("SELECT activity_type_id, lower(asset_kind) AS k, qty FROM app.activity_type_assets").fetch_all(&mut *tx).await.map_err(ise)?;
@@ -155,6 +167,9 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
         let in_period = start.map(|x| x >= from && x < to).unwrap_or(false);
         let locked: bool = r.get("plan_locked");
         let started = r.get::<String,_>("state") == "in_corso";
+        // PL-05 (audit 30/11/2026): un intervento fissato fuori dal periodo (o senza data) resta dov'è:
+        // prima, se non aveva squadra, il motore poteva tirarlo nel periodo
+        if !history && locked && !in_period { continue; }
         // fisso: bloccato, avviato, già passato, oppure (senza «ripianifica») già pianificato e assegnato
         let fixed = !history && in_period && (locked || started || start.map(|x| x < now).unwrap_or(false) || (!replan && (group.is_some() || user.is_some())));
         if !in_period && start.is_some() && (group.is_some() || user.is_some()) { continue; } // fuori periodo e già sistemato
@@ -180,7 +195,7 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
             fixed, fixed_assets: booked.iter().filter(|b| b.get::<Uuid,_>("work_order_id") == id).map(|b| b.get("asset_id")).collect(),
             wlim: if meteo_on { WLimits { rain_max: r.try_get::<Option<f64>,_>("rain_max").ok().flatten(), wind_max: r.try_get::<Option<i32>,_>("wind_max_kmh").ok().flatten().map(|x| x as f64),
                 tmin: r.try_get::<Option<i32>,_>("temp_min_c").ok().flatten().map(|x| x as f64), tmax: r.try_get::<Option<i32>,_>("temp_max_c").ok().flatten().map(|x| x as f64),
-                dry_h: r.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten().map(|x| x as i64) } } else { WLimits::default() } });
+                dry_h: r.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten().map(|x| x as i64), dry_mm: Some(dry_mm) } } else { WLimits::default() } });
     }
     // mezzi disponibili con le prenotazioni che NON appartengono a interventi da ripianificare
     let movable: HashSet<Uuid> = orders.iter().filter(|o| !o.fixed).map(|o| o.id).collect();
@@ -206,7 +221,7 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
     let (mut d, last) = (from.with_timezone(&tz).date_naive(), (to - Duration::seconds(1)).with_timezone(&tz).date_naive());
     let today = now.with_timezone(&tz).date_naive();
     while d <= last && days.len() < 31 { if d >= today && s.workdays[d.weekday().num_days_from_monday() as usize] { days.push(d); } d = d.succ_opt().unwrap(); }
-    Ok(Problem { s, tz, from, to, now, depot, teams, orders, assets, quals, absences, days, weather, site_zone, qual_names })
+    Ok(Problem { s, tz, from, to, now, depot, teams, orders, assets, quals, absences, days, weather, site_zone, qual_names, excluded, limit, budget, rounds })
 }
 
 // =============================================================================================
@@ -293,10 +308,24 @@ impl<'a> Engine<'a> {
         let mut t = if d == p.now.with_timezone(&p.tz).date_naive() { day_a.max(p.now) } else { day_a };
         let depot = self.depot(ti);
         let mut loc = depot;
+        // PL-07 (audit 30/11/2026): gli interventi fissi già iniziati (o passati) oggi non rendono la
+        // giornata impossibile: la squadra è là e libera dalla loro fine. Prima `arrive > inizio` dava
+        // sempre «non entra» e nessuna urgenza veniva proposta oggi a chi aveva già cominciato.
+        let past = |o: &Ord| o.fixed && o.pref.map(|a| a < p.now).unwrap_or(false);
+        let fixed_end = |o: &Ord| { let a = o.pref.unwrap(); o.prev_end.filter(|z| *z > a).unwrap_or(a + Duration::minutes(o.dur)) };
+        if let Some(last) = seq.iter().map(|i| &p.orders[*i]).filter(|o| past(*o)).max_by_key(|o| fixed_end(*o)) {
+            t = t.max(fixed_end(last)); loc = last.loc.or(loc);
+        }
         let mut ev = RouteEval::default();
         let mut extra: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>)> = vec![];
         for &oi in seq {
             let o = &p.orders[oi];
+            if past(o) {
+                let (a, z) = (o.pref.unwrap(), fixed_end(o));
+                for x in &o.fixed_assets { extra.push((*x, a, z)); }
+                ev.legs.push((0, 0.0)); ev.stops.push(Stop { o: oi, start: a, end: z, assets: o.fixed_assets.clone() });
+                continue;
+            }
             let (tm, km) = match (loc, o.loc) { (Some(a), Some(b)) => travel_min(&p.s, a, b), _ => (if loc.is_some() || o.loc.is_some() { p.s.setup } else { 0 }, 0.0) };
             let arrive = t + Duration::minutes(tm);
             let (start, end) = if o.fixed {
@@ -424,7 +453,7 @@ impl<'a> Engine<'a> {
         }
         // miglioramento: togli e reinserisci dove costa meno
         let mut improved = true; let mut rounds = 0;
-        while improved && rounds < 6 && t0.elapsed() < budget {
+        while improved && rounds < self.p.rounds && t0.elapsed() < budget {
             improved = false; rounds += 1;
             for oi in todo.iter().cloned().filter(|o| !unplanned.contains_key(o)) {
                 if t0.elapsed() >= budget { break; }
@@ -508,7 +537,7 @@ pub async fn planning_run(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let p = load_problem(&st, tid, from, to, replan, b.group_ids.as_deref()).await?;
     let t0 = std::time::Instant::now();
     let mut e = Engine::new(&p);
-    let unplanned = solve_off_runtime(&mut e, std::time::Duration::from_secs(20)).await;
+    let unplanned = solve_off_runtime(&mut e, p.budget).await;
     let ms = t0.elapsed().as_millis() as i64;
     let mut items: Vec<Item> = vec![];
     for ((ti, di), r) in &e.routes {
@@ -594,6 +623,7 @@ async fn summarize(st: &AppState, tid: Uuid, p: &Problem, items: &mut [Item], _e
     let weather_avoided = p.s.weather_avoid;
     Ok(json!({"contract": CONTRACT, "orders": items.len(), "planned": planned, "unplanned": items.len() - planned, "changed": moved,
         "fixed": p.orders.iter().filter(|o| o.fixed).count(), "hard": hard, "warnings": warn,
+        "excluded": p.excluded, "orders_limit": p.limit,
         "travel_minutes": pt, "travel_km": (pk * 10.0).round() / 10.0, "current_travel_minutes": ct, "current_travel_km": (ck * 10.0).round() / 10.0,
         "overtime_minutes": pov, "current_overtime_minutes": cov,
         "teams": p.teams.len(), "days": p.days.iter().map(|d| d.to_string()).collect::<Vec<_>>(), "weather_avoided": weather_avoided,
@@ -683,7 +713,7 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
     let status: Option<String> = sqlx::query_scalar("SELECT status FROM app.planning_runs WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     match status.as_deref() { None => return Err(err(StatusCode::NOT_FOUND, "proposta inesistente")), Some("bozza") | Some("applicato") => {}, _ => return Err(err(StatusCode::CONFLICT, "proposta scartata")) }
     let items = sqlx::query("SELECT i.work_order_id, i.order_version, i.group_id, i.user_id, i.starts_at, i.ends_at, i.asset_ids, o.version, o.site_id, o.activity_type_id,
-            o.assigned_user, o.state FROM app.planning_run_items i JOIN app.work_orders o ON o.id=i.work_order_id
+            o.assigned_user, o.state, o.plan_locked FROM app.planning_run_items i JOIN app.work_orders o ON o.id=i.work_order_id
          WHERE i.run_id=$1 AND i.starts_at IS NOT NULL AND NOT i.applied AND ($2::uuid[] IS NULL OR i.work_order_id = ANY($2)) ORDER BY i.starts_at")
         .bind(id).bind(&b.order_ids).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
@@ -691,6 +721,8 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
     let mut ok_items = vec![]; let mut errors: Vec<(Uuid, String)> = vec![];
     for r in &items {
         let oid: Uuid = r.get("work_order_id");
+        // PL-05 (audit 30/11/2026): un intervento fissato dopo la proposta non si sposta (nemmeno forzando)
+        if r.get::<bool,_>("plan_locked") { errors.push((oid, "L'intervento è fissato: la pianificazione automatica non lo sposta. Sbloccalo prima, se va spostato.".into())); continue; }
         if r.get::<i32,_>("version") != r.get::<i32,_>("order_version") { errors.push((oid, "L'intervento è stato modificato dopo la proposta.".into())); continue; }
         if ["completato", "annullato", "in_corso"].contains(&r.get::<String,_>("state").as_str()) { errors.push((oid, "L'intervento non è più da pianificare.".into())); continue; }
         let plan = OrderPlan { order_id: Some(oid), site_id: r.try_get("site_id").ok().flatten(), activity_type_id: r.try_get("activity_type_id").ok().flatten(),
@@ -715,6 +747,8 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
         let oid: Uuid = r.get("work_order_id");
         let (a, z): (DateTime<Utc>, DateTime<Utc>) = (r.get("starts_at"), r.get("ends_at"));
         let group: Option<Uuid> = r.try_get("group_id").ok().flatten();
+        // PL-06 (audit 30/11/2026): la persona proposta (motore esterno per persona) si assegna davvero
+        let person: Option<Uuid> = r.try_get("user_id").ok().flatten();
         let assets: Vec<Uuid> = r.get("asset_ids");
         let mut sp = sqlx::Acquire::begin(&mut *tx).await.map_err(ise)?;
         let res: Result<(), (StatusCode, String)> = async {
@@ -722,10 +756,13 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
             let keep_user: bool = match (group, r.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten()) {
                 (Some(g), Some(u)) => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.user_group_members WHERE group_id=$1 AND user_id=$2)").bind(g).bind(u).fetch_one(&mut *sp).await.map_err(ise)?,
                 _ => true };
+            // «assegnato» solo se dopo la modifica c'è davvero una squadra o una persona
             let n = sqlx::query("UPDATE app.work_orders SET scheduled_start=$2, scheduled_end=$3, assigned_group=COALESCE($4,assigned_group),
-                    assigned_user=CASE WHEN $5 THEN assigned_user ELSE NULL END,
-                    state=CASE WHEN state='bozza' THEN 'assegnato' ELSE state END, version=version+1, updated_at=now()
-                 WHERE id=$1 AND version=$6").bind(oid).bind(a).bind(z).bind(group).bind(keep_user).bind(r.get::<i32,_>("order_version"))
+                    assigned_user=CASE WHEN $7::uuid IS NOT NULL THEN $7 WHEN $5 THEN assigned_user ELSE NULL END,
+                    state=CASE WHEN state='bozza' AND (COALESCE($4,assigned_group) IS NOT NULL
+                                OR (CASE WHEN $7::uuid IS NOT NULL THEN $7 WHEN $5 THEN assigned_user END) IS NOT NULL) THEN 'assegnato' ELSE state END,
+                    version=version+1, updated_at=now()
+                 WHERE id=$1 AND version=$6 AND NOT plan_locked").bind(oid).bind(a).bind(z).bind(group).bind(keep_user).bind(r.get::<i32,_>("order_version")).bind(person)
                 .execute(&mut *sp).await.map_err(ise)?.rows_affected();
             if n == 0 { return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato dopo la proposta.")); }
             if mezzi_on {
@@ -777,7 +814,7 @@ pub async fn planning_external(State(st): State<AppState>, h: HeaderMap, Json(b)
     require_module(&st, tid, "pianificazione").await?; require_cap(&s, "plan")?;
     let (from, to) = period(&b.from, &b.to)?;
     let engine = b.engine.trim(); if engine.is_empty() || engine.chars().count() > 60 { return Err(err(StatusCode::BAD_REQUEST, "nome del motore: da 1 a 60 caratteri")); }
-    if b.items.is_empty() || b.items.len() > 3000 { return Err(err(StatusCode::BAD_REQUEST, "da 1 a 3000 voci")); }
+    if b.items.is_empty() || b.items.len() > 10000 { return Err(err(StatusCode::BAD_REQUEST, "da 1 a 10000 voci")); }
     let p = load_problem(&st, tid, from, to, true, None).await?;
     let mut seen = HashSet::new();
     let mut items = vec![];
@@ -785,6 +822,14 @@ pub async fn planning_external(State(st): State<AppState>, h: HeaderMap, Json(b)
         if !seen.insert(x.order_id) { return Err(err(StatusCode::BAD_REQUEST, &format!("voce {}: intervento ripetuto", i + 1))); }
         let Some(o) = p.orders.iter().find(|o| o.id == x.order_id) else { return Err(err(StatusCode::BAD_REQUEST, &format!("voce {}: intervento non da pianificare nel periodo", i + 1))) };
         let (a, z) = (x.start.as_deref().map(parse_ts).transpose()?, x.end.as_deref().map(parse_ts).transpose()?);
+        // PL-05 (audit 30/11/2026): gli interventi fissi (fissati, avviati o già passati: `fixed` nel
+        // problema) non si spostano. Una voce che li ripete identici si ignora, una che li sposta no.
+        if o.fixed {
+            let same = a == o.pref && (z == o.prev_end || o.prev_end.is_none()) && x.group_id.map(|g| Some(g) == o.prev_group).unwrap_or(true)
+                && x.user_id.map(|u| Some(u) == o.prev_user).unwrap_or(true);
+            if same { continue; }
+            return Err(err(StatusCode::BAD_REQUEST, &format!("voce {}: «{}» è fisso (fissato, avviato o già iniziato) e non si sposta", i + 1, o.title)));
+        }
         if a.is_some() != z.is_some() || matches!((a, z), (Some(a), Some(z)) if z <= a) { return Err(err(StatusCode::BAD_REQUEST, &format!("voce {}: inizio e fine insieme, fine dopo l'inizio", i + 1))); }
         if a.is_some() && x.group_id.is_none() && x.user_id.is_none() { return Err(err(StatusCode::BAD_REQUEST, &format!("voce {}: squadra o persona richiesta", i + 1))); }
         items.push(Item { order: o.id, version: o.version, group: x.group_id, user: x.user_id, start: a, end: z, assets: x.asset_ids.clone().unwrap_or_default(), seq: x.seq,
@@ -808,7 +853,7 @@ pub async fn planning_backtest(State(st): State<AppState>, h: HeaderMap, Json(b)
     if to > st.clock.now() { return Err(err(StatusCode::BAD_REQUEST, "la prova sullo storico riguarda solo periodi passati")); }
     let p = load_problem_ex(&st, tid, from, to, true, b.group_ids.as_deref(), true).await?;
     let mut e = Engine::new(&p);
-    let unplanned = solve_off_runtime(&mut e, std::time::Duration::from_secs(20)).await;
+    let unplanned = solve_off_runtime(&mut e, p.budget).await;
     let mut items: Vec<Item> = vec![];
     for ((ti, di), r) in &e.routes {
         let seq: Vec<usize> = r.iter().map(|x| x.o).collect();
@@ -938,10 +983,15 @@ pub async fn order_plan_lock(State(st): State<AppState>, h: HeaderMap, Path(id):
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "pianificazione").await?; require_cap(&s, "plan")?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let n = sqlx::query("UPDATE app.work_orders SET plan_locked=$2 WHERE id=$1").bind(id).bind(b.locked).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+    // PL-05 (audit 30/11/2026): fissare/sbloccare cambia la versione, così una bozza calcolata prima
+    // risulta «modificato dopo la proposta» e non viene applicata su quell'intervento
+    let v: Option<i32> = sqlx::query_scalar("UPDATE app.work_orders SET plan_locked=$2, version=version+1, updated_at=now() WHERE id=$1 AND plan_locked IS DISTINCT FROM $2 RETURNING version")
+        .bind(id).bind(b.locked).fetch_optional(&mut *tx).await.map_err(ise)?;
+    let v = match v { Some(v) => v, None => sqlx::query_scalar("SELECT version FROM app.work_orders WHERE id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "intervento inesistente"))? };
     tx.commit().await.map_err(ise)?;
-    if n == 0 { return Err(err(StatusCode::NOT_FOUND, "intervento inesistente")); }
-    Ok(Json(json!({"ok": true, "locked": b.locked})))
+    audit(&st, tid, &s.email, "order_plan_lock", json!({"order": id, "locked": b.locked})).await;
+    Ok(Json(json!({"ok": true, "locked": b.locked, "version": v})))
 }
 
 #[cfg(test)]

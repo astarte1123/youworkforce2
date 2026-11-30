@@ -45,8 +45,13 @@ Deterministico e spiegabile:
 
 1. **Interventi da pianificare.** Gli interventi aperti del periodo senza data o senza squadra.
    Con «ripianifica» anche quelli già assegnati. Restano dove sono quelli **fissati** dal pianificatore
-   (📌 nel dettaglio dell'intervento), quelli avviati e quelli già passati. Le squadre sono i gruppi
-   di tipo «squadra».
+   (📌 nel dettaglio dell'intervento), quelli avviati e quelli già passati. Un intervento fissato
+   **fuori dal periodo** (o senza data) resta fuori dalla proposta: prima, se non aveva squadra, il
+   motore poteva tirarlo nel periodo (audit 30/11/2026, PL-05). Le squadre sono i gruppi di tipo
+   «squadra». Il motore legge al massimo **Interventi aperti considerati al massimo** (Parametri →
+   Pianificazione automatica, iniziale 3000): se ce ne sono di più la proposta lo dice («⚠ N interventi
+   aperti non considerati», `summary.excluded` e `summary.orders_limit`); prima quelli oltre il limite
+   sparivano senza dirlo, per primi quelli senza data (PL-09).
 2. **Ordine.** Priorità alta prima, poi data voluta, poi durata maggiore. La durata è quella
    stimata dell'intervento, altrimenti la durata standard del tipo di attività, altrimenti quella fra
    inizio e fine, altrimenti la **durata senza stima** delle impostazioni. La stima vale com'è:
@@ -65,6 +70,11 @@ Deterministico e spiegabile:
    - con il meteo da evitare: se all'ora più presto la previsione supera i limiti del tipo di attività,
      si prova più tardi, a passi di 30 minuti.
 
+   **Oggi** la giornata parte da adesso. Un intervento fisso di oggi già iniziato o già passato non
+   rende più impossibile la giornata della sua squadra: la squadra è sul posto e libera dalla sua fine,
+   quindi un'urgenza può ancora entrare nel resto della giornata (audit 30/11/2026, PL-07; prima
+   finiva nei giorni dopo o tra i non pianificati).
+
    Si sceglie il costo minore. Il costo somma (valori iniziali, modificabili in Impostazioni):
    - i minuti di spostamento in più;
    - lo straordinario (×2);
@@ -72,7 +82,10 @@ Deterministico e spiegabile:
    - 20 per il cambio di squadra;
    - 600 per il meteo sfavorevole.
 4. **Miglioramento.** Ogni intervento si toglie e si reinserisce dove costa meno, finché il costo
-   totale scende (al massimo 6 giri o 20 secondi). Gli interventi rimasti fuori riprovano dopo ogni giro.
+   totale scende (al massimo 6 passaggi e 20 secondi: **Passaggi di miglioramento della proposta** e
+   **Tempo massimo di calcolo di una proposta** in Parametri → Pianificazione automatica). Gli
+   interventi rimasti fuori riprovano dopo ogni passaggio. Il calcolo gira a parte e non ferma mai il
+   motore degli allarmi.
 5. **Non pianificati.** Ciascuno ha il motivo più frequente tra i tentativi: sede senza posizione,
    nessuna squadra con il patentino valido, nessuna squadra con abbastanza persone, nessun mezzo
    libero, non entra negli orari della sede o nelle giornate, dura più di una giornata.
@@ -98,12 +111,18 @@ Il riepilogo riporta:
 
 - un intervento **modificato dopo la proposta** (versione diversa) non si applica;
 - un intervento **non più da pianificare** (avviato, chiuso o annullato) non si applica;
+- un intervento **fissato** non si applica, nemmeno forzando, con il motivo «L'intervento è fissato…»
+  (audit 30/11/2026, PL-05). Fissare o sbloccare cambia anche la versione dell'intervento, quindi una
+  bozza calcolata prima lo considera comunque «modificato dopo la proposta»;
 - un intervento con un **vincolo rigido** non si applica, salvo `force`.
 
 Le prenotazioni dei mezzi di tutte le voci si rifanno insieme, in una transazione: i mezzi si
 scambiano di orario tra le voci. Un conflitto vero lo ferma il vincolo del database e i mezzi di quella
 voce tornano come prima. Il motivo di ogni voce non applicata compare accanto all'intervento. La
-persona assegnata resta solo se fa parte della nuova squadra. Una bozza si può scartare; una proposta
+persona assegnata resta solo se fa parte della nuova squadra. Una voce con la **persona** (`user_id`,
+motore esterno) assegna davvero quella persona; l'intervento in bozza passa ad «assegnato» solo se dopo
+la modifica ha una squadra o una persona (audit 30/11/2026, PL-06: prima la persona proposta veniva
+ignorata e l'intervento risultava assegnato a nessuno). Una bozza si può scartare; una proposta
 applicata no.
 
 ## Motore esterno (Youco)
@@ -119,7 +138,10 @@ applicata no.
    - mezzi con le prenotazioni esterne.
 2. `POST /api/planning/runs/external` consegna la proposta:
    `{from, to, engine, items:[{order_id, group_id | user_id, start, end, asset_ids?, seq?} | {order_id, reason}]}`.
-   YW la valida e la tiene come bozza, uguale a quella del motore di base.
+   YW la valida e la tiene come bozza, uguale a quella del motore di base. Gli interventi con
+   `fixed: true` nel problema (fissati, avviati o già iniziati) non si spostano: una voce che li sposta
+   → 400, una voce che li ripete identici (stesso inizio, fine, squadra o persona) si ignora (PL-05).
+   Una voce con solo `user_id` assegna quella persona (PL-06). Al massimo 10000 voci.
 
 Si usa con una chiave di integrazione con il permesso *Pianificare* (vedi
 [integrazioni.md](integrazioni.md)).

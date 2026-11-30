@@ -1137,7 +1137,8 @@ integrazione) o MET Norway, scaricato da YouWorkforce. In alto l'ora dell'ultimo
 
 - **Interventi a rischio meteo**: i prossimi 7 giorni, con il motivo (es. «previsti 15,5 mm di
   pioggia; Potatura alberi alto fusto si fa con al massimo 4 mm») e il **primo giorno buono** alla
-  stessa ora (giorni lavorativi, solo dentro la previsione). **Sposta** porta l'intervento e le
+  stessa ora (i giorni lavorativi impostati in Pianificazione, sabato compreso se lavorativo; solo
+  dentro la previsione; quanti giorni cercare si imposta in Parametri → Meteo). **Sposta** porta l'intervento e le
   prenotazioni dei mezzi a quel giorno; se il nuovo orario viola un vincolo (patentino, mezzo, orario
   della sede) YouWorkforce lo dice e chiede se procedere.
 - **Previsioni per zona**: per ogni zona e giorno pioggia, probabilità, temperature e vento; il giorno
@@ -1283,7 +1284,10 @@ Menu **Lavoro sul campo → Pianificazione**, con quattro schede.
   e tu lo rivedi.
   - **Proponi**: scegli il giorno di inizio e quanti giorni. Senza «ripianifica» il motore sistema
     solo gli interventi senza data o senza squadra; con «ripianifica» rifà anche quelli già assegnati,
-    tranne i **fissati** (📌 nel dettaglio dell'intervento) e quelli avviati.
+    tranne i **fissati** (📌 nel dettaglio dell'intervento) e quelli avviati. Un intervento fissato
+    non viene spostato nemmeno applicando una proposta calcolata prima di fissarlo: compare tra quelli
+    non applicati con il motivo «L'intervento è fissato». Oggi una squadra che ha già cominciato la
+    giornata può ricevere ancora un'urgenza nelle ore che restano.
   - **Cosa rispetta**: patentini validi, persone presenti, mezzi liberi, orari delle sedi e della
     giornata. Evita il meteo sfavorevole e riduce gli spostamenti.
   - **La proposta** mostra:
@@ -1764,8 +1768,24 @@ console, non da variabili d'ambiente.
     in uso, anche per turni di 14 ore o più, e chiede la password solo dopo quei giorni senza
     utilizzo. Chi ha permessi di amministrazione dall'app riceve comunque la durata della console.
     Entrambi valgono dal prossimo accesso.
+  - *Pianificazione automatica* (se il modulo è attivo): **tempo massimo di calcolo** di una proposta
+    (da 5 a 60 secondi, predefinito 20), **passaggi di miglioramento** (da 0 a 20, predefinito 6) e
+    **interventi aperti considerati al massimo** (da 100 a 10000, predefinito 3000: oltre, la proposta
+    dice quanti sono rimasti fuori);
+  - *Analisi e stime* (se il modulo è attivo): **storico usato per le stime** (ultimi mesi, predefinito
+    24) e quanti interventi chiusi al massimo (predefinito 50.000, i più recenti); interventi simili
+    richiesti per stimare per sede (3), squadra (5) e tipo (5); **correzione massima sulla quantità**
+    (200%); soglie delle ricorrenze dei piani di manutenzione (in ritardo oltre il 150% della
+    frequenza, meno frequente sopra il 125%, più frequente sotto il 75%);
+  - *Meteo* (se il modulo è attivo): **copertura della previsione** per proporre un giorno (90%),
+    **pioggia che interrompe il «tempo asciutto dopo»** (in decimi di mm, predefinito 5 = 0,5 mm) e
+    **giorni di ricerca del primo giorno buono** (da 1 a 14, predefinito 7);
+  - *Integrazioni*: **ritardo di sicurezza dell'elenco delle modifiche** letto dal gestionale (da 0 a
+    600 secondi, predefinito 5). L'elenco non va mai oltre l'inizio di una modifica ancora in corso,
+    così nessuna modifica lunga va persa; le più recenti arrivano alla lettura dopo.
 - **Superadmin → Parametri**: **indirizzo pubblico della piattaforma** (link in SMS, email, inviti,
-  risposte alle chiamate), **dominio delle email di allarme**, **contatto per MET Norway**. Se il
+  risposte alle chiamate), **dominio delle email di allarme**, **contatto per MET Norway** e ogni
+  quanti minuti controllare le **previsioni MET Norway da aggiornare** (predefinito 5). Se il
   superadmin non li imposta valgono i valori dell'installazione e, in mancanza, il predefinito; la
   pagina dice quale valore è in uso.
 

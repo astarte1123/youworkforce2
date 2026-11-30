@@ -72,6 +72,7 @@ K PUT /api/integration/orders/ODL-1 '{"title":"Taglio erba e rifilature","priori
 [ "$(q "SELECT priority FROM app.work_orders WHERE id='$O1'")" = "3" ] && ok "intervento aggiornato per codice" || no "aggiorna intervento" "-"
 
 echo "== elenco delle modifiche =="
+sleep 6   # PL-04 (audit 30/11/2026): l'elenco arriva fino a qualche secondo fa (ritardo di sicurezza, 5 s)
 T0=$(python -c "import datetime as d;print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=10)).isoformat())")
 CH=$(K GET "/api/integration/changes?since=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$T0")")
 echo "$CH" | py "any(o['ref']=='ODL-1' and o['site_ref']=='S-1' and o['team']=='Squadra Nord' for o in d['orders'])" | grep -q True && ok "modifiche: l'intervento con i suoi codici" || no "changes" "$CH"
@@ -79,6 +80,7 @@ UNTIL=$(echo "$CH" | py "d['until']")
 CH2=$(K GET "/api/integration/changes?since=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$UNTIL")")
 echo "$CH2" | py "len(d['orders'])" | grep -q "^0$" && ok "dal nuovo «since»: niente già consegnato" || no "cursore" "$CH2"
 docker exec -i ywdb psql -U postgres -d youworkforce -qc "UPDATE app.work_orders SET state='completato', work_minutes=95, updated_at=now() WHERE id='$O1'"
+sleep 6   # PL-04: ritardo di sicurezza dell'elenco
 K GET "/api/integration/changes?since=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$UNTIL")" | py "[o['state']+'/'+str(o['work_minutes']) for o in d['orders']]" | grep -q "completato/95" \
   && ok "chiusura e minuti lavorati tornano all'ERP" || no "chiusura" "-"
 C=$(KC PUT /api/integration/orders/ODL-1 '{"title":"Riapro"}'); [ "$C" = "409" ] && ok "intervento completato non si modifica" || no "chiuso" "$C"

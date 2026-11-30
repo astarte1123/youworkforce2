@@ -181,13 +181,21 @@ fn validate(b: &PilotReq) -> Result<Value, (StatusCode, String)> {
         t[k] = v.clone(); } }
     Ok(t)
 }
+/// Tutti gli id sono squadre (gruppi di tipo «squadra») di questa azienda, senza ripetizioni.
+/// PL-14 (audit 30/11/2026): prima solo alla creazione; con la modifica si potevano mettere gruppi
+/// non-squadra o id inesistenti e le misure del pilota risultavano vuote o falsate.
+async fn check_teams(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, ids: &[Uuid]) -> Result<(), (StatusCode, String)> {
+    let uniq: std::collections::HashSet<&Uuid> = ids.iter().collect();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.user_groups WHERE id = ANY($1) AND kind='squadra'").bind(ids).fetch_one(&mut **tx).await.map_err(ise)?;
+    if uniq.len() != ids.len() || n != ids.len() as i64 { return Err(err(StatusCode::BAD_REQUEST, "squadra inesistente: scegli solo squadre (gruppi di tipo squadra)")); }
+    Ok(())
+}
 pub async fn pilot_create(State(st): State<AppState>, h: HeaderMap, Json(b): Json<PilotReq>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "pianificazione").await?; require_cap(&s, "plan")?;
     let t = validate(&b)?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.user_groups WHERE id = ANY($1) AND kind='squadra'").bind(&b.group_ids).fetch_one(&mut *tx).await.map_err(ise)?;
-    if n != b.group_ids.len() as i64 { return Err(err(StatusCode::BAD_REQUEST, "squadra inesistente")); }
+    check_teams(&mut tx, &b.group_ids).await?;
     let id: Uuid = sqlx::query_scalar("INSERT INTO app.planning_pilots(tenant_id,name,group_ids,starts_on,weeks,baseline_weeks,default_sla_hours,baseline_planning_hours,targets,created_by,accept_tolerance_min)
             VALUES($1,$2,$3,$4,COALESCE($5,4),COALESCE($6,4),COALESCE($7,48),$8::numeric,$9,$10,COALESCE($11,30)) RETURNING id")
         .bind(tid).bind(b.name.trim()).bind(&b.group_ids).bind(monday(b.starts_on)).bind(b.weeks).bind(b.baseline_weeks).bind(b.default_sla_hours)
@@ -202,6 +210,7 @@ pub async fn pilot_update(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     require_module(&st, tid, "pianificazione").await?; require_cap(&s, "plan")?;
     let t = validate(&b)?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    check_teams(&mut tx, &b.group_ids).await?;
     let n = sqlx::query("UPDATE app.planning_pilots SET name=$2, group_ids=$3, starts_on=$4, weeks=COALESCE($5,weeks), baseline_weeks=COALESCE($6,baseline_weeks),
             default_sla_hours=COALESCE($7,default_sla_hours), baseline_planning_hours=$8::numeric, targets=$9,
             accept_tolerance_min=COALESCE($10,accept_tolerance_min) WHERE id=$1 AND status='attivo'")

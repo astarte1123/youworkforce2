@@ -189,6 +189,12 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: —
   - **Decisione PO**: —
 
+- **PL-08 (seguito)** · integrazioni · PUT /api/integration/orders/{ref} su un intervento in corso — Il gestionale può mai riassegnare o spostare un lavoro già iniziato?
+  - **Contesto**: Corretto PL-08 con il default più sicuro: su un intervento «in corso» il gestionale cambia solo titolo, istruzioni, priorità, quantità e lavoro extra; assegnatario, squadra, sede e orari → 409 con il motivo (anche con `x-force`). Un caso reale potrebbe essere l'ufficio che, dal gestionale, passa d'urgenza il lavoro a un collega perché l'operaio si è fatto male o è stato richiamato.
+  - **Opzioni**: A) Come ora: dal gestionale mai; il cambio si fa in console (annulla/ripianifica), dove il pianificatore vede lo stato dell'operaio. B) Ammesso con `x-force` e motivo obbligatorio registrato nell'audit, con avviso all'operaio sull'app.
+  - **Applicato nel frattempo**: A (nessuna modifica di assegnatario, sede, orari su «in corso» dal gestionale).
+  - **Decisione PO**: —
+
 ### Piattaforma, accesso e compliance ACN
 
 - **AC-21** · core/api (accesso tenant) · Secondo fattore per gli amministratori dei tenant — Gli amministratori dei tenant (e chi ha permessi *.manage) entrano con la sola password: l'MFA c'è solo per i superadmin

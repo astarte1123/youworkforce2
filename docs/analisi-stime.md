@@ -19,13 +19,13 @@ esterno, richiesta collegata, piano che l'ha generato).
 Per un nuovo intervento con tipo di attività, nell'ordine:
 
 1. **stessa sede**: mediana dei minuti lavorati negli interventi chiusi dello stesso tipo nella sede
-   (almeno 3);
+   (almeno 3; queste soglie si cambiano in Parametri → Analisi e stime);
 2. **stessa squadra**: stesso tipo, stessa squadra (almeno 5);
 3. **tipo**: tutte le sedi (almeno 5);
 4. altrimenti la **durata standard** del tipo di attività (base + minuti per unità × quantità).
 
 Con la quantità (m², metri, piante…) la mediana si scala sul rapporto con la quantità tipica degli
-interventi usati, tra 0,5× e 2×. La risposta riporta anche l'80° percentile («fino a … nell'80% dei
+interventi usati, tra 0,5× e 2× (Parametri). La risposta riporta anche l'80° percentile («fino a … nell'80% dei
 casi»), la durata standard e la spiegazione («12 interventi di questo tipo in questa sede»). Il
 controllo dell'intervento (`POST /api/orders/check`) la propone in `history_estimate` e la console
 mostra «📊 Dallo storico … usa questa durata».
@@ -43,7 +43,7 @@ standard»).
   sedi che ne generano di più.
 - **Ricorrenze**: per ogni piano di manutenzione attivo con sede e tipo, frequenza a contratto contro
   intervallo medio reale tra gli interventi chiusi (ultimo anno): in linea, più frequente o meno
-  frequente del contratto (±25%), in ritardo (ultimo intervento oltre 1,5 volte la frequenza),
+  frequente del contratto (±25%), in ritardo (ultimo intervento oltre 1,5 volte la frequenza; soglie in Parametri → Analisi e stime),
   nessun intervento svolto.
 - **Piano contro realtà** per settimana: in programma, chiusi, annullati, scaduti aperti, minuti
   pianificati e lavorati, percentuale avviata il giorno previsto.
@@ -62,3 +62,15 @@ standard»).
 Permessi: «Pianificare», «Interventi · Vedere tutti» o «Costi · Vedere». `POST /api/orders` e
 `/api/orders/:id/edit` accettano `is_extra`; l'elenco degli interventi restituisce `origin` e
 `is_extra`. Le stesse analisi servono al pianificatore automatico (fase 5) per le durate.
+
+## Audit 30/11/2026 (PL-09, PL-12, PL-15)
+
+- **Storico recente.** Stime e precisione usano gli interventi chiusi degli ultimi **24 mesi**
+  (Parametri → Analisi e stime → «Storico usato per le stime»), al massimo 50.000, **i più recenti**.
+  Prima si leggevano i 50.000 più VECCHI: oltre la soglia le stime ignoravano i dati recenti.
+- **Soglie in Parametri** (valori iniziali = quelli prima fissi nel codice): interventi simili per
+  sede (3), squadra (5) e tipo (5); correzione massima sulla quantità (200%: fino al doppio o alla
+  metà); manutenzione in ritardo (150% della frequenza), meno frequente (125%), più frequente (75%).
+- **Extra.** Il periodo parte dal primo giorno (ora locale) del mese più vecchio mostrato e i totali
+  in testata sono la somma delle barre: prima `adesso − 31×mesi` contava anche parte di un mese in più.
+- Prova: `qa/planning-guards-e2e.sh`.

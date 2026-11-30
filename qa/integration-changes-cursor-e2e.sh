@@ -21,6 +21,7 @@ call(){ local c; c=$(awk '$6=="yw_csrf"{print $7}' "$J/A" | tail -1)
   curl -s -b "$J/A" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $c" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 for i in 1 2 3 4 5 6 7; do call POST /api/orders "{\"title\":\"Intervento $i\"}" >/dev/null; done
 docker exec -i ywdb psql -U postgres -d youworkforce -qc "UPDATE app.work_orders SET updated_at=now() WHERE tenant_id='$TID'" >/dev/null
+sleep 6   # PL-04 (audit 30/11/2026): l'elenco arriva fino a qualche secondo fa (ritardo di sicurezza, 5 s)
 SINCE=$(python -c "import datetime as d;print((d.datetime.now(d.timezone.utc)-d.timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))")
 P=$(call GET "/api/integration/changes?since=$SINCE&limit=2")
 SEEN=$(echo "$P" | py "' '.join(o['id'] for o in d['orders'])"); N=0
