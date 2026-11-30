@@ -766,7 +766,8 @@ pub async fn order_attachment_add(State(st): State<AppState>, h: HeaderMap, Path
     if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
     if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
     let kind = match q.get("kind").map(|s| s.as_str()) { Some("doc") => "doc", Some("signature") => "signature", _ => "photo" };
-    let ct = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+    // CA-01: tipo riconosciuto dai byte, non quello dichiarato
+    let ct = crate::api::file_kind(&body).unwrap_or("application/octet-stream").to_string();
     let filename = q.get("filename").map(|x| x.trim().to_string());
     let caption = q.get("caption").map(|x| x.trim().to_string());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
@@ -794,13 +795,13 @@ pub async fn order_attachment_get(State(st): State<AppState>, h: HeaderMap, Path
     -> Result<Response,(StatusCode,String)> {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
-    let row = sqlx::query("SELECT data,content_type,work_order_id FROM app.work_order_attachments WHERE id=$1 AND tenant_id=$2")
+    let row = sqlx::query("SELECT data,filename,work_order_id FROM app.work_order_attachments WHERE id=$1 AND tenant_id=$2")
         .bind(aid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allegato inesistente"))?;
     // CA-1: foto, documenti e firme solo a chi può operare sull'ordine (come l'elenco allegati)
     order_edit_allowed(&st, &s, row.get::<Uuid,_>("work_order_id")).await?;
-    let data: Vec<u8> = row.get("data"); let ct: String = row.get("content_type");
-    Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=3600".to_string())], data).into_response())
+    let data: Vec<u8> = row.get("data");
+    Ok(crate::api::serve_user_file(data, row.try_get::<Option<String>,_>("filename").ok().flatten().as_deref()))
 }
 pub async fn order_attachment_del(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?;
@@ -3214,7 +3215,7 @@ pub async fn commessa_attachment_add(State(st): State<AppState>, h: HeaderMap, P
     if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
     let kind = match q.get("kind").map(|s| s.as_str()) { Some("doc") => "doc", _ => "photo" };
     let ek = q.get("entity_kind").map(|x| x.trim()).filter(|x| ["diario","fattura","sal","commessa"].contains(x)).unwrap_or("commessa");
-    let ct = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+    let ct = crate::api::file_kind(&body).unwrap_or("application/octet-stream").to_string();
     let filename = q.get("filename").map(|x| x.trim().to_string());
     let caption = q.get("caption").map(|x| x.trim().to_string());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
@@ -3238,11 +3239,23 @@ pub async fn commessa_attachment_add(State(st): State<AppState>, h: HeaderMap, P
 pub async fn commessa_attachment_get(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>) -> Result<Response,(StatusCode,String)> {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_any_module(&st, s.tenant_id.unwrap(), &["cantieri"]).await?; // AR-1: controllo del modulo dichiarato
-    let row = sqlx::query("SELECT data,content_type FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2")
+    let row = sqlx::query("SELECT data,filename,commessa_id,entity_kind FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2")
         .bind(aid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allegato inesistente"))?;
-    let data: Vec<u8> = row.get("data"); let ct: String = row.get("content_type");
-    Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=3600".to_string())], data).into_response())
+    // audit 30/11: prima bastava il modulo, così chiunque dell'azienda scaricava fatture e SAL di
+    // qualsiasi commessa. Stesse regole del caricamento.
+    let ek: String = row.get("entity_kind"); let cid: Uuid = row.get("commessa_id");
+    if matches!(ek.as_str(), "fattura" | "sal") && !can_see_costs(&s) {
+        return Err(err(StatusCode::FORBIDDEN, "fatture e SAL le vede chi gestisce i costi della commessa"));
+    }
+    if !is_planner(&s) {
+        let ok: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM app.commessa_groups WHERE commessa_id=$1)
+               OR EXISTS(SELECT 1 FROM app.commessa_groups g JOIN app.user_group_members m ON m.group_id=g.group_id WHERE g.commessa_id=$1 AND m.user_id=$2)")
+            .bind(cid).bind(s.user_id).fetch_one(&st.owner_pool).await.map_err(ise)?;
+        if !ok { return Err(err(StatusCode::FORBIDDEN, "non fai parte di un gruppo assegnato a questa commessa")); }
+    }
+    let data: Vec<u8> = row.get("data");
+    Ok(crate::api::serve_user_file(data, row.try_get::<Option<String>,_>("filename").ok().flatten().as_deref()))
 }
 pub async fn commessa_attachment_del(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();

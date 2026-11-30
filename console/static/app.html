@@ -1957,6 +1957,13 @@ async function beaconUnplace(bid){ if(!await askConfirm('Rimuovere il beacon da 
 async function deviceUnplace(did){ if(!await askConfirm('Rimuovere il dispositivo da questa piantina? (resta registrato)'))return;
   try{ await api('/devices/'+did+'/place',{method:'POST',body:JSON.stringify({floorplan_id:null,x:null,y:null})}); toast('Rimosso dalla piantina','ok'); fpOpen(); }catch(e){ toast(e,'bad'); } }
 function imgDims(file){ return new Promise((res,rej)=>{ const img=new Image(); img.onload=()=>{res({w:img.naturalWidth,h:img.naturalHeight}); URL.revokeObjectURL(img.src);}; img.onerror=()=>rej(new Error('immagine non valida')); img.src=URL.createObjectURL(file); }); }
+async function imgToPng(file){
+  const url=URL.createObjectURL(file);
+  try{ const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height; if(!w||!h) throw new Error('dimensioni');
+    const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(img,0,0);
+    const blob=await new Promise(r=>c.toBlob(r,'image/png')); return {blob,w,h}; }
+  finally{ URL.revokeObjectURL(url); } }
 async function pdfToPng(file){
   if(!window.pdfjsLib){ throw new Error('libreria PDF non caricata'); }
   try{ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }catch(e){}
@@ -1976,12 +1983,15 @@ async function doUploadFloorplan(name, siteId, file){
   if(!file){ toast('Scegli un file (immagine o PDF)','bad'); return false; }
   let blob, w, h, ct;
   if(file.type==='application/pdf'){ const r=await pdfToPng(file); blob=r.blob; w=r.w; h=r.h; ct='image/png'; }
-  else { const dim=await imgDims(file); w=dim.w; h=dim.h; blob=file; ct=file.type||'image/png'; }
+  else if(['image/png','image/jpeg','image/webp'].includes(file.type)){ const dim=await imgDims(file); w=dim.w; h=dim.h; blob=file; ct=file.type; }
+  else { // GP-04: SVG, GIF, BMP… diventano PNG nel browser (il server accetta solo PNG/JPEG/WebP)
+    try{ const r=await imgToPng(file); blob=r.blob; w=r.w; h=r.h; ct='image/png'; }
+    catch(e){ toast('Formato non leggibile: usa un’immagine PNG, JPEG, WebP o un PDF','bad'); return false; } }
   if(!w||!h){ toast('Dimensioni immagine non leggibili','bad'); return false; }
   const q=new URLSearchParams({name:name.trim(), width:w, height:h}); if(siteId) q.set('site_id',siteId);
   const res=await fetch('/api/floorplans?'+q.toString(),{method:'POST',credentials:'include',
     headers:{'x-tenant-slug':store.slug,'x-csrf-token':csrfToken(),'content-type':ct}, body:blob});
-  if(!res.ok){ const t=await res.text().catch(()=>''); toast('Upload fallito ('+res.status+') '+t,'bad'); return null; }
+  if(!res.ok){ const j=await res.json().catch(()=>null); toast('Piantina non caricata: '+((j&&j.error)||friendlyError({status:res.status})),'bad'); return null; }
   const j=await res.json().catch(()=>({})); toast('Piantina caricata','ok'); return j.id||true;
 }
 // ---- Admin: zone indoor (beacon) ----

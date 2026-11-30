@@ -521,7 +521,8 @@ In Mappa → Allarmi e in Piantine la gestione delle aree è nascosta di default
 può mostrarla con **Mostra aree geofence**.
 
 **Piantine indoor** (menu Operatività). Con **Configura piantina indoor**:
-1. carica la piantina (immagine o PDF) e collegala a una sede;
+1. carica la piantina (immagine PNG, JPEG, WebP, oppure PDF, SVG, GIF: questi vengono convertiti in
+   immagine nel browser) e collegala a una sede;
 2. registra i **beacon** con il loro identificativo reale, la zona (es. «Reparto verniciatura»),
    sede e piano;
 3. sulla piantina, con **Posiziona sulla piantina**, scegli un beacon o un dispositivo e mettilo

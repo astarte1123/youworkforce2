@@ -1136,7 +1136,10 @@ pub async fn create_floorplan(State(st): State<AppState>, h: HeaderMap,
     if width <= 0 || height <= 0 { return Err(err(StatusCode::BAD_REQUEST, "dimensioni immagine richieste")); }
     if body.len() < 10 { return Err(err(StatusCode::BAD_REQUEST, "immagine vuota")); }
     if body.len() > 20_000_000 { return Err(err(StatusCode::BAD_REQUEST, "immagine troppo grande (max 20MB)")); }
-    let ct = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/png").to_string();
+    // GP-04: solo immagini vere (PNG, JPEG, WebP), riconosciute dai byte; mai SVG o HTML
+    let _ = &h;
+    let ct = crate::superadmin::logo_kind(&body).map(|k| k.to_string())
+        .ok_or_else(|| err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "la piantina deve essere un'immagine PNG, JPEG o WebP"))?;
     let site_id = q.get("site_id").and_then(|x| Uuid::parse_str(x).ok());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = sqlx::query("INSERT INTO app.floorplans(tenant_id,name,site_id,content_type,width,height,image)
@@ -1157,8 +1160,8 @@ pub async fn get_floorplan_image(State(st): State<AppState>, h: HeaderMap, Path(
         .bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     let _ = tx.commit().await;
     let row = row.ok_or_else(|| err(StatusCode::NOT_FOUND, "piantina inesistente"))?;
-    let img: Vec<u8> = row.get("image"); let ct: String = row.get("content_type");
-    Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=3600".to_string())], img).into_response())
+    let img: Vec<u8> = row.get("image");
+    Ok(crate::api::serve_user_file(img, Some("piantina")))
 }
 #[derive(Deserialize)]
 pub struct FloorplanPatch { pub name: Option<String>, pub site_id: Option<Uuid> }

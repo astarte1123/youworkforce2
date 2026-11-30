@@ -871,6 +871,15 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   riallinea gli allarmi alla riconnessione (popup per quelli arrivati mentre il flusso era giù,
   provato fermando il core) e controlla ogni 30 s quando il flusso non è attivo. e2e
   `qa/live-stream-acl-e2e.sh` 5/5; miei-allarmi 3, sse-scale 2.
+- File caricati dagli utenti (GP-04, CA-01): piantine e allegati erano serviti con il tipo dichiarato
+  da chi li caricava (anche HTML o SVG) sulla stessa origine della console: XSS memorizzato. Ora il
+  tipo si riconosce dai byte anche per i file già caricati (`api::serve_user_file`): immagini PNG,
+  JPEG, WebP mostrate; tutto il resto (anche PDF) scaricato come file; sempre nosniff e CSP chiusa.
+  La piantina accetta solo PNG/JPEG/WebP; la pagina converte in PNG nel browser PDF, SVG, GIF e BMP
+  (un SVG con script diventa un'immagine innocua, provato). Allegati di commessa: fatture e SAL si
+  scaricano solo con il permesso sui costi e chi non pianifica solo se è nei gruppi della commessa
+  (prima bastava il modulo). e2e `qa/uploads-security-e2e.sh` 6/6; floorplans 11, commessa-allegati
+  5, field-intervention 9 (ora con un PNG vero), field-integrity 25, field-permissions 26.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

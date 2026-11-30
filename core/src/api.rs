@@ -2064,6 +2064,31 @@ pub async fn diary_list(State(st): State<AppState>, h: HeaderMap) -> R {
     Ok(Json(json!(out)))
 }
 
+// ----------------------------- file caricati dagli utenti -----------------------------
+// Audit 30/11/2026 (GP-04, CA-01): piantine e allegati venivano serviti con il tipo DICHIARATO da chi
+// li caricava (anche text/html o SVG) sulla stessa origine della console: XSS memorizzato. Ora il
+// tipo si riconosce dai BYTE (anche per i file già caricati), il resto è un download; sempre
+// nosniff e una CSP chiusa.
+pub(crate) fn file_kind(b: &[u8]) -> Option<&'static str> {
+    if let Some(k) = crate::superadmin::logo_kind(b) { return Some(k); }
+    if b.starts_with(b"%PDF-") { return Some("application/pdf"); }
+    None
+}
+pub(crate) fn is_image_kind(k: Option<&str>) -> bool { matches!(k, Some("image/png" | "image/jpeg" | "image/webp")) }
+pub(crate) fn serve_user_file(data: Vec<u8>, filename: Option<&str>) -> Response {
+    let k = file_kind(&data);
+    let ct = k.unwrap_or("application/octet-stream");
+    let disp = if is_image_kind(k) { "inline".to_string() } else {
+        let name: String = filename.unwrap_or("allegato").chars()
+            .map(|c| if c.is_ascii_alphanumeric() || " ._-".contains(c) { c } else { '_' }).take(120).collect();
+        format!("attachment; filename=\"{}\"", if name.trim().is_empty() { "allegato".into() } else { name })
+    };
+    ([(header::CONTENT_TYPE, ct.to_string()), (header::CACHE_CONTROL, "private, max-age=3600".to_string()),
+      (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+      (header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self'; sandbox".to_string()),
+      (header::CONTENT_DISPOSITION, disp)], data).into_response()
+}
+
 // ----------------------------- SSE -----------------------------
 // Audit 30/11/2026 (SL-08, AC-01, UI-03, UI-02). Prima il flusso live andava a QUALSIASI sessione
 // dell'azienda (anche un lavoratore riceveva le posizioni GPS di tutti i colleghi), senza filtro per

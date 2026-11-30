@@ -26,7 +26,8 @@ SB=$(sql "SELECT signed_by FROM app.work_orders WHERE id='$OID'")
 echo "$SB" | grep -q "Luca Bianchi" && ok "firmatario persistito con signed_at" || no "signed_by ko" "$SB"
 
 # allegato foto (bytes)
-AID=$(printf 'FAKEPNGDATA' | api -H 'content-type: image/png' -X POST "$BASE/api/orders/$OID/attachments?kind=photo&filename=f.png&caption=cancello" --data-binary @- | jq "d['id']")
+# PNG vero (1x1): dal 30/11 il tipo si riconosce dai byte, non da quello dichiarato
+AID=$(python -c "import base64,sys;sys.stdout.buffer.write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))" | api -H 'content-type: image/png' -X POST "$BASE/api/orders/$OID/attachments?kind=photo&filename=f.png&caption=cancello" --data-binary @- | jq "d['id']")
 [ -n "$AID" ] && ok "allegato foto caricato" || no "allegato ko" "-"
 # firma come allegato
 printf 'SIGDATA' | api -o /dev/null -w "%{http_code}" -H 'content-type: image/png' -X POST "$BASE/api/orders/$OID/attachments?kind=signature&filename=firma.png" --data-binary @- | grep -q 200 && ok "firma (allegato kind=signature) caricata" || no "firma ko" "-"
