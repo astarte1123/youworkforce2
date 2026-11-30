@@ -112,8 +112,15 @@ pub async fn oncall_contact_code(State(st): State<AppState>, h: HeaderMap, Json(
     let exp: Option<chrono::DateTime<chrono::Utc>> = row.try_get("phone_verify_expires").ok().flatten();
     let saved = saved.ok_or_else(|| err(StatusCode::BAD_REQUEST, "nessun codice in attesa: richiedi prima l'invio"))?;
     if matches!(exp, Some(e) if st.clock.now() > e) { return Err(err(StatusCode::BAD_REQUEST, "codice scaduto: richiedi un nuovo invio")); }
-    if saved.trim() != b.code.trim() { return Err(err(StatusCode::BAD_REQUEST, "codice non valido")); }
-    sqlx::query("UPDATE app.users SET phone_verified_at=now(), phone_verify_code=NULL, phone_verify_expires=NULL WHERE id=$1 AND tenant_id=$2")
+    if saved.trim() != b.code.trim() {
+        // ES-14: al quinto errore il codice si annulla (prima tentativi illimitati per 10 minuti)
+        let n: i32 = sqlx::query_scalar("UPDATE app.users SET phone_verify_attempts=phone_verify_attempts+1 WHERE id=$1 AND tenant_id=$2 RETURNING phone_verify_attempts")
+            .bind(b.user_id).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+        if n >= 5 { let _ = sqlx::query("UPDATE app.users SET phone_verify_code=NULL, phone_verify_attempts=0 WHERE id=$1 AND tenant_id=$2").bind(b.user_id).bind(tid).execute(&st.owner_pool).await;
+            return Err(err(StatusCode::BAD_REQUEST, "troppi tentativi: il codice è annullato, richiedi un nuovo invio")); }
+        return Err(err(StatusCode::BAD_REQUEST, "codice non valido"));
+    }
+    sqlx::query("UPDATE app.users SET phone_verified_at=now(), phone_verify_code=NULL, phone_verify_expires=NULL, phone_verify_attempts=0 WHERE id=$1 AND tenant_id=$2")
         .bind(b.user_id).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
     audit(&st, tid, "youworkforce", "oncall_contact_code", json!({"user":b.user_id})).await;
     Ok(Json(json!({"ok":true,"note":"recapito verificato"})))
@@ -159,6 +166,9 @@ pub async fn user_cm_add(State(st): State<AppState>, h: HeaderMap, Path(uid): Pa
     if !matches!(b.kind.as_str(), "sms"|"voice"|"email") { return Err(err(StatusCode::BAD_REQUEST, "kind: sms|voice|email")); }
     let val = b.value.trim();
     if val.is_empty() || val.len() > 200 { return Err(err(StatusCode::BAD_REQUEST, "valore recapito non valido")); }
+    // ES-14 (audit 30/11): numeri in formato internazionale, email valide
+    if b.kind == "email" { if !crate::superadmin::valid_email(val) { return Err(err(StatusCode::BAD_REQUEST, "email non valida")); } }
+    else if !is_e164(val) { return Err(err(StatusCode::BAD_REQUEST, "numero non valido: usa il formato internazionale, es. +393331234567")); }
     let ok = sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.users WHERE id=$1 AND tenant_id=$2").bind(uid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.is_some();
     if !ok { return Err(err(StatusCode::NOT_FOUND, "utente inesistente")); }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
@@ -264,8 +274,14 @@ pub async fn user_cm_code(State(st): State<AppState>, h: HeaderMap, Path(cmid): 
     let exp: Option<chrono::DateTime<chrono::Utc>> = row.try_get("verify_expires").ok().flatten();
     let saved = saved.ok_or_else(|| err(StatusCode::BAD_REQUEST, "nessun codice in attesa"))?;
     if matches!(exp, Some(e) if st.clock.now() > e) { return Err(err(StatusCode::BAD_REQUEST, "codice scaduto")); }
-    if saved.trim() != b.code.trim() { return Err(err(StatusCode::BAD_REQUEST, "codice non valido")); }
-    sqlx::query("UPDATE app.user_contact_methods SET verified_at=now(), verify_code=NULL, verify_expires=NULL WHERE id=$1 AND tenant_id=$2")
+    if saved.trim() != b.code.trim() {
+        let n: i32 = sqlx::query_scalar("UPDATE app.user_contact_methods SET verify_attempts=verify_attempts+1 WHERE id=$1 AND tenant_id=$2 RETURNING verify_attempts")
+            .bind(cmid).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+        if n >= 5 { let _ = sqlx::query("UPDATE app.user_contact_methods SET verify_code=NULL, verify_attempts=0 WHERE id=$1 AND tenant_id=$2").bind(cmid).bind(tid).execute(&st.owner_pool).await;
+            return Err(err(StatusCode::BAD_REQUEST, "troppi tentativi: il codice è annullato, richiedi un nuovo invio")); }
+        return Err(err(StatusCode::BAD_REQUEST, "codice non valido"));
+    }
+    sqlx::query("UPDATE app.user_contact_methods SET verified_at=now(), verify_code=NULL, verify_expires=NULL, verify_attempts=0 WHERE id=$1 AND tenant_id=$2")
         .bind(cmid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
     Ok(Json(json!({"ok":true,"note":"recapito verificato"})))
 }
@@ -896,8 +912,8 @@ pub(crate) fn esc_build_schedule(g: &sqlx::postgres::PgRow, members: &[Uuid]) ->
     let mode: String = g.try_get("oncall_mode").unwrap_or_else(|_| "tutti".into());
     let coverage: String = g.try_get("coverage_mode").unwrap_or_else(|_| "24_7".into());
     // fuso del gruppo (oncall_tz); i boundary rotation e le fasce di copertura sono in ora locale.
-    let tz: chrono_tz::Tz = g.try_get::<String,_>("oncall_tz").ok()
-        .and_then(|s| s.parse().ok()).unwrap_or(chrono_tz::UTC);
+    let tz: chrono_tz::Tz = match g.try_get::<String,_>("oncall_tz").ok().and_then(|s| s.parse().ok()) {
+        Some(t) => t, None => chrono_tz::Europe::Rome }; // ES-08: fuso validato al salvataggio; mai UTC in silenzio
     let rotation = if mode == "turni" {
         let oc_type: String = g.try_get("oncall_type").unwrap_or_else(|_| "weekly".into());
         let oc_shift: i32 = g.try_get("oncall_shift").unwrap_or(1);
@@ -1004,7 +1020,8 @@ pub(crate) async fn esc_native_oncall_contacts(
 ) -> Vec<(Uuid, Option<String>, String)> {
     let Some(g) = sqlx::query("SELECT id,name,oncall_mode,oncall_type,oncall_shift,oncall_tz,coverage_mode,cov_start,cov_end,cov_days,handoff_time,handoff_day FROM app.alarm_groups WHERE id=$1 AND tenant_id=$2")
         .bind(gid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten() else { return vec![]; };
-    let gtz: chrono_tz::Tz = g.try_get::<String,_>("oncall_tz").ok().and_then(|s| s.parse().ok()).unwrap_or(chrono_tz::UTC);
+    let gtz: chrono_tz::Tz = match g.try_get::<String,_>("oncall_tz").ok().and_then(|s| s.parse().ok()) {
+        Some(t) => t, None => crate::field::tenant_tz(&st, tid).await };
     let mrows = sqlx::query("SELECT u.id,u.email,u.phone FROM app.alarm_group_members m JOIN app.users u ON u.id=m.user_id WHERE m.group_id=$1 ORDER BY m.position")
         .bind(gid).fetch_all(&st.owner_pool).await.unwrap_or_default();
     // NB: il gruppo può non avere membri base ma avere assegnazioni (coperture aggiuntive).
@@ -1062,7 +1079,8 @@ pub(crate) async fn esc_group_shifts(st: &AppState, tid: Uuid, gid: Uuid, now: c
         .bind(gid).fetch_all(&st.owner_pool).await.unwrap_or_default();
     let members: Vec<Uuid> = mrows.iter().map(|r| r.get::<Uuid,_>("id")).collect();
     let email_of: std::collections::HashMap<Uuid,String> = mrows.iter().map(|r| (r.get::<Uuid,_>("id"), r.get::<String,_>("email").to_lowercase())).collect();
-    let gtz: chrono_tz::Tz = g.try_get::<String,_>("oncall_tz").ok().and_then(|s| s.parse().ok()).unwrap_or(chrono_tz::UTC);
+    let gtz: chrono_tz::Tz = match g.try_get::<String,_>("oncall_tz").ok().and_then(|s| s.parse().ok()) {
+        Some(t) => t, None => crate::field::tenant_tz(&st, tid).await };
     // email dei membri delle assegnazioni (possono non essere membri del gruppo)
     let ass_email: std::collections::HashMap<Uuid,String> = sqlx::query(
         "SELECT DISTINCT u.id,u.email FROM app.esc_assignment_members am
@@ -1366,6 +1384,11 @@ pub(crate) async fn esc_group_policy(
         .bind(tid).bind(gid).fetch_all(&st.owner_pool).await.unwrap_or_default();
     if rows.is_empty() {
         // ladder derivata: tutti gli step verso l'on-call del gruppo (kind 'oncall').
+        // ES-09 (audit 30/11): «ripeti» del gruppo vale anche con la sequenza predefinita (prima si
+        // usava solo il valore dell'azienda, che nessuna pagina scrive: sempre 0)
+        let grp_rep: Option<i32> = sqlx::query_scalar("SELECT esc_repeat FROM app.alarm_groups WHERE id=$1 AND tenant_id=$2")
+            .bind(gid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten().flatten();
+        let repeat_tenant = grp_rep.map(|r| r as i64).filter(|r| *r > 0).unwrap_or(repeat_tenant);
         let (pol, chans) = esc_delivery_policy(voice_on, voice_min, repeat_tenant);
         let tgts = chans.into_iter().map(|c| EscStepTarget{ channel:c, kind:"oncall".into(), group:None, user:None, slack:None }).collect();
         return (pol, tgts);
@@ -2092,7 +2115,7 @@ pub async fn escalation_delivery_scan(st: &AppState) {
     while set.join_next().await.is_some() {}
 }
 
-/// Riepilogo consegne in ombra (admin): conteggi per stato + ultime consegne.
+/// Riepilogo delle consegne (admin): conteggi per stato + ultime consegne.
 pub async fn escalation_delivery_report(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "escalation.manage")?;
     require_any_module(&st, s.tenant_id.unwrap(), ESCALATION_MODS).await?; // AR-1: controllo del modulo dichiarato

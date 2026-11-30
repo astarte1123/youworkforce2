@@ -29,6 +29,7 @@ curl -s -o /dev/null -c "$J/a" -X POST "$BASE/api/login" -H 'content-type: appli
 AC=$(awk '$6=="yw_csrf"{print $7}' "$J/a" | tail -1)
 A(){ curl -s -b "$J/a" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $AC" -H 'content-type: application/json' "$@"; }
 RUN(){ A -X POST "$BASE/api/escalation/delivery/run" -d '{}' >/dev/null; }
+P0=0
 uid(){ A -X POST "$BASE/api/users" -d "{\"email\":\"$1@$SLUG.test\",\"role\":\"reperibile\",\"password\":\"RepPass99\"}" | python -c "import sys,json;print(json.load(sys.stdin)['id'])"; }
 group(){ local g; g=$(A -X POST "$BASE/api/groups" -d "{\"name\":\"$1\"}" | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
   A -X POST "$BASE/api/groups/$g/members" -d "{\"user_id\":\"$2\",\"position\":1}" >/dev/null; echo "$g"; }
@@ -67,6 +68,29 @@ T=$(voice "$P3")
 echo "$T" | grep -q "Preso in carico" && [ "$(q "SELECT state FROM app.incidents WHERE id='$I3'")" = "preso_in_carico" ] \
   && ok "tasto 1 del reperibile (To): allarme davvero preso in carico" || no "presa in carico" "$T $(q "SELECT state FROM app.incidents WHERE id='$I3'")"
 [ "$(q "SELECT count(*) FROM app.contact_optout WHERE value='+390000000000'")" != "1" ] && ok "il nostro numero (From) non è finito in opt-out" || no "opt-out sbagliato" "-"
+
+echo "== ES-08: fuso dei turni di reperibilità =="
+C=$(curl -s -o /dev/null -w "%{http_code}" -b "$J/a" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $AC" -H 'content-type: application/json' -X POST "$BASE/api/groups/$G3/oncall" -d '{"mode":"tutti","tz":"Europa/Milano"}')
+[ "$C" = "400" ] && ok "fuso inesistente: rifiutato (prima diventava UTC in silenzio)" || no "tz invalido" "$C"
+A -X POST "$BASE/api/groups/$G3/oncall" -d '{"mode":"tutti","tz":"America/New_York"}' >/dev/null
+A -X POST "$BASE/api/groups/$G3/oncall" -d '{"mode":"tutti"}' >/dev/null
+[ "$(q "SELECT oncall_tz FROM app.alarm_groups WHERE id='$G3'")" = "America/New_York" ] && ok "salvare senza fuso non lo rimette a Europe/Rome" || no "tz sovrascritto" "$(q "SELECT oncall_tz FROM app.alarm_groups WHERE id='$G3'")"
+
+echo "== ES-14: recapiti e codici di verifica =="
+C=$(curl -s -o /dev/null -w "%{http_code}" -b "$J/a" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $AC" -H 'content-type: application/json' -X POST "$BASE/api/oncall-contacts/$U3/methods" -d '{"kind":"sms","value":"3331234567"}')
+[ "$C" = "400" ] && ok "recapito SMS senza prefisso internazionale: rifiutato" || no "e164" "$C"
+CM=$(A -X POST "$BASE/api/oncall-contacts/$U3/methods" -d '{"kind":"sms","value":"+390000007'"${R:0:3}"'"}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
+A -X POST "$BASE/api/oncall-contacts/methods/$CM/verify" -d '{}' >/dev/null
+for i in 1 2 3 4; do A -X POST "$BASE/api/oncall-contacts/methods/$CM/code" -d '{"code":"000000"}' >/dev/null; done
+T=$(A -X POST "$BASE/api/oncall-contacts/methods/$CM/code" -d '{"code":"000000"}')
+echo "$T" | grep -q "troppi tentativi" && [ "$(q "SELECT verify_code IS NULL FROM app.user_contact_methods WHERE id='$CM'")" = "t" ]   && ok "quinto codice sbagliato: codice annullato (prima tentativi illimitati)" || no "otp" "$T"
+
+echo "== ES-16: togliere un membro non cambia il reperibile =="
+GR=$(A -X POST "$BASE/api/groups" -d '{"name":"Rotazione"}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")
+for u in $U1 $U2 $U3; do A -X POST "$BASE/api/groups/$GR/members" -d "{\"user_id\":\"$u\",\"position\":$((++P0))}" >/dev/null; done
+sqlx "INSERT INTO app.esc_rotation_state(tenant_id,group_id,position,shift_start,seeded_from) VALUES('$TID','$GR',2,now(),'native')" >/dev/null
+A -X DELETE "$BASE/api/groups/$GR/members/$U1" >/dev/null
+[ "$(q "SELECT position FROM app.esc_rotation_state WHERE group_id='$GR'")" = "1" ] && ok "tolto il primo: l'indice scende a 1 e il reperibile resta il terzo membro" || no "rotazione" "$(q "SELECT position FROM app.esc_rotation_state WHERE group_id='$GR'")"
 
 if [ "$TC" = "1" ]; then
   echo "== ES-05: avviso personale ritardato dopo la fine della sequenza (orologio di test) =="

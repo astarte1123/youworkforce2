@@ -922,6 +922,13 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   partito: l'app lo dice con Chiama 112 (SL-16). Pavimento della priorità dei salva-vita anche nel DB
   (trigger, SL-14). Inizio e fine turno con l'orologio unico (SL-15). e2e `life-safety-guards` 22/22,
   provato nell'app con la geolocalizzazione negata.
+- Medi dell'escalation (mig 0181): assenze dalla mezzanotte locale (anche i periodi di report e mappa,
+  ES-07); fuso del gruppo scelto in pagina, validato e conservato (ES-08); «Ripeti» anche con la
+  sequenza predefinita (ES-09); recapiti aggiuntivi in formato internazionale e codice di verifica
+  annullato al quinto errore (ES-14); togliere un membro non cambia più il reperibile del turno in
+  corso (ES-16, e resta nel registro attività); testo della rete non configurata come il codice
+  (ES-17); commenti del motore e delle consegne riscritti (ES-15). e2e
+  `qa/escalation-delivery-guards-e2e.sh` 13/13; 10 suite escalation verdi; provato in pagina.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

@@ -101,7 +101,7 @@ pub fn delivery_key(incident_id: &str, step: i64, channel: Channel, to: &str) ->
     format!("{incident_id}:{step}:{}:{}", channel.as_str(), to)
 }
 
-/// Corpo della richiesta, modellato sulle API Twilio REST (shadow: va al sink, non a Twilio).
+/// Corpo della richiesta, modellato sulle API Twilio REST (va a Twilio, al relay o al sink di prova).
 /// SMS/VOICE → forma `Messages`/`Calls`; email/slack → payload generico. Puro.
 pub fn request_body(channel: Channel, from: &str, to: &str, text: &str, incident_id: &str, step: i64) -> Value {
     let base = json!({
@@ -126,12 +126,12 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// Esito di una consegna shadow.
+/// Esito di una consegna (reale, di prova o simulata).
 pub struct SinkResult { pub state: &'static str, pub provider_ref: Option<String>, pub detail: Value }
 
-/// Consegna una rung al sink di prova. Se `sink_url` è vuoto → DRY (solo log, nessuna rete).
-/// Best-effort: un fallimento ritorna `state="failed"` ma non interrompe il runner (l'outbox/retry
-/// vero arriverà col cutover; in shadow non vogliamo perdere il giro per un sink giù).
+/// Consegna una rung al sink di prova. Se `sink_url` è vuoto → nessuna rete (solo log).
+/// Un fallimento ritorna `state="failed"`: la riga in esc_delivery_log viene tolta e l'invio si
+/// ritenta al giro successivo (anche a sequenza finita, per 30 minuti: audit ES-05).
 pub async fn deliver_to_sink(http: &reqwest::Client, sink_url: &str, body: &Value) -> SinkResult {
     if sink_url.trim().is_empty() {
         return SinkResult { state: "dry", provider_ref: None, detail: json!({"note":"nessun YW_ESC_SINK_URL: dry-run"}) };
@@ -152,8 +152,8 @@ pub async fn deliver_to_sink(http: &reqwest::Client, sink_url: &str, body: &Valu
 }
 
 // --------------------------- Adapter LIVE (carrier reali) ---------------------------
-// Attivi solo col gate `YW_ESC_TWILIO_LIVE=1` (Twilio) / token presente (Slack). Default OFF:
-// in shadow non si tocca nessun carrier. Account Twilio NATIVO (env), separato dalla config
+// Attivi solo col gate `YW_ESC_TWILIO_LIVE=1` (Twilio) / token presente (Slack). Senza, nessun
+// carrier viene toccato: gli avvisi vanno al ricevitore di prova o restano nel log (vedi sotto).
 /// SA-3 (25/11/2026): come vengono consegnati DAVVERO gli avvisi di escalation, dalla config.
 /// - `reale`: SMS e chiamate partono con Twilio (YW_ESC_TWILIO_LIVE=1 + credenziali);
 /// - `prova`: vanno a un ricevitore di prova (YW_ESC_SINK_URL), non ai telefoni;

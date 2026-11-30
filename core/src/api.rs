@@ -972,7 +972,17 @@ pub async fn set_group_oncall(State(st): State<AppState>, h: HeaderMap, Path(id)
     let ty = b.oncall_type.as_deref().unwrap_or("weekly");
     if !matches!(ty, "hourly"|"daily"|"weekly"|"monthly") { return Err(err(StatusCode::BAD_REQUEST, "tipo turno non valido")); }
     let shift = b.shift.unwrap_or(1).clamp(1, 999);
-    let tz = b.tz.as_deref().unwrap_or("Europe/Rome");
+    // ES-08 (audit 30/11): fuso validato; se la richiesta non lo indica resta quello del gruppo, e un
+    // gruppo nuovo prende quello dell'azienda (prima ogni salvataggio scriveva Europe/Rome)
+    let tz_owned: String = match b.tz.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => { if t.parse::<chrono_tz::Tz>().is_err() { return Err(err(StatusCode::BAD_REQUEST, "fuso orario sconosciuto: usa un nome come Europe/Rome")); } t.to_string() }
+        None => match sqlx::query_scalar::<_, Option<String>>("SELECT oncall_tz FROM app.alarm_groups WHERE id=$1 AND tenant_id=$2")
+                .bind(id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten() {
+            Some(t) if t.parse::<chrono_tz::Tz>().is_ok() => t,
+            _ => crate::field::tenant_tz(&st, tid).await.name().to_string(),
+        },
+    };
+    let tz = tz_owned.as_str();
     let coverage = b.coverage_mode.as_deref().unwrap_or("24_7");
     if !matches!(coverage, "24_7"|"orari") { return Err(err(StatusCode::BAD_REQUEST, "coverage_mode: '24_7' o 'orari'")); }
     if coverage == "orari" {
@@ -1290,8 +1300,18 @@ pub async fn remove_group_member(State(st): State<AppState>, h: HeaderMap, Path(
         .bind(gid).bind(uid).fetch_optional(&mut *tx).await.map_err(ise)?.flatten() {
         return Err(err(StatusCode::CONFLICT, &format!("questa persona arriva dal gruppo di persone «{via}»: toglila da lì o scollega il gruppo")));
     }
+    // ES-16 (audit 30/11): la rotazione salva l'INDICE del reperibile. Togliendo qualcuno che viene
+    // prima, lo stesso indice indicava la persona successiva: cambiava chi è reperibile a metà turno.
+    // Si riallinea l'indice per tenere la stessa persona.
+    let tid = s.tenant_id.unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM app.alarm_group_members WHERE group_id=$1
+           AND position < (SELECT position FROM app.alarm_group_members WHERE group_id=$1 AND user_id=$2)")
+        .bind(gid).bind(uid).fetch_one(&mut *tx).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.alarm_group_members WHERE group_id=$1 AND user_id=$2").bind(gid).bind(uid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    let _ = sqlx::query("UPDATE app.esc_rotation_state SET position=position-1, updated_at=now() WHERE tenant_id=$1 AND group_id=$2 AND position > $3")
+        .bind(tid).bind(gid).bind(before as i32).execute(&st.owner_pool).await;
+    audit(&st, tid, &s.email, "group_member_remove", json!({"group":gid,"user":uid})).await;
     Ok(Json(json!({"ok":true})))
 }
 #[derive(Deserialize)]

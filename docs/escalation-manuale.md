@@ -109,7 +109,10 @@ Nella sotto-scheda **⚙ Copertura · handoff · Slack**:
 - **Copertura**: *24/7* oppure *solo fasce orarie* (dalle–alle, giorni della settimana). Fuori
   fascia il gruppo **non ha reperibili**: un allarme critico va alla rete di ultima istanza.
 - **Handoff turno**: ora (e giorno, per i turni settimanali) del passaggio al turno successivo.
-- Orari, fasce e passaggi seguono il **fuso orario del gruppo**, compresi i cambi d'ora legale.
+- Orari, fasce e passaggi seguono il **fuso orario del gruppo**, compresi i cambi d'ora legale. Il
+  fuso si sceglie nella scheda **Copertura** (campo «Fuso orario», un gruppo nuovo prende quello
+  dell'azienda); un nome sconosciuto viene rifiutato (audit 30/11/2026, ES-08: prima la pagina non lo
+  mandava, ogni salvataggio scriveva Europe/Rome e un fuso sbagliato diventava UTC in silenzio).
 - **Canale Slack** e **Avviso on-call Slack**: pubblica su Slack chi è di turno, a ogni cambio
   turno o ogni giorno alle 08:00 (serve il token Slack del superadmin).
 
@@ -154,7 +157,7 @@ passo:
   «Responsabili»), **una persona** precisa, oppure **un canale Slack**;
 - **attesa**: minuti (0–1440) da aspettare dopo questo passo prima di passare al successivo.
 
-I passi si riordinano (↑ ↓). **Ripeti** (0–10) fa ripartire l'intera sequenza dall'inizio quante
+I passi si riordinano (↑ ↓). **Ripeti** (0–10, vale anche per la sequenza predefinita, ES-09) fa ripartire l'intera sequenza dall'inizio quante
 volte si vuole, finché qualcuno non prende in carico.
 
 Esempio di escalation gerarchica:
@@ -197,7 +200,8 @@ prende in carico o chiude l'allarme. Ogni persona può sovrascrivere la scelta d
 
 Scheda **Assenze & turni**:
 - **Assenze e sostituzioni**: per un periodo (dal–al) e un gruppo, **togli** una persona e/o
-  **metti** un sostituto. Le assenze si possono modificare o eliminare.
+  **metti** un sostituto. Le assenze si possono modificare o eliminare. I giorni dell'assenza valgono
+  dalla mezzanotte **locale** (ES-07: prima dalla mezzanotte UTC, cioè dall'1 o dalle 2 in Italia).
 - **Pianificazione temporanea**: per un periodo definito sostituisce **del tutto** la reperibilità
   del gruppo con una sequenza di blocchi «persona + ore». Mentre è attiva riceve gli allarmi del
   gruppo **solo** la persona del blocco in corso; alla fine si torna ai turni normali.

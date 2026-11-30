@@ -1327,7 +1327,11 @@ async function reportKindChange(){
     sub.innerHTML=`<div class="field"><label>Dispositivo</label><select id="rDev">${D.map(d=>`<option value="${d.id}">${esc(d.label||d.external_id)}</option>`).join('')||'<option value="">—</option>'}</select></div>`;
   }
 }
-function repRange(){ const f=$('#rFrom').value+'T00:00:00Z', t=$('#rTo').value+'T23:59:59Z'; return 'from='+f+'&to='+t; }
+// ES-07 (audit 30/11/2026): giornate in ora LOCALE. Prima «T00:00:00Z»: in Italia un'assenza iniziava
+// all'1 (alle 2 d'estate) e i report perdevano la prima ora del giorno.
+function dayStartISO(d){ return d?new Date(d+'T00:00:00').toISOString():''; }
+function dayEndISO(d){ if(!d) return ''; const x=new Date(d+'T00:00:00'); x.setDate(x.getDate()+1); return new Date(x.getTime()-1000).toISOString(); }
+function repRange(){ const f=dayStartISO($('#rFrom').value), t=dayEndISO($('#rTo').value); return 'from='+f+'&to='+t; }
 function alarmQuery(){ const ef=encodeURIComponent($('#aEtype')?.value||''), sf=encodeURIComponent($('#aState')?.value||''); return repRange()+'&etype='+ef+'&state='+sf; }
 function runReport(){ ($('#rKind').value==='allarmi'?runAlarmReport:runMoveReport)(); }
 // download robusto (manda x-tenant-slug anche senza sottodominio)
@@ -1671,7 +1675,7 @@ async function loadAlarmsOnMap(){
   // Click sul PIN -> seleziona/scorre alla riga corrispondente a destra. Il markerCluster NON
   // propaga sempre il click dei singoli marker: lo ascoltiamo a livello di gruppo (pattern ufficiale).
   try{ ALARMLAYER.off('click'); ALARMLAYER.on('click', ev=>{ const aid=ev.layer&&ev.layer._aid; if(aid) _selAlarmRow(aid); }); }catch(_){}
-  const f=$('#mFrom').value+'T00:00:00Z', t=$('#mTo').value+'T23:59:59Z', e=encodeURIComponent($('#mEtype')?.value||'');
+  const f=dayStartISO($('#mFrom').value), t=dayEndISO($('#mTo').value), e=encodeURIComponent($('#mEtype')?.value||'');
   const side=$('#mapSide'); side.innerHTML='<div class="small mut">Carico…</div>';
   try{
     const d=await api('/alarms/map?from='+f+'&to='+t+'&etype='+e);
@@ -5604,7 +5608,7 @@ function fbRender(){ const c=$('#fbCard'); if(!c) return;
   c.innerHTML=`<h2 style="margin-bottom:var(--s-4)">Rete di ultima istanza</h2>
     <div class="small mut" style="margin-bottom:var(--s-8)">Chi avvisare quando un <b>allarme critico non trova nessun reperibile</b>: fuori dalla fascia di copertura,
       senza gruppo di escalation, oppure quando tutti i gradini sono passati senza che nessuno lo prenda in carico.
-      <b>La prima presa in carico ferma la catena.</b> ${FB.contacts.length?'':'<b style="color:var(--warn)">Nessun contatto configurato: per ora vengono avvisati gli amministratori e gli operatori di centrale (SMS se il telefono è verificato, altrimenti email). Per gli allarmi salva-vita la rete si ripete finché qualcuno prende in carico.</b>'}</div>
+      <b>La prima presa in carico ferma la catena.</b> ${FB.contacts.length?'':'<b style="color:var(--warn)">Nessun contatto configurato: per ora vengono avvisati gli amministratori e gli operatori di centrale (SMS a chi ha il telefono verificato, email a tutti). Per gli allarmi salva-vita la rete si ripete finché qualcuno prende in carico.</b>'}</div>
     <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap;margin-bottom:var(--s-8)">
       <label class="row small" style="gap:var(--s-6);align-items:center"><input type="radio" name="fbMode" value="parallelo" ${FB.mode!=='seriale'?'checked':''} onchange="FB.mode='parallelo';fbRender()"> Tutti insieme</label>
       <label class="row small" style="gap:var(--s-6);align-items:center"><input type="radio" name="fbMode" value="seriale" ${FB.mode==='seriale'?'checked':''} onchange="FB.mode='seriale';fbRender()"> Uno dopo l'altro</label>
@@ -5689,6 +5693,8 @@ async function vGruppi(v){
           </div>
           <div class="gsub-p" data-g="${g.id}" data-k="cover" hidden>
             <div class="col small" style="gap:var(--s-8);margin-top:var(--s-8)">
+              <label class="row" style="gap:var(--s-6);align-items:center">Fuso orario
+                <input id="tz_${g.id}" class="small" list="tzList" value="${esc(g.oncall_tz||'Europe/Rome')}" style="width:auto" title="Orari di copertura, turni e cambi di reperibilità seguono questo fuso"></label>
               <label class="row" style="gap:var(--s-6);align-items:center">Copertura
                 <select id="cov_${g.id}" class="small" onchange="covToggle('${g.id}')">
                   <option value="24_7" ${g.coverage_mode!=='orari'?'selected':''}>24/7 (sempre)</option>
@@ -6029,18 +6035,20 @@ async function ocAbsAdd(gid){
   if(!s||!e){ toast('indica le date','bad'); return; }
   if(!rem&&!add){ toast('indica assente e/o sostituto','bad'); return; }
   if(window._absEditId){ const id=window._absEditId; window._absEditId=null;
-    try{ await api('/oncall-overrides/update',{method:'POST',body:JSON.stringify({id,start:s+'T00:00:00Z',end:e+'T23:59:59Z',remove_user_id:rem||null,add_user_id:add||null})}); toast('Sostituzione aggiornata','ok'); ocAbsences(); }catch(err){ toast(err,'bad'); } return; }
-  const body={group_id:gid, start:s+'T00:00:00Z', end:e+'T23:59:59Z', remove_user_id:rem||null, add_user_id:add||null};
+    try{ await api('/oncall-overrides/update',{method:'POST',body:JSON.stringify({id,start:dayStartISO(s),end:dayEndISO(e),remove_user_id:rem||null,add_user_id:add||null})}); toast('Sostituzione aggiornata','ok'); ocAbsences(); }catch(err){ toast(err,'bad'); } return; }
+  const body={group_id:gid, start:dayStartISO(s), end:dayEndISO(e), remove_user_id:rem||null, add_user_id:add||null};
   try{ await api('/oncall-overrides',{method:'POST',body:JSON.stringify(body)}); toast('Assenza registrata','ok'); ocAbsences(); }
   catch(err){ toast(err,'bad'); }
 }
 async function ocAbsDel(id){ try{ await api('/oncall-overrides/delete',{method:'POST',body:JSON.stringify({id})}); toast('Rimossa','ok'); ocAbsences(); }catch(e){ toast(e,'bad'); } }
 function grpOncallToggle(gid){ const m=$('#ocMode_'+gid).value; const p=$('#ocParams_'+gid); if(p) p.style.display=m==='turni'?'inline-flex':'none'; const h=$('#hoP_'+gid); if(h) h.style.display=m==='turni'?'flex':'none'; }
+(function(){ try{ if(document.getElementById('tzList')) return; const dl=document.createElement('datalist'); dl.id='tzList';
+  dl.innerHTML=((Intl.supportedValuesOf&&Intl.supportedValuesOf('timeZone'))||['Europe/Rome','UTC']).map(z=>`<option value="${z}">`).join(''); document.body.appendChild(dl); }catch(e){} })();
 function covToggle(gid){ const m=$('#cov_'+gid).value; const p=$('#covP_'+gid); if(p) p.style.display=m==='orari'?'block':'none'; }
 async function grpOncallSave(gid){
   let days=''; for(let i=0;i<7;i++){ days += ($('#covD_'+gid+'_'+i)?.checked)?'1':'0'; }
   const body={mode:$('#ocMode_'+gid).value, oncall_type:$('#ocType_'+gid)?.value||'weekly', shift:+($('#ocShift_'+gid)?.value||1),
-    coverage_mode:$('#cov_'+gid)?.value||'24_7', cov_start:$('#covS_'+gid)?.value||null, cov_end:$('#covE_'+gid)?.value||null, cov_days:days,
+    tz:($('#tz_'+gid)?.value||'').trim()||null, coverage_mode:$('#cov_'+gid)?.value||'24_7', cov_start:$('#covS_'+gid)?.value||null, cov_end:$('#covE_'+gid)?.value||null, cov_days:days,
     handoff_time:$('#hoT_'+gid)?.value||null, handoff_day:+($('#hoD_'+gid)?.value||0),
     slack_channel_id:$('#slC_'+gid)?.value||null, slack_notify:$('#slN_'+gid)?.value||'off'};
   try{ await api('/groups/'+gid+'/oncall',{method:'POST',body:JSON.stringify(body)}); toast('Salvato','ok'); }
@@ -6411,7 +6419,7 @@ function auQuery(extra){
   const since=$('#auSince')?.value, until=$('#auUntil')?.value, lim=$('#auLimit')?.value||AU_STATE.limit;
   AU_STATE.limit=parseInt(lim);
   if(q)qs.set('q',q); if(act)qs.set('action',act); if(actor)qs.set('actor',actor);
-  if(since)qs.set('since',since+'T00:00:00Z'); if(until)qs.set('until',until+'T23:59:59Z');
+  if(since)qs.set('since',dayStartISO(since)); if(until)qs.set('until',dayEndISO(until));
   qs.set('limit',AU_STATE.limit); qs.set('offset',AU_STATE.offset);
   return qs;
 }

@@ -1,13 +1,13 @@
-//! #4 Escalation engine nativo — FASE 0 (libreria pura, nessun effetto esterno).
+//! Motore di escalation nativo, l'UNICO in produzione (libreria pura, nessun effetto esterno).
 //!
 //! Decide *chi* è reperibile a un istante t (on-call resolver) e *quando* avanzare
 //! un'escalation (macchina a stati). Nessun I/O, nessuna rete, nessun DB: solo logica
-//! deterministica e testabile. YWAlert resta il motore in produzione finché questa libreria
-//! non supera la validazione a specchio (shadow, fasi successive del progetto).
+//! deterministica e testabile; le consegne, i ritentativi (esc_delivery_log) e la rete di ultima
+//! istanza stanno in oncall.rs.
 //!
-//! Limiti noti di FASE 0 (documentati, da chiudere nelle fasi successive):
-//! - Fasi orarie trattate in UTC (nessun fuso/DST). Il resolver è puro: il fuso si applica
-//!   a monte convertendo t e le clock-time nello stesso riferimento.
+//! Fusi e ora legale: turni, cambi e fasce di copertura sono nel fuso del gruppo (`tz`), con il
+//! passaggio all'ora legale gestito (test `rotation_daily_dst_keeps_local_handoff`). Commento
+//! riscritto il 30/11/2026 (audit ES-15: diceva UTC senza DST e un motore esterno in produzione).
 
 use chrono::{DateTime, Utc, Timelike, Datelike, Duration, NaiveDateTime, TimeZone};
 use chrono_tz::Tz;
