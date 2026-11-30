@@ -135,19 +135,37 @@
 <script src="/app.js"></script>
 <script src="/i18n-en.js"></script><script src="/i18n.js"></script>
 <script>
-let ME=null, CI=null, CITimer=null, ORDERS=[], AIVOICE=false, AIAGENT=false, MODS=new Set();
-async function loadMods(){ try{ const M=await api('/modules'); MODS=new Set((M||[]).filter(m=>m.state==='attivo').map(m=>m.code)); }catch(e){ MODS=new Set(); } }
+let ME=null, CI=null, CITimer=null, ORDERS=[], AIVOICE=false, AIAGENT=false, MODS=new Set(), MODS_UNKNOWN=false, OFFLINE=false;
+// SL-06 (audit 30/11): senza rete l'app non deve perdere il pulsante SOS. Si ricordano l'ultimo
+// profilo e l'ultimo elenco dei moduli; se l'elenco non è noto l'SOS si mostra comunque (decide il server).
+const BOOT_KEY='yw_worker_boot';
+function bootSave(){ try{ localStorage.setItem(BOOT_KEY, JSON.stringify({me:{id:ME.id,email:ME.email,full_name:ME.full_name,role:ME.role,tenant_id:ME.tenant_id,caps:ME.caps||[]}, mods:[...MODS]})); }catch(e){} }
+function bootLoad(){ try{ return JSON.parse(localStorage.getItem(BOOT_KEY)||'null'); }catch(e){ return null; } }
+async function loadMods(){ try{ const M=await api('/modules'); MODS=new Set((M||[]).filter(m=>m.state==='attivo').map(m=>m.code)); MODS_UNKNOWN=false; }
+  catch(e){ const c=bootLoad(); if(c&&c.mods&&c.mods.length){ MODS=new Set(c.mods); } else { MODS=new Set(); MODS_UNKNOWN=true; } } }
 // P1/P4: la PWA mostra solo le funzioni dei moduli ATTIVI sul tenant. Senza loneworker non
 // compaiono SOS/check-in/tracking (altrimenti creerebbero allarmi che nessuna Centrale vedrebbe);
 // il diario appare solo con un modulo Campo (workforce/interventi) attivo.
 function safetyWorker(){ return MODS.has('loneworker'); }
 // collaudo 27/11: il pulsante SOS segue la stessa regola del server (modules::FEATURE_MODULES app_sos):
 // basta uno tra Lone Worker, GPS e badge, IoT, Ronde. Check-in e condivisione posizione restano Lone Worker.
-function sosWorker(){ return ['loneworker','gps','iot','giri'].some(m=>MODS.has(m)); }
+function sosWorker(){ return MODS_UNKNOWN || ['loneworker','gps','iot','giri'].some(m=>MODS.has(m)); }
 function fieldDiary(){ return MODS.has('workforce')||MODS.has('interventi'); }
-(async function(){ try{ME=await api('/me'); if(ME.is_super||!ME.tenant_id)ME=null;}catch(e){ME=null;}
-  if(ME){ await loadMods(); if(MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){ AIVOICE=false; AIAGENT=false; } }
-  ME?app():login(); })();
+(async function(){ try{ME=await api('/me'); if(ME.is_super||!ME.tenant_id)ME=null;}
+  catch(e){ ME=null;
+    // senza rete (non «accesso scaduto»): si apre l'app con l'ultimo profilo noto, SOS compreso
+    if(e&&e.network){ const c=bootLoad(); if(c&&c.me){ ME=c.me; OFFLINE=true; } } }
+  if(ME){ await loadMods();
+    if(!OFFLINE && MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){ AIVOICE=false; AIAGENT=false; } }
+  ME?app():login();
+  if(OFFLINE) offlineBanner(true); })();
+function offlineBanner(on){ let b=document.getElementById('offBan');
+  if(!on){ if(b) b.remove(); return; }
+  if(b) return; b=document.createElement('div'); b.id='offBan'; b.className='sos-pend'; b.setAttribute('role','status');
+  b.innerHTML=`<b>Senza rete</b><div class="msg">L'SOS resta disponibile: parte appena torna il segnale. Se sei in pericolo chiama subito i soccorsi.</div><a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a>`;
+  document.body.appendChild(b); }
+// tornata la rete dopo un avvio offline: si ricarica (l'SOS in coda parte all'avvio)
+window.addEventListener('online', ()=>{ if(OFFLINE) location.reload(); else if(sosPending()) sosSend(); });
 
 // FE-16: finestra a scheda (bottom-sheet) accessibile: ruolo dialog, fuoco dentro la scheda, Esc chiude.
 function wDialog(m,label,onEsc){
@@ -209,6 +227,7 @@ function showTab(k){ TAB=k; document.querySelectorAll('.pane').forEach(p=>p.clas
   const sm=$('#sosMini'); if(sm) sm.style.display=k==='oggi'?'none':'';
   if(k==='mappa') renderMap(); }
 function app(){
+  if(!OFFLINE && ME) bootSave();   // SL-06: profilo e moduli per un avvio senza rete (anche dopo l'accesso dal form)
   document.body.classList.add('app2');
   const nm=(ME.email.split('@')[0]||'').split(/[._-]/).filter(Boolean);
   const ini=((nm[0]||'?')[0]+((nm[1]||'')[0]||'')).toUpperCase();
@@ -335,9 +354,11 @@ function sosBanner(p){
 }
 async function sosSend(){
   const p=sosPending(); if(!p) return;
-  try{ await api('/sos',{method:'POST',body:JSON.stringify(p.body)});
-    sosSave(null); sosBanner(null); clearTimeout(SOS_TIMER); SOS_TIMER=null;
-    toast('SOS inviato → centrale allertata','bad');
+  try{ const r=await api('/sos',{method:'POST',body:JSON.stringify(p.body)});
+    sosSave(null); clearTimeout(SOS_TIMER); SOS_TIMER=null;
+    // SL-01: mai «centrale allertata» se il server non ha aperto un allarme
+    if(r && r.suppressed_by_profile){ sosRefused({message:'La centrale non ha aperto l’allarme'}); return; }
+    sosBanner(null); toast('SOS inviato → centrale allertata','bad');
   }catch(e){
     // rifiuto definitivo (es. SOS non attivo per l'azienda, 400/403): ritentare non serve, si dice
     // chiaramente di chiamare i soccorsi. Rete assente, server giù o sessione da rinnovare: si ritenta.

@@ -828,6 +828,15 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   un SOS in arrivo; un GPS/badge nuovo richiede il modello del catalogo e la scheda «Stato» segnala
   quelli senza. e2e `qa/life-safety-guards-e2e.sh` 14/14; dettagli in
   [dispositivi-gps](dispositivi-gps.md).
+- Lotto A3, app del lavoratore (parte senza core): il service worker dell'app era «prima la cache»
+  con versione fissa, quindi le correzioni (anche salva-vita) non arrivavano ai telefoni installati
+  (SL-05): ora «prima la rete», la copia serve solo offline. Aperta senza rete, l'app tornava
+  all'accesso e il pulsante SOS spariva (SL-06): ora si apre con l'ultimo profilo e l'ultimo elenco
+  dei moduli salvati sul telefono, mostra l'SOS con l'avviso «Senza rete» e Chiama 112, l'SOS va in
+  coda e parte al ritorno del segnale (provato nel browser: rete spenta, ricarica, SOS, rete
+  riaccesa → allarme aperto in Centrale). Se l'elenco dei moduli non è noto l'SOS si mostra comunque
+  e decide il server. L'app non dice più «centrale allertata» se il server risponde che l'allarme è
+  stato soppresso.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

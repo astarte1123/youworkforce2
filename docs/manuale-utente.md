@@ -779,6 +779,9 @@ Ronde: gli stessi moduli che portano la Centrale allarmi.
   riceve. I tentativi ripetuti non creano doppioni.
 - Finché non è consegnato vedi un avviso rosso «SOS non ancora consegnato» con il pulsante
   **Chiama 112**. Se sei in pericolo, chiama subito i soccorsi.
+- **Senza rete** l'app si apre lo stesso con il pulsante SOS (ricorda il tuo accesso e le funzioni
+  attive): in alto compare «Senza rete» con **Chiama 112**, l'SOS premuto resta in coda e parte da
+  solo appena torna il segnale. Quando c'è rete l'app si aggiorna sempre all'ultima versione.
 - Se in azienda non c'è nessun modulo che possa vedere l'SOS, l'app non lo accetta e ti dice di
   chiamare i soccorsi.
 - Se il tuo accesso è scaduto (per esempio dopo molti giorni senza usare l'app, o se l'amministratore
