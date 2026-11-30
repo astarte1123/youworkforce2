@@ -2194,7 +2194,12 @@ pub async fn list_catalog(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?;
-    let term = q.get("q").filter(|s| !s.is_empty()).map(|s| format!("%{}%", s.to_lowercase()));
+    // ricerca tollerante (audit 30/11, provata cliccando): «GH5200», «gh 5200» e «GH-5200» trovano lo
+    // stesso modello. Parole separate, ognuna confrontata senza spazi, trattini e punteggiatura.
+    let words: Vec<String> = q.get("q").map(|s| s.split_whitespace()
+        .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase())
+        .filter(|w| !w.is_empty()).collect()).unwrap_or_default();
+    let term: Option<Vec<String>> = if words.is_empty() { None } else { Some(words) };
     let manu = q.get("manufacturer").filter(|s| !s.is_empty()).cloned();
     let cat = q.get("category").filter(|s| !s.is_empty()).cloned();
     // scope = perimetro: 'iot' -> solo sensori; 'safety' -> tracker sicurezza/campo (il dump GPS
@@ -2203,7 +2208,8 @@ pub async fn list_catalog(State(st): State<AppState>, h: HeaderMap,
     let rows = sqlx::query(
         "SELECT model_code,manufacturer,model_name,protocol,default_port,category,capabilities,osmand,recommended,notes,blueprint
          FROM app.device_models
-         WHERE ($1::text IS NULL OR lower(manufacturer||' '||model_name) LIKE $1)
+         WHERE ($1::text[] IS NULL OR NOT EXISTS (SELECT 1 FROM unnest($1::text[]) w
+                 WHERE regexp_replace(lower(manufacturer||model_name||model_code),'[^a-z0-9]','','g') NOT LIKE '%'||w||'%'))
            AND ($2::text IS NULL OR manufacturer=$2)
            AND ($3::text IS NULL OR category=$3)
            AND (CASE

@@ -73,6 +73,9 @@ ev "{\"etype\":\"telemetria\",\"source_event\":\"t-$R\",\"idem_key\":\"t-$R\",\"
   && ok "la regola alza ancora un evento normale (telemetria → batteria critica)" || no "regola spenta" "$(q "SELECT etype FROM app.incidents WHERE tenant_id='$TID' AND correlation='t-$R'")"
 
 echo "== GP-03: GPS/badge con modello =="
+for qq in GH5200 "gh%205200" GH-5200; do
+  call A GET "/api/catalog/devices?q=$qq" | py "any(m['model_code']=='teltonika-gh-5200' for m in d)" | grep -q True || no "ricerca modello $qq" "-"; done
+ok "ricerca del modello: GH5200, «gh 5200» e GH-5200 trovano il GH-5200"
 C=$(code A POST /api/devices "{\"external_id\":\"86$R\",\"source\":\"gps\",\"label\":\"Badge\"}")
 E=$(call A POST /api/devices "{\"external_id\":\"86$R\",\"source\":\"gps\",\"label\":\"Badge\"}")
 [ "$C" = "400" ] && echo "$E" | grep -q "modello" && ok "nuovo GPS/badge senza modello: rifiutato con spiegazione" || no "senza modello" "$C $E"

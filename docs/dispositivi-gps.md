@@ -174,7 +174,10 @@ generica: l'IO 236 del GH-5200 (pulsante SOS) diventava un evento non critico. �
 con tipo GPS/badge chiede ora il modello del catalogo (ricerca nel form; il server rifiuta senza
 modello, 400 spiegato) e salva modello, capacità e categoria come il kit. I badge già censiti senza
 modello restano, ma la scheda «Stato» del dispositivo li segnala («modello sconosciuto») e non li dà
-per pronti; il modello si aggiunge modificandoli. e2e `qa/life-safety-guards-e2e.sh` 14/14.
+per pronti; il modello si aggiunge modificandoli. La ricerca del catalogo (`/api/catalog/devices?q=`)
+confronta le parole senza spazi e trattini: «GH5200», «gh 5200» e «GH-5200» trovano lo stesso modello
+(prima solo la scrittura esatta del catalogo; trovato provando il form). e2e
+`qa/life-safety-guards-e2e.sh` 15/15.
 
 ### Silenzio del dispositivo → Perdita di contatto
 
