@@ -400,7 +400,14 @@ function renderLogin(){
   $('#goAut').onclick=loginAutentika;
   autentikaCheck(); $('#slug').addEventListener('change',autentikaCheck);
   // ritorno da Autentika con un errore: lo si mostra e si pulisce l'indirizzo
-  try{ const ae=new URLSearchParams(location.search).get('auth_error'); if(ae){ $('#msg').textContent=ae; history.replaceState(null,'',location.pathname+location.hash); } }catch(e){}
+  // UI-18 (audit 30/11): solo i messaggi che il core manda davvero; un testo qualsiasi messo nel link
+  // non viene mostrato come errore ufficiale
+  try{ const ae=new URLSearchParams(location.search).get('auth_error'); if(ae){
+    const KNOWN=['azienda non indicata','azienda non trovata',"azienda sospesa: contatta l'assistenza",'login con Autentika non attivo per questa azienda',
+      'chiave dei segreti bloccata: il login con Autentika non è disponibile','discovery di Autentika incompleta','accesso non disponibile, riprova',
+      'risposta di Autentika senza state','accesso scaduto o già usato: riprova','risposta di Autentika senza codice'];
+    $('#msg').textContent=KNOWN.includes(ae)?ae:'Accesso con Autentika non riuscito: riprova o contatta l’amministratore';
+    history.replaceState(null,'',location.pathname+location.hash); } }catch(e){}
   $('#pw').onkeydown=e=>{if(e.key==='Enter')doLogin();};
   startI18n();
   // FE-12: password precompilata, etichetta DEMO e accessi rapidi SOLO in ambiente demo/dev.
@@ -919,13 +926,13 @@ async function vIotMonitor(v){
       : `<span style="color:var(--brand)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
     const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Nessuna soglia di silenzio impostata">no watchdog</span>';
     const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--brand);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
-    const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${m.label||m.metric}</span><b>${m.value!=null?m.value:'—'} ${m.unit||''}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
+    const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
     return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
       <div class="row" style="justify-content:space-between;gap:var(--s-6)"><b style="min-width:0;overflow-wrap:anywhere">${(x.name||x.external_id||'').replace(/</g,'&lt;')}</b><span style="flex:none">${stat}${wd}</span></div>
-      <div class="mut" style="font-size:12px;margin:var(--s-2) 0 var(--s-8)">${x.site?('📍 '+x.site):'&nbsp;'} · ${al}</div>
+      <div class="mut" style="font-size:12px;margin:var(--s-2) 0 var(--s-8)">${x.site?('📍 '+esc(x.site)):'&nbsp;'} · ${al}</div>
       ${vals}
-      <div style="margin-top:var(--s-8)">${sparkSvg(x.spark)} <span class="mut" style="font-size:11px">${primLab?(primLab.label||x.primary):''} (trend)</span></div>
+      <div style="margin-top:var(--s-8)">${sparkSvg(x.spark)} <span class="mut" style="font-size:11px">${primLab?esc(primLab.label||x.primary):''} (trend)</span></div>
     </div>`;
   }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → ⚡ Attiva per un lavoro.</div>';
   v.innerHTML=`<div class="page-h"><div><h1>Monitoraggio IoT</h1><div class="mut">Stato dei dispositivi IoT, ultimi valori e tendenza · live</div></div>
@@ -2257,7 +2264,7 @@ async function ronNew(){
 async function ronDel(id){ if(!await askConfirm('Eliminare il percorso? (ronde svolte e checkpoint inclusi)'))return; try{await api('/patrol-routes/'+id,{method:'DELETE'}); toast('Eliminato','ok'); route();}catch(e){toast(e,'bad');} }
 async function ronCp(rid,rname){ const all=await api('/patrol-routes').catch(()=>[]); const r=all.find(x=>x.id===rid); if(!r)return;
   window._ronRoutes=all;
-  drawer('Checkpoint — '+rname, `<div class="col" style="gap:var(--s-8)">
+  drawer('Checkpoint — '+esc(rname), `<div class="col" style="gap:var(--s-8)">
     ${r.checkpoints.map(c=>`<div class="spread" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-6)"><span>${c.position}. <b>${esc(c.name)}</b> <span class="chip">${esc(cpKindLab(c.kind))}</span> <span class="small mut">${c.kind==='gps'?((c.lat||'?')+','+(c.lon||'?')+' r'+c.radius_m+'m'):('codice <code>'+esc(c.code||'')+'</code>')}${c.max_min!=null?' · ⏱ max '+c.max_min+'min':''}</span></span><button class="btn-ico btn ghost" onclick="ronCpDel('${c.id}','${rid}',${jattr(rname)})">${ICON.x}</button></div>`).join('')||'<div class="small mut">nessun checkpoint</div>'}
     <hr><div class="small mut">Riusa un checkpoint esistente (altro percorso)</div>
     <div class="row" style="gap:var(--s-6)"><select id="cpImp" class="grow small"></select><button class="btn ghost small" onclick="ronCpImport('${rid}',${jattr(rname)})">↳ importa</button></div>
@@ -3419,7 +3426,7 @@ const PRICE_CAT={manodopera:'Manodopera',materiale:'Materiale',trasferta:'Trasfe
 const PRICE_UNITS=['ora','pezzo','km','giorno','forfait'];
 function eur(n){ if(n==null) return '—'; return '€ '+(Number(n)||0).toLocaleString(UI_LOCALE(),{minimumFractionDigits:2,maximumFractionDigits:2}); }
 // Export CSV (separatore ; per Excel IT; BOM per accenti)
-function toCSV(rows){ return rows.map(r=>r.map(c=>{ const s=String(c==null?'':c); return /[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }).join(';')).join('\r\n'); }
+function toCSV(rows){ return rows.map(r=>r.map(c=>{ let s=String(c==null?'':c); if(/^[=+\-@\t\r]/.test(s)) s="'"+s; /* UI-14: niente formule nei CSV */ return /[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }).join(';')).join('\r\n'); }
 function downloadCSV(name,rows){ const blob=new Blob(['﻿'+toCSV(rows)],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
 async function listinoCSV(){ const P=await api('/price-items').catch(()=>[]);

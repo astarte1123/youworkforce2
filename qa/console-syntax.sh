@@ -39,6 +39,13 @@ for (const f of ['app.js', 'i18n.js', 'i18n-en.js']) {
   const d = ctx.window.YW_I18N_EN || {}; const ph = Object.keys(d.phrases || {}).length;
   const badT = (d.templates || []).filter(([it, en]) => (it.match(/\{\d+\}/g) || []).sort().join() !== (en.match(/\{\d+\}/g) || []).sort().join());
   if (ph < 1000 || badT.length) { bad++; console.log(`FAIL  i18n-en.js: ${ph} frasi, ${badT.length} modelli con segnaposto diversi`); } }
+// audit 30/11 (UI-04): titolo di un pannello concatenato con un dato senza esc() = XSS memorizzato
+{ const h = fs.readFileSync('console/static/app.html', 'utf8'); n++;
+  const hits = (h.match(/drawer\(\s*'[^']*'\s*\+\s*(?!esc\()[A-Za-z_$][\w.$]*/g) || []);
+  if (hits.length) { bad++; console.log('FAIL  titolo di pannello senza esc(): ' + hits.join(' | ')); } }
+// UI-14: export CSV con le formule neutralizzate
+{ const h = fs.readFileSync('console/static/app.html', 'utf8'); n++;
+  if (!h.includes('/* UI-14: niente formule nei CSV */')) { bad++; console.log('FAIL  toCSV non neutralizza le formule (= + - @)'); } }
 console.log(`console-syntax: ${n - bad} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);
 JS

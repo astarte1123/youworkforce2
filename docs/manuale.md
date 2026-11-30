@@ -837,6 +837,14 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   riaccesa → allarme aperto in Centrale). Se l'elenco dei moduli non è noto l'SOS si mostra comunque
   e decide il server. L'app non dice più «centrale allertata» se il server risponde che l'allarme è
   stato soppresso.
+- Lotto console (sicurezza web): titolo del pannello «Checkpoint» con il nome del percorso senza
+  escape (XSS memorizzato, UI-04) e sede/metriche del Monitoraggio IoT senza escape (IO-38); export
+  CSV con le celle che iniziano con = + - @ ora neutralizzate (UI-14, niente formule eseguite da
+  Excel); pagina di invito: il link monouso esce dalla barra degli indirizzi e gli errori sono in
+  parole (UI-15); la pagina di accesso mostra solo i messaggi di errore che il core manda davvero
+  dopo Autentika, non un testo qualsiasi messo nel link (UI-18). Provato nel browser con nomi
+  `<img onerror>` e `<b>`. `qa/console-syntax.sh` ora segnala un titolo di pannello concatenato
+  senza `esc()` e un export CSV senza neutralizzazione (11 controlli).
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

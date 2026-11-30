@@ -30,6 +30,17 @@
 <script>
 const qs=new URLSearchParams(location.search);
 const token=qs.get('token')||'';
+// UI-15 (audit 30/11): il link monouso non resta nella barra degli indirizzi né nella cronologia
+try{ if(token) history.replaceState(null,'',location.pathname); }catch(e){}
+// messaggi d'errore comprensibili (la pagina non carica app.js)
+function inviteError(status, body){
+  const msg=body&&typeof body==='object'&&body.error;
+  if(msg && !/^HTTP \d+$/.test(msg)) return msg;
+  if(status===0) return 'Nessuna connessione: controlla la rete e riprova.';
+  if(status===404||status===410) return 'Invito non valido, già usato o scaduto. Chiedi al tuo referente un nuovo invito.';
+  if(status===429) return 'Troppi tentativi: aspetta qualche minuto e riprova.';
+  if(status>=500) return 'Il servizio non risponde in questo momento: riprova tra poco.';
+  return 'Operazione non riuscita: controlla i dati e riprova.'; }
 // slug: dal parametro, altrimenti dal sottodominio (es. acme.localhost)
 const slug=(qs.get('slug')|| (location.hostname.split('.')[0]||'')).toLowerCase();
 const el=id=>document.getElementById(id);
@@ -60,11 +71,11 @@ async function submit(){
   try{
     const res=await fetch('/api/invite/accept',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({slug,token,password:p1})});
-    const j=await res.json();
-    if(!res.ok) throw new Error(j.error||('HTTP '+res.status));
+    const j=await res.json().catch(()=>null);
+    if(!res.ok) throw new Error(inviteError(res.status,j));
     m.className='msg ok'; m.textContent='Account attivato! Ti porto all\'accesso…';
     setTimeout(()=>{ location.href='/app.html'; }, 1200);
-  }catch(e){ el('go').disabled=false; m.className='msg bad'; m.textContent=e.message; }
+  }catch(e){ el('go').disabled=false; m.className='msg bad'; m.textContent=(e instanceof TypeError)?inviteError(0):e.message; }
 }
 init();
 </script>
