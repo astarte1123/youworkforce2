@@ -99,7 +99,7 @@ C=$(code A POST "/api/users/$AID" '{"password":"12345678abc"}'); [ "$C" = "403" 
 
 echo "== AC-13 disattivare l'accesso senza cancellare lo storico =="
 D=$(mk "d@$SLUG.test" tenant_admin); login D "d@$SLUG.test" WorkPass9 >/dev/null
-KEY=$(call D POST /api/integration/keys '{"name":"chiave prova","scopes":["orders.view_all"]}' | py "d.get('key','')")
+KEY=$(call D POST /api/integration/keys '{"name":"chiave prova","scopes":["orders.view_all"],"expires_days":30}' | py "d.get('key','')")
 C=$(curl -s -o /dev/null -w "%{http_code}" -H "authorization: Bearer $KEY" "$BASE/api/me"); [ "$C" = "200" ] || no "precondizione chiave" "$C"
 C=$(code A POST "/api/users/$AID/access" '{"enabled":false}'); [ "$C" = "409" ] && ok "il proprio accesso non si disattiva (409)" || no "self disable" "$C"
 call A POST "/api/users/$D/access" '{"enabled":false}' | py "d['enabled']" | grep -q False && ok "accesso disattivato" || no "disattiva" "-"

@@ -61,6 +61,7 @@ async fn tick(st: &AppState) -> anyhow::Result<()> {
     // SA-5: sospensioni programmate dal superadmin giunte a scadenza: ~ogni 60s
     if n % 30 == 17 { Box::pin(api::tenant_suspension_scan(st)).await; }
     if n % 30 == 19 { Box::pin(api::secrets_sync(st)).await; } // chiave dei segreti tra istanze
+    if n % 30 == 29 { Box::pin(crate::integrations::key_rotation_scan(st)).await; } // PL-18: promemoria di rotazione delle chiavi
     Ok(())
 }
 

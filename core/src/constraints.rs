@@ -28,6 +28,42 @@ fn v(code: &'static str, hard: bool, message: String) -> Violation { Violation {
 fn hhmm(s: &str) -> Option<chrono::NaiveTime> { chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M").ok() }
 pub(crate) fn force(h: &HeaderMap) -> bool { h.get("x-force").map(|v| v == "1" || v == "true").unwrap_or(false) }
 
+/// PL-17 (decisione PO 30/11/2026): richiesta di forzare. `note` = motivo scritto da chi forza: è
+/// obbligatorio per i limiti meteo di sicurezza e resta nel registro attività. Arriva nell'intestazione
+/// «x-force-note», testo UTF-8 codificato come nei link (encodeURIComponent).
+pub(crate) struct ForceReq { pub on: bool, pub note: Option<String> }
+pub(crate) const FORCE_NOTE_MIN: usize = 10;
+pub(crate) fn force_req(h: &HeaderMap) -> ForceReq {
+    let note = h.get("x-force-note").and_then(|v| v.to_str().ok()).map(pct_decode)
+        .map(|s| s.trim().chars().take(1000).collect::<String>()).filter(|s| !s.is_empty());
+    ForceReq { on: force(h), note }
+}
+/// Decodifica %XX (UTF-8); sequenze non valide restano come sono.
+pub(crate) fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes(); let mut out = Vec::with_capacity(b.len()); let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(x) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) { out.push(x); i += 3; continue; }
+        }
+        out.push(b[i]); i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+/// Come `enforce`, ma un limite meteo DI SICUREZZA si forza solo con il motivo (almeno 10 caratteri),
+/// che finisce nel registro attività («meteo_sicurezza_forzato») con i limiti superati.
+pub(crate) async fn enforce_audited(st: &AppState, tid: Uuid, actor: &str, f: &ForceReq, vs: &[Violation], order: Option<Uuid>, what: &str) -> Result<(), (StatusCode, String)> {
+    enforce(vs, f.on)?;
+    let safety: Vec<&Violation> = vs.iter().filter(|v| crate::weather::is_safety_violation(v)).collect();
+    if safety.is_empty() { return Ok(()); }
+    let Some(note) = f.note.as_ref().filter(|n| n.chars().count() >= FORCE_NOTE_MIN) else {
+        let msg = safety.iter().map(|x| x.message.clone()).collect::<Vec<_>>().join(" ");
+        return Err(err(StatusCode::CONFLICT, &format!("Conflitto: per forzare un limite meteo di sicurezza scrivi il motivo (almeno {FORCE_NOTE_MIN} caratteri), che resta nel registro attività. {msg} (usa Forza per procedere)")));
+    };
+    audit(st, tid, actor, "meteo_sicurezza_forzato", json!({"intervento": order, "contesto": what, "nota": note,
+        "limiti": safety.iter().map(|v| json!({"codice": v.code, "messaggio": v.message})).collect::<Vec<_>>()})).await;
+    Ok(())
+}
+
 /// Durata stimata: base + minuti per unità × quantità (mai meno di 1 minuto).
 pub(crate) fn estimate_minutes(base: i32, per_unit: f64, qty: Option<f64>) -> i32 {
     (base as f64 + per_unit * qty.unwrap_or(0.0)).round().max(1.0).min(10080.0) as i32
@@ -49,7 +85,9 @@ pub struct ActivityTypeReq {
 /// sostituisce tutti i limiti.
 #[derive(Deserialize, Default)]
 pub struct WeatherLimits { #[serde(default)] pub rain_max_mm: Option<f64>, #[serde(default)] pub wind_max_kmh: Option<i32>,
-    #[serde(default)] pub temp_min_c: Option<i32>, #[serde(default)] pub temp_max_c: Option<i32>, #[serde(default)] pub dry_hours_after: Option<i32> }
+    #[serde(default)] pub temp_min_c: Option<i32>, #[serde(default)] pub temp_max_c: Option<i32>, #[serde(default)] pub dry_hours_after: Option<i32>,
+    /// PL-17: limiti meteo di sicurezza (vincolo duro) e soglie proprie (vuote = Parametri)
+    #[serde(default)] pub safety: Option<bool>, #[serde(default)] pub safety_wind_kmh: Option<i32>, #[serde(default)] pub safety_temp_max_c: Option<i32> }
 
 fn validate_activity(b: &ActivityTypeReq) -> Result<(), (StatusCode, String)> {
     let n = b.name.trim();
@@ -80,7 +118,8 @@ pub async fn list_activity_types(State(st): State<AppState>, h: HeaderMap) -> R 
     require_module(&st, tid, "interventi").await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query("SELECT id,name,unit,base_minutes,minutes_per_unit::float8 AS mpu,crew_size,active,note,
-            rain_max_mm::float8 AS rain_max_mm,wind_max_kmh,temp_min_c,temp_max_c,dry_hours_after FROM app.activity_types ORDER BY active DESC, name")
+            rain_max_mm::float8 AS rain_max_mm,wind_max_kmh,temp_min_c,temp_max_c,dry_hours_after,weather_safety,safety_wind_kmh,safety_temp_max_c
+            FROM app.activity_types ORDER BY active DESC, name")
         .fetch_all(&mut *tx).await.map_err(ise)?;
     let quals = sqlx::query("SELECT aq.activity_type_id,q.id,q.name FROM app.activity_type_qualifications aq JOIN app.qualifications q ON q.id=aq.qualification_id ORDER BY q.name")
         .fetch_all(&mut *tx).await.map_err(ise)?;
@@ -105,15 +144,22 @@ pub async fn list_activity_types(State(st): State<AppState>, h: HeaderMap) -> R 
             "done_count": n, "real_avg_minutes": if n > 0 { Some(avg) } else { None },
             "weather": {"rain_max_mm": r.try_get::<Option<f64>,_>("rain_max_mm").ok().flatten(), "wind_max_kmh": r.try_get::<Option<i32>,_>("wind_max_kmh").ok().flatten(),
                 "temp_min_c": r.try_get::<Option<i32>,_>("temp_min_c").ok().flatten(), "temp_max_c": r.try_get::<Option<i32>,_>("temp_max_c").ok().flatten(),
-                "dry_hours_after": r.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten()}})
+                "dry_hours_after": r.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten(),
+                "safety": r.try_get::<bool,_>("weather_safety").unwrap_or(false),
+                "safety_wind_kmh": r.try_get::<Option<i32>,_>("safety_wind_kmh").ok().flatten(), "safety_temp_max_c": r.try_get::<Option<i32>,_>("safety_temp_max_c").ok().flatten()}})
     }).collect();
-    Ok(Json(json!({"units": UNITS.iter().map(|(c, l)| json!({"code": c, "label": l})).collect::<Vec<_>>(), "items": out})))
+    // PL-17: soglie di sicurezza predefinite (Parametri), per spiegarle nel modulo del tipo di attività
+    let (sw, stx) = crate::weather::safety_thresholds(&st, tid, None, None).await;
+    Ok(Json(json!({"units": UNITS.iter().map(|(c, l)| json!({"code": c, "label": l})).collect::<Vec<_>>(), "items": out,
+        "safety_defaults": {"wind_kmh": sw, "temp_max_c": stx}})))
 }
 
 async fn save_activity_links(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, tid: Uuid, id: Uuid, b: &ActivityTypeReq) -> Result<(), (StatusCode, String)> {
     if let Some(w) = &b.weather {
-        sqlx::query("UPDATE app.activity_types SET rain_max_mm=$2::numeric, wind_max_kmh=$3, temp_min_c=$4, temp_max_c=$5, dry_hours_after=$6 WHERE id=$1")
+        sqlx::query("UPDATE app.activity_types SET rain_max_mm=$2::numeric, wind_max_kmh=$3, temp_min_c=$4, temp_max_c=$5, dry_hours_after=$6,
+                weather_safety=COALESCE($7,false), safety_wind_kmh=$8, safety_temp_max_c=$9 WHERE id=$1")
             .bind(id).bind(w.rain_max_mm).bind(w.wind_max_kmh).bind(w.temp_min_c).bind(w.temp_max_c).bind(w.dry_hours_after)
+            .bind(w.safety).bind(w.safety_wind_kmh).bind(w.safety_temp_max_c)
             .execute(&mut **tx).await.map_err(|e| crate::api::conflict_or(e, "limiti meteo non validi"))?;
     }
     if let Some(qs) = &b.qualification_ids {
@@ -163,7 +209,7 @@ pub async fn update_activity_type(State(st): State<AppState>, h: HeaderMap, Path
     if n == 0 { return Err(err(StatusCode::NOT_FOUND, "tipo di attività inesistente")); }
     save_activity_links(&mut tx, tid, id, &b).await?;
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "activity_type_update", json!({"id": id})).await;
+    audit(&st, tid, &s.email, "activity_type_update", json!({"id": id, "limiti_meteo_sicurezza": b.weather.as_ref().map(|w| w.safety.unwrap_or(false))})).await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -638,6 +684,12 @@ pub async fn asset_deadlines(State(st): State<AppState>, h: HeaderMap, Path(asse
 mod tests {
     use super::*;
     fn t(s: &str) -> DateTime<Utc> { DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc) }
+    /// PL-17: la nota per forzare arriva codificata come nei link (accenti e spazi)
+    #[test] fn force_note_decoding() {
+        assert_eq!(pct_decode("Vento%20calato%2C%20verificato%20in%20cantiere%20%C3%A8%20ok"), "Vento calato, verificato in cantiere è ok");
+        assert_eq!(pct_decode("100%"), "100%");
+        assert_eq!(pct_decode("a+b"), "a+b");
+    }
     #[test] fn estimate_adds_units() {
         assert_eq!(estimate_minutes(30, 0.05, Some(2000.0)), 130);
         assert_eq!(estimate_minutes(60, 0.0, None), 60);

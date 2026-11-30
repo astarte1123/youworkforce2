@@ -928,6 +928,7 @@ pub fn builtin_etype_label(e: &str) -> &'static str {
         "perdita_contatto" => "Perdita contatto (badge silente)",
         "ronda_mancata" => "Ronda mancata (orario pianificato non svolto)",
         "ronda_abbandonata" => "Ronda abbandonata (avviata e mai chiusa)",
+        "ronde_non_verificate" => "Ronde non verificate durante un fermo del sistema",
         // storico (connettore di tracciamento esterno dismesso, mig 0127): resta per i vecchi alert
         "traccar_conn_down" => "Server di tracciamento esterno irraggiungibile (storico)",
         "batteria_critica" => "Batteria in esaurimento (critico)",

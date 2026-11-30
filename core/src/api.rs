@@ -34,7 +34,7 @@ pub(crate) const LIFE_SAFETY: &[&str] = &["sos", "man_down", "immobilita", "manc
 pub(crate) const CRITICAL: &[&str] = &["sos", "man_down", "immobilita", "mancato_checkin", "sensore_critico",
     "manomissione_badge", "perdita_alimentazione", "jamming", "perdita_contatto",
     "batteria_critica", "heartbeat_down", "email_alarm", "geofence_ingresso", "geofence_uscita",
-    "ronda_mancata", "ronda_abbandonata"];
+    "ronda_mancata", "ronda_abbandonata", "ronde_non_verificate"];
 
 /// Allarme del dispositivo GPS/badge -> etype normalizzato. Safety-first defaults for lone workers.
 /// `sos_as` lets a tenant route the SOS alarm to `sos` or `man_down`.
@@ -156,7 +156,10 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
     // Fase 2: sistemi esterni con chiave di integrazione (nessun cookie, quindi niente CSRF)
     if get_cookie(h, "yw_session").is_none() {
         if let Some(k) = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) {
-            if k.starts_with("ywk_") { return crate::integrations::session_from_key(state, k.trim()).await; }
+            if k.starts_with("ywk_") {
+                let ip = h.get(CLIENT_IP_HDR).and_then(|v| v.to_str().ok()).unwrap_or_default();
+                return crate::integrations::session_from_key(state, k.trim(), ip).await;
+            }
         }
     }
     let tok = get_cookie(h, "yw_session")?;
@@ -2583,6 +2586,14 @@ pub async fn home_tasks(State(st): State<AppState>, h: HeaderMap) -> R {
         if module_active(&st, tid, "workforce").await {
             if tt > 0 { items.push(json!({"title":"Turni da confermare","detail":format!("{tt} pianificati"),"link":"turni","tone":"info"})); } }
     }
+    // PL-18: chiavi di integrazione da rinnovare (scadenza vicina) — a chi gestisce le impostazioni
+    if has_cap(&s, "settings.manage") && s.via_key.is_none() {
+        let remind = crate::settings::tenant_int(&st, tid, "integrazione.chiave_promemoria_giorni").await.clamp(1, 180);
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.api_keys WHERE tenant_id=$1 AND revoked_at IS NULL
+                AND expires_at > now() AND expires_at <= now() + make_interval(days => $2::int)")
+            .bind(tid).bind(remind as i32).fetch_one(&pool).await.unwrap_or(0);
+        if n > 0 { items.push(json!({"title":"Chiavi di integrazione da rinnovare","detail":format!("{n} in scadenza entro {remind} giorni"),"link":"integrazioni","tone":"warn"})); }
+    }
     // Lavoratore — i propri interventi assegnati
     if role == "lavoratore" {
         let mine = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM app.work_orders WHERE tenant_id=$1 AND assigned_user=$2 AND state IN ('assegnato','in_corso')")
@@ -3260,7 +3271,8 @@ pub async fn create_order(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let plan = OrderPlan { order_id: None, site_id: b.site_id, activity_type_id: b.activity_type_id, start: ss, end: se,
         user: b.assigned_user, group: b.assigned_group, asset_ids: Some(assets.clone()) };
     let vs = check_order(&st, tid, &plan).await?;
-    enforce(&vs, force(&h))?;
+    // PL-17: un limite meteo di sicurezza si forza solo col motivo (registro attività)
+    enforce_audited(&st, tid, &s.email, &force_req(&h), &vs, None, &format!("nuovo intervento «{}»", b.title.trim())).await?;
     let pri = b.priority.unwrap_or(2).clamp(1,3);
     // assegnato se c'è un assegnatario (utente o gruppo)
     let state = if b.assigned_user.is_some() || b.assigned_group.is_some() { "assegnato" } else { "bozza" };
@@ -3330,7 +3342,7 @@ pub async fn edit_order(State(st): State<AppState>, h: HeaderMap, Path(id): Path
         user: b.assigned_user.or(cur.try_get("assigned_user").ok()),
         group: if clear_g { None } else { b.assigned_group.or(cur.try_get("assigned_group").ok()) }, asset_ids: b.asset_ids.clone() };
     let vs = check_order(&st, tid, &plan).await?;
-    enforce(&vs, force(&h))?;
+    enforce_audited(&st, tid, &s.email, &force_req(&h), &vs, Some(id), "modifica dell'intervento").await?;
     let se = if se.is_none() && new_end != cur.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("scheduled_end").ok().flatten() { new_end } else { se };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // COALESCE mantiene i valori esistenti quando il campo non è passato; clear_schedule/clear_group azzerano.

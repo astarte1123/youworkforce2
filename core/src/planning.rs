@@ -25,7 +25,7 @@ use crate::state::AppState;
 use crate::api::{R, require_tenant, require_cap, require_any_cap, require_module, module_active, ise, err, audit};
 use crate::constraints::{check_order, OrderPlan, book_order_assets, move_order_bookings};
 use crate::field::parse_ts;
-use crate::weather::{WSlot, WLimits, weather_issue, load_weather};
+use crate::weather::{WSlot, WLimits, weather_issue, weather_safety_issue, load_weather};
 use crate::db;
 
 pub(crate) const ENGINE: &str = "yw-base-1";
@@ -119,6 +119,8 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
     let budget = std::time::Duration::from_secs(crate::settings::tenant_int(st, tid, "pianificazione.tempo_calcolo_s").await.clamp(5, 60) as u64);
     let rounds = crate::settings::tenant_int(st, tid, "pianificazione.passaggi_miglioramento").await.clamp(0, 20) as usize;
     let dry_mm = if meteo_on { crate::settings::tenant_int(st, tid, "meteo.asciutto_pioggia_decimi").await.clamp(1, 50) as f64 / 10.0 } else { 0.5 };
+    // PL-17: soglie di sicurezza predefinite (Parametri); il tipo di attività può averne di proprie
+    let (s_wind_def, s_tmax_def) = if meteo_on { crate::weather::safety_thresholds(st, tid, None, None).await } else { (45.0, 35.0) };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let depot = match s.depot { Some(d) => sqlx::query("SELECT lat,lon FROM app.sites WHERE id=$1 AND lat IS NOT NULL AND lon IS NOT NULL").bind(d).fetch_optional(&mut *tx).await.map_err(ise)?
         .map(|r| (r.get::<f64,_>("lat"), r.get::<f64,_>("lon"))), None => None };
@@ -144,6 +146,7 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
     let rows = sqlx::query("SELECT o.id,o.version,o.title,o.site_id,s.name AS site_name,s.lat,s.lon,s.access_windows,o.activity_type_id,o.quantity::float8 AS qty,
             o.estimated_minutes,o.priority,o.scheduled_start,o.scheduled_end,o.assigned_group,o.assigned_user,o.plan_locked,o.state,
             a.crew_size,a.base_minutes,a.minutes_per_unit::float8 AS mpu,a.rain_max_mm::float8 AS rain_max,a.wind_max_kmh,a.temp_min_c,a.temp_max_c,a.dry_hours_after,
+            COALESCE(a.weather_safety,false) AS weather_safety,a.safety_wind_kmh,a.safety_temp_max_c,
             count(*) OVER () AS total_rows
          FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id LEFT JOIN app.activity_types a ON a.id=o.activity_type_id
          WHERE CASE WHEN $4 THEN o.state='completato' AND o.scheduled_start >= $1 AND o.scheduled_start < $2 AND o.assigned_group IS NOT NULL
@@ -195,7 +198,10 @@ pub(crate) async fn load_problem_ex(st: &AppState, tid: Uuid, from: DateTime<Utc
             fixed, fixed_assets: booked.iter().filter(|b| b.get::<Uuid,_>("work_order_id") == id).map(|b| b.get("asset_id")).collect(),
             wlim: if meteo_on { WLimits { rain_max: r.try_get::<Option<f64>,_>("rain_max").ok().flatten(), wind_max: r.try_get::<Option<i32>,_>("wind_max_kmh").ok().flatten().map(|x| x as f64),
                 tmin: r.try_get::<Option<i32>,_>("temp_min_c").ok().flatten().map(|x| x as f64), tmax: r.try_get::<Option<i32>,_>("temp_max_c").ok().flatten().map(|x| x as f64),
-                dry_h: r.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten().map(|x| x as i64), dry_mm: Some(dry_mm) } } else { WLimits::default() } });
+                dry_h: r.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten().map(|x| x as i64), dry_mm: Some(dry_mm),
+                safety: r.try_get::<bool,_>("weather_safety").unwrap_or(false),
+                s_wind: Some(r.try_get::<Option<i32>,_>("safety_wind_kmh").ok().flatten().map(|x| x as f64).unwrap_or(s_wind_def)),
+                s_tmax: Some(r.try_get::<Option<i32>,_>("safety_temp_max_c").ok().flatten().map(|x| x as f64).unwrap_or(s_tmax_def)) } } else { WLimits::default() } });
     }
     // mezzi disponibili con le prenotazioni che NON appartengono a interventi da ripianificare
     let movable: HashSet<Uuid> = orders.iter().filter(|o| !o.fixed).map(|o| o.id).collect();
@@ -348,6 +354,22 @@ impl<'a> Engine<'a> {
                         }
                     }
                 }
+                // PL-17 (decisione PO 30/11/2026): limiti meteo DI SICUREZZA = vincolo duro, sempre (anche
+                // con la politica meteo «ignora»). Si cerca un orario della giornata senza temporale, vento o
+                // caldo oltre soglia (preferendo anche gli altri limiti); se non c'è, l'intervento non va in
+                // questo giorno.
+                if o.wlim.safety {
+                    if let Some(sl) = o.site.and_then(|x| p.site_zone.get(&x)).and_then(|zid| p.weather.get(zid)) {
+                        if weather_safety_issue(sl, &o.wlim, s, s + dur).is_some() {
+                            let cands: Vec<DateTime<Utc>> = wins.iter().flat_map(|(w0, w1)| { let (w0, w1) = (*w0, (*w1).min(day_z));
+                                (0..48).map(move |k| arrive.max(w0) + Duration::minutes(30 * k)).take_while(move |x| *x + dur <= w1) }).collect();
+                            let safe = |x: &DateTime<Utc>| weather_safety_issue(sl, &o.wlim, *x, *x + dur).is_none();
+                            let alt = cands.iter().find(|x| safe(x) && !(p.s.weather_avoid && weather_issue(sl, &o.wlim, **x, **x + dur).is_some()))
+                                .or_else(|| cands.iter().find(|x| safe(x))).cloned();
+                            match alt { Some(x) => s = x, None => return Err("weather_safety".into()) }
+                        }
+                    }
+                }
                 (s, s + dur)
             };
             if end > day_z && !o.fixed { return Err("time".into()); }
@@ -409,13 +431,15 @@ impl<'a> Engine<'a> {
                 }
             }
             // un motivo per squadra e giorno (il più frequente tra le posizioni provate)
-            if !fits { if let Some((k, _)) = local_why.into_iter().max_by_key(|x| x.1) { *why.entry(k).or_default() += 1; } }
+            // a parità, il motivo più specifico (PL-17: prima un limite meteo di sicurezza poteva perdere a
+            // caso contro «orari» e il motivo mostrato cambiava da un calcolo all'altro)
+            if !fits { if let Some((k, _)) = local_why.into_iter().max_by_key(|(k, n)| (*n, specific_reason(k))) { *why.entry(k).or_default() += 1; } }
         } }
         best.ok_or_else(|| {
             if p.teams.is_empty() { return "noteam".to_string(); }
             if p.days.is_empty() { return "nodays".to_string(); }
             // il motivo più frequente tra tutti i tentativi (a parità, quello più specifico)
-            why.into_iter().max_by_key(|(k, n)| (*n, if k.starts_with("qual") || k.starts_with("crew") || k.starts_with("asset") { 1 } else { 0 })).map(|x| x.0).unwrap_or_else(|| "time".into())
+            why.into_iter().max_by_key(|(k, n)| (*n, specific_reason(k))).map(|x| x.0).unwrap_or_else(|| "time".into())
         })
     }
     fn remove(&mut self, oi: usize) -> Option<(usize, usize)> {
@@ -503,6 +527,9 @@ pub(crate) async fn solve_off_runtime(e: &mut Engine<'_>, budget: std::time::Dur
 /// Minuti lavorabili in una giornata, straordinario compreso.
 pub(crate) fn day_capacity(s: &Settings) -> i64 { (s.day_end - s.day_start).num_minutes() + s.overtime }
 
+/// Peso di un motivo di «non pianificato» a parità di frequenza: i vincoli specifici (patentino,
+/// persone, mezzo, limiti meteo di sicurezza) prima di orari e tempo.
+fn specific_reason(k: &str) -> u8 { if k.starts_with("weather") { 2 } else if k.starts_with("qual") || k.starts_with("crew") || k.starts_with("asset") { 1 } else { 0 } }
 fn reason_text(p: &Problem, code: &str) -> String {
     if code == "budget" { return "Calcolo interrotto: troppi interventi per il tempo disponibile. Riprova su un periodo più breve o con meno squadre.".into(); }
     if code == "long" { return format!("Dura più di una giornata di lavoro ({} min compreso lo straordinario): dividilo in più interventi o aumenta lo straordinario ammesso.", day_capacity(&p.s)); }
@@ -513,6 +540,7 @@ fn reason_text(p: &Problem, code: &str) -> String {
     if let Some(n) = code.strip_prefix("crew:") { return format!("Nessuna squadra ha {n} persone presenti nei giorni del periodo."); }
     if let Some(k) = code.strip_prefix("asset:") { return format!("Nessun mezzo «{k}» libero quando servirebbe."); }
     if code == "window" { return "Non entra negli orari della sede nei giorni del periodo.".into(); }
+    if code == "weather_safety" { return "Limiti meteo di sicurezza del tipo di attività: temporale, vento o caldo oltre soglia in tutti gli orari possibili del periodo. Si può pianificare a mano solo scrivendo il motivo, che resta nel registro attività.".into(); }
     "Non entra nelle giornate delle squadre del periodo (orari e spostamenti).".into()
 }
 
@@ -702,13 +730,18 @@ pub async fn planning_run_discard(State(st): State<AppState>, h: HeaderMap, Path
 }
 
 #[derive(Deserialize)]
-pub struct ApplyReq { #[serde(default)] pub order_ids: Option<Vec<Uuid>>, #[serde(default)] pub force: Option<bool> }
+pub struct ApplyReq { #[serde(default)] pub order_ids: Option<Vec<Uuid>>, #[serde(default)] pub force: Option<bool>,
+    /// PL-17: motivo per forzare i limiti meteo di sicurezza (obbligatorio in quel caso, registro attività)
+    #[serde(default)] pub force_note: Option<String> }
 /// POST /api/planning/runs/:id/apply — applica la bozza (tutta o le voci scelte). Ogni voce si
 /// ricontrolla adesso: intervento cambiato dopo la proposta o vincolo duro → non applicata, col motivo.
 pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<ApplyReq>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "pianificazione").await?; require_cap(&s, "plan")?;
     let force = b.force.unwrap_or(false);
+    let note: Option<String> = b.force_note.as_deref().map(|x| x.trim().chars().take(1000).collect::<String>())
+        .filter(|x| x.chars().count() >= crate::constraints::FORCE_NOTE_MIN);
+    let mut forced_safety: Vec<Value> = vec![];
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let status: Option<String> = sqlx::query_scalar("SELECT status FROM app.planning_runs WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     match status.as_deref() { None => return Err(err(StatusCode::NOT_FOUND, "proposta inesistente")), Some("bozza") | Some("applicato") => {}, _ => return Err(err(StatusCode::CONFLICT, "proposta scartata")) }
@@ -732,6 +765,16 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
         // le prenotazioni dei mezzi si rifanno tutte insieme: un conflitto vero lo ferma il vincolo del database
         let hard: Vec<String> = vs.iter().filter(|v| v.hard && v.code != "asset_busy").map(|v| v.message.clone()).collect();
         if !hard.is_empty() && !force { errors.push((oid, hard.join(" "))); continue; }
+        // PL-17: un limite meteo di sicurezza si forza solo con il motivo, che resta nel registro attività
+        let safety: Vec<&crate::scheduling::Violation> = vs.iter().filter(|v| crate::weather::is_safety_violation(v)).collect();
+        if !safety.is_empty() {
+            if note.is_none() {
+                errors.push((oid, format!("Limite meteo di sicurezza: per applicare comunque scrivi il motivo (almeno {} caratteri). {}",
+                    crate::constraints::FORCE_NOTE_MIN, safety.iter().map(|v| v.message.clone()).collect::<Vec<_>>().join(" "))));
+                continue;
+            }
+            forced_safety.push(json!({"intervento": oid, "limiti": safety.iter().map(|v| json!({"codice": v.code, "messaggio": v.message})).collect::<Vec<_>>()}));
+        }
         ok_items.push(r);
     }
     // 2) applicazione in una transazione: prima si liberano i mezzi di tutte le voci (si scambiano
@@ -797,6 +840,12 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
     if applied > 0 { sqlx::query("UPDATE app.planning_runs SET status='applicato', applied_by=$2, applied_at=now() WHERE id=$1").bind(id).bind(s.user_id).execute(&mut *tx).await.map_err(ise)?; }
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "planning_apply", json!({"id": id, "applied": applied, "errors": errors.len(), "forced": force})).await;
+    // PL-17: ogni limite meteo di sicurezza forzato (e applicato) resta nel registro con il motivo
+    let failed: HashSet<Uuid> = errors.iter().map(|(o, _)| *o).collect();
+    for x in forced_safety.into_iter().filter(|x| x["intervento"].as_str().and_then(|s| Uuid::parse_str(s).ok()).map(|o| !failed.contains(&o)).unwrap_or(false)) {
+        audit(&st, tid, &s.email, "meteo_sicurezza_forzato", json!({"intervento": x["intervento"], "contesto": format!("proposta di pianificazione {id}"),
+            "nota": note, "limiti": x["limiti"]})).await;
+    }
     Ok(Json(json!({"applied": applied, "errors": errors.iter().map(|(o, m)| json!({"order_id": o, "error": m})).collect::<Vec<_>>()})))
 }
 
@@ -889,6 +938,16 @@ pub async fn planning_problem(State(st): State<AppState>, h: HeaderMap, Query(q)
         if !o.wlim.any() { return vec![]; }
         let Some(sl) = o.site.and_then(|s| p.site_zone.get(&s)).and_then(|z| p.weather.get(z)) else { return vec![] };
         p.days.iter().filter(|d| weather_issue(sl, &o.wlim, local(&p, **d, p.s.day_start), local(&p, **d, p.s.day_end)).is_some()).map(ds).collect() };
+    // PL-17: giorni in cui l'intervento NON si può mettere a nessuna ora (limiti meteo di sicurezza: vincolo duro)
+    let wsafe = |o: &Ord| -> Vec<Value> {
+        if !o.wlim.safety { return vec![]; }
+        let Some(sl) = o.site.and_then(|s| p.site_zone.get(&s)).and_then(|z| p.weather.get(z)) else { return vec![] };
+        let mut out = vec![];
+        for d in &p.days { let (a, z) = (local(&p, *d, p.s.day_start), local(&p, *d, p.s.day_end));
+            let mut t = a; while t < z { let e = (t + Duration::minutes(30)).min(z);
+                if weather_safety_issue(sl, &o.wlim, t, e).is_some() { out.push(json!({"from": t, "to": e})); }
+                t = e; } }
+        out };
     Ok(Json(json!({
         "contract": CONTRACT, "timezone": p.tz.name(), "from": from, "to": to, "now": p.now,
         "settings": {"day_start": p.s.day_start.format("%H:%M").to_string(), "day_end": p.s.day_end.format("%H:%M").to_string(), "workdays": mask_str(&p.s.workdays),
@@ -908,7 +967,7 @@ pub async fn planning_problem(State(st): State<AppState>, h: HeaderMap, Query(q)
             "crew_size": o.crew, "qualifications": o.quals.iter().map(|(q, n)| json!({"id": q, "name": n})).collect::<Vec<_>>(),
             "asset_kinds": o.kinds.iter().map(|(k, n)| json!({"kind": k, "qty": n})).collect::<Vec<_>>(), "priority": o.priority,
             "preferred_start": o.pref, "current_end": o.prev_end, "current_group_id": o.prev_group, "fixed": o.fixed, "fixed_asset_ids": o.fixed_assets,
-            "weather_bad_days": wbad(o)})).collect::<Vec<_>>(),
+            "weather_bad_days": wbad(o), "weather_safety": o.wlim.safety, "weather_safety_blocked": wsafe(o)})).collect::<Vec<_>>(),
         "assets": p.assets.iter().map(|a| json!({"id": a.id, "name": a.name, "kind": a.kind, "required_qualification_id": a.qual,
             "busy": a.busy.iter().map(|(x, y)| json!({"from": x, "to": y})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
     })))

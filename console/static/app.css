@@ -347,6 +347,7 @@ tr.inc-live b{color:var(--bad)}
 .task-item .task-go{color:var(--faint);font-size:18px;font-weight:700}
 .task-item.tone-bad{border-left-color:var(--bad)} .task-item.tone-bad:hover{background:var(--bad-soft)}
 .task-item.tone-info{border-left-color:var(--info)} .task-item.tone-info:hover{background:var(--info-soft)}
+.task-item.tone-warn{border-left-color:var(--warn)} .task-item.tone-warn:hover{background:var(--warn-soft)}
 .task-item.tone-ok{border-left-color:var(--ok)}
 .timeline{list-style:none;margin:0;padding:0}
 .timeline li{position:relative;padding:0 0 var(--s-16) var(--s-24);border-left:2px solid var(--line)}

@@ -593,7 +593,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/deadlines", get(api::list_deadlines))
         // Fase 2 integrazioni: chiavi, inserimento/aggiornamento per codice esterno, modifiche, import CSV
         .route("/api/integration/keys", get(api::list_keys).post(api::create_key))
-        .route("/api/integration/keys/:id", axum::routing::delete(api::revoke_key))
+        .route("/api/integration/keys/:id", axum::routing::delete(api::revoke_key).put(api::update_key_ips)) // PL-18: IP ammessi
         .route("/api/integration/clients/:ref", axum::routing::put(api::put_client))
         .route("/api/integration/sites/:ref", axum::routing::put(api::put_site))
         .route("/api/integration/commesse/:ref", axum::routing::put(api::put_commessa))

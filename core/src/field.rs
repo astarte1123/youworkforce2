@@ -359,12 +359,24 @@ pub struct PlanReq { pub title: String, #[serde(default)] pub client_id: Option<
     #[serde(default)] pub active: Option<bool>,
     #[serde(default)] pub auto_generate: Option<bool>, #[serde(default)] pub lead_days: Option<i32>,
     /// Fase 1: tipo di attività e quantità dell'intervento generato (""/assente = invariato)
-    #[serde(default)] pub activity_type_id: Option<Uuid>, #[serde(default)] pub quantity: Option<f64> }
+    #[serde(default)] pub activity_type_id: Option<Uuid>, #[serde(default)] pub quantity: Option<f64>,
+    /// CA-17: ora dell'appuntamento «HH:MM» (vuota = ora predefinita dei Parametri; assente = invariata)
+    #[serde(default)] pub start_time: Option<String> }
+/// CA-17: ora del piano dalla richiesta. None = non passata, Some(None) = togli (vale il predefinito).
+fn plan_time(v: &Option<String>) -> Result<Option<Option<chrono::NaiveTime>>, (StatusCode, String)> {
+    match v.as_deref().map(str::trim) {
+        None => Ok(None),
+        Some("") => Ok(Some(None)),
+        Some(x) => chrono::NaiveTime::parse_from_str(x, "%H:%M").map(|t| Some(Some(t)))
+            .map_err(|_| err(StatusCode::BAD_REQUEST, "ora dell'appuntamento: HH:MM (es. 07:30)")),
+    }
+}
 pub async fn list_plans(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query("SELECT p.id,p.title,p.every_days,p.next_date,p.active,p.auto_generate,p.lead_days,p.last_order,p.last_generated_at,p.client_id,cl.name AS client_name,p.site_id,si.name AS site,
+            to_char(p.start_time,'HH24:MI') AS start_time,
             p.activity_type_id,at.name AS activity_type,p.quantity::float8 AS quantity
          FROM app.maintenance_plans p LEFT JOIN app.clients cl ON cl.id=p.client_id LEFT JOIN app.sites si ON si.id=p.site_id LEFT JOIN app.activity_types at ON at.id=p.activity_type_id
          ORDER BY p.active DESC,p.next_date").fetch_all(&mut *tx).await.map_err(ise)?;
@@ -373,6 +385,7 @@ pub async fn list_plans(State(st): State<AppState>, h: HeaderMap) -> R {
         "id":r.get::<Uuid,_>("id"),"title":r.get::<String,_>("title"),"every_days":r.get::<i32,_>("every_days"),
         "next_date":r.get::<chrono::NaiveDate,_>("next_date").to_string(),"active":r.get::<bool,_>("active"),
         "auto_generate":r.get::<bool,_>("auto_generate"),"lead_days":r.get::<i32,_>("lead_days"),
+        "start_time":r.try_get::<Option<String>,_>("start_time").ok().flatten(),
         "last_order":r.try_get::<Option<Uuid>,_>("last_order").ok().flatten(),
         "last_generated_at":r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("last_generated_at").ok().flatten(),
         "client_id":r.try_get::<Uuid,_>("client_id").ok(),"client_name":r.try_get::<String,_>("client_name").ok(),
@@ -390,9 +403,10 @@ pub async fn create_plan(State(st): State<AppState>, h: HeaderMap, Json(b): Json
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let lead = b.lead_days.unwrap_or(7);
     if !(0..=90).contains(&lead) { return Err(err(StatusCode::BAD_REQUEST, "anticipo da 0 a 90 giorni")); }
-    let id: Uuid = sqlx::query_scalar("INSERT INTO app.maintenance_plans(tenant_id,client_id,site_id,contract_id,title,every_days,next_date,auto_generate,lead_days,activity_type_id,quantity) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric) RETURNING id")
+    let stime = plan_time(&b.start_time)?.flatten();
+    let id: Uuid = sqlx::query_scalar("INSERT INTO app.maintenance_plans(tenant_id,client_id,site_id,contract_id,title,every_days,next_date,auto_generate,lead_days,activity_type_id,quantity,start_time) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12) RETURNING id")
         .bind(tid).bind(b.client_id).bind(b.site_id).bind(b.contract_id).bind(b.title.trim()).bind(ev).bind(nd).bind(b.auto_generate.unwrap_or(true)).bind(lead)
-        .bind(b.activity_type_id).bind(b.quantity)
+        .bind(b.activity_type_id).bind(b.quantity).bind(stime)
         .fetch_one(&mut *tx).await.map_err(|e| conflict_or(e, "dati del piano non validi"))?;
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"id":id})))
@@ -404,11 +418,13 @@ pub async fn update_plan(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let ev = b.every_days.unwrap_or(30).max(1);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     if b.lead_days.map(|l| !(0..=90).contains(&l)).unwrap_or(false) { return Err(err(StatusCode::BAD_REQUEST, "anticipo da 0 a 90 giorni")); }
+    let stime = plan_time(&b.start_time)?;
     let n = sqlx::query("UPDATE app.maintenance_plans SET title=$2,client_id=$3,site_id=$4,contract_id=$5,every_days=$6,next_date=COALESCE($7,next_date),active=COALESCE($8,active),
             auto_generate=COALESCE($9,auto_generate),lead_days=COALESCE($10,lead_days),
-            activity_type_id=COALESCE($11,activity_type_id),quantity=COALESCE($12::numeric,quantity) WHERE id=$1")
+            activity_type_id=COALESCE($11,activity_type_id),quantity=COALESCE($12::numeric,quantity),
+            start_time=CASE WHEN $13 THEN $14 ELSE start_time END WHERE id=$1")
         .bind(id).bind(b.title.trim()).bind(b.client_id).bind(b.site_id).bind(b.contract_id).bind(ev).bind(parse_date_opt(&b.next_date)).bind(b.active)
-        .bind(b.auto_generate).bind(b.lead_days).bind(b.activity_type_id).bind(b.quantity)
+        .bind(b.auto_generate).bind(b.lead_days).bind(b.activity_type_id).bind(b.quantity).bind(stime.is_some()).bind(stime.flatten())
         .execute(&mut *tx).await.map_err(|e| conflict_or(e, "dati del piano non validi"))?.rows_affected();
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "piano non trovato")); }
@@ -423,20 +439,22 @@ pub async fn delete_plan(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     Ok(Json(json!({"ok":true})))
 }
 /// CA-20: crea l'intervento della prossima scadenza di un piano e avanza la data. Usata da «Genera»
-/// e dal worker. L'ora dell'appuntamento è le 9:00 nel fuso dell'azienda (CA-16), non in UTC.
+/// e dal worker. L'ora dell'appuntamento è nel fuso dell'azienda (CA-16), non in UTC: quella del piano
+/// o, se il piano non ne ha, `default_hour` (CA-17: Parametri «interventi.manutenzione_ora», prima 9:00 fisse).
 /// Se il piano è rimasto indietro (scadenze già passate) crea UN solo intervento e porta la prossima
 /// data alla prima scadenza futura, invece di sommergere di interventi arretrati.
 pub(crate) async fn plan_generate_one(tx: &mut sqlx::PgConnection, tid: Uuid, plan_id: Uuid, actor: Option<Uuid>,
-    today: chrono::NaiveDate, tz: chrono_tz::Tz) -> Result<Option<(Uuid, chrono::NaiveDate)>, (StatusCode, String)> {
-    use chrono::TimeZone as _;
-    let p = sqlx::query("SELECT p.title,p.client_id,p.site_id,p.contract_id,p.every_days,p.next_date,p.activity_type_id,p.quantity::float8 AS qty,
+    today: chrono::NaiveDate, tz: chrono_tz::Tz, default_hour: u32) -> Result<Option<(Uuid, chrono::NaiveDate)>, (StatusCode, String)> {
+    use chrono::Timelike as _;
+    let p = sqlx::query("SELECT p.title,p.client_id,p.site_id,p.contract_id,p.every_days,p.next_date,p.activity_type_id,p.quantity::float8 AS qty,p.start_time,
             a.base_minutes,a.minutes_per_unit::float8 AS mpu
          FROM app.maintenance_plans p LEFT JOIN app.activity_types a ON a.id=p.activity_type_id WHERE p.id=$1 AND p.tenant_id=$2 FOR UPDATE OF p")
         .bind(plan_id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
     let Some(p) = p else { return Ok(None) };
     let nd: chrono::NaiveDate = p.get("next_date");
-    let start = tz.from_local_datetime(&nd.and_hms_opt(9,0,0).unwrap()).earliest()
-        .map(|x| x.with_timezone(&chrono::Utc)).unwrap_or_else(|| chrono::Utc.from_utc_datetime(&nd.and_hms_opt(9,0,0).unwrap()));
+    let (hh, mm) = match p.try_get::<Option<chrono::NaiveTime>,_>("start_time").ok().flatten() {
+        Some(t) => (t.hour(), t.minute()), None => (default_hour.min(23), 0) };
+    let start = local_at_utc(tz, nd, hh, mm);
     // Fase 1: l'intervento eredita tipo di attività e quantità; la fine segue la durata stimata
     let qty: Option<f64> = p.try_get::<Option<f64>,_>("qty").ok().flatten();
     let est: Option<i32> = p.try_get::<Option<i32>,_>("base_minutes").ok().flatten()
@@ -495,7 +513,8 @@ pub async fn generate_plan_order(State(st): State<AppState>, h: HeaderMap, Path(
     let tz = tenant_tz(&st, tid).await;
     let today = st.clock.now().with_timezone(&tz).date_naive();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let r = plan_generate_one(&mut tx, tid, id, Some(s.user_id), today, tz).await?;
+    let hour = crate::settings::tenant_int(&st, tid, "interventi.manutenzione_ora").await.clamp(0, 23) as u32;
+    let r = plan_generate_one(&mut tx, tid, id, Some(s.user_id), today, tz, hour).await?;
     tx.commit().await.map_err(ise)?;
     match r {
         Some((oid, next)) => Ok(Json(json!({"id":oid,"next_date":next.to_string()}))),
@@ -514,6 +533,7 @@ pub async fn maintenance_autogen(st: &AppState) {
     for tid in tenants {
         let tz = tenant_tz(st, tid).await;
         let today = st.clock.now().with_timezone(&tz).date_naive();
+        let hour = crate::settings::tenant_int(st, tid, "interventi.manutenzione_ora").await.clamp(0, 23) as u32;
         let Ok(mut tx) = db::begin_tenant(&st.rt_pool, tid).await else { continue };
         let due: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM app.maintenance_plans WHERE tenant_id=$1 AND active AND auto_generate AND next_date - lead_days <= $2
@@ -521,7 +541,7 @@ pub async fn maintenance_autogen(st: &AppState) {
             .fetch_all(&mut *tx).await.unwrap_or_default();
         let mut made = 0;
         for pid in due {
-            match plan_generate_one(&mut tx, tid, pid, None, today, tz).await {
+            match plan_generate_one(&mut tx, tid, pid, None, today, tz, hour).await {
                 Ok(Some((oid, _))) => { made += 1; tracing::info!("manutenzione generata: piano {pid} -> intervento {oid}"); }
                 Ok(None) => {}
                 Err(e) => { tracing::warn!("manutenzione piano {pid}: {:?}", e); }
@@ -649,7 +669,7 @@ pub async fn order_assign(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     planner_on_order(&st, &s, id).await?; // CA-05: solo ordini delle proprie sedi
     let uid = b.user_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "Scegli la persona a cui assegnare l'intervento"))?;
     let vs = assign_check(&st, s.tenant_id.unwrap(), id, Some(uid), None).await?;
-    crate::constraints::enforce(&vs, crate::constraints::force(&h))?;
+    crate::constraints::enforce_audited(&st, s.tenant_id.unwrap(), &s.email, &crate::constraints::force_req(&h), &vs, Some(id), "assegnazione a una persona").await?;
     order_transition(&st, &s, id, &b, "assegnato",
         Some("assigned_user"), Some(SetVal::Id(uid)), &["bozza","assegnato"]).await
 }
@@ -668,7 +688,7 @@ pub async fn order_assign_group(State(st): State<AppState>, h: HeaderMap, Path(i
         return Err(err(StatusCode::NOT_FOUND, "gruppo inesistente"));
     }
     let vs = assign_check(&st, tid, id, None, Some(gid)).await?;
-    crate::constraints::enforce(&vs, crate::constraints::force(&h))?;
+    crate::constraints::enforce_audited(&st, tid, &s.email, &crate::constraints::force_req(&h), &vs, Some(id), "assegnazione a una squadra").await?;
     order_transition(&st, &s, id, &b, "assegnato",
         Some("assigned_group"), Some(SetVal::Id(gid)), &["bozza","assegnato"]).await
 }
@@ -2068,76 +2088,154 @@ pub async fn patrol_dashboard(State(st): State<AppState>, h: HeaderMap) -> R {
 
 /// CA-12: ronda pianificata non svolta entro la scadenza -> incidente «Ronda mancata» (escalation
 /// normale, non salva-vita). Gira nel worker. Una sola apertura per slot (presa atomica su
-/// patrol_missed). Guarda solo le scadenze delle ultime 6 ore e mai slot precedenti alla creazione
-/// della pianificazione (niente raffica di allarmi storici quando si crea o riattiva un piano).
+/// patrol_missed). Guarda le scadenze dentro la finestra di recupero (CA-17, Parametri
+/// «ronde.mancata_recupero_ore», prima 6 ore fisse) e mai slot precedenti alla creazione della
+/// pianificazione (niente raffica di allarmi storici quando si crea o riattiva un piano).
+/// CA-17 (decisione PO 30/11/2026): se il sistema è rimasto fermo più a lungo della finestra, le
+/// scadenze tra l'ultimo giro e l'inizio della finestra non sono mai state controllate: invece del
+/// silenzio si apre UN solo incidente «N ronde non verificate durante il fermo del sistema».
 pub async fn patrol_missed_watchdog(st: &AppState) {
     use chrono::Duration;
     let now = st.clock.now();
+    // tutte le pianificazioni attive: anche di aziende sospese o col modulo spento, solo per segnare
+    // il giro (così una sospensione o un modulo spento non sembra un fermo del sistema)
     let rows = sqlx::query("SELECT sc.id, sc.tenant_id, sc.route_id, rt.name AS route_name, si.name AS site_name,
-            sc.days_mask, sc.from_time, sc.to_time, sc.every_minutes, sc.early_min, sc.late_min, GREATEST(sc.created_at, sc.active_since) AS created_at, COALESCE(si.timezone,t.timezone) AS tz
+            sc.days_mask, sc.from_time, sc.to_time, sc.every_minutes, sc.early_min, sc.late_min,
+            GREATEST(sc.created_at, sc.active_since) AS created_at, COALESCE(si.timezone,t.timezone) AS tz,
+            (rt.active AND t.status<>'sospeso' AND COALESCE(tm.state,'')='attivo') AS eligible
           FROM app.patrol_schedules sc
-          JOIN app.patrol_routes rt ON rt.id=sc.route_id AND rt.active
-          JOIN app.tenants t ON t.id=sc.tenant_id AND t.status<>'sospeso'
-          LEFT JOIN app.sites si ON si.id=rt.site_id
-         WHERE sc.active AND EXISTS (SELECT 1 FROM app.tenant_modules tm
-                 WHERE tm.tenant_id=sc.tenant_id AND tm.module_code='giri' AND tm.state='attivo')")
+          JOIN app.patrol_routes rt ON rt.id=sc.route_id AND rt.tenant_id=sc.tenant_id
+          JOIN app.tenants t ON t.id=sc.tenant_id
+          LEFT JOIN app.tenant_modules tm ON tm.tenant_id=sc.tenant_id AND tm.module_code='giri'
+          LEFT JOIN app.sites si ON si.id=rt.site_id AND si.tenant_id=sc.tenant_id
+         WHERE sc.active ORDER BY sc.tenant_id")
         .fetch_all(&st.owner_pool).await.unwrap_or_default();
-    for r in rows {
-        let sid: Uuid = r.get("id"); let tid: Uuid = r.get("tenant_id"); let rid: Uuid = r.get("route_id");
-        let tz = r.try_get::<String,_>("tz").ok().and_then(|z| parse_tz(&z)).unwrap_or(chrono_tz::Europe::Rome);
-        let dm: String = r.get("days_mask");
-        let (ft, tt): (chrono::NaiveTime, chrono::NaiveTime) = (r.get("from_time"), r.get("to_time"));
-        let ev: i32 = r.get("every_minutes");
-        let created: chrono::DateTime<chrono::Utc> = r.get("created_at");
-        let (early, late) = patrol_tolerances(ev, r.try_get::<Option<i32>,_>("early_min").ok().flatten(), r.try_get::<Option<i32>,_>("late_min").ok().flatten());
-        let today = now.with_timezone(&tz).date_naive();
-        let mut slots = patrol_slots_for_day(&dm, ft, tt, ev, tz, today - Duration::days(1));
-        slots.extend(patrol_slots_for_day(&dm, ft, tt, ev, tz, today));
-        let (Some(first), Some(last)) = (slots.iter().min().cloned(), slots.iter().max().cloned()) else { continue; };
-        // stesse regole del cruscotto: solo le ronde che contano, una ronda per un solo orario
-        let rts: Vec<chrono::DateTime<chrono::Utc>> = match sqlx::query_scalar(&format!(
-                "SELECT ro.started_at FROM app.patrol_rounds ro WHERE ro.tenant_id=$1 AND ro.route_id=$2 AND ro.started_at >= $3 AND ro.started_at < $4 AND {PATROL_ROUND_COUNTS}"))
-            .bind(tid).bind(rid).bind(first - early).bind(last + late).fetch_all(&st.owner_pool).await {
-            Ok(v) => v, Err(_) => continue }; // DB non leggibile: si riprova al prossimo giro
-        let covered = patrol_match(&slots, &rts, early, late);
-        for (slot, cov) in slots.into_iter().zip(covered) {
-            let deadline = slot + late;
-            if deadline > now || deadline < now - Duration::hours(6) || slot < created { continue; }
-            if cov { continue; }
-            // CA-03: la presa dello slot si ripete finché l'incidente non è collegato. Una riga rimasta
-            // senza incident_id (ingest fallito, errore transitorio) viene ripresa al giro successivo
-            // dentro la finestra; persist_ingest è idempotente sulla chiave, quindi niente doppioni.
-            let claimed: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.patrol_missed(tenant_id,schedule_id,route_id,slot_at,deadline_at) VALUES($1,$2,$3,$4,$5)
-                    ON CONFLICT (schedule_id,slot_at) DO UPDATE SET deadline_at=EXCLUDED.deadline_at
-                    WHERE app.patrol_missed.incident_id IS NULL AND app.patrol_missed.tenant_id=EXCLUDED.tenant_id RETURNING id")
-                .bind(tid).bind(sid).bind(rid).bind(slot).bind(deadline).fetch_optional(&st.owner_pool).await.ok().flatten();
-            let Some(mid) = claimed else { continue; };
-            let rname: String = r.get("route_name");
-            let key = format!("ronda-mancata-{sid}-{}", slot.timestamp());
-            let res = persist_ingest(st, tid, Normalized{ device_id: None,
-                source: "giri".into(), source_event: key.clone(), idem: key.clone(), etype: "ronda_mancata".into(),
-                device_external_id: None, site_name: r.try_get::<String,_>("site_name").ok(),
-                lat: None, lon: None, accuracy_m: None, correlation: key.clone(),
-                payload: json!({"giro": rname, "previsto": slot.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string(),
-                    "scadenza": deadline.with_timezone(&tz).format("%H:%M").to_string(), "fuso": tz.name()}),
-                indoor: false, beacon_uid: None, zone: None }).await;
-            match res {
-                Ok(Json(v)) => {
-                    let mut iid = v.get("incident_id").and_then(|x| x.as_str()).and_then(|x| Uuid::parse_str(x).ok());
-                    if iid.is_none() {
-                        // ripresa dopo un collegamento fallito: l'evento c'era già (dedup), l'incidente si ritrova dalla chiave
-                        iid = sqlx::query_scalar("SELECT id FROM app.incidents WHERE tenant_id=$1 AND correlation=$2 ORDER BY opened_at DESC LIMIT 1")
-                            .bind(tid).bind(&key).fetch_optional(&st.owner_pool).await.ok().flatten();
-                    }
-                    if let Some(iid) = iid {
-                        let _ = sqlx::query("UPDATE app.patrol_missed SET incident_id=$2 WHERE id=$1 AND tenant_id=$3").bind(mid).bind(iid).bind(tid).execute(&st.owner_pool).await;
-                    }
+    let mut by_t: std::collections::BTreeMap<Uuid, Vec<sqlx::postgres::PgRow>> = Default::default();
+    for r in rows { by_t.entry(r.get("tenant_id")).or_default().push(r); }
+    for (tid, rs) in by_t {
+        let is_on = |r: &sqlx::postgres::PgRow| r.try_get::<Option<bool>,_>("eligible").ok().flatten().unwrap_or(false);
+        let eligible = rs.iter().any(is_on);
+        let win_h = crate::settings::tenant_int(st, tid, "ronde.mancata_recupero_ore").await.clamp(1, 48);
+        let win = Duration::hours(win_h);
+        let last: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT last_run_at FROM app.patrol_watchdog_state WHERE tenant_id=$1")
+            .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
+        // fermo più lungo della finestra: le scadenze in (ultimo giro, adesso - finestra) non sono mai
+        // state controllate. Al massimo 14 giorni indietro (oltre, il riepilogo lo dice).
+        let gap_from = last.filter(|l| *l < now - win && eligible);
+        let gap_floor = now - Duration::days(14);
+        let mut unverified: Vec<(String, chrono::DateTime<chrono::Utc>, chrono_tz::Tz)> = vec![];
+        let mut ok_run = true;
+        for r in rs.iter().filter(|r| is_on(r)) {
+            let sid: Uuid = r.get("id"); let rid: Uuid = r.get("route_id");
+            let tz = r.try_get::<String,_>("tz").ok().and_then(|z| parse_tz(&z)).unwrap_or(chrono_tz::Europe::Rome);
+            let dm: String = r.get("days_mask");
+            let (ft, tt): (chrono::NaiveTime, chrono::NaiveTime) = (r.get("from_time"), r.get("to_time"));
+            let ev: i32 = r.get("every_minutes");
+            let created: chrono::DateTime<chrono::Utc> = r.get("created_at");
+            let (early, late) = patrol_tolerances(ev, r.try_get::<Option<i32>,_>("early_min").ok().flatten(), r.try_get::<Option<i32>,_>("late_min").ok().flatten());
+            // giorni locali da guardare: dalla finestra (o dall'inizio del fermo) a oggi, uno in più
+            // prima per le fasce che passano la mezzanotte
+            let look_from = gap_from.map(|g| g.max(gap_floor)).unwrap_or(now - win).min(now - win);
+            let today = now.with_timezone(&tz).date_naive();
+            let mut day = (look_from - late).with_timezone(&tz).date_naive() - Duration::days(1);
+            let mut slots = vec![];
+            while day <= today { slots.extend(patrol_slots_for_day(&dm, ft, tt, ev, tz, day)); day += Duration::days(1); }
+            let (Some(first), Some(last_s)) = (slots.iter().min().cloned(), slots.iter().max().cloned()) else { continue; };
+            // stesse regole del cruscotto: solo le ronde che contano, una ronda per un solo orario
+            let rts: Vec<chrono::DateTime<chrono::Utc>> = match sqlx::query_scalar(&format!(
+                    "SELECT ro.started_at FROM app.patrol_rounds ro WHERE ro.tenant_id=$1 AND ro.route_id=$2 AND ro.started_at >= $3 AND ro.started_at < $4 AND {PATROL_ROUND_COUNTS}"))
+                .bind(tid).bind(rid).bind(first - early).bind(last_s + late).fetch_all(&st.owner_pool).await {
+                Ok(v) => v, Err(_) => { ok_run = false; continue } }; // DB non leggibile: si riprova al prossimo giro
+            let covered = patrol_match(&slots, &rts, early, late);
+            for (slot, cov) in slots.into_iter().zip(covered) {
+                let deadline = slot + late;
+                if deadline > now || slot < created || cov { continue; }
+                if deadline < now - win {
+                    // fuori finestra: conta solo se cade nel fermo (mai controllata) e non ha già un allarme
+                    if let Some(g) = gap_from { if deadline > g.max(gap_floor) {
+                        let had: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.patrol_missed WHERE tenant_id=$1 AND schedule_id=$2 AND slot_at=$3)")
+                            .bind(tid).bind(sid).bind(slot).fetch_one(&st.owner_pool).await.unwrap_or(true);
+                        if !had { unverified.push((r.get::<String,_>("route_name"), slot, tz)); }
+                    } }
+                    continue;
                 }
-                Err((_, e)) => {
-                    tracing::warn!(tenant=%tid, schedule=%sid, slot=%slot, "ronda mancata: incidente non creato, si riprova al prossimo giro: {e}");
+                // CA-03: la presa dello slot si ripete finché l'incidente non è collegato. Una riga rimasta
+                // senza incident_id (ingest fallito, errore transitorio) viene ripresa al giro successivo
+                // dentro la finestra; persist_ingest è idempotente sulla chiave, quindi niente doppioni.
+                let claimed: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.patrol_missed(tenant_id,schedule_id,route_id,slot_at,deadline_at) VALUES($1,$2,$3,$4,$5)
+                        ON CONFLICT (schedule_id,slot_at) DO UPDATE SET deadline_at=EXCLUDED.deadline_at
+                        WHERE app.patrol_missed.incident_id IS NULL AND app.patrol_missed.tenant_id=EXCLUDED.tenant_id RETURNING id")
+                    .bind(tid).bind(sid).bind(rid).bind(slot).bind(deadline).fetch_optional(&st.owner_pool).await.ok().flatten();
+                let Some(mid) = claimed else { continue; };
+                let rname: String = r.get("route_name");
+                let key = format!("ronda-mancata-{sid}-{}", slot.timestamp());
+                let res = persist_ingest(st, tid, Normalized{ device_id: None,
+                    source: "giri".into(), source_event: key.clone(), idem: key.clone(), etype: "ronda_mancata".into(),
+                    device_external_id: None, site_name: r.try_get::<String,_>("site_name").ok(),
+                    lat: None, lon: None, accuracy_m: None, correlation: key.clone(),
+                    payload: json!({"giro": rname, "previsto": slot.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string(),
+                        "scadenza": deadline.with_timezone(&tz).format("%H:%M").to_string(), "fuso": tz.name()}),
+                    indoor: false, beacon_uid: None, zone: None }).await;
+                match res {
+                    Ok(Json(v)) => {
+                        let mut iid = v.get("incident_id").and_then(|x| x.as_str()).and_then(|x| Uuid::parse_str(x).ok());
+                        if iid.is_none() {
+                            // ripresa dopo un collegamento fallito: l'evento c'era già (dedup), l'incidente si ritrova dalla chiave
+                            iid = sqlx::query_scalar("SELECT id FROM app.incidents WHERE tenant_id=$1 AND correlation=$2 ORDER BY opened_at DESC LIMIT 1")
+                                .bind(tid).bind(&key).fetch_optional(&st.owner_pool).await.ok().flatten();
+                        }
+                        if let Some(iid) = iid {
+                            let _ = sqlx::query("UPDATE app.patrol_missed SET incident_id=$2 WHERE id=$1 AND tenant_id=$3").bind(mid).bind(iid).bind(tid).execute(&st.owner_pool).await;
+                        }
+                    }
+                    Err((_, e)) => {
+                        tracing::warn!(tenant=%tid, schedule=%sid, slot=%slot, "ronda mancata: incidente non creato, si riprova al prossimo giro: {e}");
+                    }
                 }
             }
         }
+        if let (Some(g), false) = (gap_from, unverified.is_empty()) {
+            if Box::pin(patrol_downtime_summary(st, tid, g, now, win_h, g < gap_floor, &mut unverified)).await.is_err() { ok_run = false; }
+        }
+        // il giro si segna solo se è andato a buon fine: altrimenti il fermo si ricalcola al prossimo
+        if ok_run {
+            let _ = sqlx::query("INSERT INTO app.patrol_watchdog_state(tenant_id,last_run_at) VALUES($1,$2)
+                    ON CONFLICT (tenant_id) DO UPDATE SET last_run_at=GREATEST(app.patrol_watchdog_state.last_run_at, EXCLUDED.last_run_at), updated_at=now()
+                    WHERE app.patrol_watchdog_state.tenant_id=EXCLUDED.tenant_id")
+                .bind(tid).bind(now).execute(&st.owner_pool).await;
+        }
+    }
+}
+
+/// CA-17: UN incidente riepilogativo per le ronde non verificate durante un fermo del sistema.
+/// Idempotente sulla chiave (azienda + inizio del fermo): ripetere il giro non lo duplica.
+async fn patrol_downtime_summary(st: &AppState, tid: Uuid, gap_from: chrono::DateTime<chrono::Utc>, now: chrono::DateTime<chrono::Utc>,
+    win_h: i64, capped: bool, items: &mut Vec<(String, chrono::DateTime<chrono::Utc>, chrono_tz::Tz)>) -> Result<(), String> {
+    items.sort_by_key(|x| x.1);
+    let n = items.len();
+    let tz = items.first().map(|x| x.2).unwrap_or(chrono_tz::Europe::Rome);
+    let mut per_route: std::collections::BTreeMap<String, usize> = Default::default();
+    for (r, _, _) in items.iter() { *per_route.entry(r.clone()).or_default() += 1; }
+    let key = format!("ronde-fermo-{tid}-{}", gap_from.timestamp());
+    let fmt = |t: chrono::DateTime<chrono::Utc>| t.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string();
+    let msg = format!("{n} {} durante il fermo del sistema", if n == 1 { "ronda non verificata" } else { "ronde non verificate" });
+    let res = persist_ingest(st, tid, Normalized{ device_id: None,
+        source: "giri".into(), source_event: key.clone(), idem: key.clone(), etype: "ronde_non_verificate".into(),
+        device_external_id: None, site_name: None, lat: None, lon: None, accuracy_m: None, correlation: key.clone(),
+        payload: json!({"messaggio": msg, "ronde_non_verificate": n,
+            "fermo_dal": fmt(gap_from), "controllo_ripreso": fmt(now), "finestra_recupero_ore": win_h,
+            "oltre_14_giorni": capped,
+            "per_percorso": per_route.iter().map(|(k, v)| json!({"percorso": k, "ronde": v})).collect::<Vec<_>>(),
+            "orari": items.iter().take(30).map(|(r, s, z)| format!("{r} {}", s.with_timezone(z).format("%d/%m %H:%M"))).collect::<Vec<_>>(),
+            "fuso": tz.name()}),
+        indoor: false, beacon_uid: None, zone: None }).await;
+    match res {
+        Ok(_) => {
+            tracing::warn!(tenant=%tid, n, "ronde non verificate durante un fermo del sistema: un solo allarme riepilogativo");
+            crate::api::audit(st, tid, "sistema", "ronde_non_verificate", json!({"ronde": n, "fermo_dal": gap_from, "finestra_ore": win_h})).await;
+            Ok(())
+        }
+        Err((_, e)) => { tracing::warn!(tenant=%tid, "riepilogo ronde non verificate non creato, si riprova: {e}"); Err(e) }
     }
 }
 
@@ -2866,6 +2964,21 @@ pub struct CommessaPatch {
     #[serde(default)] pub note: Option<String>, #[serde(default)] pub labor_cost_hour: Option<f64>,
     #[serde(default)] pub client_id: Option<Uuid>, #[serde(default)] pub cig: Option<String>, #[serde(default)] pub cup: Option<String>,
     #[serde(default)] pub address: Option<String>, #[serde(default)] pub lat: Option<f64>, #[serde(default)] pub lon: Option<f64>,
+    /// CA-04b: motivo della riapertura di una commessa chiusa (obbligatorio, resta nel registro attività)
+    #[serde(default)] pub reason: Option<String>,
+}
+/// CA-04b (decisione PO 30/11/2026): stati della commessa. «chiuso» è lo stato DEFINITIVO: allegati
+/// non cancellabili (si aggiungono solo note e documenti), commessa non eliminabile, riapertura solo
+/// da chi pianifica con il motivo nel registro attività.
+pub(crate) const COMMESSA_STATI: &[&str] = &["pianificato", "in_corso", "sospeso", "chiuso"];
+pub(crate) const COMMESSA_CHIUSA: &str = "chiuso";
+/// Motivo di riapertura: almeno 5 caratteri, al massimo 500.
+pub(crate) fn reopen_reason(r: &Option<String>) -> Result<String, (StatusCode, String)> {
+    let t = r.as_deref().map(str::trim).unwrap_or("");
+    if t.chars().count() < 5 {
+        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: per riaprirla scrivi il motivo (almeno 5 caratteri), che resta nel registro attività."));
+    }
+    Ok(t.chars().take(500).collect())
 }
 pub async fn list_commesse(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
@@ -3035,7 +3148,15 @@ pub async fn get_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
 pub async fn update_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<CommessaPatch>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
+    if let Some(x) = b.status.as_deref() { if !COMMESSA_STATI.contains(&x) {
+        return Err(err(StatusCode::BAD_REQUEST, "stato della commessa: pianificato, in corso, sospeso o chiuso")); } }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let cur: Option<String> = sqlx::query_scalar("SELECT status FROM app.commesse WHERE id=$1 AND tenant_id=$2 FOR UPDATE")
+        .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    let Some(cur) = cur else { return Err(err(StatusCode::NOT_FOUND, "commessa non trovata")); };
+    // CA-04b: riaprire una commessa chiusa richiede il motivo (solo chi pianifica arriva qui)
+    let reopen = cur == COMMESSA_CHIUSA && b.status.as_deref().map(|x| x != COMMESSA_CHIUSA).unwrap_or(false);
+    let reason = if reopen { Some(reopen_reason(&b.reason)?) } else { None };
     let n = sqlx::query(
         "UPDATE app.commesse SET name=COALESCE($2,name),status=COALESCE($3,status),client_name=COALESCE($4,client_name),
          start_date=COALESCE($5,start_date),end_date=COALESCE($6,end_date),budget_amount=COALESCE($7::numeric,budget_amount),
@@ -3049,13 +3170,23 @@ pub async fn update_commessa(State(st): State<AppState>, h: HeaderMap, Path(id):
         .execute(&mut *tx).await.map_err(ise)?.rows_affected();
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "commessa non trovata")); }
-    audit(&st, tid, &s.email, "commessa_update", json!({"id":id})).await;
+    let to = b.status.clone().unwrap_or_else(|| cur.clone());
+    audit(&st, tid, &s.email, "commessa_update", json!({"id":id,"stato_da":cur,"stato_a":to})).await;
+    if let Some(r) = reason {
+        audit(&st, tid, &s.email, "commessa_riaperta", json!({"id":id,"da":cur,"a":to,"motivo":r})).await;
+    }
     Ok(Json(json!({"ok":true})))
 }
 pub async fn delete_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // CA-04b: una commessa chiusa non si elimina (con lei sparirebbero allegati, fatture e SAL)
+    let cur: Option<String> = sqlx::query_scalar("SELECT status FROM app.commesse WHERE id=$1 AND tenant_id=$2 FOR UPDATE")
+        .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    if cur.as_deref() == Some(COMMESSA_CHIUSA) {
+        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: non si elimina, i suoi documenti restano. Se serve davvero, riaprila prima scrivendo il motivo."));
+    }
     sqlx::query("DELETE FROM app.commesse WHERE id=$1").bind(id).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "commessa_delete", json!({"id":id})).await;
@@ -3259,6 +3390,12 @@ pub async fn delete_commessa_diario(State(st): State<AppState>, h: HeaderMap, Pa
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?; require_cap(&s, "plan")?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // CA-04b: commessa chiusa = si aggiungono solo note, quelle scritte restano
+    let closed: Option<String> = sqlx::query_scalar("SELECT c.status FROM app.diary_entries d JOIN app.commesse c ON c.id=d.commessa_id WHERE d.id=$1 AND d.tenant_id=$2")
+        .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    if closed.as_deref() == Some(COMMESSA_CHIUSA) {
+        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: le note del giornale restano. Puoi aggiungerne una nuova."));
+    }
     // CA-20: si eliminano da qui solo le note del giornale di cantiere (non quelle di intervento)
     sqlx::query("DELETE FROM app.diary_entries WHERE id=$1 AND commessa_id IS NOT NULL").bind(id).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
@@ -3311,6 +3448,12 @@ pub async fn delete_commessa_fattura(State(st): State<AppState>, h: HeaderMap, P
         .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
     let Some((status, number, amount)) = row else { return Err(err(StatusCode::NOT_FOUND, "fattura non trovata")); };
     if status == "pagata" { return Err(err(StatusCode::CONFLICT, "fattura pagata: non si cancella (va annullata)")); }
+    // CA-04b: commessa chiusa = documenti definitivi (una fattura sbagliata si annulla)
+    let closed: Option<String> = sqlx::query_scalar("SELECT c.status FROM app.commessa_fatture f JOIN app.commesse c ON c.id=f.commessa_id WHERE f.id=$1 AND f.tenant_id=$2")
+        .bind(id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    if closed.as_deref() == Some(COMMESSA_CHIUSA) {
+        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: la fattura non si cancella. Se è sbagliata, annullala."));
+    }
     sqlx::query("DELETE FROM app.commessa_fatture WHERE id=$1 AND tenant_id=$2").bind(id).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "commessa_fattura_delete", json!({"fattura":id,"numero":number,"stato":status,"importo":amount})).await;
@@ -3371,12 +3514,21 @@ pub async fn commessa_attachment_get(State(st): State<AppState>, h: HeaderMap, P
 pub async fn commessa_attachment_del(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?;
-    let row = sqlx::query("SELECT created_by, commessa_id, entity_kind, filename FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2")
+    let row = sqlx::query("SELECT a.created_by, a.commessa_id, a.entity_kind, a.filename, c.status FROM app.commessa_attachments a
+            JOIN app.commesse c ON c.id=a.commessa_id AND c.tenant_id=a.tenant_id WHERE a.id=$1 AND a.tenant_id=$2")
         .bind(aid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allegato inesistente"))?;
     let owner: Option<String> = row.try_get::<Option<String>,_>("created_by").ok().flatten();
     if !is_planner(&s) && owner.as_deref() != Some(s.email.as_str()) { return Err(err(StatusCode::FORBIDDEN, "non autorizzato")); }
-    sqlx::query("DELETE FROM app.commessa_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    // CA-04b (decisione PO 30/11/2026): commessa chiusa = documenti definitivi. Il DELETE ricontrolla lo
+    // stato nella stessa istruzione: una chiusura arrivata nel frattempo vince.
+    if row.try_get::<String,_>("status").ok().as_deref() == Some(COMMESSA_CHIUSA) {
+        return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: gli allegati non si eliminano. Per correggere un documento aggiungi una nota nel giornale della commessa o carica la versione giusta."));
+    }
+    let n = sqlx::query("DELETE FROM app.commessa_attachments a WHERE a.id=$1 AND a.tenant_id=$2
+            AND NOT EXISTS (SELECT 1 FROM app.commesse c WHERE c.id=a.commessa_id AND c.tenant_id=a.tenant_id AND c.status='chiuso')")
+        .bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?.rows_affected();
+    if n == 0 { return Err(err(StatusCode::CONFLICT, "La commessa è chiusa: gli allegati non si eliminano.")); }
     // CA-04: la cancellazione di un documento resta tracciata con cosa era
     audit(&st, tid, &s.email, "commessa_attachment_del", json!({"id":aid,"commessa":row.try_get::<Uuid,_>("commessa_id").ok(),
         "tipo":row.try_get::<Option<String>,_>("entity_kind").ok().flatten(),"file":row.try_get::<Option<String>,_>("filename").ok().flatten()})).await;

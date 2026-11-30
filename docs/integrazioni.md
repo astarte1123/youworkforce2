@@ -15,7 +15,23 @@ Integrazioni**.
   (mai `admin`). Se la persona perde un permesso, lo perde anche la chiave; se viene eliminata o
   anonimizzata, la chiave smette di funzionare. Funziona solo finché l'azienda non è sospesa.
 - Si mostra **una volta sola** (`ywk_<prefisso>_<segreto>`); in DB c'è solo l'impronta SHA-256. Si
-  revoca dalla console (effetto immediato) e può scadere (1–730 giorni, 0 = mai).
+  revoca dalla console (effetto immediato).
+- **Scadenza obbligatoria** (decisione PO 30/11/2026, PL-18): `expires_days` da 1 al massimo di
+  Parametri «integrazione.chiave_durata_max_giorni» (predefinito 365, al più 730); senza scadenza o
+  con 0 → 400. Nel DB il vincolo `api_keys_expiry_required` impedisce una chiave attiva senza scadenza.
+  La migrazione 0188 ha dato alle chiavi attive senza scadenza `now() + massimo dell'azienda` (365 se
+  non impostato), con una voce `api_key_expiry_set` nel registro attività per ciascuna.
+- **Promemoria di rotazione**: entro i giorni di «integrazione.chiave_promemoria_giorni» (predefinito
+  30) dalla scadenza la chiave è `da_rinnovare` in `GET /api/integration/keys` (`status`,
+  `days_left`), compare in cima alla pagina Integrazioni e tra le cose da fare dell'amministratore; il
+  worker scrive una volta `api_key_rotation_reminder` nel registro attività. Rinnovo = nuova chiave,
+  aggiornamento del sistema collegato, revoca della vecchia.
+- **IP ammessi** (facoltativi): `allowed_ips` alla creazione o `PUT /api/integration/keys/{id}`
+  `{"allowed_ips":["203.0.113.10","198.51.100.0/24"]}` (al più 20 voci, IPv4/IPv6, reti in notazione
+  CIDR; vuoto = da ovunque; `0.0.0.0/0` non è ammesso). L'indirizzo del chiamante è quello della
+  connessione o, dietro un proxy fidato (Parametri della piattaforma «Proxy fidati»), quello indicato
+  dal proxy. Da un indirizzo non ammesso la chiave è rifiutata (401) e il tentativo resta nel
+  registro (`api_key_ip_denied`, al più una voce ogni 10 minuti per chiave).
 - Uso: intestazione `Authorization: Bearer ywk_…`, senza cookie e senza token CSRF.
 - Le azioni compaiono nel registro attività come «persona · chiave «nome»».
 - La chiave ha un ruolo tecnico neutro («integrazione») e conta **solo** sui permessi scelti (audit
@@ -41,13 +57,19 @@ ripetute non creano doppioni, aggiornano. I campi non passati restano com'erano.
 | PUT | `/api/integration/commesse/{ref}` | `plan` (modulo Cantieri) | `name`, `code` (default = ref), `client_ref`, `site_ref`, `start_date`, `end_date` (AAAA-MM-GG), `budget_amount`, `status` (pianificato, in_corso, sospeso, chiuso), `note` |
 | PUT | `/api/integration/orders/{ref}` | `plan` (modulo Interventi) | `title`, `site_ref`, `client_ref`, `activity_type` e `team` (codice esterno o nome), `assignee_email`, `quantity`, `scheduled_start`, `scheduled_end` (RFC 3339), `priority` (1–3), `instructions` |
 
+**Commesse chiuse** (CA-04b): una commessa in stato `chiuso` si riapre (stato diverso da `chiuso`)
+solo con `reopen_reason` (almeno 5 caratteri), che resta nel registro attività (`commessa_riaperta`);
+senza → 409.
+
 Risposta: `{"id", "ref", "created": true|false}` (per gli interventi anche `warnings`). Un codice di
 riferimento sconosciuto (`client_ref`, `site_ref`, …) → 400 con il motivo.
 
 **Interventi.** Passano dal **controllo dei vincoli** come quelli creati in console
 ([lavoro-campo-fase1.md](lavoro-campo-fase1.md)): un vincolo duro (fuori orario della sede, patentino
 mancante, persona assente, mezzo fermo o già prenotato) → 409 «Conflitto: …»; con `x-force: 1` si
-procede comunque. Senza fine indicata la fine si calcola dalla durata del tipo di attività. Un
+procede comunque. Un **limite meteo di sicurezza** del tipo di attività (temporale, vento o caldo oltre
+soglia; PL-17) si forza solo con il motivo nell'intestazione `x-force-note` (testo UTF-8 codificato
+come nei link, almeno 10 caratteri), che resta nel registro attività (`meteo_sicurezza_forzato`). Senza fine indicata la fine si calcola dalla durata del tipo di attività. Un
 intervento completato o annullato non si modifica (409). Un intervento **in corso** (l'operaio ci sta
 lavorando) non cambia assegnatario, squadra, sede né orari (409 con il motivo): si aggiornano solo
 titolo, istruzioni, priorità, quantità e lavoro extra; rimandare gli stessi valori attuali è ammesso.

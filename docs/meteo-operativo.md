@@ -58,8 +58,23 @@ nelle 6 ore successive). Campo vuoto = nessun limite.
 
 Il controllo dell'intervento (`POST /api/orders/check`, creazione, modifica, Agenda tecnici) aggiunge
 avvisi `weather_rain`, `weather_wind`, `weather_cold`, `weather_heat`, `weather_dry_after` quando la
-previsione della zona della sede supera i limiti del tipo. Sono **avvisi, mai blocchi**: una previsione
-è incerta e la decisione resta al pianificatore. La pioggia di una fascia coperta solo in parte conta
+previsione della zona della sede supera i limiti del tipo. Sono **avvisi**: una previsione è incerta e
+la decisione resta al pianificatore.
+
+**Temporale e limiti di sicurezza** (decisione PO 30/11/2026, PL-17). Il temporale si valuta **sempre**,
+anche con poca pioggia: una fascia con condizione «temporale» (da MET Norway: simbolo *thunder*; dalla
+chiave di integrazione: testo che contiene «tempor» o «thunder») dà `weather_thunder` per ogni tipo
+di attività con limiti meteo. Un tipo di attività con **limiti meteo di sicurezza** (`weather_safety`,
+per lavori in quota, piattaforma, motosega) ha tre **vincoli duri**: `weather_thunder`,
+`weather_safety_wind` (vento o raffiche oltre `safety_wind_kmh` del tipo, vuoto = Parametri
+«meteo.sicurezza_vento_kmh», predefinito 45 km/h) e `weather_safety_heat` (temperatura oltre
+`safety_temp_max_c`, vuoto = «meteo.sicurezza_caldo_c», predefinito 35 °C). Valgono in creazione,
+modifica, assegnazione, gestionale (409) e nella pianificazione automatica: il motore di base non mette
+mai l'intervento in quelle fasce (anche con politica meteo «ignora»; se nessun orario del periodo va
+bene resta non pianificato col motivo), una proposta esterna che ce lo mette è segnata come vincolo
+duro, l'applicazione forzata richiede `force_note`. Si forza solo con il motivo (almeno 10 caratteri:
+intestazione `x-force-note` o `force_note` nell'applicazione), che resta nel registro attività
+(`meteo_sicurezza_forzato`, con i limiti superati). La pioggia di una fascia coperta solo in parte conta
 in proporzione (1 ora di una fascia da 4 mm in 3 ore = 1,3 mm). Il messaggio nomina zona, giorno,
 orario, valore previsto e limite.
 

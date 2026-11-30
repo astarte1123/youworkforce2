@@ -68,7 +68,11 @@ Deterministico e spiegabile:
    - **mezzi del tipo richiesto liberi**, cioè non prenotati da interventi esterni alla proposta né da
      altre voci della proposta;
    - con il meteo da evitare: se all'ora più presto la previsione supera i limiti del tipo di attività,
-     si prova più tardi, a passi di 30 minuti.
+     si prova più tardi, a passi di 30 minuti;
+   - **limiti meteo di sicurezza** del tipo di attività (PL-17: temporale, vento e caldo oltre soglia,
+     vedi [meteo-operativo.md](meteo-operativo.md)): vincolo duro sempre, anche con il meteo da
+     ignorare. Si cerca un orario della giornata senza; se in nessun giorno del periodo ce n'è uno,
+     l'intervento resta non pianificato col motivo «Limiti meteo di sicurezza…».
 
    **Oggi** la giornata parte da adesso. Un intervento fisso di oggi già iniziato o già passato non
    rende più impossibile la giornata della sua squadra: la squadra è sul posto e libera dalla sua fine,
@@ -114,7 +118,9 @@ Il riepilogo riporta:
 - un intervento **fissato** non si applica, nemmeno forzando, con il motivo «L'intervento è fissato…»
   (audit 30/11/2026, PL-05). Fissare o sbloccare cambia anche la versione dell'intervento, quindi una
   bozza calcolata prima lo considera comunque «modificato dopo la proposta»;
-- un intervento con un **vincolo rigido** non si applica, salvo `force`.
+- un intervento con un **vincolo rigido** non si applica, salvo `force`. Un limite meteo di
+  sicurezza superato (PL-17) si applica forzando solo con `force_note` (il motivo, almeno 10
+  caratteri), che resta nel registro attività per ogni intervento (`meteo_sicurezza_forzato`).
 
 Le prenotazioni dei mezzi di tutte le voci si rifanno insieme, in una transazione: i mezzi si
 scambiano di orario tra le voci. Un conflitto vero lo ferma il vincolo del database e i mezzi di quella
@@ -134,7 +140,9 @@ applicata no.
      esterno usa le stesse preferenze dell'azienda;
    - persone con patentini (e scadenza) e assenze;
    - interventi con posizione, finestre orarie, durata, persone e patentini richiesti, tipi di mezzo,
-     priorità, data voluta, squadra attuale, se fisso, **giorni di meteo sfavorevole**;
+     priorità, data voluta, squadra attuale, se fisso, **giorni di meteo sfavorevole**, se ha **limiti
+     meteo di sicurezza** (`weather_safety`) e le fasce di mezz'ora in cui non si può mettere
+     (`weather_safety_blocked`, vincolo duro);
    - mezzi con le prenotazioni esterne.
 2. `POST /api/planning/runs/external` consegna la proposta:
    `{from, to, engine, items:[{order_id, group_id | user_id, start, end, asset_ids?, seq?} | {order_id, reason}]}`.
@@ -232,7 +240,7 @@ del pilota vanno chieste a Idealverde, non si stimano.
 | GET/PUT | `/api/planning/settings` | deposito, giornata, giorni, spostamenti, straordinario, meteo, depositi per squadra, durata senza stima, criteri di scelta | Pianificare o Impostazioni |
 | POST | `/api/planning/runs` | motore di base: `{from, to, replan?, group_ids?}` → bozza con voci e riepilogo | Pianificare |
 | GET | `/api/planning/runs` · `/api/planning/runs/{id}` | elenco e dettaglio delle proposte | Pianificare o Interventi · Vedere tutti |
-| POST | `/api/planning/runs/{id}/apply` | applica `{order_ids?, force?}` | Pianificare |
+| POST | `/api/planning/runs/{id}/apply` | applica `{order_ids?, force?, force_note?}` | Pianificare |
 | DELETE | `/api/planning/runs/{id}` | scarta la bozza | Pianificare |
 | GET | `/api/planning/problem` | contratto dati `yw-planning/1` | Pianificare |
 | POST | `/api/planning/runs/external` | proposta di un motore esterno | Pianificare |

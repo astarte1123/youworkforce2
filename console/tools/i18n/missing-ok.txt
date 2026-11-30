@@ -60,3 +60,13 @@ Non verranno create
 regole «Uomo a terra»:
 regole «Uomo a terra» non create: manca la catena di escalation
 evento «Uomo a terra» è salva-vita: apre sempre l
+IPv4 scritto come IPv6
+Vento calato, verificato in cantiere è ok
+nessuna previsione
+senza limiti di sicurezza non è un vincolo duro
+temporale con 0,3 mm: avviso anche se la pioggia è sotto il limite
+temporali sparsi
+ultimo giro e l
+chiave di integrazione usata da un indirizzo non ammesso
+ronde non verificate durante un fermo del sistema: un solo allarme riepilogativo
+riepilogo ronde non verificate non creato, si riprova: {0}

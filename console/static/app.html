@@ -1353,7 +1353,7 @@ const ALARM_ETYPES=['sos','man_down','immobilita','mancato_checkin','sensore_cri
 const ETYPE_LAB={sos:'SOS / richiesta soccorso',man_down:'Uomo a terra (man down)',immobilita:'Immobilità prolungata',
   mancato_checkin:'Check-in mancato',sensore_critico:'Sensore critico',manomissione_badge:'Manomissione / rimozione badge',
   perdita_alimentazione:'Perdita alimentazione',jamming:'Jamming / disturbo segnale',perdita_contatto:'Perdita contatto (badge silente)',
-  ronda_mancata:'Ronda mancata (orario pianificato non svolto)',ronda_abbandonata:'Ronda abbandonata (avviata e mai chiusa)',traccar_conn_down:'Collegamento di localizzazione interrotto (evento storico)',
+  ronda_mancata:'Ronda mancata (orario pianificato non svolto)',ronda_abbandonata:'Ronda abbandonata (avviata e mai chiusa)',ronde_non_verificate:'Ronde non verificate durante un fermo del sistema',traccar_conn_down:'Collegamento di localizzazione interrotto (evento storico)',
   batteria_critica:'Batteria in esaurimento (critico)',batteria_bassa:'Batteria bassa',
   ingresso_sito:'Ingresso in sito',uscita_sito:'Uscita dal sito',
   geofence_ingresso:'Ingresso in zona vietata (geofence)',geofence_uscita:'Uscita da area sicura (geofence)',geofence:'Fuori area (geofence)',
@@ -2651,8 +2651,12 @@ async function apRun(btn){ const from=$('#apFrom').value; if(!from) return toast
 async function apApply(id,force,btn){ const ids=[...document.querySelectorAll('.apSel:checked')].map(x=>x.value);
   if(!ids.length) return toast('nessun intervento selezionato','warn');
   if(!await askConfirm(`Applicare la proposta a ${ids.length} interventi? Orari, squadre e mezzi cambiano in agenda e nell'app delle squadre.`)) return;
+  // PL-17: forzando, gli interventi con limiti meteo di sicurezza superati passano solo col motivo
+  let force_note;
+  if(force){ const n=await askPrompt('Se tra gli interventi ci sono limiti meteo di sicurezza superati (temporale, vento, caldo), per applicarli comunque scrivi il motivo (almeno 10 caratteri): resta nel registro attività. Lascia vuoto se non serve.','');
+    if(n==null) return; force_note=n.trim()||undefined; }
   btn.disabled=true;
-  try{ const r=await api('/planning/runs/'+id+'/apply',{method:'POST',body:JSON.stringify({order_ids:ids,force})});
+  try{ const r=await api('/planning/runs/'+id+'/apply',{method:'POST',body:JSON.stringify({order_ids:ids,force,force_note})});
     toast(`Applicati ${r.applied}`+(r.errors.length?` · non applicati ${r.errors.length} (motivo accanto all'intervento)`:''), r.errors.length?'warn':'ok'); route(); }
   catch(e){ toast(e,'bad'); btn.disabled=false; } }
 async function apDiscard(id){ if(!await askConfirm('Scartare la proposta? L’agenda non cambia.')) return;
@@ -2837,19 +2841,27 @@ const IMPORT_COLS={clients:'ref; name; vat; address; phone; email; pec; sdi; pay
   orders:'ref; title; site_ref; client_ref; activity_type; team; assignee_email; quantity; scheduled_start; scheduled_end; priority; instructions'};
 async function vIntegrazioni(v){
   const K=await api('/integration/keys').catch(loadFail); if(isLoadFail(K)) return pageLoadError(v,'Integrazioni',K);
-  v._scopes=K.scopes;
+  v._scopes=K.scopes; v._keyMax=K.max_days||365; v._keyRemind=K.reminder_days||30;
   const sl=Object.fromEntries(K.scopes.map(x=>[x.code,x.label]));
+  // PL-18: stati in parole e chiavi da rinnovare in evidenza
+  const KST={attiva:'attiva',da_rinnovare:'da rinnovare',scaduta:'scaduta',revocata:'revocata'};
+  const kcol=s=>s==='attiva'?'var(--ok,#16a34a)':s==='da_rinnovare'?'var(--warn)':'var(--mut)';
+  const due=K.keys.filter(k=>k.status==='da_rinnovare');
   const dt=t=>t?new Date(t).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
   v.innerHTML=`<div class="page-h"><div><h1>Integrazioni</h1><div class="mut">collega il gestionale (ERP), il software turni o un agente: sono loro a chiamare YouWorkforce, con una chiave</div></div>
     <button class="btn" onclick="keyNew()">+ Nuova chiave</button></div>
+  ${due.length?`<div class="card pad" id="keyDue" style="border-left:4px solid var(--warn);margin-bottom:var(--s-12)"><b>Chiavi da rinnovare entro ${v._keyRemind} giorni:</b> <span>${due.map(k=>esc(k.name)).join(', ')}</span>
+    <div class="small mut" style="margin-top:var(--s-4)">Per rinnovare: crea una nuova chiave con gli stessi permessi, mettila nel sistema collegato, poi revoca quella vecchia. Il promemoria resta nel registro attività.</div></div>`:''}
   <div class="card"><div class="card-h"><h2>Chiavi di integrazione (${K.keys.length})</h2></div>
-    <table class="table" data-export="chiavi-integrazione"><thead><tr><th>Nome</th><th>Permessi</th><th>Creata da</th><th>Ultimo uso</th><th>Scade</th><th>Stato</th><th></th></tr></thead>
+    <div class="small mut" style="padding:0 var(--s-16) var(--s-8)">Ogni chiave scade al massimo dopo ${v._keyMax} giorni (Parametri → Integrazioni). Con «IP ammessi» la chiave vale solo dagli indirizzi indicati.</div>
+    <table class="table" data-export="chiavi-integrazione"><thead><tr><th>Nome</th><th>Permessi</th><th>Creata da</th><th>Ultimo uso</th><th>Scade</th><th>IP ammessi</th><th>Stato</th><th></th></tr></thead>
     <tbody>${K.keys.map(k=>`<tr><td><b>${esc(k.name)}</b><div class="small mut mono">ywk_${esc(k.prefix)}_…</div></td>
       <td class="small">${k.scopes.map(c=>`<span class="chip">${esc(sl[c]||capLabel(c))}</span>`).join(' ')}</td><td class="small">${esc(k.owner||'—')}</td>
-      <td class="small">${dt(k.last_used_at)}</td><td class="small">${k.expires_at?dt(k.expires_at):'mai'}</td>
-      <td><span class="chip" style="color:${k.status==='attiva'?'var(--ok,#16a34a)':'var(--mut)'}">${esc(k.status)}</span></td>
-      <td style="text-align:right">${k.status==='attiva'?`<button class="btn ghost small" onclick="keyRevoke('${k.id}')">Revoca</button>`:''}</td></tr>`).join('')
-      ||emptyRow(7, ICON.sliders, 'Nessuna chiave', 'Crea una chiave per il gestionale: la usa nelle sue chiamate al posto di utente e password.', {fn:'keyNew()',label:'+ Nuova chiave'})}</tbody></table></div>
+      <td class="small">${dt(k.last_used_at)}</td><td class="small">${k.expires_at?dt(k.expires_at)+(k.days_left!=null&&k.days_left>=0&&!k.revoked_at?`<div class="mut">tra ${k.days_left} gg</div>`:''):'—'}</td>
+      <td class="small mono">${(k.allowed_ips||[]).length?k.allowed_ips.map(esc).join('<br>'):'<span class="mut">da ovunque</span>'}</td>
+      <td><span class="chip" style="color:${kcol(k.status)}">${esc(KST[k.status]||humanizeCode(k.status))}</span></td>
+      <td style="text-align:right;white-space:nowrap">${(k.status==='attiva'||k.status==='da_rinnovare')?`<button class="btn ghost small" onclick='keyIps(${jattr({id:k.id,ips:k.allowed_ips||[]})})'>IP ammessi</button> <button class="btn ghost small" onclick="keyRevoke('${k.id}')">Revoca</button>`:''}</td></tr>`).join('')
+      ||emptyRow(8, ICON.sliders, 'Nessuna chiave', 'Crea una chiave per il gestionale: la usa nelle sue chiamate al posto di utente e password.', {fn:'keyNew()',label:'+ Nuova chiave'})}</tbody></table></div>
   <div class="card pad" style="margin-top:var(--s-16)"><h2>Importa da file CSV</h2>
     <div class="small mut" style="margin:var(--s-4) 0 var(--s-10)">Prima riga con i nomi delle colonne; separatore «;» o «,». La colonna <b>ref</b> è il codice del gestionale: con lo stesso codice la riga aggiorna invece di creare un doppione. Le righe con errori non fermano le altre e sono elencate nel rapporto.</div>
     <div class="row" style="gap:var(--s-8);flex-wrap:wrap;align-items:flex-end">
@@ -2869,17 +2881,25 @@ function keyNew(){ const sc=$('#view')._scopes||[];
   drawer('Nuova chiave di integrazione',`<div class="col" style="gap:var(--s-10)">
     <label class="small mut">Nome<input id="kName" placeholder="Gestionale ERP, Software turni, Agente Youco…"></label>
     <div><div class="small mut">Permessi (solo quelli che hai anche tu)</div>${sc.map(x=>`<label class="row small" style="gap:var(--s-6)"><input type="checkbox" class="kSc" value="${x.code}" ${x.code==='plan'?'checked':''}> ${esc(x.label)}</label>`).join('')}</div>
-    <label class="small mut">Scade dopo (giorni, 0 = mai)<input id="kExp" type="number" min="0" max="730" value="365"></label>
+    <label class="small mut">Scade dopo (giorni, obbligatorio, al massimo ${$('#view')._keyMax||365})<input id="kExp" type="number" min="1" max="${$('#view')._keyMax||365}" value="${Math.min(365,$('#view')._keyMax||365)}"></label>
+    <label class="small mut">IP ammessi (facoltativo: indirizzi o reti separati da virgole, es. 203.0.113.10, 198.51.100.0/24; vuoto = da ovunque)<input id="kIps" placeholder="203.0.113.10"></label>
     <button class="btn" onclick="keySave()">Crea chiave</button><div class="cfg-msg small"></div><div id="kOut"></div></div>`); }
 async function keySave(){ const m=$('.cfg-msg'); const name=$('#kName').value.trim(); const scopes=[...document.querySelectorAll('.kSc:checked')].map(x=>x.value);
   if(!name){ m.textContent='nome richiesto'; m.style.color='var(--bad)'; return; }
-  try{ const r=await api('/integration/keys',{method:'POST',body:JSON.stringify({name,scopes,expires_days:+$('#kExp').value||0})});
+  const exp=parseInt($('#kExp').value,10); const mx=$('#view')._keyMax||365;
+  if(!(exp>=1&&exp<=mx)){ m.textContent='la scadenza è obbligatoria: da 1 a '+mx+' giorni'; m.style.color='var(--bad)'; return; }
+  const allowed_ips=$('#kIps').value.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);
+  try{ const r=await api('/integration/keys',{method:'POST',body:JSON.stringify({name,scopes,expires_days:exp,allowed_ips})});
     $('#kOut').innerHTML=`<div class="card pad" style="border-color:var(--warn,#b8860b)"><b>Copia la chiave adesso: non verrà più mostrata.</b>
       <div class="mono small" style="word-break:break-all;margin:var(--s-6) 0" id="kVal">${esc(r.key)}</div>
       <button class="btn ghost small" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#kVal').textContent).then(()=>toast('Copiata','ok'))">Copia</button></div>`;
     $('.cfg-msg').textContent=''; document.querySelector('#drawer .btn[onclick="keySave()"]').disabled=true;
     setTimeout(()=>{ const v=$('#view'); if(v&&location.hash.includes('integrazioni')) vIntegrazioni(v); },300);
   }catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; } }
+// PL-18: IP ammessi di una chiave (vuoto = da ovunque)
+async function keyIps(k){ const v=await askPrompt('IP ammessi per la chiave: indirizzi o reti separati da virgole (es. 203.0.113.10, 198.51.100.0/24). Vuoto = la chiave vale da ovunque.',(k.ips||[]).join(', '));
+  if(v==null) return;
+  try{ await api('/integration/keys/'+k.id,{method:'PUT',body:JSON.stringify({allowed_ips:v.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean)})}); toast('IP ammessi aggiornati','ok'); route(); }catch(e){ toast(e,'bad'); } }
 async function keyRevoke(id){ if(!await askConfirm('Revocare la chiave? Il sistema che la usa smette subito di funzionare.'))return;
   try{ await api('/integration/keys/'+id,{method:'DELETE'}); toast('Chiave revocata','ok'); route(); }catch(e){ toast(e,'bad'); } }
 async function impRun(){ const f=$('#impFile').files[0]; const out=$('#impOut'); if(!f) return toast('scegli il file CSV','warn');
@@ -2925,12 +2945,19 @@ function atForm(a){ a=a||{qualifications:[],assets:[]}; const v=$('#view'); cons
         <label class="small mut grow">Vento max (km/h)<input id="atWind" type="number" min="0" max="200" value="${(a.weather||{}).wind_max_kmh??''}"></label></div>
       <div class="row" style="gap:var(--s-8);flex-wrap:wrap"><label class="small mut grow">Temperatura min (°C)<input id="atTmin" type="number" min="-30" max="50" value="${(a.weather||{}).temp_min_c??''}"></label>
         <label class="small mut grow">Temperatura max (°C)<input id="atTmax" type="number" min="-30" max="50" value="${(a.weather||{}).temp_max_c??''}"></label>
-        <label class="small mut grow">Ore asciutte dopo<input id="atDry" type="number" min="0" max="72" value="${(a.weather||{}).dry_hours_after??''}" title="es. diserbo o concimazione: niente pioggia nelle ore successive"></label></div></div>`:''}
+        <label class="small mut grow">Ore asciutte dopo<input id="atDry" type="number" min="0" max="72" value="${(a.weather||{}).dry_hours_after??''}" title="es. diserbo o concimazione: niente pioggia nelle ore successive"></label></div>
+      <div class="small mut" style="margin-top:var(--s-4)">Il temporale previsto è sempre segnalato, anche con poca pioggia.</div>
+      <div style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-top:var(--s-8)">
+        <label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="atSafe" ${(a.weather||{}).safety?'checked':''}> <b>Limiti meteo di sicurezza</b> (lavori in quota, piattaforma, potature con motosega)</label>
+        <div class="small mut" style="margin:var(--s-4) 0">Acceso: con temporale previsto, vento o caldo oltre le soglie qui sotto l'intervento <b>non si pianifica</b> in quell'orario (né a mano, né dalla pianificazione automatica, né dal gestionale). Si può forzare solo scrivendo il motivo, che resta nel registro attività (D.Lgs 81/08). Soglie vuote = quelle dei Parametri: vento ${esc(String((($('#view')._at||{}).safety_defaults||{}).wind_kmh??45))} km/h, caldo ${esc(String((($('#view')._at||{}).safety_defaults||{}).temp_max_c??35))} °C.</div>
+        <div class="row" style="gap:var(--s-8);flex-wrap:wrap"><label class="small mut grow">Vento di sicurezza (km/h)<input id="atSWind" type="number" min="10" max="200" value="${(a.weather||{}).safety_wind_kmh??''}"></label>
+          <label class="small mut grow">Caldo di sicurezza (°C)<input id="atSHeat" type="number" min="20" max="50" value="${(a.weather||{}).safety_temp_max_c??''}"></label></div></div></div>`:''}
     ${a.id?`<label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="atAct" ${a.active!==false?'checked':''}> Attivo (disattivato non si propone sui nuovi interventi)</label>`:''}
     <button class="btn" onclick="atSave('${a.id||''}')">${a.id?'Salva':'Crea'}</button>${a.id?` <button class="btn ghost" onclick="atDel('${a.id}')">${ICON.x} Elimina</button>`:''}<div class="cfg-msg small"></div></div>`); }
 function atWxLabel(w){ w=w||{}; const p=[];
   if(w.rain_max_mm!=null) p.push('pioggia ≤ '+wxNum(w.rain_max_mm)+' mm'); if(w.wind_max_kmh!=null) p.push('vento ≤ '+w.wind_max_kmh+' km/h');
   if(w.temp_min_c!=null) p.push('≥ '+w.temp_min_c+' °C'); if(w.temp_max_c!=null) p.push('≤ '+w.temp_max_c+' °C'); if(w.dry_hours_after) p.push(w.dry_hours_after+' h asciutte dopo');
+  if(w.safety) p.unshift('🛡 limiti di sicurezza');
   return p.length?p.map(x=>`<span class="chip">${esc(x)}</span>`).join(' '):'<span class="mut">—</span>'; }
 function atAssetRow(x){ return `<div class="row at-as" style="gap:var(--s-6);margin:var(--s-4) 0"><input class="at-k grow" value="${esc(x.kind||'')}" placeholder="tipo di mezzo"><input class="at-q" type="number" min="1" max="20" value="${x.qty||1}" style="width:80px">
   <button class="btn-ico btn ghost" type="button" onclick="this.closest('.at-as').remove()" aria-label="Rimuovi mezzo">${ICON.x}</button></div>`; }
@@ -2940,7 +2967,8 @@ async function atSave(id){ const m=$('.cfg-msg'); const name=$('#atName').value.
     assets:[...document.querySelectorAll('.at-as')].map(r=>({kind:r.querySelector('.at-k').value.trim(),qty:+r.querySelector('.at-q').value||1})).filter(x=>x.kind)};
   if($('#atAct')) b.active=$('#atAct').checked;
   if($('#atRain')){ const n=(id,f)=>{ const x=$(id).value.trim(); return x===''?null:f(x); };
-    b.weather={rain_max_mm:n('#atRain',parseFloat),wind_max_kmh:n('#atWind',x=>parseInt(x,10)),temp_min_c:n('#atTmin',x=>parseInt(x,10)),temp_max_c:n('#atTmax',x=>parseInt(x,10)),dry_hours_after:n('#atDry',x=>parseInt(x,10))}; }
+    b.weather={rain_max_mm:n('#atRain',parseFloat),wind_max_kmh:n('#atWind',x=>parseInt(x,10)),temp_min_c:n('#atTmin',x=>parseInt(x,10)),temp_max_c:n('#atTmax',x=>parseInt(x,10)),dry_hours_after:n('#atDry',x=>parseInt(x,10)),
+      safety:!!($('#atSafe')&&$('#atSafe').checked),safety_wind_kmh:$('#atSWind')?n('#atSWind',x=>parseInt(x,10)):null,safety_temp_max_c:$('#atSHeat')?n('#atSHeat',x=>parseInt(x,10)):null}; }
   try{ await api(id?('/activity-types/'+id):'/activity-types',{method:'POST',body:JSON.stringify(b)}); toast('Tipo di attività salvato','ok'); closeDrawer(); route(); }
   catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; } }
 async function atDel(id){ if(!await askConfirm('Eliminare il tipo di attività?'))return;
@@ -2957,6 +2985,12 @@ async function apiForce(path, opts){
   catch(e){
     if(e.status!==409 || !String(e.message||'').startsWith('Conflitto:')) throw e;
     const msg=String(e.message).replace(/^Conflitto:\s*/,'').replace(/\s*\(usa Forza per procedere\)\s*$/,'');
+    // PL-17: un limite meteo di sicurezza si forza solo scrivendo il motivo (resta nel registro attività)
+    if(/limite (meteo )?di sicurezza/.test(msg)){
+      const note=await askPrompt('Limite meteo di sicurezza: '+msg+'\n\nPer procedere comunque scrivi il motivo (almeno 10 caratteri). Resta nel registro attività.','');
+      if(note==null||note.trim().length<10){ const x=new Error(note==null?'Operazione annullata':'Motivo troppo breve: operazione annullata'); x.cancelled=note==null; throw x; }
+      return await api(path, {...opts, headers:{...(opts.headers||{}), 'x-force':'1', 'x-force-note':encodeURIComponent(note.trim())}});
+    }
     if(!await askConfirm('Vincolo non rispettato: '+msg+'\n\nProcedere comunque?')) { const x=new Error('Operazione annullata'); x.cancelled=true; throw x; }
     return await api(path, {...opts, headers:{...(opts.headers||{}), 'x-force':'1'}});
   }
@@ -3233,7 +3267,7 @@ async function openCommessa(id){
   let c, allTeams=[]; try{ c=await api('/commesse/'+id); }catch(e){ toast(e,'bad'); return; }
   if(planner){ try{ allTeams=await api('/teams'); }catch(e){} }
   $('#view')._curCommessa=id; $('#view')._allTeams=allTeams;
-  const statusSel=planner?`<select id="cmStatus" onchange="comSetStatus('${id}',this.value)">${Object.entries(COMM_STATI).map(([k,l])=>`<option value="${k}" ${k===c.status?'selected':''}>${l}</option>`).join('')}</select>`:`<span class="chip">${esc(COMM_STATI[c.status]||humanizeCode(c.status))}</span>`;
+  const statusSel=planner?`<select id="cmStatus" data-prev="${esc(c.status)}" onchange="comSetStatus('${id}',this.value,this)">${Object.entries(COMM_STATI).map(([k,l])=>`<option value="${k}" ${k===c.status?'selected':''}>${l}</option>`).join('')}</select>`:`<span class="chip">${esc(COMM_STATI[c.status]||humanizeCode(c.status))}</span>`;
   const lavById={}; (c.lavorazioni||[]).forEach(l=>lavById[l.id]=l);
   const lavDates=l=>{ if(!l.start_date&&!l.end_date)return ''; const a=l.start_date||'?',z=l.end_date||'?'; return `<span class="small mut">📅 ${esc(a)} → ${esc(z)}</span>`; };
   const lav=(c.lavorazioni||[]).map(l=>`<div style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)">
@@ -3285,7 +3319,7 @@ async function openCommessa(id){
     <table class="table"><tbody>${costiRows}</tbody></table></div>`;
   // C4 — giornale di cantiere
   const diarioRows=(c.diario||[]).map(g=>`<div style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)">
-    <div class="spread"><b class="small">${esc(g.diary_date)}</b><span class="small mut">${g.weather?esc(g.weather)+' · ':''}${g.present_count!=null?g.present_count+' presenti':''}${planner?` <button class="btn-ico btn ghost" onclick="diarioDel('${id}','${g.id}')">${ICON.x}</button>`:''}</span></div>
+    <div class="spread"><b class="small">${esc(g.diary_date)}</b><span class="small mut">${g.weather?esc(g.weather)+' · ':''}${g.present_count!=null?g.present_count+' presenti':''}${planner&&c.status!=='chiuso'?` <button class="btn-ico btn ghost" aria-label="Elimina annotazione" onclick="diarioDel('${id}','${g.id}')">${ICON.x}</button>`:''}</span></div>
     <div class="small" style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(g.body)}</div>${g.author?`<div class="small mut" style="margin-top:var(--s-2)">— ${esc(g.author)}</div>`:''}</div>`).join('')
     ||'<div class="small mut">Nessuna annotazione.</div>';
   const giornaleSection=`<div><div class="spread"><h3 style="margin:0">Giornale di cantiere</h3>${planner?`<button class="btn ghost small" onclick="diarioNew('${id}')">+ annotazione</button>`:''}</div>
@@ -3293,7 +3327,7 @@ async function openCommessa(id){
   // C5 — fatture da SAL (CA-22: stato con etichetta leggibile)
   const fattRows=(c.fatture||[]).map(f=>`<tr><td class="small"><b>${esc(f.number)}</b><div class="small mut">${esc(f.issue_date)}</div></td>
     <td style="text-align:right">${eur(f.amount)}</td><td><span class="chip ${f.status==='pagata'?'s-attivo':''}">${esc(FATT_STATI[f.status]||humanizeCode(f.status))}</span></td>
-    <td style="text-align:right">${planner&&f.status==='emessa'?`<select onchange="fatturaStatus('${id}','${f.id}',this.value)" class="small">${Object.entries(FATT_STATI).map(([k,l])=>`<option value="${k}" ${f.status===k?'selected':''}>${l}</option>`).join('')}</select> <button class="btn-ico btn ghost" onclick="fatturaDel('${id}','${f.id}')">${ICON.x}</button>`:(planner&&f.status==='annullata'?`<button class="btn-ico btn ghost" title="Elimina" onclick="fatturaDel('${id}','${f.id}')">${ICON.x}</button>`:'')}</td></tr>`).join('')
+    <td style="text-align:right">${planner&&f.status==='emessa'?`<select onchange="fatturaStatus('${id}','${f.id}',this.value)" class="small">${Object.entries(FATT_STATI).map(([k,l])=>`<option value="${k}" ${f.status===k?'selected':''}>${l}</option>`).join('')}</select>${c.status!=='chiuso'?` <button class="btn-ico btn ghost" onclick="fatturaDel('${id}','${f.id}')">${ICON.x}</button>`:''}`:(planner&&f.status==='annullata'&&c.status!=='chiuso'?`<button class="btn-ico btn ghost" title="Elimina" onclick="fatturaDel('${id}','${f.id}')">${ICON.x}</button>`:'')}</td></tr>`).join('')
     ||`<tr><td colspan="4" class="empty">Nessuna fattura</td></tr>`;
   const fatt_tot=(c.fatture||[]).filter(f=>f.status!=='annullata').reduce((a,f)=>a+(f.amount||0),0);
   const fattureSection=c.costs_hidden?costsHidden('Fatturazione (da SAL)'):`<div><h3 style="margin:0">Fatturazione (da SAL)</h3>
@@ -3304,10 +3338,11 @@ async function openCommessa(id){
   const attRows=(c.attachments||[]).map(a=>`<div class="spread" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-6) var(--s-8);margin:var(--s-4) 0">
     <div style="min-width:0"><a href="/api/commessa-attachments/${a.id}" target="_blank" rel="noopener" class="small"><b>${esc(a.filename||a.kind)}</b></a>
       <div class="small mut">${esc(a.entity_kind)}${a.caption?' · '+esc(a.caption):''}${a.created_by?' · '+esc(a.created_by):''}</div></div>
-    <button class="btn-ico btn ghost" onclick="comAttDel('${id}','${a.id}')">${ICON.x}</button></div>`).join('')
+    ${c.status==='chiuso'?'':`<button class="btn-ico btn ghost" title="Elimina" aria-label="Elimina allegato" onclick="comAttDel('${id}','${a.id}')">${ICON.x}</button>`}</div>`).join('')
     ||'<div class="small mut">Nessun allegato.</div>';
   const attSection=`<div><div class="spread"><h3 style="margin:0">Documenti e allegati</h3>
       <span><input type="file" id="cmFile" accept="image/*,application/pdf" style="font-size:12px"><button class="btn ghost small" onclick="comAttUpload('${id}')">⬆ Carica</button></span></div>
+    ${c.status==='chiuso'?`<div class="small mut" id="cmClosedNote" style="margin-top:var(--s-6)">🔒 Commessa chiusa: i documenti sono definitivi e non si eliminano. Per correggerne uno carica la versione giusta o aggiungi una nota nel giornale. Per riaprire la commessa (solo chi pianifica) cambia lo stato: ti verrà chiesto il motivo, che resta nel registro attività.</div>`:''}
     <div style="margin-top:var(--s-8)">${attRows}</div></div>`;
   drawer('Commessa · '+esc(c.code),`<div class="col" style="gap:var(--s-12)">
     <div class="row" style="gap:var(--s-6);flex-wrap:wrap"><button class="btn ghost small" onclick="comPrint('${id}')">📄 Stampa dossier</button>
@@ -3344,7 +3379,14 @@ async function openCommessa(id){
     </div></div>
     ${planner?`<button class="btn ghost" onclick="comDel('${id}')">${ICON.x} Elimina commessa</button>`:''}</div>`);
 }
-async function comSetStatus(id,st){ try{await api('/commesse/'+id,{method:'POST',body:JSON.stringify({status:st})}); toast('Stato aggiornato','ok');}catch(e){toast(e,'bad');} }
+// CA-04b: una commessa chiusa si riapre solo col motivo (resta nel registro attività)
+async function comSetStatus(id,st,sel){ const prev=sel&&sel.dataset?sel.dataset.prev:''; const b={status:st};
+  if(prev==='chiuso'&&st!=='chiuso'){
+    const r=await askPrompt('La commessa è chiusa. Perché la riapri? Il motivo resta nel registro attività (almeno 5 caratteri).','');
+    if(r==null||r.trim().length<5){ if(sel) sel.value=prev; if(r!=null) toast('Motivo troppo breve: la commessa resta chiusa','warn'); return; }
+    b.reason=r.trim(); }
+  try{await api('/commesse/'+id,{method:'POST',body:JSON.stringify(b)}); toast(prev==='chiuso'&&st!=='chiuso'?'Commessa riaperta':'Stato aggiornato','ok'); openCommessa(id);}
+  catch(e){ if(sel) sel.value=prev; toast(e,'bad');} }
 async function comAssignTeam(id){ const sel=$('#cmTeam'); if(!sel||!sel.value)return;
   try{await api('/commesse/'+id+'/teams',{method:'POST',body:JSON.stringify({team_id:sel.value})}); toast('Squadra assegnata','ok'); openCommessa(id);}catch(e){toast(e,'bad');} }
 async function comRemoveTeam(id,tid){ if(!await askConfirm('Togliere la squadra dalla commessa?'))return;
@@ -3825,7 +3867,7 @@ async function vContratti(v){
     <td>${c.active?'<span class="chip s-attivo">attivo</span>':'<span class="chip">chiuso</span>'}</td>
     <td style="text-align:right">${canEdit?`<button class="btn-ico btn ghost" onclick="event.stopPropagation();contrDel('${c.id}')">${ICON.x}</button>`:''}</td></tr>`;
   const prow=p=>`<tr class="${canEdit?'clk':''}" ${canEdit?`onclick='planForm(${jattr(p)})'`:''}><td><b class="small">${esc(p.title)}</b></td><td class="small">${esc(p.client_name||'—')}${p.site?' · '+esc(p.site):''}</td>
-    <td class="small">ogni ${p.every_days} gg</td><td class="small">prossimo: ${esc(p.next_date)}<div class="mut">${!p.active?'piano sospeso':p.auto_generate!==false?`l'intervento si crea da solo ${p.lead_days??7} gg prima`:'solo con «genera ora»'}</div></td>
+    <td class="small">ogni ${p.every_days} gg</td><td class="small">prossimo: ${esc(p.next_date)}${p.start_time?' alle '+esc(p.start_time):''}<div class="mut">${!p.active?'piano sospeso':p.auto_generate!==false?`l'intervento si crea da solo ${p.lead_days??7} gg prima`:'solo con «genera ora»'}</div></td>
     <td style="text-align:right">${canEdit?`<button class="btn ghost small" onclick="event.stopPropagation();planGen('${p.id}')">genera ora</button> <button class="btn-ico btn ghost" onclick="event.stopPropagation();planDel('${p.id}')">${ICON.x}</button>`:''}</td></tr>`;
   v.innerHTML=`<div class="page-h"><div><h1>Contratti</h1><div class="mut">${C.length} contratti · ${P.length} piani di manutenzione</div></div>
     ${canEdit?`<span><button class="btn" onclick="contrForm()">+ Contratto</button> <button class="btn ghost" onclick="planForm()">+ Piano manutenzione</button></span>`:''}</div>
@@ -3865,11 +3907,13 @@ async function planForm(p){ p=p||{}; const v=$('#view'); const clients=v._client
     <div class="row" style="gap:var(--s-8)"><label class="small mut grow">Ogni (giorni)<input id="plEvery" type="number" value="${p.every_days!=null?p.every_days:180}"></label><label class="small mut grow">Prossima data<input id="plNext" type="date" value="${p.next_date||new Date().toISOString().slice(0,10)}"></label></div>
     <div class="row" style="gap:var(--s-8);align-items:flex-end"><label class="row small grow" style="gap:var(--s-8)"><input type="checkbox" id="plAuto" ${p.auto_generate!==false?'checked':''}> Crea l'intervento da solo</label>
       <label class="small mut grow">quanti giorni prima<input id="plLead" type="number" min="0" max="90" value="${p.lead_days??7}"></label></div>
+    <label class="small mut">Ora dell'appuntamento<input id="plTime" type="time" value="${esc(p.start_time||'')}"></label>
+    <div class="small mut">Vuota = ora predefinita dei Parametri (Interventi → «Ora predefinita delle manutenzioni generate»), nel fuso orario dell'azienda.</div>
     ${p.id?`<label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="plActive" ${p.active!==false?'checked':''}> Attivo</label>`:''}
     <button class="btn" onclick="planSave('${p.id||''}')">${p.id?'Salva':'Crea piano'}</button><div class="cfg-msg small"></div></div>`); }
 async function planSave(id){ const m=$('.cfg-msg'); const t=$('#plTitle').value.trim(); if(!t){m.textContent='titolo richiesto';m.style.color='var(--bad)';return;}
   const b={title:t,client_id:$('#plClient').value||null,site_id:$('#plSite').value||null,every_days:+$('#plEvery').value||30,next_date:$('#plNext').value||null,
-    auto_generate:$('#plAuto').checked, lead_days:Math.max(0,Math.min(90,parseInt($('#plLead').value,10)||0)),
+    auto_generate:$('#plAuto').checked, lead_days:Math.max(0,Math.min(90,parseInt($('#plLead').value,10)||0)), start_time:$('#plTime').value||'',
     activity_type_id:($('#plAt')&&$('#plAt').value)||null, quantity:($('#plQty')&&$('#plQty').value!=='')?parseFloat($('#plQty').value):null};
   if(id&&$('#plActive')) b.active=$('#plActive').checked;
   try{await api(id?('/maintenance-plans/'+id):'/maintenance-plans',{method:'POST',body:JSON.stringify(b)}); toast(id?'Piano aggiornato':'Piano creato','ok'); closeDrawer(); route();}catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }

@@ -1155,7 +1155,9 @@ Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro 
   chiusa non si converte.
 - **Contratti**: contratti con i clienti (SLA di risposta in ore, monte ore, inizio e fine, stato)
   e **piani di manutenzione ricorrente** (ogni N giorni). Un piano **crea da solo l'intervento**
-  (in bozza, alle 9:00 del giorno previsto, ora dell'azienda) qualche giorno prima della scadenza
+  (in bozza, all'**ora dell'appuntamento** del piano, nell'ora dell'azienda; se il piano non ha un'ora,
+  quella di **Parametri → Interventi → Ora predefinita delle manutenzioni generate**, predefinito
+  9:00) qualche giorno prima della scadenza
   (**quanti giorni prima**, di solito 7) e sposta avanti la data; togliendo **Crea l'intervento da
   solo** il piano resta manuale. **Genera ora** crea subito l'intervento della prossima scadenza.
   Se un piano è rimasto indietro (scadenze già passate) si crea un solo intervento e la prossima
@@ -1174,7 +1176,15 @@ Menu **Lavoro sul campo → Tipi di attività** (pianificatore). Per ogni lavoro
   avere validi il giorno dell'intervento;
 - **mezzi richiesti** per tipo (es. «piattaforma» × 1);
 - **limiti meteo** (modulo Meteo operativo): pioggia massima, vento massimo, temperatura minima e
-  massima, ore asciutte dopo (es. trattamento fitosanitario: 6). Vuoto = nessun limite.
+  massima, ore asciutte dopo (es. trattamento fitosanitario: 6). Vuoto = nessun limite. Il
+  **temporale** previsto è sempre segnalato, anche con poca pioggia;
+- **limiti meteo di sicurezza** (casella, per lavori in quota, piattaforma, potature con motosega):
+  con temporale previsto, vento o raffiche oltre il **vento di sicurezza** o temperatura oltre il
+  **caldo di sicurezza** l'intervento **non si pianifica** in quell'orario: né a mano (nuovo intervento,
+  modifica, assegnazione), né dalla pianificazione automatica, né da una proposta esterna o dal
+  gestionale (D.Lgs 81/08: rischio fulmini e stress termico). Le soglie vuote valgono quelle di
+  **Parametri → Meteo** (45 km/h e 35 °C). Si può forzare solo scrivendo il **motivo** (almeno 10
+  caratteri): resta nel registro attività con chi ha forzato e i limiti superati.
 
 Un tipo usato da interventi o piani non si elimina: si disattiva. Anche i **piani di manutenzione**
 hanno tipo e quantità, e l'intervento generato li eredita.
@@ -1224,8 +1234,10 @@ integrazione) o MET Norway, scaricato da YouWorkforce. In alto l'ora dell'ultimo
   riscarica: lo chiedono i termini del servizio). Sotto le previsioni compare la citazione della fonte.
 
 Gli avvisi meteo (⚠) compaiono anche nel modulo dell'intervento e in **Agenda tecnici**, che mostra
-quanti interventi della settimana ne hanno. Non bloccano mai: la previsione è incerta, decide il
-pianificatore.
+quanti interventi della settimana ne hanno. Gli avvisi non bloccano: la previsione è incerta, decide il
+pianificatore. Fanno eccezione i **limiti meteo di sicurezza** dei tipi di attività che li hanno
+(temporale, vento e caldo oltre soglia, ⛔): sono un vincolo duro e si forzano solo scrivendo il
+motivo, che resta nel registro attività. Il temporale si valuta sempre, anche con poca pioggia.
 
 <a id="cap6-listino"></a>
 ### Listino
@@ -1279,6 +1291,14 @@ La scheda della commessa ha quattro schede:
 **Fatture di commessa**: numero unico nell'azienda, importo positivo. *Emessa* → *pagata* o
 *annullata*, poi lo stato non cambia. Una fattura pagata non si cancella, si annulla.
 
+**Commessa chiusa.** *Chiuso* è lo stato definitivo: i documenti e gli allegati (anche fatture e SAL)
+**non si eliminano**, come le note del giornale e le fatture (una fattura sbagliata si annulla), e la
+commessa non si elimina. Si possono ancora aggiungere documenti e note nel giornale (per correggere
+un documento si carica la versione giusta o si scrive una nota). Per
+**riaprirla** (solo chi pianifica) si cambia lo stato: la console chiede il **motivo** (almeno 5
+caratteri), che resta nel registro attività con chi l'ha riaperta. Lo stesso vale dal gestionale
+(campo `reopen_reason`).
+
 <a id="cap6-ronde"></a>
 ### Ronde e cruscotto vigilanza
 
@@ -1330,6 +1350,13 @@ vedi anche il turno iniziato ieri sera. Non è
 salva-vita: la manutenzione lo sospende. Un piano si può **sospendere** (nessuna ronda dovuta, nessun
 allarme) e **riattivare** dal Cruscotto vigilanza. Creare o riattivare un piano non genera allarmi
 arretrati: le ronde dovute partono da quel momento.
+
+**Fermo del sistema.** Il controllo delle ronde mancate guarda le scadenze delle ultime ore indicate in
+**Parametri → Ronde → Ronda mancata: finestra di recupero** (predefinito 6). Se YouWorkforce resta
+fermo più a lungo (aggiornamento, guasto), alla ripartenza le ronde scadute prima della finestra non
+aprono un allarme ciascuna: arriva **un solo** allarme **«N ronde non verificate durante il fermo del
+sistema»**, con l'elenco dei percorsi e degli orari, da controllare con le guardie. Le ronde scadute dentro
+la finestra aprono la loro «Ronda mancata» come sempre.
 
 **Revisione**: nel dettaglio della ronda, esito per punto, modo di punzonatura, distanza,
 tentativi e motivo dell'ultimo fallito.
@@ -1575,9 +1602,19 @@ sono in uso. Un dispositivo invece si può eliminare del tutto.
 Menu **Configurazione → Integrazioni** (permesso «Impostazioni»; di default l'amministratore).
 
 - **Chiavi di integrazione**: servono a collegare il gestionale (ERP), il software turni o un agente.
-  **+ Nuova chiave**: nome, permessi (solo quelli che hai anche tu), scadenza. La chiave si mostra
-  **una volta sola**: copiala e consegnala a chi configura il collegamento. **Revoca** la disattiva
-  subito. Le azioni fatte con una chiave compaiono nel registro attività con il suo nome.
+  **+ Nuova chiave**: nome, permessi (solo quelli che hai anche tu), **scadenza obbligatoria** (al
+  massimo i giorni di **Parametri → Integrazioni → Chiavi di integrazione: durata massima**, predefinito
+  365) e, se vuoi, **IP ammessi** (indirizzi o reti, es. `203.0.113.10, 198.51.100.0/24`): la chiave
+  vale solo da lì, una chiamata da altrove viene rifiutata e il tentativo resta nel registro attività.
+  **IP ammessi** si cambia anche dopo, dalla riga della chiave. La chiave si mostra **una volta sola**:
+  copiala e consegnala a chi configura il collegamento. **Revoca** la disattiva subito. Le azioni
+  fatte con una chiave compaiono nel registro attività con il suo nome.
+- **Rinnovo**: i giorni prima della scadenza indicati in Parametri (predefinito 30) la chiave risulta
+  **da rinnovare**: un riquadro in cima alla pagina e la voce «Chiavi di integrazione da rinnovare»
+  tra le cose da fare dell'amministratore; il promemoria resta nel registro attività. Per rinnovare:
+  crea una nuova chiave con gli stessi permessi, mettila nel sistema collegato, poi revoca la vecchia.
+  Le chiavi create prima del 30/11/2026 senza scadenza («0 = mai») ne hanno ricevuta una d'ufficio
+  (365 giorni dall'aggiornamento, voce «api_key_expiry_set» nel registro).
 - **Importa da file CSV**: clienti, sedi, commesse o interventi da un file esportato dal gestionale. La
   colonna **ref** è il codice del gestionale: reimportando lo stesso file si aggiorna, senza doppioni.
   Il rapporto indica le righe nuove, aggiornate e quelle con errori (con il motivo).
@@ -1921,6 +1958,10 @@ console, non da variabili d'ambiente.
   - *Ronde* (se il modulo è attivo): quando una ronda mai chiusa diventa **abbandonata** e apre
     l'allarme «Ronda abbandonata» in Centrale: minuti oltre la durata massima del percorso (da 5 a
     240, predefinito 60) e ore per i percorsi senza durata massima (da 1 a 24, predefinito 8);
+    **finestra di recupero della ronda mancata** (da 1 a 48 ore, predefinito 6: dopo un fermo più
+    lungo arriva un solo allarme riepilogativo «N ronde non verificate durante il fermo del sistema»);
+  - *Interventi* (se il modulo è attivo): **ora predefinita delle manutenzioni generate** (da 0 a 23,
+    predefinito 9; un piano può avere un'ora propria);
   - *Accesso*: **durata dell'accesso alla console** (da 1 a 24 ore, predefinito 12: dopo queste ore
     dall'accesso la console chiede di nuovo la password) e **scadenza dell'accesso all'app del
     lavoratore per non utilizzo** (da 1 a 90 giorni, predefinito 30). L'app resta collegata mentre è
@@ -1937,9 +1978,13 @@ console, non da variabili d'ambiente.
     (200%); soglie delle ricorrenze dei piani di manutenzione (in ritardo oltre il 150% della
     frequenza, meno frequente sopra il 125%, più frequente sotto il 75%);
   - *Meteo* (se il modulo è attivo): **copertura della previsione** per proporre un giorno (90%),
-    **pioggia che interrompe il «tempo asciutto dopo»** (in decimi di mm, predefinito 5 = 0,5 mm) e
-    **giorni di ricerca del primo giorno buono** (da 1 a 14, predefinito 7);
-  - *Integrazioni*: **ritardo di sicurezza dell'elenco delle modifiche** letto dal gestionale (da 0 a
+    **pioggia che interrompe il «tempo asciutto dopo»** (in decimi di mm, predefinito 5 = 0,5 mm),
+    **giorni di ricerca del primo giorno buono** (da 1 a 14, predefinito 7) e i **limiti di
+    sicurezza** per i tipi di attività che li hanno: **vento** (da 20 a 150 km/h, predefinito 45) e
+    **caldo** (da 25 a 45 °C, predefinito 35);
+  - *Integrazioni*: **chiavi di integrazione: durata massima** (da 1 a 730 giorni, predefinito 365) e
+    **promemoria prima della scadenza** (da 1 a 180 giorni, predefinito 30);
+    **ritardo di sicurezza dell'elenco delle modifiche** letto dal gestionale (da 0 a
     600 secondi, predefinito 5). L'elenco non va mai oltre l'inizio di una modifica ancora in corso,
     così nessuna modifica lunga va persa; le più recenti arrivano alla lettura dopo.
 - **Superadmin → Parametri**: **indirizzo pubblico della piattaforma** (link in SMS, email, inviti,

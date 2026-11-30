@@ -72,7 +72,7 @@ echo "== PL-01: la chiave non eredita il ruolo =="
 W=$(call A POST /api/users "{\"email\":\"w@$SLUG.test\",\"role\":\"lavoratore\",\"password\":\"WorkPass9x\"}" | py "d['id']")
 login W "w@$SLUG.test" WorkPass9x
 call W POST /api/diary '{"body":"nota privata del lavoratore"}' >/dev/null
-KEY=$(call A POST /api/integration/keys '{"name":"solo pianificazione","scopes":["plan"]}' | py "d['key']")
+KEY=$(call A POST /api/integration/keys '{"name":"solo pianificazione","scopes":["plan"],"expires_days":30}' | py "d['key']")
 DL=$(curl -s -H "authorization: Bearer $KEY" -H "x-tenant-slug: $SLUG" "$BASE/api/diary")
 echo "$DL" | grep -q "nota privata del lavoratore" && no "chiave vede il diario di tutti" "$DL" || ok "chiave con «pianificare»: non vede il diario degli altri (prima ereditava l'amministratore)"
 call A GET /api/diary | grep -q "nota privata del lavoratore" && ok "l'amministratore lo vede" || no "admin diario" "-"

@@ -4,8 +4,11 @@
 //! - zone meteo con posizione; ogni sede usa la zona indicata o la più vicina;
 //! - fasce di previsione (o di meteo osservato) per zona: pioggia, probabilità, vento, raffiche, temperatura;
 //! - limiti meteo per tipo di attività (pioggia, vento, temperatura, ore asciutte dopo);
-//! - AVVISI sull'intervento (mai blocchi: una previsione è incerta) e interventi a rischio con il
-//!   primo giorno buono a pari orario.
+//! - AVVISI sull'intervento e interventi a rischio con il primo giorno buono a pari orario;
+//! - PL-17 (decisione PO 30/11/2026): per i tipi di attività con «limiti meteo di sicurezza»
+//!   (lavori in quota, piattaforma, motosega) temporale, vento e caldo oltre le soglie di sicurezza
+//!   sono un VINCOLO DURO, forzabile solo con una nota nel registro attività
+//!   (constraints::enforce_audited). Il temporale si valuta sempre, anche con poca pioggia.
 
 use axum::{extract::{State, Path, Query}, http::{HeaderMap, StatusCode}, Json};
 use chrono::{DateTime, Utc};
@@ -20,6 +23,20 @@ use crate::scheduling::Violation;
 use crate::db;
 
 fn num(r: &sqlx::postgres::PgRow, c: &str) -> Option<f64> { r.try_get::<Option<f64>,_>(c).ok().flatten() }
+/// PL-17: la condizione di una fascia è un temporale? (MET Norway: «temporale» da *thunder*; dalla
+/// chiave di integrazione il testo è libero: «temporale», «temporali», «thunderstorm»).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn is_thunder(cond: &str) -> bool { let c = cond.to_lowercase(); c.contains("tempor") || c.contains("thunder") }
+/// Stessa regola in SQL, per le aggregazioni.
+const THUNDER_SQL: &str = "(condition ILIKE '%tempor%' OR condition ILIKE '%thunder%')";
+/// Codici dei limiti meteo di sicurezza (vincolo duro; forzarli richiede una nota nel registro).
+pub(crate) fn is_safety_violation(v: &Violation) -> bool { v.hard && v.code.starts_with("weather_") }
+/// Soglie di sicurezza del tipo di attività, o quelle dei Parametri.
+pub(crate) async fn safety_thresholds(st: &AppState, tid: Uuid, wind: Option<i32>, tmax: Option<i32>) -> (f64, f64) {
+    let w = match wind { Some(w) => w as f64, None => crate::settings::tenant_int(st, tid, "meteo.sicurezza_vento_kmh").await.clamp(20, 150) as f64 };
+    let t = match tmax { Some(t) => t as f64, None => crate::settings::tenant_int(st, tid, "meteo.sicurezza_caldo_c").await.clamp(25, 45) as f64 };
+    (w, t)
+}
 fn it(x: f64) -> String { format!("{x:.1}").replace('.', ",").trim_end_matches(",0").to_string() }
 
 /// Zona della sede: quella indicata, altrimenti la più vicina (per posizione).
@@ -49,25 +66,42 @@ pub(crate) async fn weather_warnings(st: &AppState, tid: Uuid, at: Option<Uuid>,
     let (Some(at), Some(site), Some(a), Some(z)) = (at, site, start, end) else { return Ok(vec![]) };
     if !module_active(st, tid, "meteo").await { return Ok(vec![]); }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let lim = sqlx::query("SELECT name, rain_max_mm::float8 AS rain, wind_max_kmh, temp_min_c, temp_max_c, dry_hours_after FROM app.activity_types WHERE id=$1")
+    let lim = sqlx::query("SELECT name, rain_max_mm::float8 AS rain, wind_max_kmh, temp_min_c, temp_max_c, dry_hours_after,
+            weather_safety, safety_wind_kmh, safety_temp_max_c FROM app.activity_types WHERE id=$1")
         .bind(at).fetch_optional(&mut *tx).await.map_err(ise)?;
     let Some(lim) = lim else { return Ok(vec![]) };
     let (rain_max, wind_max, tmin, tmax, dry) = (num(&lim, "rain"), lim.try_get::<Option<i32>,_>("wind_max_kmh").ok().flatten(),
         lim.try_get::<Option<i32>,_>("temp_min_c").ok().flatten(), lim.try_get::<Option<i32>,_>("temp_max_c").ok().flatten(),
         lim.try_get::<Option<i32>,_>("dry_hours_after").ok().flatten());
-    if rain_max.is_none() && wind_max.is_none() && tmin.is_none() && tmax.is_none() && dry.is_none() { return Ok(vec![]); }
+    let safety: bool = lim.try_get::<bool,_>("weather_safety").unwrap_or(false);
+    if !safety && rain_max.is_none() && wind_max.is_none() && tmin.is_none() && tmax.is_none() && dry.is_none() { return Ok(vec![]); }
     let Some((zid, zname)) = zone_of_site(&mut tx, site).await? else { return Ok(vec![]) };
     let name: String = lim.get("name");
     let tz = crate::field::tenant_tz(st, tid).await;
     let when = format!("{} {}–{}", a.with_timezone(&tz).format("%d/%m"), a.with_timezone(&tz).format("%H:%M"), z.with_timezone(&tz).format("%H:%M"));
-    let agg = |from: DateTime<Utc>, to: DateTime<Utc>| sqlx::query(
+    let agg_sql = format!(
         "SELECT sum(rain_mm * extract(epoch FROM LEAST(valid_to,$3) - GREATEST(valid_from,$2)) / extract(epoch FROM valid_to - valid_from))::float8 AS rain, max(rain_prob) AS prob, max(GREATEST(COALESCE(wind_kmh,0),COALESCE(gust_kmh,0)))::float8 AS wind,
-                min(temp_c)::float8 AS tmin, max(temp_c)::float8 AS tmax, count(*)::int AS n
-         FROM app.weather_slots WHERE zone_id=$1 AND kind='previsione' AND valid_from < $3 AND valid_to > $2").bind(zid).bind(from).bind(to);
+                min(temp_c)::float8 AS tmin, max(temp_c)::float8 AS tmax, count(*)::int AS n, COALESCE(bool_or({THUNDER_SQL}), false) AS thunder
+         FROM app.weather_slots WHERE zone_id=$1 AND kind='previsione' AND valid_from < $3 AND valid_to > $2");
+    let agg = |from: DateTime<Utc>, to: DateTime<Utc>| sqlx::query(&agg_sql).bind(zid).bind(from).bind(to);
     let w = agg(a, z).fetch_one(&mut *tx).await.map_err(ise)?;
     let mut out = vec![];
     if w.get::<i32,_>("n") > 0 {
         let prob = w.try_get::<Option<i32>,_>("prob").ok().flatten();
+        // PL-17: temporale sempre valutato (anche con poca pioggia); vento e caldo oltre le soglie di
+        // sicurezza. Con «limiti meteo di sicurezza» sono vincoli duri, altrimenti il temporale è un avviso.
+        let note = "limite meteo di sicurezza: si forza solo scrivendo il motivo, che resta nel registro attività";
+        if w.try_get::<bool,_>("thunder").unwrap_or(false) {
+            out.push(if safety { Violation { code: "weather_thunder", hard: true, message: format!("Meteo {zname}, {when}: temporale previsto. «{name}» non si fa con il temporale (rischio fulmini; {note}).") } }
+                else { Violation { code: "weather_thunder", hard: false, message: format!("Meteo {zname}, {when}: temporale previsto (rischio fulmini per chi lavora all'aperto).") } });
+        }
+        if safety {
+            let (sw, stx) = safety_thresholds(st, tid, lim.try_get::<Option<i32>,_>("safety_wind_kmh").ok().flatten(), lim.try_get::<Option<i32>,_>("safety_temp_max_c").ok().flatten()).await;
+            if let Some(v) = num(&w, "wind") { if v > sw {
+                out.push(Violation { code: "weather_safety_wind", hard: true, message: format!("Meteo {zname}, {when}: vento o raffiche fino a {} km/h, oltre il limite di sicurezza di {} km/h per «{name}» ({note}).", v.round(), sw.round()) }); } }
+            if let Some(t) = num(&w, "tmax") { if t > stx {
+                out.push(Violation { code: "weather_safety_heat", hard: true, message: format!("Meteo {zname}, {when}: {} °C, oltre il limite di sicurezza di {} °C per «{name}» (stress termico; {note}).", it(t), it(stx)) }); } }
+        }
         if let (Some(mx), Some(r)) = (rain_max, num(&w, "rain")) { if r > mx {
             let message = match prob {
                 Some(p) => format!("Meteo {zname}, {when}: previsti {} mm di pioggia, probabilità {p}%. «{name}» si fa con al massimo {} mm.", it(r), it(mx)),
@@ -136,13 +170,29 @@ pub(crate) async fn zones_day_summary(st: &AppState, tid: Uuid, names: Vec<Strin
 // =============================================================================================
 // Valutazione in memoria (pianificazione automatica: migliaia di tentativi senza una query ciascuno)
 // =============================================================================================
-#[derive(Clone, Debug)]
-pub(crate) struct WSlot { pub from: DateTime<Utc>, pub to: DateTime<Utc>, pub rain: Option<f64>, pub wind: Option<f64>, pub temp: Option<f64> }
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WSlot { pub from: DateTime<Utc>, pub to: DateTime<Utc>, pub rain: Option<f64>, pub wind: Option<f64>, pub temp: Option<f64>,
+    /// PL-17: temporale previsto nella fascia
+    pub thunder: bool }
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WLimits { pub rain_max: Option<f64>, pub wind_max: Option<f64>, pub tmin: Option<f64>, pub tmax: Option<f64>, pub dry_h: Option<i64>,
     /// PL-12: pioggia (mm) che interrompe il «tempo asciutto dopo» (Parametri; None = 0,5 mm)
-    pub dry_mm: Option<f64> }
-impl WLimits { pub fn any(&self) -> bool { self.rain_max.is_some() || self.wind_max.is_some() || self.tmin.is_some() || self.tmax.is_some() || self.dry_h.map(|h| h > 0).unwrap_or(false) } }
+    pub dry_mm: Option<f64>,
+    /// PL-17: limiti meteo di sicurezza (vincolo duro) con le soglie di vento e caldo già risolte
+    pub safety: bool, pub s_wind: Option<f64>, pub s_tmax: Option<f64> }
+impl WLimits { pub fn any(&self) -> bool { self.safety || self.rain_max.is_some() || self.wind_max.is_some() || self.tmin.is_some() || self.tmax.is_some() || self.dry_h.map(|h| h > 0).unwrap_or(false) } }
+
+/// PL-17: limite meteo DI SICUREZZA superato nella fascia [a,z) (temporale, vento oltre la soglia,
+/// caldo oltre la soglia). None = nessuno, oppure il tipo di attività non ha limiti di sicurezza.
+/// Il motore non mette mai un intervento in una fascia così (vincolo duro).
+pub(crate) fn weather_safety_issue(slots: &[WSlot], lim: &WLimits, a: DateTime<Utc>, z: DateTime<Utc>) -> Option<&'static str> {
+    if !lim.safety { return None; }
+    let over: Vec<&WSlot> = slots.iter().filter(|s| s.from < z && s.to > a).collect();
+    if over.iter().any(|s| s.thunder) { return Some("weather_thunder"); }
+    if let Some(mx) = lim.s_wind { if over.iter().filter_map(|s| s.wind).any(|w| w > mx) { return Some("weather_safety_wind"); } }
+    if let Some(mx) = lim.s_tmax { if over.iter().filter_map(|s| s.temp).any(|t| t > mx) { return Some("weather_safety_heat"); } }
+    None
+}
 
 /// Stessa regola di `weather_warnings`: primo limite superato nella fascia [a,z) (pioggia in proporzione,
 /// vento = massimo tra vento e raffiche, temperature, pioggia nelle ore dopo). None = va bene o niente
@@ -156,6 +206,8 @@ pub(crate) fn weather_issue(slots: &[WSlot], lim: &WLimits, a: DateTime<Utc>, z:
             if len > 0.0 { *tot.get_or_insert(0.0) += r * ov / len; } } }
         tot };
     if !over.is_empty() {
+        // PL-17: il temporale si valuta sempre (anche con poca pioggia)
+        if lim.any() && over.iter().any(|s| s.thunder) { return Some("weather_thunder"); }
         if let (Some(mx), Some(r)) = (lim.rain_max, prorate(&over, a, z)) { if r > mx { return Some("weather_rain"); } }
         if let Some(mx) = lim.wind_max { if over.iter().filter_map(|s| s.wind).fold(None, |m: Option<f64>, w| Some(m.map_or(w, |m| m.max(w)))).map(|w| w > mx).unwrap_or(false) { return Some("weather_wind"); } }
         if let Some(mn) = lim.tmin { if over.iter().filter_map(|s| s.temp).any(|t| t < mn) { return Some("weather_cold"); } }
@@ -173,13 +225,15 @@ pub(crate) fn weather_issue(slots: &[WSlot], lim: &WLimits, a: DateTime<Utc>, z:
 pub(crate) async fn load_weather(st: &AppState, tid: Uuid, from: DateTime<Utc>, to: DateTime<Utc>)
     -> Result<(std::collections::HashMap<Uuid, Vec<WSlot>>, std::collections::HashMap<Uuid, Uuid>), (StatusCode, String)> {
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT zone_id, valid_from, valid_to, rain_mm::float8 AS rain, GREATEST(wind_kmh, gust_kmh)::float8 AS wind, temp_c::float8 AS temp
-         FROM app.weather_slots WHERE kind='previsione' AND valid_to > $1 AND valid_from < $2 ORDER BY valid_from").bind(from).bind(to).fetch_all(&mut *tx).await.map_err(ise)?;
+    let rows = sqlx::query(&format!("SELECT zone_id, valid_from, valid_to, rain_mm::float8 AS rain, GREATEST(wind_kmh, gust_kmh)::float8 AS wind, temp_c::float8 AS temp,
+            COALESCE({THUNDER_SQL}, false) AS thunder
+         FROM app.weather_slots WHERE kind='previsione' AND valid_to > $1 AND valid_from < $2 ORDER BY valid_from")).bind(from).bind(to).fetch_all(&mut *tx).await.map_err(ise)?;
     let sites = sqlx::query("SELECT s.id, COALESCE(s.weather_zone_id, (SELECT z2.id FROM app.weather_zones z2 WHERE s.lat IS NOT NULL AND s.lon IS NOT NULL
               ORDER BY (z2.lat - s.lat)^2 + ((z2.lon - s.lon) * cos(radians(s.lat)))^2 LIMIT 1)) AS zone_id FROM app.sites s").fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let mut z: std::collections::HashMap<Uuid, Vec<WSlot>> = Default::default();
-    for r in &rows { z.entry(r.get("zone_id")).or_default().push(WSlot { from: r.get("valid_from"), to: r.get("valid_to"), rain: num(r, "rain"), wind: num(r, "wind"), temp: num(r, "temp") }); }
+    for r in &rows { z.entry(r.get("zone_id")).or_default().push(WSlot { from: r.get("valid_from"), to: r.get("valid_to"), rain: num(r, "rain"), wind: num(r, "wind"), temp: num(r, "temp"),
+        thunder: r.try_get::<bool,_>("thunder").unwrap_or(false) }); }
     let m = sites.iter().filter_map(|r| r.try_get::<Option<Uuid>,_>("zone_id").ok().flatten().map(|zid| (r.get::<Uuid,_>("id"), zid))).collect();
     Ok((z, m))
 }
@@ -384,7 +438,7 @@ mod tests {
     #[test] fn italian_numbers() { assert_eq!(super::it(6.0), "6"); assert_eq!(super::it(2.5), "2,5"); }
     #[test] fn in_memory_rules() {
         let t = |h: i64| DateTime::parse_from_rfc3339("2026-12-02T00:00:00Z").unwrap().with_timezone(&Utc) + chrono::Duration::hours(h);
-        let sl = vec![WSlot { from: t(8), to: t(11), rain: Some(4.0), wind: Some(48.0), temp: Some(5.0) }, WSlot { from: t(11), to: t(14), rain: Some(0.0), wind: Some(10.0), temp: Some(9.0) }];
+        let sl = vec![WSlot { from: t(8), to: t(11), rain: Some(4.0), wind: Some(48.0), temp: Some(5.0), thunder: false }, WSlot { from: t(11), to: t(14), rain: Some(0.0), wind: Some(10.0), temp: Some(9.0), thunder: false }];
         let rain = WLimits { rain_max: Some(2.0), ..Default::default() };
         assert_eq!(weather_issue(&sl, &rain, t(8), t(10)), Some("weather_rain"));      // 2,67 mm
         assert_eq!(weather_issue(&sl, &rain, t(10), t(12)), None);                     // 1,33 mm
@@ -395,6 +449,24 @@ mod tests {
         // PL-12: soglia del «tempo asciutto dopo» configurabile (1,33 mm in 1 ora: sopra 0,5, sotto 2)
         assert_eq!(weather_issue(&sl, &WLimits { dry_h: Some(1), dry_mm: Some(2.0), ..Default::default() }, t(9), t(10)), None);
         assert_eq!(weather_issue(&sl, &WLimits { dry_h: Some(1), ..Default::default() }, t(9), t(10)), Some("weather_dry_after"));
+    }
+    /// PL-17: temporale con poca pioggia: avviso per ogni tipo con limiti, vincolo duro per i tipi con
+    /// limiti di sicurezza; vento e caldo di sicurezza solo oltre le soglie.
+    #[test] fn safety_limits_and_thunder() {
+        let t = |h: i64| DateTime::parse_from_rfc3339("2026-07-02T00:00:00Z").unwrap().with_timezone(&Utc) + chrono::Duration::hours(h);
+        let sl = vec![WSlot { from: t(8), to: t(10), rain: Some(0.3), wind: Some(20.0), temp: Some(30.0), thunder: true },
+                      WSlot { from: t(10), to: t(14), rain: Some(0.0), wind: Some(50.0), temp: Some(37.0), thunder: false }];
+        let soft = WLimits { rain_max: Some(1.0), ..Default::default() };
+        assert_eq!(weather_issue(&sl, &soft, t(8), t(9)), Some("weather_thunder"), "temporale con 0,3 mm: avviso anche se la pioggia è sotto il limite");
+        assert_eq!(weather_safety_issue(&sl, &soft, t(8), t(9)), None, "senza limiti di sicurezza non è un vincolo duro");
+        assert_eq!(weather_issue(&sl, &WLimits::default(), t(8), t(9)), None, "tipo senza limiti meteo (lavoro al chiuso): niente");
+        let safe = WLimits { safety: true, s_wind: Some(45.0), s_tmax: Some(35.0), ..Default::default() };
+        assert_eq!(weather_safety_issue(&sl, &safe, t(8), t(9)), Some("weather_thunder"));
+        assert_eq!(weather_safety_issue(&sl, &safe, t(10), t(11)), Some("weather_safety_wind"));
+        assert_eq!(weather_safety_issue(&sl, &WLimits { safety: true, s_wind: Some(60.0), s_tmax: Some(35.0), ..Default::default() }, t(10), t(11)), Some("weather_safety_heat"));
+        assert_eq!(weather_safety_issue(&sl, &WLimits { safety: true, s_wind: Some(60.0), s_tmax: Some(40.0), ..Default::default() }, t(10), t(11)), None);
+        assert_eq!(weather_safety_issue(&sl, &safe, t(15), t(16)), None, "nessuna previsione");
+        assert!(is_thunder("temporale") && is_thunder("Thunderstorm") && is_thunder("temporali sparsi") && !is_thunder("pioggia"));
     }
     #[test] fn same_local_time_across_dst() {
         // 24/10/2026 08:00 a Roma = 06:00 UTC (ora legale); il giorno dopo 08:00 = 07:00 UTC (ora solare)

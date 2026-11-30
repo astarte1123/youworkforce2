@@ -22,7 +22,9 @@ async function api(path, opts={}){
   const method=(opts.method||'GET').toUpperCase();
   if(!['GET','HEAD','OPTIONS'].includes(method)){ const t=csrfToken(); if(t) headers['x-csrf-token']=t; }
   let r;
-  try{ r = await fetch('/api'+path, {credentials:'include', headers, ...opts}); }
+  // le intestazioni unite (slug, CSRF, più quelle del chiamante, es. «x-force») vanno DOPO opts: prima
+  // opts.headers le sostituiva e una chiamata con «Forza» partiva senza azienda né token CSRF
+  try{ r = await fetch('/api'+path, {credentials:'include', ...opts, headers}); }
   catch(ne){ const e=new Error('Failed to fetch'); e.status=0; e.network=true; e.cause=ne; throw e; }
   let body=null; const ct=r.headers.get('content-type')||'';
   if(ct.includes('json')) body = await r.json().catch(()=>null);
