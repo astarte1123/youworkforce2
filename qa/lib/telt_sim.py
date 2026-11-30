@@ -24,7 +24,7 @@ def avl(event_io):
     rec = struct.pack(">Q", ts) + b"\x01" + struct.pack(">ii", int(9.19e7), int(45.47e7)) + struct.pack(">HHBH", 0, 0, 7, 0)
     rec += struct.pack(">H", event_io) + struct.pack(">H", 0) + struct.pack(">H", 0) * 4 + struct.pack(">H", 0)
     data = b"\x8e\x01" + rec + b"\x01"
-    return b"\x00" * 4 + struct.pack(">I", len(data)) + data + b"\x00" * 4
+    return b"\x00" * 4 + struct.pack(">I", len(data)) + data + struct.pack(">I", crc16(data))
 
 
 def recv_exact(s, n):

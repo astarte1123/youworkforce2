@@ -47,13 +47,19 @@ C=$(B -o /dev/null -w '%{http_code}' -X POST "$BASE/api/devices" -d "{\"external
 READY=$(mktemp); GOT=$(mktemp); : > "$GOT"
 TPORT=$TPORT IMEI=$IMEI READY=$READY GOT=$GOT python - <<'PY' &
 import socket,struct,os,time
+def crc16(d):
+  c=0
+  for b in d:
+    c^=b
+    for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+  return c
 imei=os.environ["IMEI"].encode()
 s=socket.create_connection(("127.0.0.1",int(os.environ["TPORT"])),timeout=30)
 s.sendall(struct.pack(">H",len(imei))+imei); assert s.recv(1)==b"\x01"
 # SOS: Codec8 Extended, event IO 1 (mappa di default -> sos)
 ts=int(time.time()*1000); rec=struct.pack(">Q",ts)+b"\x01"+struct.pack(">ii",int(9.19*1e7),int(45.47*1e7))+struct.pack(">HHBH",0,0,7,0)
 rec+=struct.pack(">H",1)+struct.pack(">H",0)+struct.pack(">H",0)*4+struct.pack(">H",0)
-data=b"\x8e\x01"+rec+b"\x01"; s.sendall(b"\x00"*4+struct.pack(">I",len(data))+data+b"\x00"*4)
+data=b"\x8e\x01"+rec+b"\x01"; s.sendall(b"\x00"*4+struct.pack(">I",len(data))+data+struct.pack(">I",crc16(data)))
 assert struct.unpack(">I",s.recv(4))[0]==1
 open(os.environ["READY"],"w").write("1")
 def crc16(d):

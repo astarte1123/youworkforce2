@@ -27,6 +27,12 @@ export TPORT IMEI TELT_HOST
 
 # invia N volte lo STESSO pacchetto (ts fisso TS_MS) con evento IO 236 (SOS sul GH-5200)
 send(){ TS_MS="$1" TIMES="$2" python - <<'PY'
+def crc16(d):
+ c=0
+ for b in d:
+  c^=b
+  for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+ return c
 import socket,struct,os
 imei=os.environ["IMEI"].encode(); ts=int(os.environ["TS_MS"]); times=int(os.environ["TIMES"])
 s=socket.create_connection((os.environ["TELT_HOST"],int(os.environ["TPORT"])),timeout=5)
@@ -34,7 +40,7 @@ s.sendall(struct.pack(">H",len(imei))+imei); assert s.recv(1)==b"\x01","not acce
 rec=struct.pack(">Q",ts)+b"\x01"+struct.pack(">ii",int(9.19e7),int(45.47e7))+struct.pack(">HHBH",0,0,8,0)
 rec+=bytes([236])+b"\x01"+b"\x01"+bytes([236,1])+b"\x00\x00\x00"
 data=b"\x08"+b"\x01"+rec+b"\x01"
-pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+b"\x00\x00\x00\x00"
+pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+struct.pack(">I",crc16(data))
 acks=[]
 for _ in range(times):
     s.sendall(pkt); a=s.recv(4); acks.append(struct.unpack(">I",a)[0] if len(a)==4 else -1)

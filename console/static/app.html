@@ -1400,7 +1400,9 @@ async function runMoveReport(){
       <div class="card"><div class="card-h"><h2>Percorso</h2>
         <button class="btn ghost small" onclick="downloadFile('/reports/route.csv?device=${dev}&${rng}','percorso.csv')">CSV</button></div>
         <div class="pad"><div class="row" style="gap:var(--s-20);flex-wrap:wrap">
-          ${kpi('home','Distanza',km+' km')}${kpi('clipboard','Punti',route.points)}${kpi('receipt','Durata',route.duration_min+' min')}${kpi('alert','Soste',(route.stops||[]).length)}</div></div>
+          ${kpi('home','Distanza',km+' km')}${kpi('clipboard','Punti',route.points)}${kpi('receipt','Durata',route.duration_min+' min')}${kpi('alert','Soste',(route.stops||[]).length)}</div>
+          ${route.partial?'<div class="small" style="color:var(--warn);margin-top:var(--s-8)">⚠ Troppe posizioni nel periodo: il calcolo copre solo la prima parte. Riduci l’intervallo.</div>':''}
+          <div class="small mut" style="margin-top:var(--s-6)">I salti di posizione impossibili (errori del GPS) non sono conteggiati nella distanza. Massimo 31 giorni per report.</div></div>
         <table class="table"><thead><tr><th>Sosta dalle</th><th>Durata</th><th>Posizione</th></tr></thead><tbody>${stops}</tbody></table></div>
       <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Presenza</h2>
         <button class="btn ghost small" onclick="downloadFile('/reports/presence.csv?${rng}','presenza.csv')">CSV</button></div>
@@ -4653,7 +4655,7 @@ async function devMapSave(id){ const rows=[...document.querySelectorAll('#mapRow
 async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
   try{ const r=await api('/devices/'+id+'/readiness');
     const st=r.states||{}; const chip=(k,v,okset)=>`<span class="chip ${okset.includes(v)?'s-attivo':''}" title="${k}">${k}: ${esc(humanizeCode(v))}</span>`;
-    const sig=(r.signals||[]).map(s=>`<span class="tag" style="${s.verified?'':'opacity:.55'}">${s.verified?'✓':'·'} ${esc(etypeLabel(s.etype))}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza dichiarato</span>';
+    const sig=(r.signals||[]).map(s=>`<span class="tag" style="${s.verified?'':'opacity:.55'}">${s.verified?'✓':'·'} ${esc(etypeLabel(s.etype))}${s.console_test_only?' <span class="small mut" title="Provato solo con il pulsante «SOS di prova» della console: la catena di allarme funziona, il segnale del dispositivo non è ancora arrivato">(solo prova da console)</span>':''}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza dichiarato</span>';
     el.innerHTML=`<div class="row" style="flex-wrap:wrap;gap:var(--s-4)">
         <span class="chip s-attivo">${esc(r.category_label||r.category)}</span>
         ${chip('registrazione', st.registrazione?'sì':'no', ['sì'])}
@@ -4663,7 +4665,7 @@ async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
       <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → ✓ verificati):</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4)">${sig}</div>
       ${r.model_unknown?'<div class="small" style="color:var(--bad);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
-      <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+(r.missing_signals||[]).join(', ')||'—'}</div>`;
+      <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
 async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (incidente + escalation).'))return;
   try{ const r=await api('/devices/'+id+'/test-sos',{method:'POST'}); toast('SOS di prova inviato: controlla che l’allarme compaia in Centrale','ok'); setTimeout(()=>devReadiness(id),800); }

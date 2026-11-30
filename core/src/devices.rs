@@ -520,6 +520,38 @@ pub(crate) fn point_in_polygon(lat: f64, lon: f64, pts: &[[f64;2]]) -> bool {
     }
     inside
 }
+/// GP-10 (audit 30/11): geometria valida, uguale in creazione e in modifica. Prima la modifica accettava
+/// qualunque JSON (un'area «spostata» con coordinate rotte non conteneva più nessuno, in silenzio) e la
+/// creazione non controllava i valori (latitudine 500, raggio negativo, punti non numerici).
+pub(crate) fn validate_geofence_geom(kind: &str, g: &Value, indoor: bool) -> Result<(), &'static str> {
+    let num = |k: &str| g.get(k).and_then(|v| v.as_f64()).filter(|x| x.is_finite());
+    match kind {
+        "circle" => {
+            let r = num("radius").ok_or("cerchio: raggio richiesto")?;
+            if indoor {
+                if num("cx").is_none() || num("cy").is_none() { return Err("cerchio: posizione sulla piantina richiesta"); }
+                if r <= 0.0 { return Err("cerchio: il raggio deve essere maggiore di zero"); }
+            } else {
+                let (la, lo) = (num("lat").ok_or("cerchio: latitudine richiesta")?, num("lon").ok_or("cerchio: longitudine richiesta")?);
+                if !(-90.0..=90.0).contains(&la) || !(-180.0..=180.0).contains(&lo) { return Err("cerchio: coordinate fuori dal mondo"); }
+                if !(r > 0.0 && r <= 100_000.0) { return Err("cerchio: raggio tra 1 metro e 100 km"); }
+            }
+        }
+        "polygon" => {
+            let pts = g.get("points").and_then(|v| v.as_array()).ok_or("poligono: almeno 3 punti")?;
+            if pts.len() < 3 { return Err("poligono: almeno 3 punti"); }
+            if pts.len() > 2000 { return Err("poligono: troppi punti (massimo 2000)"); }
+            for p in pts {
+                let a = p.as_array().filter(|a| a.len() >= 2).ok_or("poligono: ogni punto ha due coordinate")?;
+                let (y, x) = (a[0].as_f64().filter(|v| v.is_finite()), a[1].as_f64().filter(|v| v.is_finite()));
+                let (y, x) = (y.ok_or("poligono: coordinate non numeriche")?, x.ok_or("poligono: coordinate non numeriche")?);
+                if !indoor && (!(-90.0..=90.0).contains(&y) || !(-180.0..=180.0).contains(&x)) { return Err("poligono: coordinate fuori dal mondo"); }
+            }
+        }
+        _ => return Err("forma non valida: cerchio o poligono"),
+    }
+    Ok(())
+}
 pub(crate) fn geofence_contains(geom: &Value, lat: f64, lon: f64) -> bool {
     if let Some(radius) = geom.get("radius").and_then(|v| v.as_f64()) {
         let (clat, clon) = (geom.get("lat").and_then(|v| v.as_f64()), geom.get("lon").and_then(|v| v.as_f64()));
@@ -580,16 +612,7 @@ pub async fn create_geofence(State(st): State<AppState>, h: HeaderMap, Json(b): 
     let tid = s.tenant_id.unwrap();
     if b.name.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "nome richiesto")); }
     // indoor (geom in coordinate immagine): cerchio={cx,cy,radius}, poligono={points}
-    let indoor = b.floorplan_id.is_some();
-    match b.kind.as_str() {
-        "circle" => {
-            let has_geo = b.geom.get("radius").and_then(|v|v.as_f64()).is_some() && b.geom.get("lat").is_some();
-            let has_xy  = b.geom.get("radius").and_then(|v|v.as_f64()).is_some() && b.geom.get("cx").is_some();
-            if !(if indoor { has_xy } else { has_geo }) { return Err(err(StatusCode::BAD_REQUEST, "cerchio: coordinate/raggio richiesti")); }
-        }
-        "polygon" => { if b.geom.get("points").and_then(|v|v.as_array()).map(|a| a.len()<3).unwrap_or(true) { return Err(err(StatusCode::BAD_REQUEST, "poligono: almeno 3 punti")); } }
-        _ => return Err(err(StatusCode::BAD_REQUEST, "kind non valido (circle|polygon)")),
-    }
+    validate_geofence_geom(&b.kind, &b.geom, b.floorplan_id.is_some()).map_err(|m| err(StatusCode::BAD_REQUEST, m))?;
     let color = clean_hex_color(b.color.as_deref());
     let alert_on = b.alert_on.as_deref().map(|x| x.trim()).filter(|x| !x.is_empty());
     if let Some(x)=alert_on { if !["enter","exit"].contains(&x) { return Err(err(StatusCode::BAD_REQUEST, "alert_on: enter|exit|null")); } }
@@ -626,6 +649,11 @@ pub async fn update_geofence(State(st): State<AppState>, h: HeaderMap, Path(id):
     let name = b.name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let color = b.color.as_deref().map(|c| clean_hex_color(Some(c)));
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    if let Some(g) = &b.geom { // GP-10: stessa validazione della creazione
+        let cur = sqlx::query("SELECT kind, floorplan_id FROM app.geofences WHERE id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "geofence inesistente"))?;
+        validate_geofence_geom(&cur.get::<String,_>("kind"), g, cur.try_get::<Uuid,_>("floorplan_id").is_ok()).map_err(|m| err(StatusCode::BAD_REQUEST, m))?;
+    }
     let n = sqlx::query("UPDATE app.geofences SET name=COALESCE($2,name), geom=COALESCE($3,geom), color=COALESCE($4,color) WHERE id=$1")
         .bind(id).bind(&name).bind(&b.geom).bind(&color).execute(&mut *tx).await
         .map_err(|e| conflict_or(e, "nome gia' presente"))?.rows_affected();
@@ -674,6 +702,15 @@ pub async fn set_geofence_events(State(st): State<AppState>, h: HeaderMap, Path(
     audit(&st, tid, &s.email, "set_geofence_events", json!({"id":id,"n":b.etypes.len()})).await;
     Ok(Json(json!({"ok":true,"count":b.etypes.len()})))
 }
+/// GP-11 (audit 30/11): un operatore ristretto a certe sedi vede posizioni, percorsi e presenze solo dei
+/// dispositivi delle sue sedi (prima bastava conoscere l'id del dispositivo). 404 come per l'inesistente.
+pub(crate) async fn require_device_site(st: &AppState, s: &Session, dev: Uuid) -> Result<(), (StatusCode,String)> {
+    let acl = allowed_sites(st, s).await;
+    if acl.is_none() { return Ok(()); }
+    let site: Option<Option<Uuid>> = sqlx::query_scalar("SELECT site_id FROM app.devices WHERE id=$1 AND tenant_id=$2")
+        .bind(dev).bind(s.tenant_id).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    match site { Some(site) if site_allowed(&acl, site) => Ok(()), _ => Err(err(StatusCode::NOT_FOUND, "dispositivo inesistente")) }
+}
 /// Presenza corrente: chi e' dentro quale geofence adesso.
 pub async fn list_presence(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
@@ -681,12 +718,13 @@ pub async fn list_presence(State(st): State<AppState>, h: HeaderMap) -> R {
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let rows = sqlx::query(
-        "SELECT p.device_id,p.geofence_id,p.inside,p.changed_at,d.label,d.external_id,u.email,g.name AS geofence
+        "SELECT p.device_id,p.geofence_id,p.inside,p.changed_at,d.label,d.external_id,d.site_id,u.email,g.name AS geofence
          FROM app.device_presence p JOIN app.devices d ON d.id=p.device_id JOIN app.geofences g ON g.id=p.geofence_id
          LEFT JOIN app.users u ON u.id=d.assigned_user WHERE p.inside=true ORDER BY g.name,d.external_id")
         .fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    let out: Vec<Value> = rows.iter().map(|r| json!({
+    let acl = allowed_sites(&st, &s).await; // GP-11
+    let out: Vec<Value> = rows.iter().filter(|r| site_allowed(&acl, r.try_get::<Uuid,_>("site_id").ok())).map(|r| json!({
         "device_id":r.get::<Uuid,_>("device_id"),"geofence_id":r.get::<Uuid,_>("geofence_id"),
         "geofence":r.get::<String,_>("geofence"),"device":r.try_get::<String,_>("label").ok(),
         "external_id":r.get::<String,_>("external_id"),"user":r.try_get::<String,_>("email").ok(),
@@ -695,8 +733,9 @@ pub async fn list_presence(State(st): State<AppState>, h: HeaderMap) -> R {
 }
 
 // ----------------------------- #5 Report (percorso/soste/presenza) -----------------------------
-pub(crate) fn rep_dates(q: &std::collections::HashMap<String,String>) -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>), (StatusCode,String)> {
-    let to = q.get("to").and_then(|x| parse_ts(x).ok()).unwrap_or_else(chrono::Utc::now);
+/// GP-16 (audit 30/11): «adesso» dall'orologio unico (st.clock), passato da chi chiama.
+pub(crate) fn rep_dates_at(q: &std::collections::HashMap<String,String>, now: chrono::DateTime<chrono::Utc>) -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>), (StatusCode,String)> {
+    let to = q.get("to").and_then(|x| parse_ts(x).ok()).unwrap_or(now);
     let from = q.get("from").and_then(|x| parse_ts(x).ok()).unwrap_or(to - chrono::Duration::days(7));
     Ok((from, to))
 }
@@ -710,41 +749,45 @@ pub async fn report_route(State(st): State<AppState>, h: HeaderMap,
     let s = require_tenant(&st, &h).await?; report_role(&s)?;
     require_any_module(&st, s.tenant_id.unwrap(), &["loneworker","gps"]).await?;
     let dev = q.get("device").and_then(|x| Uuid::parse_str(x).ok()).ok_or_else(|| err(StatusCode::BAD_REQUEST, "device richiesto"))?;
-    let (from, to) = rep_dates(&q)?;
-    let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT lat,lon,speed,battery,fixed_at FROM app.device_positions
-        WHERE device_id=$1 AND fixed_at BETWEEN $2 AND $3 ORDER BY fixed_at").bind(dev).bind(from).bind(to)
-        .fetch_all(&mut *tx).await.map_err(ise)?;
-    tx.commit().await.map_err(ise)?;
-    let pts: Vec<(f64,f64,chrono::DateTime<chrono::Utc>)> = rows.iter().map(|r| (r.get("lat"),r.get("lon"),r.get("fixed_at"))).collect();
-    let mut total = 0.0;
-    for w in pts.windows(2) { total += haversine_m(w[0].0,w[0].1,w[1].0,w[1].1); }
-    // soste: cluster di punti entro 50 m per >= 5 min
-    let mut stops = Vec::new();
-    let mut i = 0;
-    while i < pts.len() {
-        let anchor = pts[i]; let mut j = i;
-        while j+1 < pts.len() && haversine_m(anchor.0,anchor.1,pts[j+1].0,pts[j+1].1) <= 50.0 { j += 1; }
-        let mins = (pts[j].2 - anchor.2).num_minutes();
-        if j > i && mins >= 5 {
-            stops.push(json!({"lat":anchor.0,"lon":anchor.1,"from":anchor.2,"to":pts[j].2,"minutes":mins}));
-            i = j + 1;
-        } else { i += 1; }
+    require_device_site(&st, &s, dev).await?; // GP-11
+    let (from, to) = rep_dates_at(&q, st.clock.now())?;
+    // GP-14 (audit 30/11): stesso motore della scheda dispositivo (track.rs): salti GPS implausibili
+    // scartati, intervallo massimo e tetto di punti. Prima la pagina Report sommava anche i salti e
+    // leggeva intervalli illimitati: chilometri diversi dalla scheda per lo stesso periodo.
+    if to <= from { return Err(err(StatusCode::BAD_REQUEST, "la fine deve essere successiva all'inizio")); }
+    if (to - from).num_days() > crate::track::MAX_RANGE_DAYS {
+        return Err(err(StatusCode::BAD_REQUEST, &format!("intervallo massimo {} giorni", crate::track::MAX_RANGE_DAYS)));
     }
-    let dur = pts.first().map(|f| (pts.last().unwrap().2 - f.2).num_minutes()).unwrap_or(0);
-    Ok(Json(json!({"device":dev,"from":from,"to":to,"points":pts.len(),"total_m":total.round(),
-        "duration_min":dur,"stops":stops})))
+    let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
+    let rows = sqlx::query("SELECT lat,lon,fixed_at FROM app.device_positions
+        WHERE device_id=$1 AND fixed_at BETWEEN $2 AND $3 ORDER BY fixed_at LIMIT $4").bind(dev).bind(from).bind(to)
+        .bind(crate::track::MAX_POINTS + 1).fetch_all(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
+    let all: Vec<crate::track::Fix> = rows.iter().map(|r| crate::track::Fix { lat: r.get("lat"), lon: r.get("lon"), at: r.get("fixed_at") }).collect();
+    let (fixes, partial) = crate::track::cap_points(all, crate::track::MAX_POINTS as usize);
+    let st_list = crate::track::stops(&fixes);
+    let tr_list = crate::track::trips(&fixes, &st_list);
+    let sum = crate::track::summary(&fixes, &st_list, &tr_list);
+    let stops: Vec<Value> = st_list.iter().map(|x| json!({"lat":x.lat,"lon":x.lon,"from":x.start,"to":x.end,
+        "minutes":x.duration_s()/60})).collect();
+    let dur = fixes.first().map(|f| (fixes.last().unwrap().at - f.at).num_minutes()).unwrap_or(0);
+    Ok(Json(json!({"device":dev,"from":from,"to":to,"points":fixes.len(),"total_m":sum.distance_m.round(),
+        "duration_min":dur,"stops":stops,"partial":partial})))
 }
 pub async fn report_route_csv(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> Result<Response,(StatusCode,String)> {
     let s = require_tenant(&st, &h).await?; report_role(&s)?;
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?; // AR-1: controllo del modulo dichiarato
     let dev = q.get("device").and_then(|x| Uuid::parse_str(x).ok()).ok_or_else(|| err(StatusCode::BAD_REQUEST, "device richiesto"))?;
-    let (from, to) = rep_dates(&q)?;
+    require_device_site(&st, &s, dev).await?; // GP-11
+    let (from, to) = rep_dates_at(&q, st.clock.now())?;
+    if to <= from || (to - from).num_days() > crate::track::MAX_RANGE_DAYS { // GP-14: stessi limiti della scheda
+        return Err(err(StatusCode::BAD_REQUEST, &format!("intervallo non valido (massimo {} giorni)", crate::track::MAX_RANGE_DAYS)));
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(|_| ise_resp2())?;
     let rows = sqlx::query("SELECT lat,lon,speed,battery,fixed_at FROM app.device_positions
-        WHERE device_id=$1 AND fixed_at BETWEEN $2 AND $3 ORDER BY fixed_at").bind(dev).bind(from).bind(to)
-        .fetch_all(&mut *tx).await.map_err(|_| ise_resp2())?;
+        WHERE device_id=$1 AND fixed_at BETWEEN $2 AND $3 ORDER BY fixed_at LIMIT $4").bind(dev).bind(from).bind(to)
+        .bind(crate::track::MAX_POINTS).fetch_all(&mut *tx).await.map_err(|_| ise_resp2())?;
     let _ = tx.commit().await;
     let mut csv = String::from("data_ora,lat,lon,velocita,batteria\n");
     for r in &rows {
@@ -761,15 +804,16 @@ pub async fn report_presence(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> R {
     let s = require_tenant(&st, &h).await?; report_role(&s)?;
     require_any_module(&st, s.tenant_id.unwrap(), &["loneworker","gps"]).await?;
-    let (from, to) = rep_dates(&q)?;
+    let (from, to) = rep_dates_at(&q, st.clock.now())?;
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let rows = sqlx::query(
-        "SELECT l.inside,l.at,d.external_id,d.label,g.name AS geofence,u.email
+        "SELECT l.inside,l.at,d.external_id,d.label,d.site_id,g.name AS geofence,u.email
          FROM app.presence_log l JOIN app.devices d ON d.id=l.device_id JOIN app.geofences g ON g.id=l.geofence_id
          LEFT JOIN app.users u ON u.id=d.assigned_user
          WHERE l.at BETWEEN $1 AND $2 ORDER BY l.at DESC").bind(from).bind(to).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    let out: Vec<Value> = rows.iter().map(|r| json!({
+    let acl = allowed_sites(&st, &s).await; // GP-11
+    let out: Vec<Value> = rows.iter().filter(|r| site_allowed(&acl, r.try_get::<Uuid,_>("site_id").ok())).map(|r| json!({
         "at":r.get::<chrono::DateTime<chrono::Utc>,_>("at"),"inside":r.get::<bool,_>("inside"),
         "device":r.try_get::<String,_>("label").ok(),"external_id":r.get::<String,_>("external_id"),
         "geofence":r.get::<String,_>("geofence"),"user":r.try_get::<String,_>("email").ok() })).collect();
@@ -779,16 +823,17 @@ pub async fn report_presence_csv(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> Result<Response,(StatusCode,String)> {
     let s = require_tenant(&st, &h).await?; report_role(&s)?;
     require_any_module(&st, s.tenant_id.unwrap(), ESCALATION_MODS).await?; // AR-1: controllo del modulo dichiarato
-    let (from, to) = rep_dates(&q)?;
+    let (from, to) = rep_dates_at(&q, st.clock.now())?;
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(|_| ise_resp2())?;
     let rows = sqlx::query(
-        "SELECT l.inside,l.at,d.external_id,g.name AS geofence,u.email
+        "SELECT l.inside,l.at,d.external_id,d.site_id,g.name AS geofence,u.email
          FROM app.presence_log l JOIN app.devices d ON d.id=l.device_id JOIN app.geofences g ON g.id=l.geofence_id
          LEFT JOIN app.users u ON u.id=d.assigned_user
          WHERE l.at BETWEEN $1 AND $2 ORDER BY l.at DESC").bind(from).bind(to).fetch_all(&mut *tx).await.map_err(|_| ise_resp2())?;
     let _ = tx.commit().await;
     let mut csv = String::from("data_ora,evento,dispositivo,geofence,assegnatario\n");
-    for r in &rows {
+    let acl = allowed_sites(&st, &s).await; // GP-11
+    for r in rows.iter().filter(|r| site_allowed(&acl, r.try_get::<Uuid,_>("site_id").ok())) {
         csv.push_str(&format!("{},{},{},{},{}\n",
             r.get::<chrono::DateTime<chrono::Utc>,_>("at").to_rfc3339(),
             if r.get::<bool,_>("inside") {"ingresso"} else {"uscita"},
@@ -853,7 +898,7 @@ impl AlarmRow {
 pub(crate) async fn alarms_rows(st: &AppState, s: &Session, q: &std::collections::HashMap<String,String>)
     -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>, Vec<AlarmRow>), (StatusCode,String)> {
     let tid = s.tenant_id.unwrap();
-    let (from, to) = rep_dates(q)?;
+    let (from, to) = rep_dates_at(q, st.clock.now())?;
     let etype_f = q.get("etype").filter(|x| !x.is_empty()).cloned();
     // stato: "chiuso" = chiusi, "aperto" = tutti i non-chiusi (include preso_in_carico)
     let state_cond = match q.get("state").map(|x| x.as_str()) {
@@ -990,7 +1035,7 @@ pub async fn alarms_map(State(st): State<AppState>, h: HeaderMap,
     // collaudo 27/11: anche l'IoT ha la voce «Mappa allarmi» (allarmi dei sensori con posizione)
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?;
     let tid = s.tenant_id.unwrap();
-    let (from, to) = rep_dates(&q)?;
+    let (from, to) = rep_dates_at(&q, st.clock.now())?;
     let etype_f = q.get("etype").filter(|x| !x.is_empty()).cloned();
     let acl = allowed_sites(&st, &s).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
@@ -1206,9 +1251,9 @@ pub async fn floorplan_devices(State(st): State<AppState>, h: HeaderMap, Path(id
          JOIN app.beacons b ON b.beacon_uid=e.beacon_uid AND b.floorplan_id=$1 AND b.x IS NOT NULL
          JOIN app.devices d ON d.id=e.device_id
          LEFT JOIN app.users u ON u.id=d.assigned_user
-         WHERE e.indoor=true AND e.device_id IS NOT NULL AND e.origin_ts > now() - interval '24 hours'
+         WHERE e.indoor=true AND e.device_id IS NOT NULL AND e.origin_ts > $2 - interval '24 hours'
          ORDER BY e.device_id, e.origin_ts DESC")
-        .bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
+        .bind(id).bind(st.clock.now()).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter()
         .filter(|r| site_allowed(&acl, r.try_get::<Uuid,_>("site_id").ok()))
@@ -1835,32 +1880,43 @@ pub async fn process_gps_position(st: &AppState, tid: Uuid, pos: &Value, ext: &s
         .bind(pos.get("attributes").cloned()).bind(fixed_at)
         .fetch_optional(&mut *tx).await?;
     // aggiorna l'ultima posizione solo se piu' recente
-    sqlx::query(
+    let current = sqlx::query(
         "UPDATE app.devices SET last_lat=$2,last_lon=$3,last_speed=$4,last_course=$5,last_battery=COALESCE($6,last_battery),
             last_attributes=COALESCE($8,last_attributes),last_pos_at=$7,updated_at=now()
          WHERE id=$1 AND (last_pos_at IS NULL OR last_pos_at <= $7)")
         .bind(dev_id).bind(lat).bind(lon).bind(speed).bind(course).bind(battery).bind(fixed_at)
         .bind(pos.get("attributes").cloned())
-        .execute(&mut *tx).await?;
+        .execute(&mut *tx).await?.rows_affected() > 0;
     // #3 presenza: valuta le geofence del tenant e registra i cambi dentro/fuori
+    // GP-07 (audit 30/11): solo con la posizione PIÙ RECENTE (i record arretrati del badge vanno solo
+    // nello storico: prima facevano entrare e uscire dalle aree come se fossero attuali).
+    // GP-08: solo aree all'aperto (quelle indoor sono in pixel della piantina, non in lat/lon).
     let mut presence_changes: Vec<(Uuid, bool)> = Vec::new();
-    let gfs = sqlx::query("SELECT id,geom FROM app.geofences").fetch_all(&mut *tx).await?;
+    let gfs = if current { sqlx::query("SELECT id,geom FROM app.geofences WHERE floorplan_id IS NULL").fetch_all(&mut *tx).await? } else { vec![] };
     for g in gfs {
         let gid: Uuid = g.get("id");
         let inside = geofence_contains(&g.get::<Value,_>("geom"), lat, lon);
         let prev: Option<bool> = sqlx::query_scalar("SELECT inside FROM app.device_presence WHERE device_id=$1 AND geofence_id=$2")
             .bind(dev_id).bind(gid).fetch_optional(&mut *tx).await?;
+        if prev.is_none() {
+            // GP-09: prima osservazione = solo lo stato. Prima si registrava un'«uscita» da tutte le
+            // aree mai visitate (e poteva partire un allarme di uscita).
+            sqlx::query("INSERT INTO app.device_presence(tenant_id,device_id,geofence_id,inside,changed_at) VALUES($1,$2,$3,$4,$5)
+                ON CONFLICT (device_id,geofence_id) DO NOTHING")
+                .bind(tid).bind(dev_id).bind(gid).bind(inside).bind(fixed_at).execute(&mut *tx).await?;
+            if !inside { continue; }
+        }
         if prev != Some(inside) {
-            sqlx::query("INSERT INTO app.device_presence(tenant_id,device_id,geofence_id,inside) VALUES($1,$2,$3,$4)
-                ON CONFLICT (device_id,geofence_id) DO UPDATE SET inside=EXCLUDED.inside, changed_at=now()")
-                .bind(tid).bind(dev_id).bind(gid).bind(inside).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO app.device_presence(tenant_id,device_id,geofence_id,inside,changed_at) VALUES($1,$2,$3,$4,$5)
+                ON CONFLICT (device_id,geofence_id) DO UPDATE SET inside=EXCLUDED.inside, changed_at=EXCLUDED.changed_at")
+                .bind(tid).bind(dev_id).bind(gid).bind(inside).bind(fixed_at).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO app.presence_log(tenant_id,device_id,geofence_id,inside,at) VALUES($1,$2,$3,$4,$5)")
                 .bind(tid).bind(dev_id).bind(gid).bind(inside).bind(fixed_at).execute(&mut *tx).await?;
             presence_changes.push((gid, inside));
         }
     }
     // Vigilanza: auto-punch se giri attivo e device legato a guardia in ronda
-    if module_active(st, tid, "giri").await { let _ = patrol_auto_punch(&mut tx, tid, dev_id, lat, lon).await; }
+    if current && module_active(st, tid, "giri").await { let _ = patrol_auto_punch(&mut tx, tid, dev_id, lat, lon).await; }
     tx.commit().await?;
     // Fase B: al primo fix il device diventa "attivo"
     let _ = sqlx::query("UPDATE app.device_provisioning SET step='attivo',updated_at=now() WHERE device_id=$1 AND step<>'attivo'")
@@ -1917,6 +1973,7 @@ pub async fn list_device_positions(State(st): State<AppState>, h: HeaderMap, Pat
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?;
     if !has_cap(&s,"incidents.view") { return Err(err(StatusCode::FORBIDDEN, "ruolo non abilitato")); }
+    require_device_site(&st, &s, id).await?; // GP-11
     let limit: i64 = q.get("limit").and_then(|x| x.parse().ok()).unwrap_or(50).clamp(1,500);
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let rows = sqlx::query("SELECT lat,lon,speed,course,battery,attributes,fixed_at FROM app.device_positions
@@ -2512,17 +2569,29 @@ pub async fn device_readiness_value(st: &AppState, tid: Uuid, id: Uuid) -> Resul
     let category = cfg.get("category").and_then(|v| v.as_str()).unwrap_or("altro").to_string();
     let plan = dok_category_plan(&category);
     let assigned: Option<Uuid> = d.try_get("assigned_user").ok().flatten();
-    // ultimo contatto = max(received_ts) degli eventi del device (la tabella devices non lo tiene)
-    let last_seen: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT max(received_ts) FROM app.events WHERE tenant_id=$1 AND device_id=$2")
+    // GP-12 (audit 30/11): ultimo contatto = il più recente tra pacchetto ricevuto (last_seen_at),
+    // posizione (last_pos_at) ed evento. Prima solo gli eventi: un badge che manda solo posizioni
+    // risultava «mai visto». Soglia «in linea» = silenzio del tenant (la stessa della scheda e del
+    // controllo del silenzio), non 15 minuti fissi.
+    let last_seen: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+        "SELECT GREATEST(d.last_seen_at, d.last_pos_at, (SELECT max(received_ts) FROM app.events e WHERE e.tenant_id=$1 AND e.device_id=$2))
+         FROM app.devices d WHERE d.id=$2 AND d.tenant_id=$1")
         .bind(tid).bind(id).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten();
-    let online = last_seen.map(|t| (st.clock.now() - t) < chrono::Duration::minutes(15)).unwrap_or(false);
+    let silence_s = tool_config(st, tid, "gps", "alarm_map").await.get("silence_after_s").and_then(|v| v.as_i64()).unwrap_or(600).max(60);
+    let online = last_seen.map(|t| (st.clock.now() - t) < chrono::Duration::seconds(silence_s)).unwrap_or(false);
     // per capacità -> etype -> verificato se esiste almeno un evento di quell'etype per il device
     let mut signals = vec![]; let mut missing = vec![];
     for c in &caps {
         if let Some(et) = dok_cap_to_etype(c) {
-            let seen: bool = sqlx::query_scalar::<_,Option<Uuid>>("SELECT id FROM app.events WHERE tenant_id=$1 AND device_id=$2 AND etype=$3 LIMIT 1")
+            // GP-13 (audit 30/11): il SOS di prova dalla console NON prova il pulsante del badge:
+            // conta solo un segnale arrivato davvero dal dispositivo. La prova resta visibile a parte.
+            let seen: bool = sqlx::query_scalar::<_,Option<Uuid>>("SELECT id FROM app.events WHERE tenant_id=$1 AND device_id=$2 AND etype=$3
+                AND COALESCE(source_event,'') NOT LIKE 'test-sos-%' LIMIT 1")
                 .bind(tid).bind(id).bind(et).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten().is_some();
-            signals.push(json!({"capability":c,"etype":et,"verified":seen}));
+            let tested: bool = !seen && sqlx::query_scalar::<_,Option<Uuid>>("SELECT id FROM app.events WHERE tenant_id=$1 AND device_id=$2 AND etype=$3
+                AND source_event LIKE 'test-sos-%' LIMIT 1")
+                .bind(tid).bind(id).bind(et).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten().is_some();
+            signals.push(json!({"capability":c,"etype":et,"verified":seen,"console_test_only":tested}));
             if !seen { missing.push(et.to_string()); }
         }
     }
@@ -2535,7 +2604,7 @@ pub async fn device_readiness_value(st: &AppState, tid: Uuid, id: Uuid) -> Resul
             "connessione": if online {"online"} else if last_seen.is_some() {"offline"} else {"mai_visto"},
             "protezione": if protection_ok {"attiva"} else {"degradata"}
         },
-        "last_seen": last_seen.map(|t| t.to_rfc3339()),
+        "last_seen": last_seen.map(|t| t.to_rfc3339()), "silence_after_s": silence_s,
         "signals": signals, "missing_signals": missing,
         "ready": missing.is_empty() && assigned.is_some() && !(d.get::<String,_>("source") == "gps" && d.try_get::<Option<String>,_>("model_code").ok().flatten().is_none()),
         "needs_checkin": plan.needs_checkin,

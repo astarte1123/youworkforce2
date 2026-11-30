@@ -28,6 +28,12 @@ export TPORT IMEI
 
 # helper python: invia UN record Codec8 con event_io dato (+posizione). Stampa l'ack numerico.
 send_io(){ EVIO="$1" LATF="$2" python - <<'PY'
+def crc16(d):
+ c=0
+ for b in d:
+  c^=b
+  for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+ return c
 import socket,struct,os,time
 imei=os.environ["IMEI"].encode(); evio=int(os.environ["EVIO"]); latf=float(os.environ["LATF"])
 s=socket.create_connection(("127.0.0.1",int(os.environ["TPORT"])),timeout=5)
@@ -40,7 +46,7 @@ rec+=b"\x01"                  # total io = 1
 rec+=b"\x01"+bytes([evio,1])  # N1=1: id=evio val=1 (evento attivo)
 rec+=b"\x00\x00\x00"          # N2,N4,N8 = 0
 data=b"\x08"+b"\x01"+rec+b"\x01"
-pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+b"\x00\x00\x00\x00"
+pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+struct.pack(">I",crc16(data))
 s.sendall(pkt); ack=s.recv(4); print(struct.unpack(">I",ack)[0] if len(ack)==4 else -1); s.close()
 PY
 }

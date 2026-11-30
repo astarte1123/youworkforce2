@@ -42,8 +42,9 @@ SOSV=$(echo "$R1" | jq "[s['verified'] for s in d['signals'] if s['etype']=='sos
 TS=$(api -H 'content-type: application/json' -X POST "$BASE/api/devices/$D1/test-sos" | jq "d['ok']")
 [ "$TS" = "True" ] && ok "test-SOS accettato (percorso reale)" || no "test-sos" "$TS"
 sleep 1
-SOSV2=$(api "$BASE/api/devices/$D1/readiness" | jq "[s['verified'] for s in d['signals'] if s['etype']=='sos'][0]")
-[ "$SOSV2" = "True" ] && ok "readiness: dopo test-SOS il segnale sos risulta VERIFICATO" || no "sos post-test" "$SOSV2"
+# GP-13 (audit 30/11): il SOS di prova dalla console prova la catena di allarme, NON il pulsante del badge
+SOSV2=$(api "$BASE/api/devices/$D1/readiness" | jq "[(s['verified'],s.get('console_test_only')) for s in d['signals'] if s['etype']=='sos'][0]")
+[ "$SOSV2" = "(False, True)" ] && ok "readiness: dopo il SOS di prova il pulsante NON risulta verificato (solo «prova da console»)" || no "sos post-test" "$SOSV2"
 
 # --- Bulk: 3 righe (2 ok, 1 errore worker isolato) ---
 GN=$(api "$BASE/api/groups" | jq "d['groups'][0]['name']")

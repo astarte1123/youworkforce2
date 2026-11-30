@@ -112,11 +112,18 @@ pub async fn serve(st: AppState) {
         Err(e) => { tracing::warn!("teltonika: bind {addr} fallito: {e}"); return; }
     };
     tracing::info!("teltonika edge TCP in ascolto su {addr}");
+    // GP-06: massimo collegamenti insieme (prima nessun limite: esauribile da chiunque).
+    // Predefinito 5000, come YW_MQTT_MAX_CONN per l'MQTT.
+    let max_conn = std::env::var("YW_TELTONIKA_MAX_CONN").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| *n > 0).unwrap_or(5000);
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(max_conn));
     loop {
         match listener.accept().await {
             Ok((sock, peer)) => {
                 let st = st.clone();
+                let Ok(permit) = slots.clone().try_acquire_owned() else {
+                    tracing::warn!("teltonika: troppi collegamenti aperti, rifiutato {peer}"); drop(sock); continue; };
                 tokio::spawn(async move {
+                    let _permit = permit;
                     if let Err(e) = handle(st, sock, peer.to_string()).await {
                         tracing::debug!("teltonika[{peer}]: chiusa ({e})");
                     }
@@ -130,11 +137,13 @@ pub async fn serve(st: AppState) {
 async fn handle(st: AppState, mut sock: TcpStream, peer: String) -> std::io::Result<()> {
     // 1) handshake IMEI: [u16 len][ascii imei]
     let mut lenb = [0u8; 2];
-    sock.read_exact(&mut lenb).await?;
+    // GP-06: l'identificazione deve arrivare entro 10 secondi
+    let hs = std::time::Duration::from_secs(10);
+    tokio::time::timeout(hs, sock.read_exact(&mut lenb)).await.map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake"))??;
     let ilen = u16::from_be_bytes(lenb) as usize;
     if ilen == 0 || ilen > 64 { let _ = sock.write_all(&[0x00]).await; return Ok(()); }
     let mut imei_buf = vec![0u8; ilen];
-    sock.read_exact(&mut imei_buf).await?;
+    tokio::time::timeout(hs, sock.read_exact(&mut imei_buf)).await.map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake"))??;
     let imei = String::from_utf8_lossy(&imei_buf).trim().to_string();
 
     // Identità: IMEI -> UN SOLO device `gps` in tutto il sistema. Sconosciuto o AMBIGUO (stesso
@@ -209,12 +218,25 @@ async fn read_loop(st: &AppState, tid: uuid::Uuid, did: uuid::Uuid, imei: &str, 
             map_loaded = std::time::Instant::now();
         }
         let mut head = [0u8; 8];
-        match rd.read_exact(&mut head).await { Ok(_) => {}, Err(_) => return Ok(()) }
+        // GP-06 (audit 30/11): un collegamento muto per 20 minuti si chiude (prima restava «collegato
+        // adesso» per sempre). Il badge, se vivo, si ricollega da solo.
+        match tokio::time::timeout(std::time::Duration::from_secs(20 * 60), rd.read_exact(&mut head)).await {
+            Ok(Ok(_)) => {}, _ => return Ok(()) }
         let data_len = u32::from_be_bytes([head[4],head[5],head[6],head[7]]) as usize;
         if data_len == 0 || data_len > 1_000_000 { return Ok(()); }
         let mut buf = vec![0u8; data_len + 4]; // data + CRC16(4)
-        rd.read_exact(&mut buf).await?;
+        match tokio::time::timeout(std::time::Duration::from_secs(30), rd.read_exact(&mut buf)).await {
+            Ok(r) => { r?; } Err(_) => return Ok(()), // pacchetto annunciato e mai arrivato: chiude
+        }
         let data = &buf[..data_len];
+        // GP-15 (audit 30/11): il CRC-16 era letto e mai verificato. Pacchetto corrotto = ACK 0, il
+        // badge lo ritrasmette (mai salvare posizioni o allarmi da dati rovinati).
+        let crc_rx = u32::from_be_bytes([buf[data_len], buf[data_len+1], buf[data_len+2], buf[data_len+3]]);
+        if crc_rx != crc16(data) as u32 {
+            tracing::warn!("teltonika: CRC non valido ({crc_rx:#x} != {:#x}): ACK 0, il badge ritrasmette", crc16(data));
+            let _ = ack_tx.send(0u32.to_be_bytes().to_vec());
+            continue;
+        }
         // risposta a comando GPRS (codec12 0x0C)
         if data.first() == Some(&0x0C) {
             if let Some(txt) = parse_cmd_response(data) {
@@ -243,11 +265,14 @@ async fn read_loop(st: &AppState, tid: uuid::Uuid, did: uuid::Uuid, imei: &str, 
                 crate::api::touch_device_seen(st, tid, source, imei).await;
                 for r in &records {
                     let ts_rfc = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(r.ts_ms)
-                        .unwrap_or_else(chrono::Utc::now).to_rfc3339();
+                        .unwrap_or_else(|| st.clock.now()).to_rfc3339(); // GP-16: orologio unico
                     // SL-16: allarme solo quando l'IO dell'evento è ATTIVO (pulsante premuto, caduta
                     // rilevata); il record generato al rilascio (valore 0) non apre un altro allarme
                     let ev_val = r.io.iter().find(|(id, _)| *id == r.event_io).map(|x| x.1);
-                    let alarm = if ev_val == Some(0) { None } else { alarm_for(&io_alarm_map, r.event_io) };
+                    let mut alarm = if ev_val == Some(0) { None } else { alarm_for(&io_alarm_map, r.event_io) };
+                    // GP-05 (audit 30/11/2026): il badge marca «panico» il record (priorità 2). Prima la
+                    // priorità era scartata: con un IO non mappato il panico diventava una posizione.
+                    if alarm.is_none() && r.priority == 2 && ev_val != Some(0) { alarm = Some("sos".into()); }
                     let io_attrs = io_attributes(&r.io);
                     if let Err(e) = crate::api::teltonika_ingest_one(st, tid, imei, source, &ts_rfc,
                         r.lat, r.lon, r.speed, r.course, r.battery, alarm, io_attrs).await {
@@ -287,7 +312,7 @@ fn alarm_for(io_alarm_map: &HashMap<i64,String>, event_io: i64) -> Option<String
 }
 
 #[derive(Debug)]
-pub struct Rec { pub ts_ms: i64, pub lat: f64, pub lon: f64, pub speed: Option<f64>, pub course: Option<f64>, pub battery: Option<f64>, pub event_io: i64, pub io: Vec<(i64,i64)> }
+pub struct Rec { pub priority: u8, pub ts_ms: i64, pub lat: f64, pub lon: f64, pub speed: Option<f64>, pub course: Option<f64>, pub battery: Option<f64>, pub event_io: i64, pub io: Vec<(i64,i64)> }
 
 /// Converte gli IO AVL in attributi: mappa grezza `io:{id:val}` + alcuni nomi noti Teltonika.
 fn io_attributes(io: &[(i64,i64)]) -> serde_json::Value {
@@ -333,7 +358,7 @@ pub fn decode_avl(data: &[u8]) -> Result<Vec<Rec>, String> {
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
         let ts_ms = c.u64()? as i64;
-        let _priority = c.u8()?;
+        let priority = c.u8()?; // 0 bassa, 1 alta, 2 PANICO (GP-05)
         // GPS element
         let lon = c.i32()? as f64 / 1e7;
         let lat = c.i32()? as f64 / 1e7;
@@ -367,7 +392,7 @@ pub fn decode_avl(data: &[u8]) -> Result<Vec<Rec>, String> {
             let nx = c.u16()? as usize;
             for _ in 0..nx { let _id = c.u16()?; let l = c.u16()? as usize; let _ = c.take(l)?; }
         }
-        out.push(Rec{ ts_ms, lat, lon, speed: Some(speed), course: Some(angle), battery, event_io, io });
+        out.push(Rec{ priority, ts_ms, lat, lon, speed: Some(speed), course: Some(angle), battery, event_io, io });
     }
     let count2 = c.u8()? as usize;
     if count2 != count { return Err(format!("mismatch record count {count} != {count2}")); }

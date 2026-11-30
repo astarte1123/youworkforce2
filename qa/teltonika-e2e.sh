@@ -35,6 +35,12 @@ PY
 
 # 2) IMEI censito -> accept (0x01) + pacchetto Codec8 posizione -> ack 1
 ACKPOS=$(python - <<'PY'
+def crc16(d):
+ c=0
+ for b in d:
+  c^=b
+  for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+ return c
 import socket,struct,os,time
 imei=os.environ["IMEI"].encode()
 s=socket.create_connection(("127.0.0.1",int(os.environ["TPORT"])),timeout=5)
@@ -51,7 +57,7 @@ rec+=b"\x00"                                 # event io id = 0
 rec+=b"\x00"                                 # total io
 rec+=b"\x00\x00\x00\x00"                     # N1,N2,N4,N8 = 0
 data=b"\x08"+b"\x01"+rec+b"\x01"            # codec8, count1, rec, count1
-pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+b"\x00\x00\x00\x00"
+pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+struct.pack(">I",crc16(data))
 s.sendall(pkt)
 ack=s.recv(4); print(struct.unpack(">I",ack)[0] if len(ack)==4 else -1); s.close()
 PY
@@ -65,6 +71,12 @@ echo "$LP" | grep -q "45.464" && ok "posizione ingerita (last pos ~45.464,9.190)
 
 # 2b) record con IO (telemetria): movement(240)=1 [1B], temp1(72)=235 [2B] -> attributes
 ACKIO=$(python - <<'PY'
+def crc16(d):
+ c=0
+ for b in d:
+  c^=b
+  for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+ return c
 import socket,struct,os,time
 imei=os.environ["IMEI"].encode()
 s=socket.create_connection(("127.0.0.1",int(os.environ["TPORT"])),timeout=5)
@@ -77,7 +89,7 @@ rec+=b"\x01"+bytes([240,1])          # N1=1: id240=1 (movement)
 rec+=b"\x01"+struct.pack(">B",72)+struct.pack(">H",235)  # N2=1: id72=235 (temp1)
 rec+=b"\x00\x00"      # N4=0,N8=0
 data=b"\x08"+b"\x01"+rec+b"\x01"
-pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+b"\x00\x00\x00\x00"
+pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+struct.pack(">I",crc16(data))
 s.sendall(pkt); ack=s.recv(4); print(struct.unpack(">I",ack)[0] if len(ack)==4 else -1); s.close()
 PY
 )
@@ -88,6 +100,12 @@ echo "$ATTR" | grep -q "^1|1|235$" && ok "IO decodificati in attributes (movemen
 
 # 3) Codec8 Extended con event IO 1 -> allarme -> incidente
 ACKE=$(python - <<'PY'
+def crc16(d):
+ c=0
+ for b in d:
+  c^=b
+  for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+ return c
 import socket,struct,os,time
 imei=os.environ["IMEI"].encode()
 s=socket.create_connection(("127.0.0.1",int(os.environ["TPORT"])),timeout=5)
@@ -100,7 +118,7 @@ rec+=struct.pack(">H",0)      # total io = 0
 rec+=struct.pack(">H",0)*4    # N1..N8 = 0 (2-byte each in ext)
 rec+=struct.pack(">H",0)      # NX = 0
 data=b"\x8e"+b"\x01"+rec+b"\x01"
-pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+b"\x00\x00\x00\x00"
+pkt=b"\x00\x00\x00\x00"+struct.pack(">I",len(data))+data+struct.pack(">I",crc16(data))
 s.sendall(pkt); ack=s.recv(4); print(struct.unpack(">I",ack)[0] if len(ack)==4 else -1); s.close()
 PY
 )
@@ -108,6 +126,41 @@ PY
 sleep 1
 INC=$(one "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND correlation LIKE 'telt-%'")
 [ "${INC:-0}" -ge 1 ] && ok "event IO mappato -> incidente (sos)" || no "alarm ko" "inc=$INC"
+
+# 4) GP-15 (audit 30/11): pacchetto con CRC sbagliato -> ACK 0 (il badge ritrasmette), niente salvato
+# 5) GP-05: record a priorità «panico» (2) senza IO di allarme -> SOS (su un secondo badge)
+IMEI2=$(python -c "import random;print('357'+str(random.randint(10**11,10**12-1)))")
+DID2=$(one "INSERT INTO app.devices(tenant_id,external_id,label,source) VALUES('$TID','$IMEI2','FMB panico $R','gps') RETURNING id")
+NPOS=$(one "SELECT count(*) FROM app.device_positions WHERE device_id='$DID'")
+OUT=$(IMEI2=$IMEI2 python - <<'PY'
+def crc16(d):
+ c=0
+ for b in d:
+  c^=b
+  for _ in range(8): c=(c>>1)^0xA001 if c&1 else c>>1
+ return c
+import socket,struct,os,time
+def rec8(prio):
+  ts=int(time.time()*1000); r=struct.pack(">Q",ts)+bytes([prio])+struct.pack(">ii",int(9.2*1e7),int(45.5*1e7))+struct.pack(">HHBH",0,0,8,0)
+  return r+b"\x00"+b"\x00"+b"\x00\x00\x00\x00"   # event io 0, total 0, N1..N8 = 0
+def send(imei,data,good=True):
+  s=socket.create_connection(("127.0.0.1",int(os.environ["TPORT"])),timeout=5)
+  s.sendall(struct.pack(">H",len(imei))+imei); assert s.recv(1)==b"\x01"
+  crc=crc16(data) if good else (crc16(data)^0x1234)
+  s.sendall(b"\x00"*4+struct.pack(">I",len(data))+data+struct.pack(">I",crc)); a=s.recv(4); s.close()
+  return struct.unpack(">I",a)[0] if len(a)==4 else -1
+bad=send(os.environ["IMEI"].encode(), b"\x08\x01"+rec8(0)+b"\x01", good=False)
+pan=send(os.environ["IMEI2"].encode(), b"\x08\x01"+rec8(2)+b"\x01")
+print(bad,pan)
+PY
+)
+sleep 1
+[ "${OUT% *}" = "0" ] && ok "GP-15 CRC sbagliato: ACK 0, il badge ritrasmette" || no "crc" "$OUT"
+[ "$(one "SELECT count(*) FROM app.device_positions WHERE device_id='$DID'")" = "$NPOS" ] && ok "GP-15 pacchetto corrotto non salvato" || no "crc salvato" "-"
+[ "${OUT#* }" = "1" ] && [ "$(one "SELECT count(*) FROM app.incidents i JOIN app.events e ON e.id=i.event_id WHERE e.device_id='$DID2' AND i.etype='sos'")" -ge 1 ] \
+  && ok "GP-05 priorità panico senza IO di allarme -> SOS" || no "panico" "$OUT"
+sql "DELETE FROM app.incidents WHERE event_id IN (SELECT id FROM app.events WHERE device_id='$DID2')" >/dev/null 2>&1
+sql "DELETE FROM app.devices WHERE id='$DID2'" >/dev/null 2>&1
 
 # teardown + rigore: il device deve essere eliminabile COMPLETAMENTE anche con
 # eventi/incidenti collegati (0109: events.device_id ON DELETE SET NULL; le altre

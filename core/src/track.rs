@@ -202,6 +202,7 @@ async fn build_report(st: &AppState, h: &HeaderMap, id: Uuid, kind: &str, q: &Re
     let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.devices WHERE id=$1")
         .bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     if exists.is_none() { return Err(err(StatusCode::NOT_FOUND, "dispositivo inesistente")); }
+    crate::devices::require_device_site(st, &s, id).await?; // GP-11: sedi dell'operatore
     let rows = sqlx::query("SELECT lat,lon,fixed_at FROM app.device_positions
          WHERE device_id=$1 AND fixed_at>=$2 AND fixed_at<=$3 ORDER BY fixed_at LIMIT $4")
         .bind(id).bind(from).bind(to).bind(MAX_POINTS + 1).fetch_all(&mut *tx).await.map_err(ise)?;

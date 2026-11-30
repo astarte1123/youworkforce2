@@ -381,6 +381,10 @@ allarmi del resto dell'azienda.
   OpenStreetMap solo quando premi il pulsante; il server non invia le posizioni all'esterno.
 - **Stato / readiness**: cosa manca perché il dispositivo protegga davvero il lavoratore, e
   **SOS di prova**, che manda un SOS lungo il percorso reale: controlla che compaia in Centrale.
+  Il SOS di prova verifica la catena di allarme, non il pulsante del badge: il segnale resta «da
+  verificare» con la nota *(solo prova da console)* finché il badge non manda un SOS vero.
+  «In linea» vale per qualunque pacchetto o posizione ricevuta entro la soglia di silenzio
+  dell'azienda (Parametri GPS), la stessa usata dal controllo del silenzio.
 - Telemetria, mappa dei dati, attributi e comandi (per i sensori).
 - Per i badge GPS: **Collegamento**, **stato di servizio**, comandi rapidi, percorsi e soste (vedi
   sotto).
@@ -390,7 +394,10 @@ allarmi del resto dell'azienda.
 
 **Collegare un Teltonika.** Sul dispositivo (con il configuratore Teltonika o via SMS) imposta come
 server l'indirizzo di YouWorkforce e la porta TCP **5027**. Il badge si riconosce dall'IMEI già
-registrato: non c'è nessuna chiave da copiare. Telefoni e altri tracker usano una **chiave di
+registrato: non c'è nessuna chiave da copiare. Ogni pacchetto viene controllato con il suo codice di
+integrità (CRC): se è rovinato il badge riceve «non ricevuto» e lo rimanda. Un record che il badge
+marca come **panico** apre un SOS anche se il suo ingresso non è nella mappa degli allarmi.
+Telefoni e altri tracker usano una **chiave di
 collegamento** (vedi [Collegamento dispositivi](#collegamento-dispositivi)).
 
 **Il badge non si collega?** Nella scheda, riquadro **Collegamento**, premi **verifica ora**:
@@ -520,6 +527,18 @@ cambia colore e forma, le associa a dispositivi ed eventi. Mentre disegni scegli
 L'allarme porta il dispositivo e il lavoratore reali e il nome dell'area. Se l'area ha dispositivi
 associati, scatta solo per quelli. Attraversamenti ripetuti sul confine si aggiungono all'allarme
 ancora aperto. Cliccando il nome di un'area nell'elenco la mappa ci zooma sopra.
+
+Come si calcola la presenza:
+- conta solo la posizione **più recente** del badge. I record vecchi che il badge rimanda dopo un
+  periodo senza rete finiscono nello storico e nei percorsi, ma non fanno entrare o uscire dalle aree;
+- la **prima posizione** di un dispositivo registra solo dove si trova: non scrive «uscite» dalle
+  aree in cui non è mai stato e non fa partire allarmi di uscita;
+- «dentro da» è l'ora della posizione, non l'ora in cui è arrivata al server;
+- le aree disegnate su una piantina valgono solo per i beacon di quella piantina, non per il GPS.
+
+Forma e coordinate dell'area vengono controllate sia quando la crei sia quando la sposti o la
+ridimensioni: coordinate fuori dal mondo, raggio non valido o punti incompleti vengono rifiutati
+con un messaggio.
 
 In Mappa → Allarmi e in Piantine la gestione delle aree è nascosta di default: l'amministratore
 può mostrarla con **Mostra aree geofence**.
@@ -758,7 +777,10 @@ Centrale in console continua comunque a mostrare gli allarmi.
 
 **Report** (Sicurezza Lavoratore): **Allarmi** (totale, critici, aperti, presi in carico, tempo
 medio di risposta) e **Movimenti** (percorsi, soste, presenza nelle aree), con export CSV, TXT e
-PDF.
+PDF. Distanza e soste dei Movimenti si calcolano come nella scheda del dispositivo: i salti di
+posizione impossibili (errori del GPS) non contano e ogni report copre al massimo 31 giorni.
+Un operatore assegnato a certe sedi vede posizioni, percorsi e presenze solo dei dispositivi di
+quelle sedi.
 
 ---
 
@@ -1639,7 +1661,9 @@ produzione, rilascio di un'azienda, collaudo, consegna) è nel [manuale tecnico]
 - **Console** (Go): serve console, superadmin e app del lavoratore e inoltra `/api` al core. Porta
   `8081`. Su Windows si avvia `console.exe` dalla cartella `console/`.
 - **PostgreSQL 18** con isolamento per azienda nel database (Row Level Security).
-- **Teltonika TCP** `5027` (`YW_TELTONIKA_PORT`, `off` per disattivare).
+- **Teltonika TCP** `5027` (`YW_TELTONIKA_PORT`, `off` per disattivare); `YW_TELTONIKA_MAX_CONN`
+  (predefinito 5000) collegamenti insieme. Un collegamento che non completa l'identificazione entro
+  10 secondi o resta muto per 20 minuti viene chiuso (il badge si ricollega da solo).
 - **MQTT** `1883` (`YW_MQTT_PORT`), MQTT cifrato `8883` (`YW_MQTTS_PORT`) con certificato e chiave
   `YW_MQTT_TLS_CERT`/`YW_MQTT_TLS_KEY`; `YW_MQTT_PLAIN=off` chiude la porta in chiaro;
   `YW_MQTT_MAX_CONN` (predefinito 500).
