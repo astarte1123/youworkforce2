@@ -144,6 +144,8 @@ fn superadmin_routes() -> Router<AppState> {
         .route("/api/superadmin/secrets/reset", post(api::super_secrets_reset))
         .route("/api/superadmin/channels", get(api::super_channels_get).post(api::super_channels_set))
         .route("/api/superadmin/device-attempts", get(api::super_device_attempts))
+        .route("/api/superadmin/audit-chain/verify", get(api::audit_chain_verify)) // AC-06
+        .route("/api/superadmin/audit-retention/deleted-tenants", post(api::audit_deleted_retention_run)) // AC-23
         .route("/api/superadmin/params", get(settings::platform_settings_get).post(settings::platform_settings_set))
         .route("/api/superadmin/system/settings", get(api::super_system_settings_get).post(api::super_system_settings_set))
         .route("/api/superadmin/scenarios", get(api::super_scenarios_list))

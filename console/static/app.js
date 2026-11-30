@@ -91,6 +91,9 @@ function loginErrorText(e,slug){
   const st=(e&&e.status)||0, raw=String((e&&e.message)||'');
   // collaudo 27/11: dire in quale azienda si è cercato (il campo Tenant ricorda l'ultima usata)
   if(st===401||(st===400&&/credential/i.test(raw))) return slug?`Email o password non valide per l’azienda «${slug}». Controlla anche il nome dell’azienda.`:'Credenziali non valide';
+  // AC-22 (decisione PO 30/11/2026): il blocco sull'utenza ferma solo le password sbagliate
+  if(st===429&&e.body&&e.body.scope==='account') return 'Troppi tentativi sbagliati su questa utenza: controlla la password. Con la password giusta entri comunque.';
+  if(st===429&&e.body&&e.body.scope==='ip') return 'Troppi tentativi sbagliati da questo dispositivo: attendi qualche minuto e riprova.';
   if(st===403&&!looksTechnical(raw)) return _cap(raw);
   if(st===404&&/tenant/i.test(raw)) return 'Azienda non trovata: controlla il nome del tenant';
   return friendlyError(e);

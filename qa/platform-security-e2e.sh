@@ -99,8 +99,11 @@ C=$(login T "t@$SLUG.test" Tentativi123 198.51.100.8)
 q "DELETE FROM app.login_throttle WHERE key LIKE '%$SLUG%'" >/dev/null
 SET sicurezza.accesso_tentativi_indirizzo 10; SET sicurezza.accesso_tentativi_utenza 5
 for i in 1 2 3 4 5; do login T "t@$SLUG.test" sbagliata1 "203.0.113.$i" >/dev/null; done
+# AC-22 (decisione PO 30/11/2026): il blocco per persona ferma le password sbagliate, mai quella giusta
+C=$(login T "t@$SLUG.test" sbagliata2 203.0.113.98)
+[ "$C" = "429" ] && ok "5 tentativi sbagliati da 5 indirizzi diversi: la persona è bloccata ovunque per le password sbagliate" || no "blocco per persona" "$C"
 C=$(login T "t@$SLUG.test" Tentativi123 203.0.113.99)
-[ "$C" = "429" ] && ok "5 tentativi sbagliati da 5 indirizzi diversi: la persona è bloccata ovunque" || no "blocco per persona" "$C"
+[ "$C" = "200" ] && ok "AC-22: con la password giusta la persona entra anche durante il blocco per persona" || no "password giusta in blocco" "$C"
 q "DELETE FROM app.login_throttle WHERE key LIKE '%$SLUG%'" >/dev/null
 SET sicurezza.accesso_tentativi_indirizzo null; SET sicurezza.accesso_tentativi_utenza null; SET sicurezza.accesso_blocco_min null
 for i in 1 2 3; do login T "t@$SLUG.test" sbagliata1 198.51.100.9 >/dev/null; done

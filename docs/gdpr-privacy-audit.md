@@ -104,6 +104,20 @@ proposte dell'agente (`ai_agent_pending`) e il registro dei consumi AI (`ai_usag
 dalla conservazione, il worker (`ai_housekeeping`, circa ogni ora) cancella le proposte già usate o
 scadute (validità massima 24 ore) e i consumi AI oltre 400 giorni.
 
+**Aziende eliminate (AC-23, decisione PO 30/11/2026, mig 0190).** `app.audit_log` non ha FK verso
+`app.tenants` (il vecchio commento di `delete_tenant` diceva il contrario): eliminando un'azienda le
+sue righe restavano per sempre e la conservazione, che scorre solo le aziende esistenti, non le
+raggiungeva. Ora `delete_tenant` segna la data di eliminazione in `app.audit_chain.tenant_deleted_at`
+(orologio di dominio) e risponde `audit_kept_days`. La conservazione automatica
+(`privacy::purge_deleted_tenants_audit`, dentro `purge_retention`, circa ogni 30 minuti) cancella
+tutto il registro delle aziende eliminate da più di `privacy.registro_azienda_eliminata_giorni`
+(parametro della **piattaforma**, 30–3650, predefinito 365), lasciando solo la riga di stato della
+catena (impronte, nessun dato personale) e una riga `audit_deleted_tenant_purged` nel registro della
+piattaforma. Un'azienda sparita senza passare da «Elimina» viene datata quando la conservazione se ne
+accorge. Le aziende eliminate prima della mig 0190 sono datate dall'evento `delete_tenant` o, in
+mancanza, dall'ultima riga del loro registro. Superadmin: `POST
+/api/superadmin/audit-retention/deleted-tenants` applica subito la regola.
+
 ## Registro attività (audit log)
 
 `GET /api/audit-log` (tenant-scoped, capability `audit.view`). Parametri query opzionali:
@@ -128,7 +142,38 @@ previste dichiarano `app.audit_maintenance=on` nella propria transazione: l'anon
 (che sostituisce SOLO valori esatti: l'autore uguale all'email, la parte «come <email>»
 dell'impersonazione e le stringhe JSON uguali, con `app.yw_jsonb_replace_exact`; prima un
 `replace()` sul testo riscriveva anche «anna.mario@…» anonimizzando «mario@…») e la conservazione
-oltre il limite. La prova crittografica (catena di hash o export firmato WORM) è un dubbio PO.
+oltre il limite.
+
+**Catena di impronte (AC-06, decisione PO 30/11/2026, mig 0190).** Ogni riga entra, con il trigger
+`BEFORE INSERT yw_audit_chain_ins` (qualunque punto del codice la scriva), nella catena della sua
+azienda (`chain` = id dell'azienda) o della piattaforma (`platform`): `chain_seq` (sequenza senza
+buchi), `prev_hash`, `row_hash = sha256(v1 | catena | seq | azienda | orario UTC µs | actor_fp |
+action | detail_fp | prev_hash)` con campi a lunghezza dichiarata. `actor_fp`/`detail_fp` sono autore e
+dettaglio **pseudonimizzati**: ogni email e ogni numero di 8–15 cifre (telefoni) è sostituito da
+`fp:` + 96 bit di `sha256(k ‖ sha256(k ‖ valore))`, con la chiave `k` generata dalla migrazione in
+`app.audit_chain_key` (leggibile solo dal proprietario del DB, mai dal ruolo applicativo). La catena
+non contiene quindi email in chiaro e l'anonimizzazione, che riscrive solo `actor`/`detail`, non la
+tocca. Il trigger di sola aggiunta della mig 0184 resta: in manutenzione (anonimizzazione,
+conservazione) si possono cambiare solo `actor` e `detail`, mai le colonne della catena
+(`YW_AUDIT_CHAIN`). La conservazione cancella solo un **prefisso** della catena
+(`yw_audit_prune`) e ne registra l'ancora (`pruned_seq`/`pruned_hash`).
+
+*Verifica* — `app.yw_audit_verify(chain|NULL)`: ricalcola ogni riga (sequenza, impronta precedente,
+impronta della riga), confronta la testa con `app.audit_chain` e controlla che `actor`/`detail` in
+chiaro diano ancora le stesse impronte; una differenza è ammessa solo se la riga contiene
+l'etichetta di un'anonimizzazione GDPR registrata (`gdpr_anonymize`), altrimenti è «riga cambiata».
+Superadmin: `GET /api/superadmin/audit-chain/verify[?chain=<id azienda>|platform]` (Sistema →
+Integrità del registro attività; ogni verifica è registrata come `audit_chain_verify`). In QA:
+`qa/audit-chain-check.sh` (ultimo passo di `qa/run-all.sh`) fallisce se una catena non è integra.
+
+*Genesi e righe già presenti* — ogni catena parte da `genesis = sha256('YW-AUDIT-GENESIS-v1|' ||
+catena)`. Le righe esistenti alla mig 0190 sono state incatenate dalla migrazione in ordine (orario,
+id) sul contenuto di quel momento (anonimizzazioni già fatte comprese); `backfill_seq`/`backfill_at`
+dicono fin dove: la catena prova l'integrità **da quel momento in poi**, non che le righe precedenti
+non fossero state cambiate prima. Limiti dichiarati: il proprietario del database può disattivare
+i trigger e ricalcolare la catena (la protezione da lui richiederebbe un'ancora esterna, opzione B
+non scelta); `prev_hash` della testa va confrontato nel tempo (per esempio annotando la testa
+restituita dalla verifica).
 
 `app.audit_log` (colonne `tenant_id, actor, action, detail jsonb, at`) è scritta in tutta
 l'applicazione (login/impersonate, set modulo/connettore, config tool, operazioni GDPR,

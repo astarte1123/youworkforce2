@@ -261,14 +261,29 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
   - Al primo accesso l'utente viene collegato a quello già presente con la stessa email (solo se
     Autentika l'ha verificata), oppure creato con il ruolo indicato da Autentika.
   - Uscendo dalla console si esce anche da Autentika; uscendo da Autentika si chiude anche la console.
+  - **Amministratori con Autentika attivo** (decisione PO AC-21/UI-12, 30/11/2026): la verifica in
+    due passaggi delle aziende è quella di Autentika. Chi amministra (amministratore o chi ha un
+    permesso di gestione, «… · gestione») entra con **Login con Autentika**; la pagina di accesso lo
+    ricorda. Con la password entra lo stesso, ma **solo per gli allarmi salva-vita**: in alto compare
+    «Accesso con password: solo gestione degli allarmi», nel menu resta solo la Centrale (prendere in
+    carico, chiudere con l'esito, note) e il pulsante **Entra con Autentika** porta all'accesso
+    completo. Chi amministra senza gestire allarmi (per esempio un pianificatore) con la password non
+    entra. I lavoratori e chi non amministra entrano con la password come prima: l'app di sicurezza
+    non cambia. Così un Autentika non raggiungibile o configurato male non lascia mai l'azienda senza
+    chi gestisce gli allarmi.
 - Il **primo amministratore** riceve dal superadmin un **link di attivazione** (valido 7 giorni,
   usabile una volta): lo apre, sceglie la propria password (almeno 10 caratteri) e accede. Giorni e
   lunghezza minima sono quelli impostati dal superadmin in **Parametri → Sicurezza dell'accesso**;
   le pagine mostrano sempre i valori in uso. Nessuno
   conosce la sua password.
 - **Tentativi sbagliati** (valori iniziali, il superadmin li cambia in Parametri): dopo 5 errori in 5 minuti dallo stesso indirizzo, quell'utenza è
-  bloccata da quell'indirizzo per 5 minuti. Dopo 20 errori in 5 minuti sulla stessa utenza, da
-  qualunque indirizzo, è bloccata per 5 minuti anche con la password giusta. Aspetta e riprova.
+  bloccata da quell'indirizzo per 5 minuti, anche con la password giusta («Troppi tentativi
+  sbagliati da questo dispositivo»). Dopo 20 errori in 5 minuti sulla stessa utenza, da qualunque
+  indirizzo, si bloccano per 5 minuti **solo le password sbagliate**, che ricevono anche una risposta
+  rallentata («Troppi tentativi sbagliati su questa utenza»): **con la password giusta si entra
+  sempre** (decisione PO AC-22, 30/11/2026). Così nessuno può tenere fuori un lavoratore sbagliando
+  apposta la sua password da altri indirizzi, e chi è uscito dall'app rientra e manda l'SOS. Ogni
+  accesso riuscito durante il blocco resta nel registro attività.
 - Le pagine di accesso mostrano password precompilate e il bollino DEMO solo negli ambienti di
   prova, mai in produzione.
 
@@ -1651,6 +1666,13 @@ attività»; di default l'amministratore).
   registrati. Il registro è **in sola aggiunta**: nessuno lo modifica o cancella, salvo
   l'anonimizzazione (che sostituisce solo l'email e il telefono esatti della persona, mai parti di
   altre email) e la conservazione oltre il limite.
+- **Integrità del registro** (decisione PO AC-06, 30/11/2026): ogni riga è legata alla precedente da
+  un'impronta crittografica calcolata su email e telefoni **pseudonimizzati** (un'impronta con
+  chiave al posto del valore in chiaro). Una riga cambiata, tolta o inserita a mano rompe la catena e
+  la verifica del superadmin lo segnala; l'anonimizzazione GDPR invece non la rompe. Le righe di
+  prima del 30/11/2026 sono state incatenate in quel momento: la prova vale da allora.
+- Quando l'azienda viene **eliminata** dal superadmin, il suo registro attività resta come prova per
+  il periodo scelto nei Parametri della piattaforma (iniziale 365 giorni), poi viene cancellato.
 
 ---
 
@@ -1679,6 +1701,14 @@ I processi che inviano al fornitore AI **dati personali** (segnati «dati person
 **spenti**. Per accenderli l'amministratore legge e conferma un **avviso privacy**: va fatto solo
 se il trattamento è coperto dalle informative e dal contratto con il fornitore. La conferma resta
 nel registro attività. Il suggerimento delle regole sensori non usa dati personali.
+
+La pagina mostra **a quale fornitore e a quale server** vanno i dati («Fornitore AI: OpenAI · server
+api.openai.com»), e l'avviso privacy li nomina. La conferma vale **solo per quel fornitore e quel
+server** (decisione PO AI-07, 30/11/2026): se il superadmin cambia fornitore o indirizzo, i processi
+con dati personali **si spengono da soli** e la pagina mostra «Il fornitore AI è cambiato», con il
+fornitore di prima. Restano spenti finché l'amministratore non li riaccende confermando l'avviso con
+il nome del nuovo fornitore. I processi senza dati personali restano accesi. Il cambio resta nel
+registro attività dell'azienda.
 
 **Usare l'agente** — **Operatività → Agente AI** in console, o **Assistente AI sul campo**
 nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone le azioni.
@@ -1766,14 +1796,20 @@ sospeso»), filtri rapidi e ricerca. Un clic espande la riga.
 
 **Parametri → Sicurezza dell'accesso** (valgono per tutte le aziende; valori iniziali = quelli di
 prima):
-- **Tentativi sbagliati dallo stesso indirizzo** (3–20, iniziale 5) e **sulla stessa persona da
-  qualsiasi indirizzo** (5–100, iniziale 20): superati, l'accesso si blocca anche con la password
-  giusta.
+- **Tentativi sbagliati dallo stesso indirizzo** (3–20, iniziale 5): superati, da quell'indirizzo
+  l'accesso si blocca anche con la password giusta. **Sulla stessa persona da qualsiasi indirizzo**
+  (5–100, iniziale 20): superati, si bloccano e si rallentano solo le password sbagliate; con quella
+  giusta la persona entra sempre (decisione PO AC-22).
 - **Durata del blocco** (1–60 minuti, iniziale 5): è anche il periodo in cui si contano gli errori.
 - **Lunghezza minima delle password**: scelta dalla persona (8–64, iniziale 10), iniziale data da un
   amministratore (8–64, iniziale 8), superadmin (12–64, iniziale 12). Si contano i caratteri. Le
   password già in uso restano valide fino al prossimo cambio.
 - **Validità del link di invito** (1–30 giorni, iniziale 7): vale per i link creati da quel momento.
+
+**Parametri → Privacy → Conservazione del registro attività di un'azienda eliminata** (30–3650
+giorni, iniziale 365; decisione PO AC-23, 30/11/2026): eliminando un'azienda il suo registro attività
+(con le email delle persone) resta come prova per questi giorni, poi la conservazione automatica lo
+cancella; della sua catena d'integrità resta solo l'impronta finale. L'eliminazione lo ricorda.
 
 **Parametri → Rete → Proxy fidati**: indirizzi IP dei proxy davanti a YouWorkforce, separati da
 virgole. Solo da loro si accetta l'indirizzo del client indicato dal proxy (serve al limite dei
@@ -1819,9 +1855,25 @@ vengono scollegati).
     collegamento per email verificata, ruolo predefinito e corrispondenza dei ruoli.
   - **Verifica collegamento** controlla issuer, chiavi, PKCE e credenziali; **Attivo** mostra il
     bottone sulla pagina di accesso.
+  - Con Autentika **attivo**, gli amministratori dell'azienda amministrano solo entrando con
+    Autentika (la verifica in due passaggi è quella di Autentika); con la password gestiscono solo gli
+    allarmi. **Requisito per i clienti della Pubblica Amministrazione** (ACN, NIS2): attivare
+    Autentika con la verifica in due passaggi obbligatoria lato Autentika. Vie d'emergenza se
+    Autentika non funziona: **Impersona admin** (accesso assistito) oppure togliere **Attivo**, che
+    ridà subito alla password le funzioni di amministrazione.
 - **Connessione AI**: fornitore (youworker.ai, OpenAI, DeepSeek, Anthropic, personalizzato),
   indirizzo, modello e chiave (salvata cifrata). Dopo il salvataggio YW verifica che il fornitore
   risponda.
+  - L'indirizzo deve essere **https** (decisione PO AI-12, 30/11/2026). Il collegamento in chiaro
+    (http) è ammesso solo verso la macchina stessa o verso un server della rete interna che dichiari
+    con la casella **Server AI nella rete interna (on-prem)**: dichiarazione e ritiro restano nel
+    registro attività dell'azienda. Un server di rete interna non dichiarato è rifiutato anche in
+    https; gli indirizzi di collegamento locale e i metadati del cloud (169.254.0.0/16 e simili) sono
+    sempre rifiutati. Il controllo si ripete prima di ogni chiamata (anche per indirizzi salvati
+    prima della regola) e YW non segue i reindirizzamenti del fornitore.
+  - Cambiando fornitore o server, i processi AI con dati personali dell'azienda si spengono finché il
+    suo amministratore non conferma di nuovo l'avviso privacy (decisione PO AI-07): il pannello dice
+    quanti ne sono stati spenti.
 - **Sospendi**: *subito* oppure *alla data* con un motivo (fino ad allora l'amministratore vede un
   avviso). Prima di confermare la finestra mostra quanti turni aperti, check-in in corso e
   allarmi salva-vita aperti ci sono. Decisione PO SL-11/ES-12 (30/11/2026): un'azienda sospesa ha
@@ -1865,6 +1917,13 @@ vengono scollegati).
     allarmi funzionano comunque.
 - **Dispositivi rifiutati**: badge che provano a collegarsi e vengono rifiutati, con motivo
   (sconosciuto, conteso tra più aziende, modulo spento) e aziende in cui l'IMEI è registrato.
+- **Integrità del registro attività** (decisione PO AC-06, 30/11/2026): **Verifica ora** ricalcola la
+  catena di impronte di ogni azienda e del piano di controllo e dice se è integra; per una catena
+  rotta indica il problema (righe mancanti, riga cambiata) e il numero di riga. Le righe
+  anonimizzate per il GDPR sono contate a parte e non sono un problema. Ogni verifica resta nel
+  registro della piattaforma. **Applica ora la conservazione delle aziende eliminate** cancella
+  subito il registro delle aziende eliminate da più giorni di quelli impostati (lo fa comunque da
+  solo ogni mezz'ora circa).
 
 ### Scenari IoT
 Catalogo degli ambienti IoT (16 predefiniti): crea, modifica, disattiva o elimina. Uno scenario

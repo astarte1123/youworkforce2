@@ -321,7 +321,8 @@ const baseVisible = n => roleOrCap(n) && modOk(n) && featOk(n) && aiFeatOk(n);
 function hubTabs(h){ const seen=new Set(); return (h.hub||[]).filter(([sub,,key])=>{ const n=NAV.find(x=>x.k===key);
   if(!n||!baseVisible(n)||seen.has(sub)) return false; seen.add(sub); return true; }); }
 // SL-11 (decisione PO 30/11/2026): azienda sospesa -> in console resta solo la Centrale (allarmi salva-vita)
-const visibleNav = ()=>allNav().filter(n=> !n.hidden && (!(ME&&ME.tenant_suspended) || n.k==='centrale') && (n.hub ? hubTabs(n).length>0 : baseVisible(n)));
+// AC-21/UI-12 (decisione PO 30/11/2026): amministratore entrato con la password in un'azienda con Autentika attivo -> solo Centrale
+const visibleNav = ()=>allNav().filter(n=> !n.hidden && (!(ME&&(ME.tenant_suspended||ME.password_limited)) || n.k==='centrale') && (n.hub ? hubTabs(n).length>0 : baseVisible(n)));
 // vecchio indirizzo di una pagina diventata scheda -> [hub, scheda]
 function hubOf(key){ for(const h of NAV.filter(n=>n.hub)) for(const [sub,,k] of h.hub) if(k===key) return [h.k,sub]; return null; }
 // carica stato moduli + feature flag UI del tenant (voci menu Mappa/Piantine configurabili dall'admin)
@@ -386,6 +387,7 @@ function renderLogin(){
           <div class="field"><label>${t('login_password','Password')}</label><input id="pw" type="password" autocomplete="current-password"></div>
           <button class="btn block lg" id="go">${t('login_signin','Accedi')}</button>
           <button class="btn ghost block lg" id="goAut" style="display:none" title="Accesso con l'account YouCo (Autentika)">${t('login_autentika','Login con Autentika')}</button>
+          <div class="small mut" id="autHint" style="display:none">Amministratori: entrate con «Login con Autentika» (verifica in due passaggi). Con la password chi amministra può solo gestire gli allarmi.</div>
           <div class="small" id="msg" style="color:var(--bad);min-height:18px"></div>
           <div class="row" style="justify-content:flex-end;margin-top:var(--s-4)">${langSelect()}</div>
         </div>
@@ -423,9 +425,15 @@ function renderLogin(){
 // Login con Autentika (IdP OIDC di YouCo): affiancato al login con password, visibile se attivo per l'azienda
 async function autentikaCheck(){ const b=$('#goAut'); if(!b) return; const slug=($('#slug').value||'').trim().toLowerCase();
   try{ const r=await fetch('/api/auth/providers?tenant='+encodeURIComponent(slug),{credentials:'omit'}); const j=r.ok?await r.json():{};
-    b.style.display=j.autentika?'':'none'; }catch(e){ b.style.display='none'; } }
+    b.style.display=j.autentika?'':'none';
+    // AC-21/UI-12: con Autentika attivo gli amministratori entrano con Autentika
+    const hint=$('#autHint'); if(hint) hint.style.display=(j.autentika&&j.admin_password===false)?'':'none';
+  }catch(e){ b.style.display='none'; } }
 function loginAutentika(){ const slug=($('#slug').value||'').trim().toLowerCase(); if(!slug){ $('#msg').textContent='Indica il nome dell’azienda'; return; }
   store.slug=slug; location.href='/api/auth/oidc/start?tenant='+encodeURIComponent(slug)+'&return_to='+encodeURIComponent(location.pathname||'/'); }
+// AC-21/UI-12: da una sessione con password (solo allarmi) a un accesso con Autentika
+async function reloginAutentika(){ const slug=store.slug; try{SSE&&SSE.close()}catch(e){} try{ await api('/logout',{method:'POST'}); }catch(e){}
+  location.href='/api/auth/oidc/start?tenant='+encodeURIComponent(slug)+'&return_to='+encodeURIComponent(location.pathname||'/'); }
 function quick(u){ $('#email').value = u+'@acme.loneworker.eu'; $('#pw').value='demo'; doLogin(); }
 async function doLogin(){
   const want=$('#slug').value.trim().toLowerCase();
@@ -486,6 +494,9 @@ function renderShell(){
         <div class="small" style="margin-top:var(--s-4)">Per evitarla contatta l'assistenza.</div></div>`:''}
       ${ME.tenant_suspended?`<div role="alert" id="suspBanner" style="background:var(--bad-soft);color:var(--fg);border-left:4px solid var(--bad);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
         <b>Accesso dell'azienda sospeso.</b> Restano attivi solo gli allarmi salva-vita (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): arrivano ai reperibili e qui in Centrale, dove puoi prenderli in carico e chiuderli con l'esito. Le altre funzioni sono bloccate: per riattivarle contatta l'assistenza.</div>`:''}
+      ${ME.password_limited&&!ME.tenant_suspended?`<div role="alert" id="pwLimBanner" class="small" style="background:var(--warn-soft);color:var(--fg);border-left:var(--s-4) solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);display:flex;align-items:center;gap:var(--s-10);flex-wrap:wrap">
+        <span class="grow"><b>Accesso con password: solo gestione degli allarmi.</b> In questa azienda chi amministra entra con Autentika (verifica in due passaggi). Con la password puoi prendere in carico e chiudere gli allarmi salva-vita qui in Centrale; per le altre funzioni esci ed entra con «Login con Autentika».</span>
+        <button class="btn ghost small" id="pwLimAut" onclick="reloginAutentika()">Entra con Autentika</button></div>`:''}
       ${(ME.license_notice||[]).length?`<div role="status" style="background:var(--warn-soft);color:var(--fg);border-left:4px solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
         <b>Licenze superate:</b> ${ME.license_notice.map(l=>`<span>${esc(l.label)}</span> ${l.used}/${l.limit}`).join(' · ')}.
         <span>Il servizio continua a funzionare normalmente; contatta l'assistenza per adeguare le licenze.</span></div>`:''}
@@ -5161,12 +5172,19 @@ const AI_FEAT_LAB={
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
 };
 const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis'];
-async function vAI(v){
+async function vAI(v){ AI_VIEW=v;
   let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
+  // AI-07 (decisione PO 30/11/2026): l'avviso nomina il fornitore e il server a cui vanno i dati
+  AI_PROV={label:d.provider_label||'', host:d.host||'', provider:d.provider||''};
+  const RC=d.reconfirm||[];
   v.innerHTML=`<div class="page-h"><div><h1>AI · youworker.ai</h1><div class="mut">la piattaforma AI di YouCo, integrata nei processi della suite</div></div></div>
   <div class="card pad" style="margin-bottom:var(--s-14)"><div class="spread"><b>Connessione youworker.ai</b>
     ${conf?'<span class="chip s-attivo">configurata</span>':'<span class="chip">assente</span>'}</div>
+    ${conf&&AI_PROV.label?`<div style="margin-top:var(--s-6)" id="aiProvLine">Fornitore AI: <b>${esc(AI_PROV.label)}</b> · server <b>${esc(AI_PROV.host)}</b></div>`:''}
+    ${conf&&RC.length?`<div role="alert" id="aiReconfirm" class="small" style="margin-top:var(--s-8);padding:var(--s-8) var(--s-10);background:var(--warn-soft);border-left:var(--s-4) solid var(--warn)">
+      <b>Il fornitore AI è cambiato.</b> Questi processi inviano dati personali e sono stati spenti finché non confermi di nuovo l’avviso privacy con il nuovo fornitore: ${RC.map(r=>esc((AI_FEAT_LAB[r.feature]||[humanizeCode(r.feature)])[0])).join(', ')}.
+      ${RC[0].previous_provider?`Prima i dati andavano a ${esc(RC[0].previous_provider)}${RC[0].previous_host?' ('+esc(RC[0].previous_host)+')':''}.`:''}</div>`:''}
     <div class="small mut" style="margin-top:var(--s-6)">${conf?'La connessione è impostata dal superadmin. Abilita qui i singoli processi AI.'
       :'Non configurata: il superadmin deve impostare base URL + API key di youworker.ai. Finché è assente, i processi AI restano spenti e la suite usa il piano deterministico locale (manuale/check-in/SOS sempre attivi).'}</div></div>
   <div class="card pad"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Processi AI</h2></div>
@@ -5178,17 +5196,21 @@ async function vAI(v){
     <div class="small mut" style="margin-top:var(--s-10)">Ogni processo è indipendente. Spegnere l'AI non rimuove mai l'inserimento manuale, il check-in o l'SOS. Le azioni sulla catena di sicurezza restano sempre manuali.</div></div>`;
 }
 // IO-15: i processi che inviano dati personali al provider AI si accendono solo dopo l'avviso privacy
-let AI_PERSONAL=[];
+let AI_PERSONAL=[], AI_PROV={label:'',host:'',provider:''}, AI_VIEW=null;
 async function aiFeatSet(feature,el){
-  let privacy_ack=false;
+  let privacy_ack=false; const body={feature,enabled:el.checked};
   if(el.checked && AI_PERSONAL.includes(feature)){
-    const L=AI_FEAT_LAB[feature]||[feature];
-    const ok=await askConfirm(`Attivare «${L[0]}»? Questo processo invia al provider AI configurato dati personali dell’azienda (per esempio nomi, email, posizioni, note o audio). Attivalo solo se il trattamento è coperto dalle vostre informative e dal contratto con il fornitore. La scelta resta registrata nel registro attività.`);
+    const L=AI_FEAT_LAB[feature]||[humanizeCode(feature)];
+    // AI-07: l'avviso dice a quale fornitore e a quale server vanno i dati; la conferma vale solo per loro
+    const who=AI_PROV.label?`al fornitore AI ${AI_PROV.label} (server ${AI_PROV.host})`:'al fornitore AI configurato';
+    const ok=await askConfirm(`Attivare «${L[0]}»? Questo processo invia ${who} dati personali dell’azienda (per esempio nomi, email, posizioni, note o audio). Attivalo solo se il trattamento è coperto dalle vostre informative e dal contratto con il fornitore. Se il gestore della piattaforma cambia fornitore o server, il processo si spegne finché non confermi di nuovo. La scelta resta registrata nel registro attività.`);
     if(!ok){ el.checked=false; return; }
-    privacy_ack=true;
+    privacy_ack=true; body.ack_provider=AI_PROV.provider||null; body.ack_host=AI_PROV.host||null;
   }
-  try{ await api('/ai/features',{method:'POST',body:JSON.stringify({feature,enabled:el.checked,privacy_ack})}); toast('Impostazione salvata','ok'); }
-  catch(e){ el.checked=!el.checked; toast(e,'bad'); }
+  body.privacy_ack=privacy_ack;
+  try{ await api('/ai/features',{method:'POST',body:JSON.stringify(body)}); toast('Impostazione salvata','ok');
+    if(privacy_ack && document.getElementById('aiReconfirm')) vAI(AI_VIEW); }
+  catch(e){ el.checked=!el.checked; toast(e,'bad'); if(e&&e.status===409) vAI(AI_VIEW); }
 }
 // ---------------- Agente AI (tool-calling che agisce su DB) ----------------
 // IO-19: strumenti dell'agente (catalogo ag_catalog del core) con etichetta leggibile
@@ -6639,7 +6661,10 @@ const AUDIT_LABELS={
   update_geofence:'Area (geofence) modificata',update_site:'Sede modificata',update_user:'Utente modificato',update_user_group:'Gruppo utenti modificato',
   user_group_member_add:'Persona aggiunta al gruppo',user_group_member_del:'Persona tolta dal gruppo',
   user_access_disabled:'Accesso di una persona disattivato',user_access_enabled:'Accesso di una persona riattivato',invite_accepted:'Invito accettato: password scelta',
-  tenant_logo_removed:'Logo del tenant rimosso'};
+  tenant_logo_removed:'Logo del tenant rimosso',
+  // lotto D4 (accesso e compliance)
+  ai_onprem_declared:'Server AI dichiarato nella rete interna',ai_onprem_revoked:'Dichiarazione di server AI interno ritirata',
+  ai_personal_off_provider_change:'Fornitore AI cambiato: processi con dati personali spenti',login_autentika:'Accesso con Autentika'};
 function auditLabel(a){ return AUDIT_LABELS[a]||humanizeCode(a)||'Azione'; }
 // Chiavi del dettaglio audit → italiano (le altre: humanizeCode)
 const AUDIT_KEY_LABELS={id:'Elemento',user:'Utente',user_id:'Utente',email:'Email',name:'Nome',device:'Dispositivo',device_id:'Dispositivo',group:'Gruppo',role:'Ruolo',
@@ -6654,14 +6679,19 @@ const AUDIT_KEY_LABELS={id:'Elemento',user:'Utente',user_id:'Utente',email:'Emai
   amount:'Importo',hours:'Ore',granted:'Concesso',feature:'Funzione',failed:'Falliti',expires_at:'Scadenza',events:'Eventi',enabled:'Attivo',done:'Completato',
   dispositivi:'Dispositivi',devices_added:'Dispositivi aggiunti',devices_removed:'Dispositivi rimossi',delivery:'Consegna',contatti:'Contatti',command:'Comando',command_id:'Comando',
   category:'Categoria',blueprint:'Modello',blocks:'Blocchi',beacon_uid:'Beacon',base_url:'Indirizzo',azione:'Azione',at:'Quando',asset:'Asset',anomalies:'Anomalie',
-  alert_on:'Avviso su',added:'Aggiunti',created:'Creati',sessions_closed:'Sessioni chiuse',disk:'Disco %',mem:'Memoria %',cpu:'CPU %',worker:'Worker (s)',phone:'Telefono',goal:'Richiesta',tool:'Strumento'};
+  alert_on:'Avviso su',added:'Aggiunti',created:'Creati',sessions_closed:'Sessioni chiuse',disk:'Disco %',mem:'Memoria %',cpu:'CPU %',worker:'Worker (s)',phone:'Telefono',goal:'Richiesta',tool:'Strumento',
+  processi_spenti:'Processi spenti',server:'Server',server_da:'Server precedente',server_a:'Nuovo server',fornitore:'Fornitore',http_in_chiaro:'Collegamento non cifrato (http)',server_onprem_dichiarato:'Server nella rete interna'};
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Valore del dettaglio audit in forma leggibile: sì/no, UUID nascosti (tooltip), liste e oggetti compatti.
+const AI_PROV_NAMES={youworker:'youworker.ai (YouCo)',openai:'OpenAI',deepseek:'DeepSeek',anthropic:'Anthropic',custom:'fornitore personalizzato'};
 function auditVal(v,depth){ depth=depth||0;
   if(v===null||v===undefined||v==='') return '—';
   if(typeof v==='boolean') return v?'sì':'no';
   if(typeof v==='number') return esc(String(v));
   if(typeof v==='string'){ if(UUID_RE.test(v)) return `<span title="${esc(v)}" style="text-decoration:underline dotted">riferimento</span>`;
+    // lotto D4: processi AI e fornitori AI con il loro nome
+    if(Object.hasOwn(AI_FEAT_LAB,v)) return esc(AI_FEAT_LAB[v][0]);
+    if(Object.hasOwn(AI_PROV_NAMES,v)) return esc(AI_PROV_NAMES[v]);
     // collaudo 27/11: stati e codici interni (es. non_abilitato) in parole, mai il codice grezzo
     if(/^[a-z]+(_[a-z0-9]+)+$/.test(v)) return esc(humanizeCode(v).toLowerCase());
     return esc(v.length>120?v.slice(0,117)+'…':v); }

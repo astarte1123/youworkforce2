@@ -811,7 +811,8 @@ pub(crate) async fn ai_report_save(st: &AppState, s: &Session, kind: &str, title
 }
 
 // ---- adattatori provider: serializzazione/parse del tool-calling ----
-pub(crate) async fn ai_complete(st: &AppState, c: &AiConn, system: &str, turns: &[AgTurn]) -> Result<AgReply, String> {
+pub(crate) async fn ai_complete(_st: &AppState, c: &AiConn, system: &str, turns: &[AgTurn]) -> Result<AgReply, String> {
+    ai_endpoint_guard(c).await?; // AI-12
     let tools = ag_catalog();
     if c.is_anthropic() {
         let mut msgs: Vec<Value> = Vec::new();
@@ -837,7 +838,7 @@ pub(crate) async fn ai_complete(st: &AppState, c: &AiConn, system: &str, turns: 
         // AI-16: i modelli Claude attuali ragionano prima di rispondere e quel ragionamento conta nei
         // token: un tetto troppo basso tronca la risposta
         let body = json!({"model":c.model,"max_tokens":4096,"system":system,"messages":msgs,"tools":tdefs});
-        let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key)
+        let resp = ai_http().post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key)
             .header("anthropic-version","2023-06-01").json(&body).send().await.map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
         if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
         let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -869,7 +870,7 @@ pub(crate) async fn ai_complete(st: &AppState, c: &AiConn, system: &str, turns: 
     }}
     let tdefs: Vec<Value> = tools.iter().map(|(n,d,s)| json!({"type":"function","function":{"name":n,"description":d,"parameters":s}})).collect();
     let body = json!({"model":c.model,"temperature":0.1,"max_tokens":1024,"messages":msgs,"tools":tdefs});
-    let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).json(&body).send().await
+    let resp = ai_http().post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).json(&body).send().await
         .map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
     if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -1148,7 +1149,9 @@ pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summar
 pub(crate) fn ai_feature_default(feature: &str, configured: bool) -> bool { configured && !AI_PERSONAL_FEATURES.contains(&feature) }
 
 #[derive(Clone)]
-pub struct AiConn { pub provider: String, pub base_url: String, pub api_key: String, pub model: String, pub chat_path: String, pub stt_path: String }
+pub struct AiConn { pub provider: String, pub base_url: String, pub api_key: String, pub model: String, pub chat_path: String, pub stt_path: String,
+    /// AI-12: il superadmin ha dichiarato che il server AI sta nella rete interna (on-prem)
+    pub onprem: bool }
 impl AiConn {
     /// L'adattatore da usare: anthropic nativo, altrimenti OpenAI-compatibile (youworker/openai/deepseek/custom).
     pub fn is_anthropic(&self) -> bool { self.provider.eq_ignore_ascii_case("anthropic") }
@@ -1170,14 +1173,101 @@ pub const AI_PROVIDERS: &[&str] = &["youworker","openai","deepseek","anthropic",
 
 /// Connessione AI del tenant (API key decifrata a riposo). None se non configurata.
 pub async fn ai_conn(st: &AppState, tid: Uuid) -> Option<AiConn> {
-    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path FROM app.ai_connections WHERE tenant_id=$1")
+    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path,onprem_declared FROM app.ai_connections WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten()?;
     let key: String = r.get("api_key");
     // chiave dei segreti bloccata: il testo cifrato NON va mai mandato al provider come chiave
     let api_key = st.secrets.decrypt(&key);
     if api_key.starts_with("enc:") { return None; }
     Some(AiConn{ provider: r.get("provider"), base_url: r.get("base_url"), api_key,
-        model: r.get("model"), chat_path: r.get("chat_path"), stt_path: r.get("stt_path") })
+        model: r.get("model"), chat_path: r.get("chat_path"), stt_path: r.get("stt_path"),
+        onprem: r.try_get::<bool,_>("onprem_declared").unwrap_or(false) })
+}
+
+// ---- AI-07 (decisione PO 30/11/2026): la conferma privacy vale per un fornitore e un indirizzo ----
+/// Nome del fornitore come lo legge l'amministratore dell'azienda.
+pub(crate) fn ai_provider_label(p: &str) -> &'static str {
+    match p { "youworker" => "youworker.ai (YouCo)", "openai" => "OpenAI", "deepseek" => "DeepSeek", "anthropic" => "Anthropic", _ => "fornitore personalizzato" }
+}
+/// Server del fornitore (nome e porta, minuscolo), calcolato come nella migrazione 0190.
+pub(crate) fn ai_host(base: &str) -> String {
+    let rest = base.split_once("://").map(|(_, r)| r).unwrap_or(base);
+    let end = rest.find(|ch: char| ch == '/' || ch == '?' || ch == '#').unwrap_or(rest.len());
+    rest[..end].to_lowercase()
+}
+
+// ---- AI-12 (decisione PO 30/11/2026): indirizzo del fornitore solo https, niente reti interne non dichiarate ----
+#[derive(PartialEq, Debug, Clone, Copy)]
+pub(crate) enum NetClass { Loopback, Private, Public, Forbidden }
+/// Classe di rete di un indirizzo: la macchina stessa, rete interna, Internet, o vietato (indirizzi di
+/// collegamento locale come 169.254.0.0/16 e i metadati del cloud, multicast, riservati).
+pub(crate) fn ip_class(ip: std::net::IpAddr) -> NetClass {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            if v.is_loopback() { return NetClass::Loopback; }
+            if v.is_unspecified() || v.is_link_local() || v.is_multicast() || v.is_broadcast() || o[0] == 0 || o[0] >= 240
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) { return NetClass::Forbidden; }
+            if v.is_private() || (o[0] == 100 && (64..128).contains(&o[1])) || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) { return NetClass::Private; }
+            NetClass::Public
+        }
+        IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() { return ip_class(IpAddr::V4(m)); }
+            if v.is_loopback() { return NetClass::Loopback; }
+            let sg = v.segments();
+            if v.is_unspecified() || v.is_multicast() || (sg[0] & 0xffc0) == 0xfe80 { return NetClass::Forbidden; }
+            if sg[0] == 0xfd00 && sg[1] == 0x0ec2 { return NetClass::Forbidden; } // metadati del cloud (IPv6)
+            if (sg[0] & 0xfe00) == 0xfc00 { return NetClass::Private; }
+            NetClass::Public
+        }
+    }
+}
+/// Regola per ogni indirizzo del server: https verso Internet; la macchina stessa sempre; rete interna
+/// solo se dichiarata (anche in http); mai indirizzi vietati; http verso Internet mai.
+pub(crate) fn ai_addr_ok(https: bool, onprem: bool, ip: std::net::IpAddr) -> Result<(), String> {
+    match ip_class(ip) {
+        NetClass::Forbidden => Err(format!("indirizzo non ammesso per il fornitore AI ({ip}): indirizzi di collegamento locale, metadati del cloud e indirizzi riservati sono bloccati")),
+        NetClass::Loopback => Ok(()),
+        NetClass::Private if onprem => Ok(()),
+        NetClass::Private => Err(format!("il server AI è in una rete interna ({ip}): si può usare solo dichiarandolo server AI on-prem (casella «Server AI nella rete interna»)")),
+        NetClass::Public if https => Ok(()),
+        NetClass::Public => Err("collegamento in chiaro (http) verso un server in Internet non ammesso: la chiave e i dati personali viaggerebbero senza cifratura. Usa https".into()),
+    }
+}
+/// Controlla l'indirizzo del fornitore AI (al salvataggio e prima di ogni chiamata): schema, credenziali
+/// nell'indirizzo, e ogni indirizzo IP in cui si risolve il nome.
+pub(crate) async fn ai_base_check(base: &str, onprem: bool) -> Result<(), String> {
+    let u = reqwest::Url::parse(base).map_err(|_| "indirizzo del fornitore AI non valido: scrivilo come https://nome-del-server".to_string())?;
+    let https = match u.scheme() { "https" => true, "http" => false, _ => return Err("indirizzo del fornitore AI: solo https (http solo verso la macchina stessa o un server on-prem dichiarato)".into()) };
+    if !u.username().is_empty() || u.password().is_some() { return Err("l'indirizzo del fornitore AI non deve contenere nome utente o password: la chiave va nel campo «API key»".into()); }
+    let host = u.host_str().ok_or_else(|| "indirizzo del fornitore AI senza nome del server".to_string())?
+        .trim_start_matches('[').trim_end_matches(']').to_string();
+    let port = u.port_or_known_default().unwrap_or(if https { 443 } else { 80 });
+    let addrs: Vec<std::net::IpAddr> = match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => vec![ip],
+        Err(_) => tokio::time::timeout(std::time::Duration::from_secs(5), tokio::net::lookup_host((host.as_str(), port))).await
+            .map_err(|_| format!("il nome del server AI ({host}) non si risolve in tempo"))?
+            .map_err(|_| format!("il nome del server AI ({host}) non si risolve: controlla l'indirizzo"))?
+            .map(|sa| sa.ip()).collect(),
+    };
+    if addrs.is_empty() { return Err(format!("il nome del server AI ({host}) non si risolve")); }
+    for ip in addrs { ai_addr_ok(https, onprem, ip)?; }
+    Ok(())
+}
+/// AI-12: prima di ogni chiamata al fornitore (anche se l'indirizzo è stato salvato prima della regola
+/// o il nome ora si risolve in un altro indirizzo).
+/// AI-12: client HTTP del fornitore AI che NON segue i reindirizzamenti: un server (o un nome che
+/// cambia indirizzo) non può rimandare la richiesta, con la chiave e i dati personali, verso la rete
+/// interna o i metadati del cloud dopo il controllo dell'indirizzo.
+pub(crate) fn ai_http() -> &'static reqwest::Client {
+    static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    C.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(5)).timeout(std::time::Duration::from_secs(15))
+        .build().expect("client HTTP AI"))
+}
+pub(crate) async fn ai_endpoint_guard(c: &AiConn) -> Result<(), String> {
+    ai_base_check(&c.base_url, c.onprem).await.map_err(|e| format!("connessione AI bloccata: {e}"))
 }
 
 /// Un processo AI e' attivo per il tenant SOLO se: modulo assistant attivo + connessione
@@ -1188,8 +1278,17 @@ pub async fn ai_feature_on(st: &AppState, tid: Uuid, feature: &str) -> bool {
     if ai_unsupported(&c).contains_key(feature) { return false; } // AI-16
     // IO-15: i processi su dati personali partono spenti; gli altri accesi con la connessione.
     // La scelta esplicita dell'admin (riga in app.ai_features) vince sempre.
-    sqlx::query_scalar::<_, bool>("SELECT enabled FROM app.ai_features WHERE tenant_id=$1 AND feature=$2")
-        .bind(tid).bind(feature).fetch_optional(&st.owner_pool).await.ok().flatten().unwrap_or_else(|| ai_feature_default(feature, true))
+    let row = sqlx::query("SELECT enabled, ack_provider, ack_host FROM app.ai_features WHERE tenant_id=$1 AND feature=$2")
+        .bind(tid).bind(feature).fetch_optional(&st.owner_pool).await.ok().flatten();
+    let Some(r) = row else { return ai_feature_default(feature, true) };
+    let on: bool = r.get("enabled");
+    // AI-07: un processo con dati personali è acceso solo per il fornitore e il server dell'avviso
+    // confermato; con un altro fornitore resta spento finché l'admin non riconferma
+    if on && AI_PERSONAL_FEATURES.contains(&feature) {
+        return r.try_get::<Option<String>,_>("ack_provider").ok().flatten().as_deref() == Some(c.provider.as_str())
+            && r.try_get::<Option<String>,_>("ack_host").ok().flatten() == Some(ai_host(&c.base_url));
+    }
+    on
 }
 
 /// Compone base_url + path per l'endpoint AI, tollerando il caso comune in cui l'utente
@@ -1206,12 +1305,13 @@ pub fn ai_url(base: &str, path: &str) -> String {
 
 /// Chiamata chat semplice (solo testo), provider-aware. system = istruzioni/guardrail,
 /// user = richiesta+contesto (gia' ristretto al tenant). Ritorna il testo o Err diagnostico.
-pub async fn ai_chat(st: &AppState, c: &AiConn, system: &str, user: &str) -> Result<String, String> {
+pub async fn ai_chat(_st: &AppState, c: &AiConn, system: &str, user: &str) -> Result<String, String> {
+    ai_endpoint_guard(c).await?; // AI-12
     let url = ai_url(&c.base_url, &c.chat_path);
     if c.is_anthropic() {
         let body = json!({"model":c.model,"max_tokens":4096,"system":system,
             "messages":[{"role":"user","content":user}]});
-        let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key).header("anthropic-version","2023-06-01")
+        let resp = ai_http().post(&url).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key).header("anthropic-version","2023-06-01")
             .json(&body).send().await.map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
         if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
         let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -1219,7 +1319,7 @@ pub async fn ai_chat(st: &AppState, c: &AiConn, system: &str, user: &str) -> Res
     }
     let body = json!({"model":c.model,"temperature":0.1,"max_tokens":800,
         "messages":[{"role":"system","content":system},{"role":"user","content":user}]});
-    let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).json(&body).send().await
+    let resp = ai_http().post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).json(&body).send().await
         .map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
     if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -1237,13 +1337,14 @@ pub(crate) fn anthropic_text(v: &Value) -> Option<String> {
 }
 
 /// Speech-to-text youworker.ai (diario vocale lato server). Audio multipart -> testo.
-pub async fn ai_stt(st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, mime: &str) -> Result<String, String> {
+pub async fn ai_stt(_st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, mime: &str) -> Result<String, String> {
     if !c.supports_stt() { return Err("il fornitore AI configurato non offre la trascrizione vocale".into()); }
+    ai_endpoint_guard(c).await?; // AI-12
     let url = ai_url(&c.base_url, &c.stt_path);
     let part = reqwest::multipart::Part::bytes(audio).file_name(filename.to_string())
         .mime_str(mime).map_err(|e| format!("audio non valido: {e}"))?;
     let form = reqwest::multipart::Form::new().text("model", c.model.clone()).part("file", part);
-    let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).multipart(form).send().await
+    let resp = ai_http().post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).multipart(form).send().await
         .map_err(|e| format!("servizio di trascrizione AI irraggiungibile: {e}"))?;
     if !resp.status().is_success() { return Err(format!("trascrizione AI: il fornitore ha risposto HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -1254,7 +1355,10 @@ pub async fn ai_stt(st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, m
 // ---- Connessione youworker.ai: set/get mascherato/verifica (superadmin) ----
 #[derive(Deserialize)]
 pub struct SetAiConn { pub provider: Option<String>, pub base_url: String, pub api_key: Option<String>, pub model: Option<String>,
-    pub chat_path: Option<String>, pub stt_path: Option<String> }
+    pub chat_path: Option<String>, pub stt_path: Option<String>,
+    /// AI-12: «il server AI sta nella rete interna dell'installazione» (dichiarazione del superadmin,
+    /// registrata). Assente = resta com'era.
+    #[serde(default)] pub onprem: Option<bool> }
 
 /// Default di path/model sensati per provider (l'admin puo' sovrascrivere).
 pub(crate) fn ai_provider_defaults(p: &str) -> (&'static str, &'static str, &'static str) {
@@ -1272,7 +1376,15 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
     let sa_ = require_super(&st, &h).await?;
     let provider = b.provider.map(|p| p.trim().to_lowercase()).filter(|p| AI_PROVIDERS.contains(&p.as_str())).unwrap_or_else(|| "youworker".into());
     let (dm, dc, ds) = ai_provider_defaults(&provider);
-    let base = b.base_url.trim_end_matches('/').to_string();
+    let base = b.base_url.trim().trim_end_matches('/').to_string();
+    // connessione precedente: dichiarazione on-prem (AI-12) e fornitore/server (AI-07)
+    let prev = sqlx::query("SELECT provider, base_url, onprem_declared FROM app.ai_connections WHERE tenant_id=$1")
+        .bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let prev_onprem = prev.as_ref().map(|r| r.get::<bool,_>("onprem_declared")).unwrap_or(false);
+    let onprem = b.onprem.unwrap_or(prev_onprem);
+    // AI-12: solo https; http solo verso la macchina stessa o una rete interna dichiarata; mai indirizzi
+    // di collegamento locale/metadati del cloud né reti interne non dichiarate (SSRF)
+    ai_base_check(&base, onprem).await.map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
     let model = b.model.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| dm.into());
     let chat = b.chat_path.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| dc.into());
     let stt = if provider == "anthropic" { String::new() } // AI-16: Anthropic non trascrive l'audio
@@ -1288,13 +1400,43 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
             ON CONFLICT (tenant_id) DO UPDATE SET provider=EXCLUDED.provider,base_url=EXCLUDED.base_url,api_key=EXCLUDED.api_key,model=EXCLUDED.model,chat_path=EXCLUDED.chat_path,stt_path=EXCLUDED.stt_path,updated_at=now()")
             .bind(tid).bind(&provider).bind(&base).bind(&enc).bind(&model).bind(&chat).bind(&stt).execute(&st.owner_pool).await.map_err(ise)?;
     }
-    audit(&st, tid, &format!("superadmin:{}", sa_.email), "set_ai_conn", json!({"provider":provider,"base_url":base,"model":model})).await;
-    Ok(Json(json!({"ok":true})))
+    let actor = format!("superadmin:{}", sa_.email);
+    if onprem != prev_onprem || (onprem && b.onprem == Some(true)) {
+        sqlx::query("UPDATE app.ai_connections SET onprem_declared=$2, onprem_declared_by=CASE WHEN $2 THEN $3 ELSE NULL END,
+                       onprem_declared_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE tenant_id=$1")
+            .bind(tid).bind(onprem).bind(&actor).execute(&st.owner_pool).await.map_err(ise)?;
+        // AI-12: la dichiarazione (o il suo ritiro) è una riga a sé nel registro dell'azienda
+        if onprem != prev_onprem {
+            audit(&st, tid, &actor, if onprem { "ai_onprem_declared" } else { "ai_onprem_revoked" },
+                json!({"base_url": base, "server": ai_host(&base)})).await;
+        }
+    }
+    let http = base.to_lowercase().starts_with("http://");
+    audit(&st, tid, &actor, "set_ai_conn", json!({"provider":provider,"base_url":base,"model":model,
+        "http_in_chiaro":http,"server_onprem_dichiarato":onprem})).await;
+    // AI-07 (decisione PO 30/11/2026): cambio di fornitore o di server = i processi che mandano dati
+    // personali si spengono finché l'admin dell'azienda non riconferma l'avviso con il nuovo nome
+    let mut off: Vec<String> = vec![];
+    if let Some(p) = &prev {
+        let (pp, pb): (String, String) = (p.get("provider"), p.get("base_url"));
+        if pp != provider || ai_host(&pb) != ai_host(&base) {
+            off = sqlx::query_scalar("UPDATE app.ai_features SET enabled=false, off_reason='cambio_fornitore', updated_at=now()
+                                       WHERE tenant_id=$1 AND enabled AND feature = ANY($2) RETURNING feature")
+                .bind(tid).bind(AI_PERSONAL_FEATURES.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+                .fetch_all(&st.owner_pool).await.map_err(ise)?;
+            // il cambio in sé è già nella riga «set_ai_conn»; questa c'è quando qualcosa si è spento
+            if !off.is_empty() {
+                audit(&st, tid, &actor, "ai_personal_off_provider_change", json!({"da":pp,"a":provider,"server_da":ai_host(&pb),"server_a":ai_host(&base),
+                    "processi_spenti":off})).await;
+            }
+        }
+    }
+    Ok(Json(json!({"ok":true,"personal_features_off":off})))
 }
 
 pub async fn super_get_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>) -> R {
     require_super(&st, &h).await?;
-    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path FROM app.ai_connections WHERE tenant_id=$1")
+    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path,onprem_declared,onprem_declared_by FROM app.ai_connections WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
     // AI-10: consumi dell'azienda (richieste e chiamate al fornitore) e limite giornaliero
     let u = sqlx::query("SELECT count(*) FILTER (WHERE at > now()-interval '1 day') AS r1, coalesce(sum(calls) FILTER (WHERE at > now()-interval '1 day'),0)::bigint AS c1,
@@ -1306,7 +1448,8 @@ pub async fn super_get_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
     match r {
         Some(r) => Ok(Json(json!({"configured":true,"provider":r.get::<String,_>("provider"),"base_url":r.get::<String,_>("base_url"),
             "model":r.get::<String,_>("model"),"chat_path":r.get::<String,_>("chat_path"),
-            "stt_path":r.get::<String,_>("stt_path"),"has_api_key":!r.get::<String,_>("api_key").is_empty(),"usage":usage}))),
+            "stt_path":r.get::<String,_>("stt_path"),"has_api_key":!r.get::<String,_>("api_key").is_empty(),"usage":usage,
+            "onprem":r.get::<bool,_>("onprem_declared"),"onprem_declared_by":r.try_get::<Option<String>,_>("onprem_declared_by").ok().flatten()}))),
         None => Ok(Json(json!({"configured":false,"provider":"youworker","model":"youworker-1","chat_path":"/v1/chat/completions","stt_path":"/v1/audio/transcriptions","providers":AI_PROVIDERS,"usage":usage}))),
     }
 }
@@ -1330,19 +1473,39 @@ pub async fn ai_features_get(State(st): State<AppState>, h: HeaderMap) -> R {
     let conn = ai_conn(&st, tid).await;
     let configured = conn.is_some();
     let unsupported = conn.as_ref().map(ai_unsupported).unwrap_or_default();
-    let rows = sqlx::query("SELECT feature,enabled FROM app.ai_features WHERE tenant_id=$1")
+    let rows = sqlx::query("SELECT feature,enabled,ack_provider,ack_host,off_reason FROM app.ai_features WHERE tenant_id=$1")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
+    let (cur_p, cur_h) = conn.as_ref().map(|c| (c.provider.clone(), ai_host(&c.base_url))).unwrap_or_default();
     // IO-15: processi su dati personali spenti finché l'admin non li accende; l'override vince.
     let mut map = serde_json::Map::new();
+    let mut reconfirm: Vec<Value> = vec![];
     for f in AI_FEATURES { map.insert((*f).to_string(), json!(ai_feature_default(f, configured))); }
-    for r in rows { map.insert(r.get::<String,_>("feature"), json!(r.get::<bool,_>("enabled"))); }
+    for r in rows {
+        let f: String = r.get("feature");
+        let mut on: bool = r.get("enabled");
+        let ap: Option<String> = r.try_get("ack_provider").ok().flatten();
+        let ah: Option<String> = r.try_get("ack_host").ok().flatten();
+        let personal = AI_PERSONAL_FEATURES.contains(&f.as_str());
+        // AI-07: conferma data per un altro fornitore/server = spento
+        let mut stale = false;
+        if on && personal && (ap.as_deref() != Some(cur_p.as_str()) || ah.as_deref() != Some(cur_h.as_str())) { on = false; stale = true; }
+        if configured && personal && !on && (stale || r.try_get::<Option<String>,_>("off_reason").ok().flatten().as_deref() == Some("cambio_fornitore")) {
+            reconfirm.push(json!({"feature": f, "previous_provider": ap.as_deref().map(ai_provider_label), "previous_host": ah}));
+        }
+        map.insert(f, json!(on));
+    }
     // AI-16: un processo che il fornitore non sa svolgere risulta spento, con il motivo
     for k in unsupported.keys() { map.insert(k.clone(), json!(false)); }
-    Ok(Json(json!({"connection_configured":configured,"features":map,"personal":AI_PERSONAL_FEATURES,"unsupported":unsupported})))
+    // AI-07: l'avviso privacy nomina il fornitore e il server a cui vanno i dati
+    Ok(Json(json!({"connection_configured":configured,"features":map,"personal":AI_PERSONAL_FEATURES,"unsupported":unsupported,
+        "provider": conn.as_ref().map(|c| c.provider.clone()), "provider_label": conn.as_ref().map(|c| ai_provider_label(&c.provider)),
+        "host": conn.as_ref().map(|c| ai_host(&c.base_url)), "reconfirm": reconfirm})))
 }
 
 #[derive(Deserialize)]
-pub struct SetAiFeature { pub feature: String, pub enabled: bool, #[serde(default)] pub privacy_ack: bool }
+pub struct SetAiFeature { pub feature: String, pub enabled: bool, #[serde(default)] pub privacy_ack: bool,
+    /// AI-07: fornitore e server mostrati nell'avviso confermato (se diversi da quelli attuali: 409)
+    #[serde(default)] pub ack_provider: Option<String>, #[serde(default)] pub ack_host: Option<String> }
 pub async fn ai_features_set(State(st): State<AppState>, h: HeaderMap, Json(b): Json<SetAiFeature>) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
@@ -1358,10 +1521,25 @@ pub async fn ai_features_set(State(st): State<AppState>, h: HeaderMap, Json(b): 
     if b.enabled && personal && !b.privacy_ack {
         return Err(err(StatusCode::BAD_REQUEST, "questo processo invia dati personali al provider AI: conferma l'avviso privacy per attivarlo"));
     }
-    sqlx::query("INSERT INTO app.ai_features(tenant_id,feature,enabled) VALUES($1,$2,$3)
-        ON CONFLICT (tenant_id,feature) DO UPDATE SET enabled=EXCLUDED.enabled,updated_at=now()")
-        .bind(tid).bind(&b.feature).bind(b.enabled).execute(&st.owner_pool).await.map_err(ise)?;
-    audit(&st, tid, &s.email, "set_ai_feature", json!({"feature":b.feature,"enabled":b.enabled,"personal_data":personal,"privacy_ack":b.privacy_ack && b.enabled})).await;
+    // AI-07: la conferma vale per il fornitore e il server attuali; se l'avviso letto ne nominava
+    // altri (cambiati nel frattempo dal gestore della piattaforma) si rilegge
+    let (mut ack_p, mut ack_h): (Option<String>, Option<String>) = (None, None);
+    if b.enabled && personal {
+        let c = ai_conn(&st, tid).await.ok_or_else(|| err(StatusCode::BAD_REQUEST, "connessione AI non configurata: il gestore della piattaforma deve impostarla"))?;
+        let host = ai_host(&c.base_url);
+        if b.ack_provider.as_deref().is_some_and(|p| p != c.provider) || b.ack_host.as_deref().is_some_and(|h| h.to_lowercase() != host) {
+            return Err(err(StatusCode::CONFLICT, &format!("il fornitore AI è cambiato: ora è {} ({host}). Rileggi l'avviso e conferma di nuovo", ai_provider_label(&c.provider))));
+        }
+        ack_p = Some(c.provider.clone()); ack_h = Some(host);
+    }
+    sqlx::query("INSERT INTO app.ai_features(tenant_id,feature,enabled,ack_provider,ack_host,ack_at,ack_by,off_reason)
+            VALUES($1,$2,$3,$4,$5,CASE WHEN $4 IS NULL THEN NULL ELSE now() END,CASE WHEN $4 IS NULL THEN NULL ELSE $6 END,CASE WHEN $3 THEN NULL ELSE 'admin' END)
+        ON CONFLICT (tenant_id,feature) DO UPDATE SET enabled=EXCLUDED.enabled, updated_at=now(), off_reason=EXCLUDED.off_reason,
+            ack_provider=COALESCE(EXCLUDED.ack_provider, app.ai_features.ack_provider), ack_host=COALESCE(EXCLUDED.ack_host, app.ai_features.ack_host),
+            ack_at=COALESCE(EXCLUDED.ack_at, app.ai_features.ack_at), ack_by=COALESCE(EXCLUDED.ack_by, app.ai_features.ack_by)")
+        .bind(tid).bind(&b.feature).bind(b.enabled).bind(&ack_p).bind(&ack_h).bind(&s.email).execute(&st.owner_pool).await.map_err(ise)?;
+    audit(&st, tid, &s.email, "set_ai_feature", json!({"feature":b.feature,"enabled":b.enabled,"personal_data":personal,"privacy_ack":b.privacy_ack && b.enabled,
+        "fornitore": ack_p.as_deref().map(ai_provider_label), "server": ack_h})).await;
     Ok(Json(json!({"ok":true})))
 }
 
@@ -1376,6 +1554,39 @@ pub(crate) fn is_e164(s: &str) -> bool {
     if b.len() < 9 || b.len() > 16 || b[0] != b'+' { return false; }
     if !(b'1'..=b'9').contains(&b[1]) { return false; }
     b[1..].iter().all(|c| c.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod ai_net_tests {
+    use super::*;
+    fn ip(s: &str) -> std::net::IpAddr { s.parse().unwrap() }
+    #[test]
+    fn ai12_address_rules() {
+        // metadati del cloud e collegamento locale: mai, nemmeno dichiarati on-prem
+        assert!(ai_addr_ok(true, true, ip("169.254.169.254")).is_err());
+        assert!(ai_addr_ok(true, true, ip("fe80::1")).is_err());
+        assert!(ai_addr_ok(true, true, ip("fd00:ec2::254")).is_err());
+        assert!(ai_addr_ok(true, true, ip("0.0.0.0")).is_err());
+        assert!(ai_addr_ok(true, true, ip("::ffff:169.254.169.254")).is_err());
+        // macchina stessa: anche in http
+        assert!(ai_addr_ok(false, false, ip("127.0.0.1")).is_ok());
+        assert!(ai_addr_ok(false, false, ip("::1")).is_ok());
+        // rete interna: solo dichiarata
+        assert!(ai_addr_ok(false, false, ip("10.20.10.24")).is_err());
+        assert!(ai_addr_ok(true, false, ip("192.168.1.5")).is_err());
+        assert!(ai_addr_ok(false, true, ip("10.20.10.24")).is_ok());
+        assert!(ai_addr_ok(true, true, ip("172.16.0.9")).is_ok());
+        assert!(ai_addr_ok(false, true, ip("100.64.1.1")).is_ok());
+        // Internet: solo https, la dichiarazione on-prem non ammette http
+        assert!(ai_addr_ok(true, false, ip("8.8.8.8")).is_ok());
+        assert!(ai_addr_ok(false, true, ip("8.8.8.8")).is_err());
+    }
+    #[test]
+    fn ai07_host() {
+        assert_eq!(ai_host("http://10.20.10.24:8080/v1"), "10.20.10.24:8080");
+        assert_eq!(ai_host("https://API.OpenAI.com"), "api.openai.com");
+        assert_eq!(ai_host("https://x.example?q=1"), "x.example");
+    }
 }
 
 #[cfg(test)]

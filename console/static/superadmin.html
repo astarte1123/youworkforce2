@@ -298,6 +298,11 @@ async function shell(){
         <button class="btn ghost small" onclick="loadAttempts()">↻ aggiorna</button></div>
         <div class="card-b"><div class="small mut mb-8">Badge che provano a collegarsi (Teltonika, porta TCP) e vengono rifiutati: IMEI non censito, censito in più aziende, o azienda senza modulo dispositivi. Il badge riprova da solo: quando il problema è risolto la riga sparisce al collegamento successivo. Righe ferme da 30 giorni vengono cancellate.</div>
         <div id="sysAttempts"><div class="small mut">—</div></div></div></div>
+      <div class="card mb-16"><div class="card-h"><h2>Integrità del registro attività</h2>
+        <button class="btn ghost small" id="auditVerifyBtn" onclick="auditVerify()">Verifica ora</button></div>
+        <div class="card-b"><div class="small mut mb-8">Ogni riga del registro attività di un’azienda (e di questo piano di controllo) è legata alla precedente da un’impronta crittografica: una riga cambiata, tolta o inserita a mano rompe la catena e la verifica lo segnala. L’impronta è calcolata su email e telefoni <b>pseudonimizzati</b>, così l’anonimizzazione GDPR di una persona non rompe la catena (le righe anonimizzate sono contate a parte). Le righe registrate prima dell’attivazione della catena sono state incatenate in quel momento: la prova di integrità vale da quella data in poi. Il registro di un’azienda eliminata resta per i giorni impostati in Parametri, poi viene cancellato: della sua catena resta solo l’impronta finale.</div>
+        <div id="auditChainBox"><div class="small mut">Premi «Verifica ora» per ricalcolare tutte le catene.</div></div>
+        <div class="row gap-8 mt-6"><button class="btn ghost small" id="auditPurgeBtn" onclick="auditDeletedPurge()">Applica ora la conservazione delle aziende eliminate</button></div></div></div>
       <div class="card"><div class="card-h"><h2>Storico alert</h2></div>
         <div class="card-b" id="sysAlerts"><div class="small mut">—</div></div></div>
     </div>
@@ -603,6 +608,20 @@ async function loadAttempts(){ const box=$('#sysAttempts'); if(!box) return;
   box.innerHTML=`<div class="tbl-wrap"><table class="table"><thead><tr><th>IMEI</th><th>Motivo</th><th>Aziende in cui è censito</th><th>Tentativi</th><th>Ultimo</th><th>Da</th></tr></thead><tbody>${
     rows.map(r=>`<tr><td class="mono">${esc(r.identity)}</td><td>${esc(r.reason_label)}</td><td>${esc(r.tenants||'—')}</td><td>${r.attempts}</td>
       <td class="small">${esc(fmt(r.last_at))}<div class="mut">primo ${esc(fmt(r.first_at))}</div></td><td class="small mono">${esc(r.peer||'—')}</td></tr>`).join('')}</tbody></table></div>`; }
+// AC-06 (decisione PO 30/11/2026): verifica della catena di impronte del registro attività
+async function auditVerify(){ const box=$('#auditChainBox'); if(!box) return; box.innerHTML='<div class="small mut">Verifica in corso…</div>';
+  let r; try{ r=await api('/superadmin/audit-chain/verify'); }catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(friendlyError(e))}</div>`; return; }
+  const fmt=t=>t?new Date(t).toLocaleString(ywI18n.locale()):'—';
+  const bad=(r.chains||[]).filter(c=>!c.ok);
+  box.innerHTML=`<div class="small ${r.ok?'s-attivo':'t-bad'} mb-8" role="status" id="auditVerifyResult">${r.ok?`✓ Tutte le catene sono integre (${r.chains_ok})`:`✗ ${r.chains_bad} ${r.chains_bad===1?'catena con problemi':'catene con problemi'} su ${r.chains_ok+r.chains_bad}`}${r.anonymized_rows?` · ${r.anonymized_rows} righe anonimizzate per il GDPR (ammesse)`:''} · verificato il ${esc(fmt(r.checked_at))}</div>
+    <div class="tbl-wrap"><table class="table"><thead><tr><th>Registro</th><th>Righe</th><th>Esito</th><th>Anonimizzate</th><th>Catena dal</th></tr></thead><tbody>${
+    (bad.length?bad:[]).concat((r.chains||[]).filter(c=>c.ok).slice(0,30)).map(c=>`<tr><td>${esc(c.label)}${c.deleted?` <span class="chip">eliminata${c.purged_at?' · registro cancellato':''}</span>`:''}</td><td>${c.rows}</td>
+      <td>${c.ok?'<span class="s-attivo">integra</span>':`<span class="t-bad">${esc(c.problem||'non integra')}${c.broken_at_seq?' (riga n. '+c.broken_at_seq+')':''}${c.altered_rows?' · '+c.altered_rows+' righe cambiate':''}</span>`}</td>
+      <td>${c.anonymized_rows||0}</td><td class="small">${esc(fmt(c.backfill_at))}</td></tr>`).join('')}</tbody></table></div>
+    ${(r.chains||[]).filter(c=>c.ok).length>30?`<div class="small mut mt-6">Mostrate le prime 30 catene integre su ${(r.chains||[]).filter(c=>c.ok).length}.</div>`:''}`; }
+async function auditDeletedPurge(){ if(!await askConfirm('Cancellare ora il registro attività delle aziende eliminate da più giorni di quelli impostati in Parametri? La cancellazione è definitiva.')) return;
+  try{ const r=await api('/superadmin/audit-retention/deleted-tenants',{method:'POST'}); const n=(r.purged||[]).length;
+    toast(n?`Registro cancellato per ${n} ${n===1?'azienda eliminata':'aziende eliminate'} (oltre ${r.days} giorni)`:`Nessuna azienda eliminata da più di ${r.days} giorni`,'ok'); }catch(e){ toast(e,'bad'); } }
 async function loadSysSettings(){
   let d; try{ d=await api('/superadmin/system/settings'); }catch(e){ return; }
   const st=d.stored||{}, df=d.defaults||{};
@@ -883,11 +902,12 @@ async function setStatus(tid,status){
     toast(r.suspend_at?('Sospensione programmata il '+fmtDT(r.suspend_at)):status==='sospeso'?'Tenant sospeso: console bloccata, sicurezza dei lavoratori attiva':'Tenant attivo','ok'); load(); }catch(e){ toast(e,'bad'); }
 }
 async function delTenant(tid,slug){
-  const c=await askPrompt('ELIMINAZIONE DEFINITIVA di «'+slug+'» e di TUTTI i suoi dati.\nScrivi lo slug per confermare:','');
+  // AC-23: il registro attività dell'azienda resta per il periodo dei Parametri, poi viene cancellato
+  const c=await askPrompt('ELIMINAZIONE DEFINITIVA di «'+slug+'» e di TUTTI i suoi dati. Il suo registro attività resta come prova per il periodo impostato in Parametri (Privacy), poi viene cancellato.\nScrivi lo slug per confermare:','');
   if(c===null) return;
   if(c.trim()!==slug){ toast('slug non corrispondente: eliminazione annullata','bad'); return; }
-  try{ await api('/superadmin/tenants/'+tid,{method:'DELETE',body:JSON.stringify({slug})});
-    toast('Tenant eliminato','ok'); load(); }catch(e){ toast(e,'bad'); }
+  try{ const r=await api('/superadmin/tenants/'+tid,{method:'DELETE',body:JSON.stringify({slug})});
+    toast(r&&r.audit_kept_days?`Tenant eliminato. Il suo registro attività resta ${r.audit_kept_days} giorni, poi viene cancellato`:'Tenant eliminato','ok'); load(); }catch(e){ toast(e,'bad'); }
 }
 function tenantDetailHtml(t,mods){
   return `
@@ -1059,6 +1079,8 @@ async function aiConn(tid,btn){
     <label class="small mut blk my-4">Provider<select id="ai_prov_${tid}" onchange="aiProvDefaults('${tid}')">
       ${['youworker','openai','deepseek','anthropic','custom'].map(p=>`<option value="${p}" ${prov===p?'selected':''}>${p}</option>`).join('')}</select></label>
     <label class="small mut blk my-4">Base URL<input id="ai_url_${tid}" type="url" placeholder="https://api.openai.com" value="${esc(c.base_url||def.base)}"></label>
+    <label class="small blk my-4"><input type="checkbox" id="ai_onprem_${tid}" ${c.onprem?'checked':''}> Server AI nella rete interna (on-prem)</label>
+    <div class="small mut mb-8">L’indirizzo deve essere <b>https</b>. Il collegamento in chiaro (http) è ammesso solo verso questa stessa macchina o verso un server della rete interna che dichiari con questa casella: la dichiarazione resta nel registro attività dell’azienda. Indirizzi di collegamento locale e metadati del cloud (per esempio 169.254.169.254) sono sempre bloccati.${c.onprem&&c.onprem_declared_by?` Dichiarato da ${esc(c.onprem_declared_by)}.`:''}</div>
     <label class="small mut blk my-4">API key${c.has_api_key?' <span class="small">(impostata — lascia vuoto per non cambiarla)</span>':''}<input id="ai_key_${tid}" type="password" placeholder="${c.has_api_key?'•••••• invariata':'sk-…'}"></label>
     <label class="small mut blk my-4">Modello<input id="ai_model_${tid}" placeholder="${def.model||'modello'}" value="${esc(c.model||def.model)}"></label>
     <div class="row gap-8">
@@ -1069,7 +1091,8 @@ async function aiConn(tid,btn){
       ${c.configured?'<span class="chip s-attivo">configurata</span>':'<span class="chip">assente</span>'}</div>
     ${prov==='anthropic'?'<div class="small mut mt-6">Con Anthropic la nota vocale del diario non è disponibile: il fornitore non offre la trascrizione della voce.</div>':''}
     ${aiUsageLine(c.usage)}
-    <div id="ai_msg_${tid}" class="small mut mt-6" role="status" aria-live="polite"></div></div>`;
+    <div id="ai_msg_${tid}" class="small mut mt-6" role="status" aria-live="polite"></div>
+    <div id="ai_off_${tid}" class="small mt-6" role="alert"></div></div>`;
 }
 // AI-10 (audit 30/11/2026): consumi AI dell'azienda e limite giornaliero (Parametri della piattaforma)
 function aiUsageLine(u){ if(!u) return '';
@@ -1095,9 +1118,14 @@ async function aiConnSave(tid){
   const stt=document.getElementById('ai_stt_'+tid).value.trim();
   const msg=document.getElementById('ai_msg_'+tid);
   if(!url){ toast('Base URL obbligatorio: scegli un provider (precompila l\'URL) o incollalo','bad'); if(msg)msg.innerHTML='<span class="t-bad">Base URL mancante</span>'; return; }
-  try{ const body={provider:provider,base_url:url,model:model,chat_path:chat,stt_path:stt}; if(key) body.api_key=key;
-    await api('/superadmin/tenants/'+tid+'/ai',{method:'POST',body:JSON.stringify(body)});
+  const onp=document.getElementById('ai_onprem_'+tid);
+  try{ const body={provider:provider,base_url:url,model:model,chat_path:chat,stt_path:stt,onprem:!!(onp&&onp.checked)}; if(key) body.api_key=key;
+    const r=await api('/superadmin/tenants/'+tid+'/ai',{method:'POST',body:JSON.stringify(body)});
+    // AI-07: cambio di fornitore o server -> processi con dati personali spenti fino alla nuova conferma dell'azienda
+    const off=(r&&r.personal_features_off)||[];
     toast('Connessione AI salvata e attiva','ok'); if(msg)msg.innerHTML='<span class="s-attivo">salvata e attiva</span> — verifico la raggiungibilità…';
+    const offEl=document.getElementById('ai_off_'+tid);
+    if(offEl) offEl.innerHTML=off.length?`<span class="t-bad">Fornitore o server cambiato: ${off.length===1?'1 processo AI con dati personali è stato spento':off.length+' processi AI con dati personali sono stati spenti'} finché l’amministratore dell’azienda non conferma di nuovo l’avviso privacy con il nuovo fornitore.</span>`:'';
     aiVerify(tid); // feedback immediato sulla raggiungibilità (opzionale)
   }catch(e){ toast(e,'bad'); if(msg)msg.textContent=friendlyError(e); }
 }

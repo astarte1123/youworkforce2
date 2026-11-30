@@ -111,7 +111,10 @@ pub async fn auth_providers(State(st): State<AppState>, h: HeaderMap, Query(q): 
     let Some(slug) = slug else { return Ok(Json(json!({"autentika": false}))) };
     let Some((tid, _)) = tenant_by_slug(&st, &slug).await else { return Ok(Json(json!({"autentika": false}))) };
     let on: Option<bool> = sqlx::query_scalar("SELECT enabled FROM app.auth_providers WHERE tenant_id=$1").bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
-    Ok(Json(json!({"autentika": on.unwrap_or(false), "password": true})))
+    // AC-21/UI-12: con Autentika attivo la password resta per chi non amministra; gli amministratori
+    // con la password ricevono solo la gestione degli allarmi (la pagina di accesso lo spiega)
+    let on = on.unwrap_or(false);
+    Ok(Json(json!({"autentika": on, "password": true, "admin_password": !on})))
 }
 
 // =============================================================================================
@@ -270,7 +273,8 @@ async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonc
     // AC-07: sessione cercata per impronta; l'id_token (serve solo per chiudere la sessione di Autentika
     // al logout) si salva cifrato, o non si salva se la chiave dei segreti è bloccata
     let idt_enc = st.secrets.encrypt(idt).ok();
-    let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3 WHERE token=$1").bind(crate::api::hash_token(&tok)).bind(&sid).bind(idt_enc).execute(&st.owner_pool).await;
+    // AC-21/UI-12: sessione nata da Autentika (MFA dell'IdP): può amministrare
+    let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3, login_method='autentika' WHERE token=$1").bind(crate::api::hash_token(&tok)).bind(&sid).bind(idt_enc).execute(&st.owner_pool).await;
     audit(st, tid, &uemail, "login_autentika", json!({"sub": sub, "match": how, "roles": roles})).await;
     Ok((tok, csrf))
 }

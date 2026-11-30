@@ -173,7 +173,10 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
         "SELECT s.user_id, s.tenant_id, s.email, s.is_super, s.impersonator, s.client, s.ttl_s,
                 (s.expires_at < now() + make_interval(secs => GREATEST(s.ttl_s - 900, 0))) AS renew,
                 CASE WHEN s.tenant_id IS NULL OR s.impersonator IS NOT NULL THEN s.role ELSE u.role END AS role,
-                (t.status = 'sospeso' AND s.impersonator IS NULL) AS susp
+                (t.status = 'sospeso' AND s.impersonator IS NULL) AS susp,
+                -- AC-21/UI-12: sessione nata da password in un'azienda con Autentika attivo
+                (s.tenant_id IS NOT NULL AND s.impersonator IS NULL AND s.login_method = 'password'
+                 AND EXISTS (SELECT 1 FROM app.auth_providers ap WHERE ap.tenant_id = s.tenant_id AND ap.enabled)) AS aut_pw
          FROM app.sessions s
          LEFT JOIN app.tenants t ON t.id = s.tenant_id
          LEFT JOIN app.users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
@@ -204,6 +207,21 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
         let _ = sqlx::query("UPDATE app.sessions SET expires_at = now() + make_interval(secs => ttl_s) WHERE token=$1")
             .bind(&tok_h).execute(&state.owner_pool).await;
     }
+    // AC-21/UI-12 (decisione PO 30/11/2026): con Autentika attivo l'MFA è dell'IdP e la password non
+    // dà mai funzioni di amministrazione. Una sessione nata da password di chi amministra (tenant_admin,
+    // `admin` o un permesso *.manage) vale SOLO per le funzioni salva-vita (gestione degli allarmi in
+    // Centrale, app di sicurezza): un IdP mal configurato non lascia mai l'azienda senza chi gestisce
+    // gli allarmi. Il resto risponde «entra con Autentika». Vale anche per le sessioni aperte prima
+    // dell'attivazione di Autentika e per chi riceve un permesso *.manage dopo l'accesso.
+    let mut caps = caps;
+    if r.try_get::<Option<bool>,_>("aut_pw").ok().flatten().unwrap_or(false) && admin_privileged(&role, &caps) {
+        if !ls_scope() {
+            let _ = REQ_PWLIM.try_with(|c| c.set(2));
+            return None;
+        }
+        let _ = REQ_PWLIM.try_with(|c| c.set(1));
+        caps = alarm_only_caps(&caps);
+    }
     let impersonator = r.try_get::<Option<String>, _>("impersonator").ok().flatten();
     // AC-03: chi impersona resta noto per tutta la richiesta (registro attività)
     if impersonator.is_some() { let _ = REQ_IMPERSONATOR.try_with(|c| *c.borrow_mut() = impersonator.clone()); }
@@ -227,16 +245,42 @@ tokio::task_local! { pub(crate) static REQ_IMPERSONATOR: std::cell::RefCell<Opti
 // sessione è di un'azienda sospesa e la richiesta non è salva-vita (si risponde «azienda sospesa»).
 tokio::task_local! { pub(crate) static REQ_LS: bool; }
 tokio::task_local! { pub(crate) static REQ_SUSP: std::cell::Cell<bool>; }
+// AC-21/UI-12: 0 = sessione normale; 1 = sessione da password di un amministratore con Autentika
+// attivo, su una funzione salva-vita (ammessa, permessi ridotti); 2 = stessa sessione su una
+// funzione di amministrazione (si risponde «entra con Autentika»).
+tokio::task_local! { pub(crate) static REQ_PWLIM: std::cell::Cell<u8>; }
 pub async fn audit_ctx_mw(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let ls = life_safety_path(req.method(), req.uri().path());
-    REQ_LS.scope(ls, REQ_SUSP.scope(std::cell::Cell::new(false), REQ_IMPERSONATOR.scope(std::cell::RefCell::new(None), async move {
+    REQ_LS.scope(ls, REQ_SUSP.scope(std::cell::Cell::new(false), REQ_PWLIM.scope(std::cell::Cell::new(0), REQ_IMPERSONATOR.scope(std::cell::RefCell::new(None), async move {
         let resp = next.run(req).await;
         let blocked = REQ_SUSP.try_with(|c| c.get()).unwrap_or(false);
         if blocked && (resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN) {
             return (StatusCode::FORBIDDEN, Json(json!({"error": SUSPENDED_MSG, "tenant_suspended": true}))).into_response();
         }
+        let pwlim = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0) == 2;
+        if pwlim && (resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN) {
+            return (StatusCode::FORBIDDEN, Json(json!({"error": ADMIN_AUTENTIKA_MSG, "autentika_required": true}))).into_response();
+        }
         resp
-    }))).await
+    })))).await
+}
+pub(crate) const ADMIN_AUTENTIKA_MSG: &str = "accesso con password limitato alla gestione degli allarmi: per le funzioni di amministrazione esci ed entra con «Login con Autentika» (verifica in due passaggi)";
+/// AC-21/UI-12: chi amministra l'azienda (ruolo tenant_admin, permesso `admin` o un permesso *.manage).
+pub(crate) fn admin_privileged(role: &str, caps: &[String]) -> bool {
+    role == "tenant_admin" || caps.iter().any(|c| c == "admin" || c.ends_with(".manage"))
+}
+/// AC-21/UI-12: permessi di una sessione da password di un amministratore con Autentika attivo: tolti
+/// `admin` e ogni *.manage; restano la visione e la gestione degli allarmi se la persona le aveva.
+pub(crate) fn alarm_only_caps(caps: &[String]) -> Vec<String> {
+    let full = caps.iter().any(|c| c == "admin");
+    let mut out: Vec<String> = caps.iter().filter(|c| *c != "admin" && !c.ends_with(".manage")).cloned().collect();
+    if full { for c in ["incidents.view", "incidents.handle"] { if !out.iter().any(|x| x == c) { out.push(c.to_string()); } } }
+    out
+}
+/// AC-21/UI-12: Autentika attivo per l'azienda?
+pub(crate) async fn autentika_on(st: &AppState, tid: Uuid) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT enabled FROM app.auth_providers WHERE tenant_id=$1")
+        .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten().unwrap_or(false)
 }
 pub(crate) const SUSPENDED_MSG: &str = "azienda sospesa: restano attivi solo SOS, check-in, controlli di sicurezza e la gestione degli allarmi salva-vita. Per il resto contatta l'assistenza";
 /// La richiesta in corso è una funzione salva-vita (ammessa anche con l'azienda sospesa)?
@@ -488,6 +532,12 @@ pub(crate) async fn rl_clear(st: &AppState, key: &str) {
     let _ = sqlx::query("DELETE FROM app.login_throttle WHERE key=$1").bind(key).execute(&st.owner_pool).await;
 }
 
+/// AC-22: `scope` = "ip" (bloccato ogni tentativo da questo indirizzo) o "account" (bloccati solo i
+/// tentativi sbagliati sulla persona: con la password giusta si entra).
+pub(crate) fn too_many_scope(retry_after: u64, scope: &str) -> Response {
+    (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, retry_after.to_string())],
+     Json(json!({"error":"too many attempts","retry_after":retry_after,"scope":scope}))).into_response()
+}
 pub(crate) fn too_many(retry_after: u64) -> Response {
     (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, retry_after.to_string())],
      Json(json!({"error":"too many attempts","retry_after":retry_after}))).into_response()
@@ -678,10 +728,15 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     // check-in) e chi gestisce gli allarmi in Centrale; la sessione vale solo per le funzioni salva-vita.
     let suspended = trow.try_get::<String,_>("status").ok().as_deref() == Some("sospeso");
     let key = rl_keys(&h, &format!("{slug}|"), &b.email);
-    if let Some(ra) = rl_check_all(&st, &key).await {
-        login_audit(&st, Some(tid), &b.email, "login_bloccato", Some("troppi tentativi sbagliati"), &h, b.client.as_deref()).await;
-        return too_many(ra);
+    // AC-22 (decisione PO 30/11/2026): il blocco per indirizzo (stessa persona dallo stesso indirizzo)
+    // ferma ogni tentativo; il blocco per utenza (da qualsiasi indirizzo) ferma SOLO i tentativi
+    // sbagliati e li rallenta: con la password giusta il lavoratore entra sempre (anche per un SOS),
+    // nessuno può tenerlo fuori sbagliando apposta la sua password da altri indirizzi.
+    if let Some(ra) = rl_check(&st, &key[0]).await {
+        login_audit(&st, Some(tid), &b.email, "login_bloccato", Some("troppi tentativi sbagliati da questo indirizzo"), &h, b.client.as_deref()).await;
+        return too_many_scope(ra, "ip");
     }
+    let acct_block = rl_check(&st, &key[1]).await;
     // user lookup under tenant context
     // AC-16: l'email si confronta senza differenza tra maiuscole e minuscole
     let mut tx = match db::begin_tenant(&st.rt_pool, tid).await { Ok(t)=>t, Err(_)=>return ise_resp() };
@@ -698,7 +753,9 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let disabled = urow.as_ref().map(|r| r.get::<bool,_>("disabled")).unwrap_or(false);
     match urow {
         Some(r) if pass_ok && !disabled => {
-            rl_clear_all(&st, &key).await;
+            // AC-22: si azzera solo il conteggio di questo indirizzo; quello dell'utenza scade da sé
+            // (un accesso riuscito non regala nuovi tentativi a chi prova da altri indirizzi)
+            rl_clear(&st, &key[0]).await;
             let tok = auth::new_token();
             let uid: Uuid = r.get("id"); let role: String = r.get("role");
             if auth::needs_rehash(&r.get::<String,_>("pass_hash")) {
@@ -714,14 +771,34 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
                 login_audit(&st, Some(tid), &b.email, "login_rifiutato", Some("azienda sospesa"), &h, b.client.as_deref()).await;
                 return (StatusCode::FORBIDDEN, Json(json!({"error":"azienda sospesa: contatta l'assistenza. Restano attivi solo l'app di sicurezza dei lavoratori e la gestione degli allarmi salva-vita","tenant_suspended":true}))).into_response();
             }
+            // AC-21/UI-12 (decisione PO 30/11/2026): con Autentika attivo gli amministratori entrano con
+            // Autentika (MFA dell'IdP). Con la password ricevono solo la gestione degli allarmi salva-vita
+            // (se ce l'hanno) e l'app di sicurezza; chi amministra senza gestire allarmi è rifiutato.
+            let limited = admin_privileged(&role, &sess.caps) && autentika_on(&st, tid).await;
+            if limited && b.client.as_deref() != Some("app")
+                && !alarm_only_caps(&sess.caps).iter().any(|c| c == "incidents.view" || c == "incidents.handle") {
+                login_audit(&st, Some(tid), &b.email, "login_rifiutato", Some("amministratore: accesso solo con Autentika"), &h, b.client.as_deref()).await;
+                return (StatusCode::FORBIDDEN, Json(json!({"error":"gli amministratori di questa azienda entrano con «Login con Autentika» (verifica in due passaggi): l'accesso con la password non è ammesso","autentika_required":true}))).into_response();
+            }
             let app = persist_session_as(&st, &tok, &sess, b.client.as_deref() == Some("app")).await;
-            login_audit(&st, Some(tid), &b.email, "login_ok", if suspended { Some("azienda sospesa: solo funzioni salva-vita") } else { None }, &h, b.client.as_deref()).await;
-            (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"},"tenant_suspended":suspended}))).into_response()
+            let mut why: Vec<&str> = vec![];
+            if suspended { why.push("azienda sospesa: solo funzioni salva-vita"); }
+            if limited { why.push("password con Autentika attivo: solo gestione degli allarmi, amministrazione con Autentika"); }
+            if acct_block.is_some() { why.push("password giusta durante il blocco per tentativi sbagliati sull'utenza"); }
+            let why = why.join("; ");
+            login_audit(&st, Some(tid), &b.email, "login_ok", if why.is_empty() { None } else { Some(why.as_str()) }, &h, b.client.as_deref()).await;
+            (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"},"tenant_suspended":suspended,"admin_via_autentika":limited}))).into_response()
         }
         other => {
             rl_fail_all(&st, &key).await;
-            login_audit(&st, Some(tid), &b.email, "login_fallito",
-                Some(if other.is_none() { "utente inesistente" } else if disabled && pass_ok { "accesso disattivato" } else { "password errata" }), &h, b.client.as_deref()).await;
+            login_audit(&st, Some(tid), &b.email, if acct_block.is_some() { "login_bloccato" } else { "login_fallito" },
+                Some(if other.is_none() { "utente inesistente" } else if disabled && pass_ok { "accesso disattivato" }
+                     else if acct_block.is_some() { "password errata durante il blocco per tentativi sbagliati sull'utenza" } else { "password errata" }), &h, b.client.as_deref()).await;
+            // AC-22: durante il blocco per utenza i tentativi sbagliati sono rallentati e respinti
+            if let Some(ra) = acct_block {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                return too_many_scope(ra, "account");
+            }
             (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad credentials"}))).into_response()
         }
     }
@@ -751,8 +828,11 @@ pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
     };
     // SL-11: azienda sospesa -> console e app mostrano che restano attive solo le funzioni salva-vita
     let suspended = match s.tenant_id { Some(tid) => crate::superadmin::tenant_suspended(&st, tid).await, None => false };
+    // AC-21/UI-12: accesso con password di un amministratore con Autentika attivo (solo allarmi)
+    let pw_limited = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0) == 1;
     Ok(Json(json!({"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice,
-        "tenant_suspended":suspended,"suspended_msg": if suspended { Some(SUSPENDED_MSG) } else { None }})))
+        "tenant_suspended":suspended,"suspended_msg": if suspended { Some(SUSPENDED_MSG) } else { None },
+        "password_limited":pw_limited,"password_limited_msg": if pw_limited { Some(ADMIN_AUTENTIKA_MSG) } else { None }})))
 }
 
 pub async fn logout(State(st): State<AppState>, h: HeaderMap) -> impl IntoResponse {
@@ -3469,6 +3549,24 @@ pub async fn list_orders(State(st): State<AppState>, h: HeaderMap, axum::extract
     })).collect();
     Ok(Json(json!(out)))
 }
+#[cfg(test)]
+mod autentika_admin_tests {
+    use super::*;
+    fn v(x: &[&str]) -> Vec<String> { x.iter().map(|s| s.to_string()).collect() }
+    #[test]
+    fn ac21_admin_privileged_and_alarm_only_caps() {
+        assert!(admin_privileged("tenant_admin", &[]));
+        assert!(admin_privileged("responsabile", &v(&["incidents.view", "escalation.manage"])));
+        assert!(!admin_privileged("operatore", &v(&["incidents.view", "incidents.handle"])));
+        // tenant_admin (permesso admin): resta solo la gestione degli allarmi
+        let c = alarm_only_caps(&v(&["admin"]));
+        assert!(c.contains(&"incidents.view".to_string()) && c.contains(&"incidents.handle".to_string()) && !c.contains(&"admin".to_string()));
+        // via ogni *.manage, il resto resta
+        let c = alarm_only_caps(&v(&["incidents.view", "escalation.manage", "users.manage"]));
+        assert_eq!(c, v(&["incidents.view"]));
+    }
+}
+
 #[cfg(test)]
 mod device_identity_tests {
     use super::*;

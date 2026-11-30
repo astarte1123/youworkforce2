@@ -407,6 +407,46 @@ pub async fn purge_retention(st: &AppState) {
     for (tid, days) in crate::settings::tenants_with_int(st, "privacy.retention_days").await {
         purge_tenant(st, tid, days).await;
     }
+    purge_deleted_tenants_audit(st).await;
+}
+
+/// AC-23 (decisione PO 30/11/2026): il registro attività di un'azienda eliminata (che non ha FK verso
+/// app.tenants e quindi non sparisce con l'eliminazione) resta per i giorni del parametro della
+/// piattaforma «privacy.registro_azienda_eliminata_giorni», poi si cancella del tutto. Resta la sola
+/// riga di stato della sua catena di integrità (impronte, nessun dato personale). Ritorna le aziende
+/// trattate con le righe cancellate. Orologio di dominio (conservazione).
+pub async fn purge_deleted_tenants_audit(st: &AppState) -> Vec<Value> {
+    let days = crate::settings::platform_int("privacy.registro_azienda_eliminata_giorni");
+    let now = st.clock.now();
+    let cutoff = now - chrono::Duration::days(days);
+    // azienda sparita senza passare da «Elimina» (per esempio rimossa a mano dal database): il periodo
+    // di conservazione parte da quando la conservazione se ne accorge, mai «subito»
+    let _ = sqlx::query("UPDATE app.audit_chain c SET tenant_deleted_at=$1, updated_at=now()
+                          WHERE c.chain <> 'platform' AND c.tenant_deleted_at IS NULL AND c.purged_at IS NULL
+                            AND NOT EXISTS (SELECT 1 FROM app.tenants t WHERE t.id::text = c.chain)")
+        .bind(now).execute(&st.owner_pool).await;
+    let chains: Vec<String> = sqlx::query_scalar(
+        "SELECT c.chain FROM app.audit_chain c WHERE c.chain <> 'platform' AND c.purged_at IS NULL
+            AND c.tenant_deleted_at IS NOT NULL AND c.tenant_deleted_at < $1
+            AND NOT EXISTS (SELECT 1 FROM app.tenants t WHERE t.id::text = c.chain)")
+        .bind(cutoff).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    let mut out = vec![];
+    for c in chains {
+        let n = async {
+            let mut tx = st.owner_pool.begin().await?;
+            sqlx::query("SELECT set_config('app.audit_maintenance','on',true)").execute(&mut *tx).await?;
+            let n: i64 = sqlx::query_scalar("SELECT app.yw_audit_purge_chain($1)").bind(&c).fetch_one(&mut *tx).await?;
+            tx.commit().await?;
+            Ok::<i64, sqlx::Error>(n)
+        }.await;
+        if let Ok(n) = n {
+            let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,'sistema','audit_deleted_tenant_purged',$1)")
+                .bind(json!({"tenant_id": c, "righe": n, "giorni": days})).execute(&st.owner_pool).await;
+            tracing::info!("conservazione: registro attività dell'azienda eliminata {c} cancellato ({n} righe, oltre {days} giorni)");
+            out.push(json!({"tenant_id": c, "rows": n}));
+        }
+    }
+    out
 }
 
 /// Conservazione di una sola azienda. Ritorna quante righe sono state cancellate, per tabella.
@@ -425,14 +465,15 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
     let n_ai = del("DELETE FROM app.ai_reports WHERE tenant_id=$2 AND created_at < $1").await;
     let _ = del("DELETE FROM app.ai_agent_pending WHERE tenant_id=$2 AND created_at < $1").await;
     let _ = del("DELETE FROM app.ai_usage WHERE tenant_id=$2 AND at < $1").await;
-    // AC-06: registro in sola aggiunta; la conservazione è l'altra operazione ammessa (transazione dichiarata)
+    // AC-06: registro in sola aggiunta; la conservazione è l'altra operazione ammessa (transazione dichiarata).
+    // Catena di hash (lotto D4): si cancella solo l'inizio della catena e se ne registra l'ancora.
     let n_aud = async {
         let mut tx = st.owner_pool.begin().await?;
         sqlx::query("SELECT set_config('app.audit_maintenance','on',true)").execute(&mut *tx).await?;
-        let n = sqlx::query("DELETE FROM app.audit_log WHERE tenant_id=$2 AND at < $1").bind(audit_cutoff).bind(tid)
-            .execute(&mut *tx).await?.rows_affected();
+        let n: i64 = sqlx::query_scalar("SELECT app.yw_audit_prune($1, $2)").bind(tid.to_string()).bind(audit_cutoff)
+            .fetch_one(&mut *tx).await?;
         tx.commit().await?;
-        Ok::<u64, sqlx::Error>(n)
+        Ok::<u64, sqlx::Error>(n.max(0) as u64)
     }.await.unwrap_or(0);
     if n_inc + n_ev + n_tel + n_al + n_cmd > 0 {
         tracing::info!("conservazione: azienda {tid}, oltre {days} giorni cancellati {n_inc} allarmi chiusi, {n_ev} segnalazioni, {n_tel} misure, {n_al} alert IoT chiusi, {n_cmd} comandi conclusi");

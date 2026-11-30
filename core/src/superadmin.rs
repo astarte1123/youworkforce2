@@ -1041,8 +1041,11 @@ pub async fn tenant_suspended(st: &AppState, tid: Uuid) -> bool {
         .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten().unwrap_or(false)
 }
 #[derive(Deserialize)] pub struct DeleteTenantReq { pub slug: String }
-/// Elimina DEFINITIVAMENTE un tenant e tutti i suoi dati (FK ON DELETE CASCADE). Richiede
-/// la conferma dello slug esatto nel body (anti-errore). Superadmin.
+/// Elimina DEFINITIVAMENTE un tenant e i suoi dati operativi (tabelle con FK ON DELETE CASCADE).
+/// AC-23 (decisione PO 30/11/2026): il registro attività NON ha FK verso app.tenants e NON sparisce
+/// con l'eliminazione: le righe dell'azienda restano come prova per i giorni del parametro della
+/// piattaforma «privacy.registro_azienda_eliminata_giorni», poi le cancella la conservazione automatica
+/// (privacy::purge_deleted_tenants_audit). Richiede la conferma dello slug esatto (anti-errore). Superadmin.
 pub async fn delete_tenant(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>, Json(b): Json<DeleteTenantReq>) -> R {
     let sa = require_super(&st, &h).await?;
     let slug: Option<String> = sqlx::query_scalar("SELECT slug FROM app.tenants WHERE id=$1").bind(tid)
@@ -1054,7 +1057,60 @@ pub async fn delete_tenant(State(st): State<AppState>, h: HeaderMap, Path(tid): 
     sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$2,'delete_tenant',$1)")
         .bind(json!({"slug":slug,"tenant_id":tid})).bind(format!("superadmin:{}", sa.email)).execute(&st.owner_pool).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.tenants WHERE id=$1").bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
-    Ok(Json(json!({"ok":true,"slug":slug})))
+    // AC-23: da qui parte il periodo di conservazione del suo registro attività (orologio di dominio,
+    // lo stesso della conservazione automatica)
+    let c = tid.to_string();
+    let _ = sqlx::query("INSERT INTO app.audit_chain(chain, genesis_hash, last_hash, tenant_deleted_at)
+                         VALUES($1, app.yw_audit_genesis($1), app.yw_audit_genesis($1), $2)
+                         ON CONFLICT (chain) DO UPDATE SET tenant_deleted_at = EXCLUDED.tenant_deleted_at, updated_at = now()")
+        .bind(&c).bind(st.clock.now()).execute(&st.owner_pool).await;
+    let days = crate::settings::platform_int("privacy.registro_azienda_eliminata_giorni");
+    Ok(Json(json!({"ok":true,"slug":slug,"audit_kept_days":days})))
+}
+
+#[derive(Deserialize)] pub struct ChainQ { #[serde(default)] pub chain: Option<String> }
+/// AC-06 (decisione PO 30/11/2026): verifica della catena di hash del registro attività (superadmin).
+/// `chain` = id di un'azienda, «platform» (registro della piattaforma) o assente (tutte).
+pub async fn audit_chain_verify(State(st): State<AppState>, h: HeaderMap, axum::extract::Query(q): axum::extract::Query<ChainQ>) -> R {
+    let sa = require_super(&st, &h).await?;
+    let chain = q.chain.map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty());
+    if let Some(c) = &chain { if c != "platform" && c.parse::<Uuid>().is_err() { return Err(err(StatusCode::BAD_REQUEST, "registro da verificare: id di un'azienda o «platform»")); } }
+    let rows: Vec<Value> = sqlx::query_scalar("SELECT v FROM app.yw_audit_verify($1) v").bind(&chain)
+        .fetch_all(&st.owner_pool).await.map_err(ise)?;
+    let names = sqlx::query("SELECT id::text AS id, slug, name FROM app.tenants").fetch_all(&st.owner_pool).await.map_err(ise)?;
+    let names: std::collections::HashMap<String, (String, String)> = names.iter().map(|r| (r.get::<String,_>("id"), (r.get::<String,_>("slug"), r.get::<String,_>("name")))).collect();
+    let mut out = vec![];
+    let (mut ok_n, mut bad_n, mut anon_n) = (0i64, 0i64, 0i64);
+    for mut v in rows {
+        let c = v["chain"].as_str().unwrap_or("").to_string();
+        let label = if c == "platform" { "Registro della piattaforma".to_string() } else {
+            match names.get(&c) { Some((slug, name)) => format!("{name} ({slug})"), None => "Azienda eliminata".to_string() } };
+        v["label"] = json!(label);
+        v["deleted"] = json!(c != "platform" && !names.contains_key(&c));
+        if v["ok"].as_bool() == Some(true) { ok_n += 1 } else { bad_n += 1 }
+        anon_n += v["anonymized_rows"].as_i64().unwrap_or(0);
+        out.push(v);
+    }
+    // prima le catene con problemi, poi le altre per nome
+    out.sort_by(|a, b| (a["ok"].as_bool() == Some(true)).cmp(&(b["ok"].as_bool() == Some(true)))
+        .then_with(|| a["label"].as_str().unwrap_or("").cmp(b["label"].as_str().unwrap_or(""))));
+    let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$1,'audit_chain_verify',$2)")
+        .bind(format!("superadmin:{}", sa.email)).bind(json!({"chain": chain, "integre": ok_n, "con_problemi": bad_n}))
+        .execute(&st.owner_pool).await;
+    Ok(Json(json!({"ok": bad_n == 0, "chains_ok": ok_n, "chains_bad": bad_n, "anonymized_rows": anon_n,
+        "checked_at": st.clock.now(), "chains": out})))
+}
+
+/// AC-23: applica subito la conservazione del registro delle aziende eliminate (oltre al giro
+/// automatico). Superadmin.
+pub async fn audit_deleted_retention_run(State(st): State<AppState>, h: HeaderMap) -> R {
+    let sa = require_super(&st, &h).await?;
+    let done = crate::privacy::purge_deleted_tenants_audit(&st).await;
+    let days = crate::settings::platform_int("privacy.registro_azienda_eliminata_giorni");
+    let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$1,'audit_deleted_retention_run',$2)")
+        .bind(format!("superadmin:{}", sa.email)).bind(json!({"aziende": done.len(), "giorni": days}))
+        .execute(&st.owner_pool).await;
+    Ok(Json(json!({"ok": true, "days": days, "purged": done})))
 }
 
 // ---- superadmin: set licenze + branding del tenant (il form invia sempre tutti i campi) ----
