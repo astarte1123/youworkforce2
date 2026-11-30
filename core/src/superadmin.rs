@@ -21,7 +21,10 @@ pub struct LoginReq { pub email: String, pub password: String, #[serde(default)]
 
 pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b): Json<LoginReq>) -> impl IntoResponse {
     let key = rl_keys(&h, "", &b.email);
-    if let Some(ra) = rl_check_all(&st, &key).await { return too_many(ra); }
+    if let Some(ra) = rl_check_all(&st, &key).await {
+        crate::api::login_audit(&st, None, &b.email, "superadmin_login_bloccato", Some("troppi tentativi sbagliati"), &h, None).await;
+        return too_many(ra);
+    }
     let row = sqlx::query("SELECT id, pass_hash, disabled, totp_secret, totp_last_step FROM app.superadmins WHERE email=$1")
         .bind(&b.email).fetch_optional(&st.owner_pool).await;
     match row {
@@ -31,6 +34,7 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
             if auth::verify_password(&b.password, &hash) {
                 if r.get::<bool,_>("disabled") {
                     rl_fail_all(&st, &key).await;
+                    crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("account disattivato"), &h, None).await;
                     return (StatusCode::FORBIDDEN, Json(json!({"error":"account superadmin disattivato"}))).into_response();
                 }
                 if auth::needs_rehash(&hash) {
@@ -55,6 +59,7 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
                             Some(step) => { let _ = sqlx::query("UPDATE app.superadmins SET totp_last_step=$2 WHERE id=$1").bind(id).bind(step).execute(&st.owner_pool).await; }
                             None => {
                                 rl_fail_all(&st, &key).await;
+                                crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("codice MFA non valido"), &h, None).await;
                                 return (StatusCode::UNAUTHORIZED, Json(json!({"error":"codice dell'app di autenticazione non valido","mfa_required":true}))).into_response();
                             }
                         }
@@ -70,15 +75,18 @@ pub async fn superadmin_login(State(st): State<AppState>, h: HeaderMap, Json(b):
                 let sess = Session { user_id: id, tenant_id: None, email: b.email.clone(),
                     role: if full { "superadmin".into() } else { "superadmin_setup".into() }, is_super: full, impersonator: None, caps: vec![], via_key: None };
                 persist_session(&st, &tok, &sess).await;
+                crate::api::login_audit(&st, None, &b.email, "superadmin_login_ok", setup_reason, &h, None).await;
                 (StatusCode::OK, set_cookie_header(&tok, &csrf), Json(json!({"ok":true,"role":sess.role,"csrf":csrf,
                     "mfa_setup_required": setup_reason == Some("mfa_da_attivare"), "secrets_locked": setup_reason == Some("chiave_bloccata")}))).into_response()
             } else {
                 rl_fail_all(&st, &key).await;
+                crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("password errata"), &h, None).await;
                 (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad credentials"}))).into_response()
             }
         }
         _ => {
             rl_fail_all(&st, &key).await;
+            crate::api::login_audit(&st, None, &b.email, "superadmin_login_fallito", Some("utente inesistente"), &h, None).await;
             (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad credentials"}))).into_response()
         }
     }

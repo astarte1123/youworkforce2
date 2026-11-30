@@ -215,6 +215,19 @@ pub async fn incident_ai_summary(State(st): State<AppState>, h: HeaderMap, Path(
     Ok(Json(json!({"provider":"youworker.ai","summary":out,"facts":facts})))
 }
 
+/// Solo le misure numeriche di un payload di sensore (anche dentro «values»/«attributes»); mai
+/// coordinate, identificativi o testi.
+fn sensor_metrics(v: &Value) -> Value {
+    const SKIP: &[&str] = &["lat","lon","latitude","longitude","accuracy","accuracy_m","altitude","course","speed","id","imei","uniqueid"];
+    let mut out = serde_json::Map::new();
+    let mut take = |m: &serde_json::Map<String, Value>| for (k, x) in m {
+        if x.is_number() && !SKIP.contains(&k.to_lowercase().as_str()) { out.insert(k.clone(), x.clone()); } };
+    if let Value::Object(m) = v {
+        take(m);
+        for sub in ["values","attributes","telemetry"] { if let Some(Value::Object(sm)) = m.get(sub) { take(sm); } }
+    }
+    Value::Object(out)
+}
 /// Proposta di regole sensori dai dati telemetrici recenti (NON applicata: l'admin la valuta).
 pub async fn sensor_rules_suggest(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
@@ -223,14 +236,18 @@ pub async fn sensor_rules_suggest(State(st): State<AppState>, h: HeaderMap) -> R
     require_any_module(&st, tid, &["iot"]).await?;
     let c = ai_gate(&st, tid, "sensor_suggest").await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let evs = sqlx::query("SELECT etype,payload_ref,origin_ts FROM app.events
-        WHERE payload_ref IS NOT NULL ORDER BY origin_ts DESC LIMIT 40")
-        .fetch_all(&mut *tx).await.map_err(ise)?;
+    // AI-06 (audit 30/11/2026): solo sensori IoT, mai badge o app del lavoratore, mai allarmi
+    // salva-vita; dal payload solo le misure numeriche (niente posizioni né identificativi). Prima
+    // partivano verso il provider posizioni GPS e codici dei badge, mentre il manuale diceva il contrario.
+    let evs = sqlx::query("SELECT e.etype,e.payload_ref,e.origin_ts FROM app.events e
+        JOIN app.devices d ON d.id=e.device_id AND d.source IN ('iot','scenario')
+        WHERE e.payload_ref IS NOT NULL AND NOT (e.etype = ANY($1)) ORDER BY e.origin_ts DESC LIMIT 40")
+        .bind(crate::api::LIFE_SAFETY).fetch_all(&mut *tx).await.map_err(ise)?;
     let rules = sqlx::query("SELECT metric,op,threshold,etype,enabled FROM app.sensor_rules ORDER BY sort")
         .fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let samples: Vec<Value> = evs.iter().map(|r| json!({"etype":r.get::<String,_>("etype"),
-        "payload":r.try_get::<Value,_>("payload_ref").ok(),"ts":r.get::<Dt,_>("origin_ts").to_rfc3339()})).collect();
+        "misure":sensor_metrics(&r.try_get::<Value,_>("payload_ref").unwrap_or(Value::Null)),"ts":r.get::<Dt,_>("origin_ts").to_rfc3339()})).collect();
     let existing: Vec<Value> = rules.iter().map(|r| json!({"metric":r.get::<String,_>("metric"),
         "op":r.get::<String,_>("op"),"threshold":r.try_get::<f64,_>("threshold").ok(),
         "etype":r.get::<String,_>("etype"),"enabled":r.get::<bool,_>("enabled")})).collect();
@@ -285,7 +302,9 @@ pub async fn work_order_ai_assist(State(st): State<AppState>, h: HeaderMap, Path
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "ordine non trovato"))?;
     // il lavoratore puo' chiedere assistenza solo sui propri ordini
     let assignee_id: Option<Uuid> = head.try_get("assigned_user").ok().flatten();
-    if s.role == "lavoratore" && assignee_id != Some(s.user_id) {
+    // PL-01: per permesso (chi vede solo il proprio lavoro), non per nome di ruolo
+    let own_only = !["orders.view_all","plan","incidents.view","incidents.handle"].iter().any(|c| crate::api::has_cap(&s, c));
+    if own_only && assignee_id != Some(s.user_id) {
         return Err(err(StatusCode::FORBIDDEN, "non assegnato a questo ordine"));
     }
     let diary = sqlx::query("SELECT body,created_at FROM app.diary_entries WHERE work_order_id=$1 ORDER BY created_at DESC LIMIT 20")
@@ -1145,3 +1164,15 @@ pub(crate) fn is_e164(s: &str) -> bool {
     b[1..].iter().all(|c| c.is_ascii_digit())
 }
 
+#[cfg(test)]
+mod sensor_metrics_tests {
+    use super::*;
+    #[test]
+    fn only_numeric_measures_no_position_or_identity() {
+        // AI-06: posizione e codice del badge non vanno mai al provider
+        let v = json!({"device":{"uniqueId":"36100921471"},"position":{"latitude":45.46,"longitude":9.19},
+            "lat":45.4,"temp":22.5,"note":"testo","values":{"co2":650,"latitude":1.0},"attributes":{"batteryLevel":80,"imei":123}});
+        let m = sensor_metrics(&v);
+        assert_eq!(m, json!({"temp":22.5,"co2":650,"batteryLevel":80}));
+    }
+}

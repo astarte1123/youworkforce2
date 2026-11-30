@@ -668,6 +668,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/_test/maintenance-autogen", post(api::test_maintenance_autogen))
         .route("/api/_test/gps-silence-watchdog", post(api::test_gps_silence_watchdog))
         .layer(axum::middleware::from_fn(api::csrf_guard))
+        .layer(axum::middleware::from_fn(api::audit_ctx_mw)) // AC-03: impersonatore nel registro attività
         .layer(axum::middleware::from_fn(api::client_ip_mw)) // IP client dal peer TCP (anti-spoof XFF, SA-4)
         .layer(axum::extract::DefaultBodyLimit::max(25 * 1024 * 1024)) // upload piantine indoor
         .with_state(st);

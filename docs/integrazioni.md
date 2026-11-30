@@ -18,6 +18,9 @@ Integrazioni**.
   revoca dalla console (effetto immediato) e può scadere (1–730 giorni, 0 = mai).
 - Uso: intestazione `Authorization: Bearer ywk_…`, senza cookie e senza token CSRF.
 - Le azioni compaiono nel registro attività come «persona · chiave «nome»».
+- La chiave ha un ruolo tecnico neutro («integrazione») e conta **solo** sui permessi scelti (audit
+  30/11/2026, PL-01: prima ereditava il ruolo di chi l'aveva creata, e le funzioni che decidevano per
+  nome di ruolo, come il diario o i turni, davano alla chiave di un amministratore la vista di tutti).
 
 Permessi ammessi: `plan` (clienti, commesse, interventi), `orders.view_all`, `timesheets.view_all`,
 `approve`, `costs.view`, `sites.manage`, `users.manage`, `config.view`.

@@ -56,8 +56,11 @@ pub(crate) async fn session_from_key(st: &AppState, key: &str) -> Option<Session
     let stale = r.try_get::<Option<DateTime<Utc>>,_>("last_used_at").ok().flatten().map(|t| Utc::now() - t > chrono::Duration::minutes(1)).unwrap_or(true);
     if stale { let _ = sqlx::query("UPDATE app.api_keys SET last_used_at=now() WHERE id=$1 AND tenant_id=$2").bind(kid).bind(tid).execute(&st.owner_pool).await; }
     let name: String = r.get("name");
+    // PL-01 (audit 30/11/2026): ruolo tecnico neutro. Prima la chiave ereditava il RUOLO del creatore:
+    // gli endpoint che decidevano per nome di ruolo ignoravano i permessi scelti per la chiave.
+    let _ = role;
     Some(Session { user_id: uid, tenant_id: Some(tid), email: format!("{} · chiave «{name}»", r.get::<String,_>("email")),
-        role, is_super: false, impersonator: None, caps, via_key: Some(name) })
+        role: "integrazione".into(), is_super: false, impersonator: None, caps, via_key: Some(name) })
 }
 
 fn require_person(s: &Session) -> Result<(), (StatusCode, String)> {

@@ -2134,7 +2134,19 @@ pub(crate) fn twiml(body: &str) -> Response {
 /// OBBLIGATORIA (403 se assente/errata); in dev senza token si accetta e si logga.
 pub(crate) fn esc_verify_inbound(h: &HeaderMap, path: &str, params: &[(String,String)]) -> Result<(), Response> {
     let auth = crate::delivery::chan("YW_ESC_TWILIO_AUTH").unwrap_or_default();
-    if auth.is_empty() { return Ok(()); } // dev/shadow senza carrier reale
+    if auth.is_empty() {
+        // ES-03 (audit 30/11): prima, senza token Twilio, l'ingresso pubblico accettava qualsiasi
+        // richiesta non firmata (chiunque poteva prendere in carico o CHIUDERE un SOS, o mettere in
+        // opt-out un recapito). Ora non firmato = solo dalla macchina stessa (loopback) e solo su
+        // un'installazione di prova (orologio di test o destinazione di prova configurata).
+        let ip = h.get(crate::api::CLIENT_IP_HDR).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let local = ip.parse::<std::net::IpAddr>().map(|a| a.is_loopback()).unwrap_or(false);
+        let test_install = std::env::var("TEST_CLOCK").map(|v| v == "1").unwrap_or(false)
+            || !std::env::var("YW_ESC_SINK_URL").unwrap_or_default().trim().is_empty();
+        if local && test_install { return Ok(()); }
+        tracing::warn!(ip, path, "ingresso Twilio rifiutato: token Twilio non configurato e richiesta non firmata");
+        return Err((StatusCode::FORBIDDEN, "risposte SMS e voce non attive: manca la configurazione Twilio").into_response());
+    }
     let base = crate::settings::platform_text("platform.public_base");
     let url = format!("{}{}", base.trim_end_matches('/'), path);
     let sig = h.get("x-twilio-signature").and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -2495,6 +2507,10 @@ pub async fn oncall_now_native(State(st): State<AppState>, h: HeaderMap) -> R {
 
 /// G1 — Do-Not-Call: registra l'opt-out GLOBALE di un recapito (STOP) e ne disabilita le occorrenze
 /// (contact method aggiuntivi + telefono primario) in ogni tenant. Persiste oltre lo stato del modulo.
+fn is_e164(v: &str) -> bool {
+    let d = v.strip_prefix('+').unwrap_or("");
+    (7..=15).contains(&d.len()) && d.chars().all(|c| c.is_ascii_digit())
+}
 pub(crate) async fn esc_optout_mark(st: &AppState, value: &str, kind: &str, reason: &str) {
     let v = value.trim();
     if v.is_empty() { return; }
@@ -2568,7 +2584,8 @@ pub async fn twilio_ingress_sms(State(st): State<AppState>, h: HeaderMap, axum::
     // Opt-out / opt-in (compliance): precedenza su tutto.
     let first = body.split_whitespace().next().unwrap_or("");
     if ["STOP","STOPALL","UNSUBSCRIBE","CANCEL","END","QUIT"].contains(&first) {
-        esc_optout_mark(&st, &from, "sms", "carrier_stop").await;
+        // ES-03: solo un numero di telefono vero (E.164) può finire in opt-out, mai un'email o un testo
+        if is_e164(&from) { esc_optout_mark(&st, &from, "sms", "carrier_stop").await; }
         return twiml("<Response><Message>Disattivato. Rispondi START per riattivare.</Message></Response>");
     }
     if ["START","UNSTOP","YES"].contains(&first) {
@@ -2616,7 +2633,7 @@ pub async fn twilio_ingress_voice(State(st): State<AppState>, h: HeaderMap, axum
     }
     if digits == "9" {
         // opt-out voce (mappatura YW: tasto 9; l'ack resta 1). Disattiva il recapito e il DNC.
-        esc_optout_mark(&st, &callee, "voice", "carrier_stop").await;
+        if is_e164(&callee) { esc_optout_mark(&st, &callee, "voice", "carrier_stop").await; }
         return twiml("<Response><Say language=\"it-IT\">Recapito disattivato. Riattivalo da YouWorkforce.</Say></Response>");
     }
     twiml("<Response><Say language=\"it-IT\">Tasto non valido.</Say></Response>")

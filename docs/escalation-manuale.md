@@ -36,7 +36,9 @@ Chi può fare cosa:
 3. Del gruppo si calcola **chi è di turno adesso** (§3, §5).
 4. Si seguono i **passi** dell'escalation del gruppo: chi avvisare, con che canale, quanto
    aspettare prima del passo successivo (§4).
-5. La prima **presa in carico** (console, risposta SMS, tasto 1 al telefono) ferma tutto (§7).
+5. La prima **presa in carico** (console, risposta SMS, tasto 1 al telefono) ferma tutto (§7). Le
+   risposte SMS e voce arrivano firmate da Twilio; senza token Twilio configurato sono accettate solo
+   dalla macchina stessa su un'installazione di prova (ES-03), altrimenti 403.
    Il tasto 1 riconosce il reperibile dal numero **chiamato** (la chiamata d'allarme è in uscita) e
    dice «Preso in carico» solo se un allarme aperto è stato davvero preso in carico (ES-02: prima
    cercava il numero del mittente, cioè il nostro, e confermava senza fare nulla; il tasto 9 metteva

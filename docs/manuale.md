@@ -254,7 +254,10 @@ dati personali (assistente, agente, sintesi incidente, anomalie dei check-in, as
 interventi, sintesi consuntivi, diario vocale) partono **spenti**. L'admin del tenant li accende
 uno per uno in *AI · youworker.ai*, dopo un avviso privacy; la conferma è nel registro attività
 (`set_ai_feature` con `privacy_ack`). Senza conferma l'API risponde 400. Il suggerimento delle
-regole dei sensori (`sensor_suggest`) non usa dati personali e si accende con la connessione.
+regole dei sensori (`sensor_suggest`) non usa dati personali e si accende con la connessione: legge
+solo gli eventi dei sensori IoT (mai badge o app, mai allarmi salva-vita) e ne manda solo le misure
+numeriche, senza coordinate né identificativi (audit 30/11/2026, AI-06: prima partivano anche
+posizioni GPS e codici dei badge; test unitario `sensor_metrics_tests`).
 **Strumenti IoT nativi (IO-18):** `query_iot_alerts` (alert di processo non chiusi) e
 `iot_device_telemetry` (ultimi valori di un sensore), solo con il modulo IoT. Tolti gli strumenti
 ThingsBoard rimasti nell'elenco (il connettore è ritirato).
@@ -880,6 +883,16 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   scaricano solo con il permesso sui costi e chi non pianifica solo se è nei gruppi della commessa
   (prima bastava il modulo). e2e `qa/uploads-security-e2e.sh` 6/6; floorplans 11, commessa-allegati
   5, field-intervention 9 (ora con un PNG vero), field-integrity 25, field-permissions 26.
+- Lotto sicurezza IT (2): ingresso SMS/voce senza token Twilio rifiutato se non arriva dalla macchina
+  stessa su un'installazione di prova (ES-03: prima chiunque poteva chiudere un SOS con una richiesta
+  non firmata) e opt-out solo per numeri E.164; chi ha solo «gestire gli utenti» non entra più da solo
+  in un gruppo con ruolo da amministratore e non toglie ruoli con permessi che non ha (AC-02); azioni
+  in impersonazione registrate a nome del superadmin (AC-03); accessi riusciti, falliti e bloccati
+  nel registro con IP (AC-05); chiave di integrazione con ruolo neutro, controlli per permesso e non
+  per nome di ruolo in diario, turni e assistenza AI (PL-01, stesso risultato per i ruoli
+  predefiniti); suggerimento AI delle regole sensori senza dati personali (AI-06). e2e
+  `qa/security-hardening2-e2e.sh` 11/11; 18 suite IAM/superadmin/integrazioni/AI/escalation verdi
+  (diary-maintenance: le 4 prove delle manutenzioni automatiche richiedono l'orologio di test).
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

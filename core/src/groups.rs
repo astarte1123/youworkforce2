@@ -66,9 +66,18 @@ pub async fn delete_user_group(State(st): State<AppState>, h: HeaderMap, Path(id
     audit(&st, tid, &s.email, "delete_user_group", json!({"id":id})).await;
     Ok(Json(json!({"ok":true})))
 }
+/// AC-02 (audit 30/11/2026): permessi dei ruoli personalizzati assegnati a un gruppo. Entrare in quel
+/// gruppo li dà: chi aggiunge o toglie membri deve averli già (prima chi aveva solo «gestire gli
+/// utenti» poteva aggiungere SE STESSO a un gruppo con un ruolo da amministratore).
+async fn group_custom_caps(st: &AppState, tid: Uuid, gid: Uuid) -> Vec<String> {
+    sqlx::query_scalar("SELECT DISTINCT c.capability FROM app.user_group_custom_roles g
+         JOIN app.custom_role_capabilities c ON c.role_id=g.role_id AND c.tenant_id=g.tenant_id
+         WHERE g.tenant_id=$1 AND g.group_id=$2").bind(tid).bind(gid).fetch_all(&st.owner_pool).await.unwrap_or_default()
+}
 pub async fn user_group_member_add(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<MemberReq>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
     let tid = s.tenant_id.unwrap();
+    crate::api::require_grantable(&s, &group_custom_caps(&st, tid, id).await)?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // verifica appartenenza al tenant del gruppo e dell'utente (RLS già scopa, ma espliciti i 404)
     if sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.user_groups WHERE id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?.is_none() { return Err(err(StatusCode::NOT_FOUND,"gruppo inesistente")); }
@@ -81,6 +90,7 @@ pub async fn user_group_member_add(State(st): State<AppState>, h: HeaderMap, Pat
 pub async fn user_group_member_del(State(st): State<AppState>, h: HeaderMap, Path((id,uid)): Path<(Uuid,Uuid)>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
     let tid = s.tenant_id.unwrap();
+    crate::api::require_grantable(&s, &group_custom_caps(&st, tid, id).await)?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.user_group_members WHERE group_id=$1 AND user_id=$2").bind(id).bind(uid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;

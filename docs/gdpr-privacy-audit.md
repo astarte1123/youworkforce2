@@ -90,6 +90,14 @@ La tabella
 l'applicazione (login/impersonate, set modulo/connettore, config tool, operazioni GDPR,
 ecc.); questa è la **prima** interfaccia di lettura.
 
+**Accessi** (audit 30/11/2026, AC-05; prima non erano registrati, nonostante questo documento):
+`login_ok`, `login_fallito` (motivo: password errata, utente inesistente), `login_bloccato` (troppi
+tentativi) e `login_rifiutato` (azienda sospesa) per le aziende; `superadmin_login_ok|fallito|bloccato`
+(motivo anche «codice MFA non valido», «account disattivato») con `tenant_id` vuoto. Il dettaglio
+porta indirizzo IP, browser e tipo di client (console o app). **Impersonazione** (AC-03): le azioni
+fatte dal superadmin mentre impersona un'azienda hanno come autore «superadmin:<email> come
+<amministratore>» (prima comparivano a nome dell'amministratore dell'azienda).
+
 ## Permessi
 
 Export/anonimizza/retention richiedono la capability **`gdpr.manage`**; il viewer audit

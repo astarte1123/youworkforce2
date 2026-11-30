@@ -182,6 +182,7 @@ pub async fn custom_role_assign_user(State(st): State<AppState>, h: HeaderMap, P
 pub async fn custom_role_unassign_user(State(st): State<AppState>, h: HeaderMap, Path((rid,uid)): Path<(Uuid,Uuid)>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
     let tid = s.tenant_id.unwrap();
+    require_grantable(&s, &custom_role_caps(&st, tid, rid).await)?; // AC-02: non si tolgono ruoli con permessi che non si hanno
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.user_custom_roles WHERE role_id=$1 AND user_id=$2").bind(rid).bind(uid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
@@ -207,6 +208,7 @@ pub async fn custom_role_assign_group(State(st): State<AppState>, h: HeaderMap, 
 pub async fn custom_role_unassign_group(State(st): State<AppState>, h: HeaderMap, Path((rid,gid)): Path<(Uuid,Uuid)>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
     let tid = s.tenant_id.unwrap();
+    require_grantable(&s, &custom_role_caps(&st, tid, rid).await)?; // AC-02: non si tolgono ruoli con permessi che non si hanno
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.user_group_custom_roles WHERE role_id=$1 AND group_id=$2").bind(rid).bind(gid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;

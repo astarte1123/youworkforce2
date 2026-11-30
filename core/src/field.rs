@@ -2714,7 +2714,8 @@ pub async fn list_shift_plans(State(st): State<AppState>, h: HeaderMap,
     let to = q.get("to").and_then(|x| parse_ts(x).ok());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // worker sees own; planner/admin/auditor see all
-    let own = matches!(s.role.as_str(), "lavoratore"|"reperibile");
+    // PL-01: per permesso, non per nome di ruolo (stesso risultato con i ruoli predefiniti)
+    let own = !["plan","orders.view_all","incidents.view","timesheets.view_all"].iter().any(|c| has_cap(&s, c));
     let rows = sqlx::query(
         "SELECT p.id,p.user_id,p.site_id,p.starts_at,p.ends_at,p.note,p.state,u.email,si.name AS site,
                 p.work_order_id, o.title AS order_title, p.commessa_id, cm.code AS commessa_code, cm.name AS commessa_name
@@ -3249,9 +3250,10 @@ pub async fn commessa_attachment_get(State(st): State<AppState>, h: HeaderMap, P
         return Err(err(StatusCode::FORBIDDEN, "fatture e SAL le vede chi gestisce i costi della commessa"));
     }
     if !is_planner(&s) {
-        let ok: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM app.commessa_groups WHERE commessa_id=$1)
-               OR EXISTS(SELECT 1 FROM app.commessa_groups g JOIN app.user_group_members m ON m.group_id=g.group_id WHERE g.commessa_id=$1 AND m.user_id=$2)")
-            .bind(cid).bind(s.user_id).fetch_one(&st.owner_pool).await.map_err(ise)?;
+        let ok: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM app.commessa_groups WHERE commessa_id=$1 AND tenant_id=$3)
+               OR EXISTS(SELECT 1 FROM app.commessa_groups g JOIN app.user_group_members m ON m.group_id=g.group_id AND m.tenant_id=g.tenant_id
+                         WHERE g.commessa_id=$1 AND m.user_id=$2 AND g.tenant_id=$3)")
+            .bind(cid).bind(s.user_id).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
         if !ok { return Err(err(StatusCode::FORBIDDEN, "non fai parte di un gruppo assegnato a questa commessa")); }
     }
     let data: Vec<u8> = row.get("data");

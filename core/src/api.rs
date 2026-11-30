@@ -177,15 +177,26 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
         let _ = sqlx::query("UPDATE app.sessions SET expires_at = now() + make_interval(secs => ttl_s) WHERE token=$1")
             .bind(&tok).execute(&state.owner_pool).await;
     }
+    let impersonator = r.try_get::<Option<String>, _>("impersonator").ok().flatten();
+    // AC-03: chi impersona resta noto per tutta la richiesta (registro attività)
+    if impersonator.is_some() { let _ = REQ_IMPERSONATOR.try_with(|c| *c.borrow_mut() = impersonator.clone()); }
     Some(Session {
         user_id: r.get("user_id"),
         tenant_id,
         email: r.get("email"),
         role,
         is_super: r.get("is_super"),
-        impersonator: r.try_get::<Option<String>, _>("impersonator").ok().flatten(),
+        impersonator,
         caps, via_key: None,
     })
+}
+
+// AC-03 (audit 30/11/2026): le azioni fatte dal superadmin mentre impersona un'azienda finivano nel
+// registro attività a nome dell'amministratore dell'azienda. Ogni richiesta ha uno spazio in cui
+// session_of annota l'impersonatore; audit() lo aggiunge all'autore («superadmin:X come Y»).
+tokio::task_local! { pub(crate) static REQ_IMPERSONATOR: std::cell::RefCell<Option<String>>; }
+pub async fn audit_ctx_mw(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    REQ_IMPERSONATOR.scope(std::cell::RefCell::new(None), next.run(req)).await
 }
 
 /// Persist a new console session. Opportunistic cleanup of expired rows.
@@ -544,10 +555,14 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let Some(trow) = trow else { return (StatusCode::NOT_FOUND, Json(json!({"error":"tenant not found"}))).into_response() };
     let tid: Uuid = trow.get("id");
     if trow.try_get::<String,_>("status").ok().as_deref() == Some("sospeso") {
+        login_audit(&st, Some(tid), &b.email, "login_rifiutato", Some("azienda sospesa"), &h, b.client.as_deref()).await;
         return (StatusCode::FORBIDDEN, Json(json!({"error":"tenant sospeso — contatta l'assistenza"}))).into_response();
     }
     let key = rl_keys(&h, &format!("{slug}|"), &b.email);
-    if let Some(ra) = rl_check_all(&st, &key).await { return too_many(ra); }
+    if let Some(ra) = rl_check_all(&st, &key).await {
+        login_audit(&st, Some(tid), &b.email, "login_bloccato", Some("troppi tentativi sbagliati"), &h, b.client.as_deref()).await;
+        return too_many(ra);
+    }
     // user lookup under tenant context
     let mut tx = match db::begin_tenant(&st.rt_pool, tid).await { Ok(t)=>t, Err(_)=>return ise_resp() };
     let urow = sqlx::query("SELECT id,pass_hash,role FROM app.users WHERE email=$1")
@@ -568,10 +583,13 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
             let csrf = auth::new_token();
             let sess = Session { user_id: uid, tenant_id: Some(tid), email: b.email.clone(), role: role.clone(), is_super: false, impersonator: None, caps: effective_caps_user(&st, tid, &role, uid).await, via_key: None };
             let app = persist_session_as(&st, &tok, &sess, b.client.as_deref() == Some("app")).await;
+            login_audit(&st, Some(tid), &b.email, "login_ok", None, &h, b.client.as_deref()).await;
             (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"}}))).into_response()
         }
-        _ => {
+        other => {
             rl_fail_all(&st, &key).await;
+            login_audit(&st, Some(tid), &b.email, "login_fallito",
+                Some(if other.is_some() { "password errata" } else { "utente inesistente" }), &h, b.client.as_deref()).await;
             (StatusCode::UNAUTHORIZED, Json(json!({"error":"bad credentials"}))).into_response()
         }
     }
@@ -1347,9 +1365,22 @@ pub async fn list_checkins(State(st): State<AppState>, h: HeaderMap) -> R {
     Ok(Json(json!(out)))
 }
 
-pub(crate) async fn audit(st: &AppState, tid: Uuid, actor: &str, action: &str, detail: Value) {
+/// AC-05 (audit 30/11/2026): accessi con password nel registro attività (prima nessuna traccia di
+/// accessi riusciti, falliti o bloccati; la documentazione diceva il contrario). Requisito di base
+/// per ACN/NIS2: chi è entrato, quando, da dove, e i tentativi respinti. tenant None = superadmin.
+pub(crate) async fn login_audit(st: &AppState, tid: Option<Uuid>, email: &str, action: &str, motivo: Option<&str>, h: &HeaderMap, client: Option<&str>) {
+    let ip = h.get(CLIENT_IP_HDR).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let ua: String = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
+    let detail = json!({"ip": ip, "user_agent": ua, "client": client.unwrap_or("console"), "motivo": motivo});
+    let actor: String = email.trim().to_lowercase().chars().take(200).collect();
     let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,$3,$4)")
-        .bind(tid).bind(actor).bind(action).bind(detail).execute(&st.owner_pool).await;
+        .bind(tid).bind(&actor).bind(action).bind(detail).execute(&st.owner_pool).await;
+}
+pub(crate) async fn audit(st: &AppState, tid: Uuid, actor: &str, action: &str, detail: Value) {
+    let imp = REQ_IMPERSONATOR.try_with(|c| c.borrow().clone()).ok().flatten();
+    let actor = match imp { Some(sa) if !actor.starts_with("superadmin:") => format!("superadmin:{sa} come {actor}"), _ => actor.to_string() };
+    let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES($1,$2,$3,$4)")
+        .bind(tid).bind(&actor).bind(action).bind(detail).execute(&st.owner_pool).await;
 }
 
 
@@ -2043,7 +2074,8 @@ pub async fn diary_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["workforce","interventi"]).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let all = matches!(s.role.as_str(), "operatore"|"responsabile"|"tenant_admin"|"auditor");
+    // PL-01: per permesso, non per nome di ruolo (stesso risultato con i ruoli predefiniti)
+    let all = has_cap(&s, "incidents.view") || has_cap(&s, "orders.view_all");
     let sql = if all {
         "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,u.email AS author
          FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 100"

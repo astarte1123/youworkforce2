@@ -4502,6 +4502,7 @@
   "risposta di Autentika senza state": "Autentika response without state",
   "risposta di MET Norway non leggibile": "unreadable response from MET Norway",
   "risposta simulata (senza AI)": "simulated reply (no AI)",
+  "risposte SMS e voce non attive: manca la configurazione Twilio": "SMS and voice replies not active: Twilio is not configured",
   "ritorno": "return",
   "ritorno da programmare": "return visit to schedule",
   "riuscita": "successful",
