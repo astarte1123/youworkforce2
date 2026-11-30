@@ -1771,8 +1771,16 @@ pub async fn worker_heartbeat(State(st): State<AppState>, h: HeaderMap) -> R {
     // SL-07: il dispositivo app disabilitato dall'amministratore non è sorvegliato dal watchdog
     let app_enabled: bool = sqlx::query_scalar("SELECT COALESCE(enabled,true) FROM app.devices WHERE tenant_id=$1 AND id=$2")
         .bind(tid).bind(dev_id).fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or(false);
+    // SL-09 (audit 30/11): il profilo chiede l'immobilità ma l'app non manda posizioni recenti
+    // (condivisione spenta): l'immobilità NON è sorvegliata e l'app lo deve dire
+    let imm_unwatched: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.protection_profile_members m
+         JOIN app.protection_profiles p ON p.id=m.profile_id AND p.tenant_id=m.tenant_id AND p.enabled AND p.immobility_enabled
+         JOIN app.devices d ON d.id=$3 AND d.tenant_id=m.tenant_id
+         WHERE m.tenant_id=$1 AND m.user_id=$2 AND (d.last_pos_at IS NULL OR d.last_pos_at < $4 - make_interval(secs => p.immobility_after_s)))")
+        .bind(tid).bind(s.user_id).bind(dev_id).bind(st.clock.now()).fetch_one(&st.owner_pool).await.unwrap_or(false);
     Ok(Json(json!({"ok":true, "monitored": in_shift && !badge && after > 0 && app_enabled, "in_shift": in_shift,
-        "badge_in_service": badge, "silence_after_s": after, "app_device_enabled": app_enabled})))
+        "badge_in_service": badge, "silence_after_s": after, "app_device_enabled": app_enabled,
+        "immobility_unwatched": imm_unwatched && !badge})))
 }
 
 pub async fn process_gps_position(st: &AppState, tid: Uuid, pos: &Value, ext: &str) -> anyhow::Result<Value> {

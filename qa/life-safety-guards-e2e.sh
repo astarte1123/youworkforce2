@@ -103,6 +103,21 @@ HB=$(call W2 POST /api/worker/heartbeat '{}')
 sqlq "UPDATE app.devices SET enabled=false WHERE tenant_id='$TID' AND external_id='pwa-$W2'"
 call W2 POST /api/worker/heartbeat '{}' | py "d['monitored'], d['app_device_enabled']" | grep -q "^False False$"   && ok "dispositivo app disabilitato: l'app non si dice sorvegliata" || no "disabilitato" "$(call W2 POST /api/worker/heartbeat '{}')"
 
+echo "== SL-10/18: check-in =="
+PC=$(call A POST /api/safety/profiles '{"name":"Check-in 20","checkin_minutes":20,"immobility_enabled":true,"immobility_after_s":300}' | py "d['id']")
+call A POST "/api/safety/profiles/$PC/members" "{\"user_id\":\"$W2\"}" >/dev/null
+call W2 GET /api/checkins/mine | py "d['default_minutes']" | grep -q "^20$" && ok "durata proposta dall'app = quella del profilo (20 min)" || no "durata profilo" "$(call W2 GET /api/checkins/mine)"
+call W2 POST /api/checkins '{"minutes":0}' >/dev/null; call W2 POST /api/checkins '{"minutes":15}' >/dev/null
+[ "$(q "SELECT count(*) FROM app.checkins WHERE tenant_id='$TID' AND user_id='$W2' AND state='attivo'")" = "1" ] && ok "un solo check-in attivo: il nuovo sostituisce il vecchio (niente falso allarme)" || no "check-in doppi" "-"
+echo "== SL-09: immobilità senza posizione =="
+sqlq "UPDATE app.devices SET enabled=true WHERE tenant_id='$TID' AND external_id='pwa-$W2'"
+call W2 POST /api/worker/heartbeat '{}' | py "d['immobility_unwatched']" | grep -q True && ok "profilo con immobilità e posizione non condivisa: l'app lo segnala" || no "avviso immobilità" "-"
+call W2 POST /api/worker/position '{"lat":45.46,"lon":9.19,"accuracy":5}' >/dev/null
+call W2 POST /api/worker/heartbeat '{}' | py "d['immobility_unwatched']" | grep -q False && ok "con la posizione condivisa l'avviso sparisce" || no "avviso persistente" "-"
+echo "== SL-14: pavimento della priorità nel DB =="
+sqlq "INSERT INTO app.incidents(tenant_id,etype,state,priority,correlation,opened_at) VALUES('$TID','sos','aperto',1,'prio-$R',now())"
+[ "$(q "SELECT priority FROM app.incidents WHERE correlation='prio-$R'")" = "2" ] && ok "SOS inserito a priorità 1 direttamente nel DB: portato a 2" || no "pavimento DB" "-"
+
 echo
 echo "RISULTATO: $PASS PASS, $FAIL FAIL"
 [ "$FAIL" = "0" ]

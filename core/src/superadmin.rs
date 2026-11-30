@@ -882,7 +882,10 @@ pub async fn immobility_watchdog(st: &AppState) {
            JOIN app.tenants t ON t.id=d.tenant_id AND t.status<>'sospeso'
           WHERE d.assigned_user IS NOT NULL AND COALESCE(d.enabled,true) AND d.moved_at IS NOT NULL
             AND d.source IN ('gps','pwa') AND (d.source<>'gps' OR d.service_state='in_servizio')
-            AND GREATEST(d.last_seen_at, d.last_pos_at) >= $1 - make_interval(secs => p.immobility_after_s)
+            -- SL-09 (audit 30/11): per l'app conta solo la POSIZIONE. Il battito (ogni minuto) non dice se
+            -- la persona si muove: a condivisione spenta l'immobilità scattava a vuoto ogni N minuti.
+            AND (CASE WHEN d.source='pwa' THEN d.last_pos_at ELSE GREATEST(d.last_seen_at, d.last_pos_at) END)
+                >= $1 - make_interval(secs => p.immobility_after_s)
             AND (NOT p.immobility_shift_only OR EXISTS (SELECT 1 FROM app.shifts s
                    WHERE s.tenant_id=d.tenant_id AND s.user_id=d.assigned_user AND s.state='in_corso'))
             AND EXISTS (SELECT 1 FROM app.tenant_modules tm WHERE tm.tenant_id=d.tenant_id

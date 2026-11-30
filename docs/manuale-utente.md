@@ -264,7 +264,7 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
   lunghezza minima sono quelli impostati dal superadmin in **Parametri → Sicurezza dell'accesso**;
   le pagine mostrano sempre i valori in uso. Nessuno
   conosce la sua password.
-- **Tentativi sbagliati**: dopo 5 errori in 5 minuti dallo stesso indirizzo, quell'utenza è
+- **Tentativi sbagliati** (valori iniziali, il superadmin li cambia in Parametri): dopo 5 errori in 5 minuti dallo stesso indirizzo, quell'utenza è
   bloccata da quell'indirizzo per 5 minuti. Dopo 20 errori in 5 minuti sulla stessa utenza, da
   qualunque indirizzo, è bloccata per 5 minuti anche con la password giusta. Aspetta e riprova.
 - Le pagine di accesso mostrano password precompilate e il bollino DEMO solo negli ambienti di
@@ -499,8 +499,12 @@ un'attività a rischio e deve confermare la presenza prima della scadenza. Se no
 l'allarme **Check-in mancato** con il lavoratore e la sede.
 
 - Durata predefinita e massima si impostano in **Regole di sicurezza → Trigger** (predefinito 30
-  minuti, massimo 120). Un profilo di protezione può avere una durata propria.
-- Il check-in attivo sopravvive alla chiusura o al ricaricamento dell'app.
+  minuti, massimo 120). Un profilo di protezione può avere una durata propria: l'app propone quella
+  del profilo, altrimenti quella dell'azienda.
+- Il check-in attivo sopravvive alla chiusura o al ricaricamento dell'app. Ce n'è uno solo per
+  persona: avviarne un altro sostituisce il precedente.
+- Se il profilo prevede l'**immobilità** ma la posizione non è condivisa, sotto il pulsante SOS
+  compare «Il controllo di immobilità non funziona: attiva Condividi posizione».
 - In Centrale si vedono i check-in in corso e quelli scaduti.
 - Serve il modulo Lone Worker.
 

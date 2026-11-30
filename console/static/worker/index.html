@@ -244,6 +244,7 @@ function app(){
   <section class="pane on" id="pane_oggi"><div class="pwrap">
     ${sosWorker()?`<button type="button" class="sosbtn" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale" aria-describedby="sosNote">${ICON.sos} SOS</button>
     <div class="small mut center sos-note" id="sosNote">Il canale SOS è indipendente da dettatura e documenti.</div>`:''}
+    <div id="immWarn"></div>
     <div id="wxCard"></div>
     ${MODS.has('workforce')?`<section class="tcard" aria-label="Turno"><div id="shiftBox" aria-live="polite"></div></section>`:''}
     ${MODS.has('interventi')?`<div id="dayBanner"></div><div id="nowCard"></div><div id="myday" aria-live="polite"></div>`:''}
@@ -384,7 +385,8 @@ async function sos(){
   const body={client_key:key};
   sosSave({body,tries:1});                           // salvato PRIMA della posizione: niente persi
   sosBanner(sosPending());
-  try{ const p=await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{timeout:5000,enableHighAccuracy:true}));
+  // SL-12 (audit 30/11): prima si aspettavano fino a 5 s di GPS ad alta precisione prima di inviare
+  try{ const p=await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{timeout:1500,maximumAge:120000,enableHighAccuracy:false}));
     Object.assign(body,{lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}); sosSave({body,tries:1}); }catch(e){}
   sosSend();
 }
@@ -408,6 +410,12 @@ function immShow(sec){
   IMM_SHOWN=true;
 }
 function immHide(){ const m=document.getElementById('immModal'); if(m) m.remove(); IMM_SHOWN=false; }
+// SL-16 (audit 30/11): prima l'app chiudeva il «Stai bene?» senza dire nulla
+function immAlarm(){ if(document.getElementById('immAlm')) return;
+  const b=document.createElement('div'); b.id='immAlm'; b.className='sos-pend'; b.setAttribute('role','alertdialog'); b.setAttribute('aria-modal','false');
+  b.innerHTML=`<b>Allarme di immobilità inviato alla centrale</b><div class="msg">Ti stanno cercando. Se sei in pericolo chiama subito i soccorsi; se stai bene, avvisa la centrale.</div>
+    <a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a><button class="btn ghost block mt-10" onclick="this.closest('#immAlm').remove()">Chiudi</button>`;
+  document.body.appendChild(b); try{ b.querySelector('.sos-call').focus(); }catch(e){} }
 async function immOk(){ try{ await api('/worker/immobility/ok',{method:'POST'}); immHide(); toast('Grazie, conteggio azzerato','ok'); }catch(e){ toast(friendlyError(e),'bad'); } }
 // Q4: battito dell'app (~ogni minuto). Durante il turno, se l'app tace oltre la soglia (telefono
 // spento/scarico/senza rete, app chiusa) si apre una Perdita di contatto; si chiude al ritorno.
@@ -415,14 +423,21 @@ let HB_TIMER=null, HB_STATE=null;
 async function hbTick(){
   try{ HB_STATE=await api('/worker/heartbeat',{method:'POST',body:'{}'}); }catch(e){ HB_STATE=null; }
   const n=$('#hbNote'); if(n) n.innerHTML=hbNote();
+  const iw=$('#immWarn'); if(iw) iw.innerHTML=immWarnHtml();
   clearTimeout(HB_TIMER); HB_TIMER=setTimeout(hbTick,60000);
 }
+// SL-09: il profilo prevede l'immobilità ma la posizione non è condivisa: non è sorvegliata.
+// Riquadro proprio (#immWarn sotto l'SOS): la nota del turno esiste solo con Gestione turni.
+function immWarnHtml(){ const h=HB_STATE;
+  return (h&&h.immobility_unwatched)?`<div class="card small" style="color:var(--bad);padding:var(--s-10);margin:var(--s-8) 0">⚠ Il controllo di immobilità non funziona: attiva «Condividi posizione», altrimenti se resti fermo nessuno viene avvisato.</div>`:''; }
 function hbNote(){ const h=HB_STATE; if(!h||!h.monitored) return '';
+  return hbNoteMon(h); }
+function hbNoteMon(h){
   return `<div class="small mut mt-6">🛡 Durante il turno l’app è sorvegliata: tienila aperta e il telefono acceso. Se tace per più di ${Math.round(h.silence_after_s/60)} min parte un allarme di perdita di contatto.</div>`; }
 async function immPoll(){
   try{ const r=await api('/worker/immobility');
     if(r.state==='preavviso'){ immShow(r.alarm_in_s); const s=document.getElementById('immSec'); if(s) s.textContent=r.alarm_in_s; }
-    else if(r.state==='allarme'){ immHide(); }
+    else if(r.state==='allarme'){ immHide(); immAlarm(); }
     else immHide();
   }catch(e){}
   clearTimeout(IMM_TIMER); IMM_TIMER=setTimeout(immPoll, IMM_SHOWN?5000:15000);
@@ -463,10 +478,13 @@ function renderTracking(){
 }
 
 // ---- check-in ----
+let CI_DEF={def:30,max:120}, CI_UNKNOWN=false;
 function renderCheckin(){
   const b=$('#ciBox');
+  if(!CI && CI_UNKNOWN){ b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
+    <div class="small mut">Verifica del check-in in corso… <button class="btn ghost small" onclick="restoreCI()">Riprova</button></div>`; return; }
   if(!CI){ b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
-    <div class="row"><div class="field grow"><label for="min">Scadenza (min)</label><input id="min" type="number" inputmode="numeric" value="5" min="1"></div>
+    <div class="row"><div class="field grow"><label for="min">Scadenza (min)</label><input id="min" type="number" inputmode="numeric" value="${CI_DEF.def}" min="1" max="${CI_DEF.max}"></div>
       <div class="field flex-0"><span class="lbl" aria-hidden="true">&nbsp;</span><button class="btn" onclick="startCI()">Avvia</button></div></div>`;
     return; }
   b.innerHTML=`<div class="spread"><b>Check-in attivo</b><span class="chip s-attivo">in corso</span></div>
@@ -484,7 +502,11 @@ function tickCI(){ clearInterval(CITimer); CITimer=setInterval(()=>{ if(!CI)retu
   if(s<=0){ clearInterval(CITimer); cd.textContent='SCADUTO'; cd.style.color='var(--bad)'; toast('Check-in scaduto: incidente aperto','bad'); } },1000); }
 // SL-10: dopo un ricaricamento il check-in attivo viene ripreso dal server (il conto alla rovescia non si perde)
 async function restoreCI(){
-  try{ const r=await api('/checkins/mine'); if(r&&r.id){ CI={id:r.id,due:new Date(r.due_at).getTime()}; if($('#ciBox')) renderCheckin(); } }catch(e){}
+  try{ const r=await api('/checkins/mine'); CI_UNKNOWN=false;
+    if(r&&r.default_minutes) CI_DEF={def:r.default_minutes,max:r.max_minutes||120};
+    if(r&&r.id){ CI={id:r.id,due:new Date(r.due_at).getTime()}; }
+  }catch(e){ CI_UNKNOWN=true; setTimeout(restoreCI,15000); }   // SL-18: mai «Avvia» se non si sa se c'è già un check-in
+  if($('#ciBox')) renderCheckin();
 }
 async function confirmCI(){ if(!CI)return; try{ const r=await api('/checkins/'+CI.id+'/confirm',{method:'POST'});
   if(r.ok) toast('Presenza confermata','ok'); else toast('Già scaduto','warn');

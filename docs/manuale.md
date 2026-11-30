@@ -912,6 +912,16 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   cosa è stato fatto (AI-01). e2e `qa/integration-changes-cursor-e2e.sh` 2/2,
   `qa/ai-onboard-guard-e2e.sh` 4/4; planning 31, pilot 20, planning-params 18, analytics 14,
   integrations 27, ai-agent 19, ai 19, kit 13.
+- Medi della sicurezza del lavoratore (mig 0180): con la condivisione della posizione spenta
+  l'immobilità dell'app scattava a vuoto (il battito contava come «trasmette»); ora per l'app conta
+  solo la posizione e, se il profilo prevede l'immobilità ma la posizione non arriva, l'app lo dice
+  sotto l'SOS (SL-09). La durata del check-in segue il profilo, poi l'azienda (prima l'app mandava
+  sempre 5 minuti, SL-10); un solo check-in attivo per persona (prima un secondo faceva scadere il
+  primo con un falso allarme, SL-18; con il ripristino fallito l'app dice «verifica in corso»). L'SOS
+  usa l'ultima posizione nota e aspetta al massimo 1,5 s invece di 5 (SL-12). Allarme di immobilità
+  partito: l'app lo dice con Chiama 112 (SL-16). Pavimento della priorità dei salva-vita anche nel DB
+  (trigger, SL-14). Inizio e fine turno con l'orologio unico (SL-15). e2e `life-safety-guards` 22/22,
+  provato nell'app con la geolocalizzazione negata.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

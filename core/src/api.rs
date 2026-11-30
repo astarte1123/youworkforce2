@@ -1930,17 +1930,33 @@ pub async fn create_checkin(State(st): State<AppState>, h: HeaderMap, Json(b): J
     require_module(&st, tid, "loneworker").await?;
     // Per-tenant check-in policy (loneworker/checkin_timer): default when unset, clamp to max.
     let cfg = tool_config(&st, tid, "loneworker", "checkin_timer").await;
-    let def_min = cfg.get("default_minutes").and_then(|v| v.as_i64()).unwrap_or(30);
-    let max_min = cfg.get("max_minutes").and_then(|v| v.as_i64()).unwrap_or(120);
+    let (def_min, max_min) = checkin_limits(&st, tid, s.user_id, &cfg).await;
     let mins = if b.minutes >= 1 { b.minutes } else { def_min }.min(max_min).max(1);
     let due = st.clock.now() + chrono::Duration::minutes(mins);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // SL-18 (audit 30/11): un solo check-in attivo per persona. Prima, se l'app non ritrovava quello
+    // aperto, ne avviava un altro e il vecchio scadeva con un FALSO allarme. Il nuovo sostituisce il
+    // precedente (confermato: la persona è attiva in questo momento).
+    sqlx::query("UPDATE app.checkins SET state='confermato' WHERE user_id=$1 AND state='attivo'")
+        .bind(s.user_id).execute(&mut *tx).await.map_err(ise)?;
     let row = sqlx::query("INSERT INTO app.checkins(tenant_id,user_id,due_at) VALUES($1,$2,$3) RETURNING id")
         .bind(tid).bind(s.user_id).bind(due).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"id":row.get::<Uuid,_>("id"),"due_at":due})))
 }
 
+/// SL-10 (audit 30/11): durata predefinita e massima del check-in di una persona: quella del suo profilo
+/// di protezione (se impostata), altrimenti quella dell'azienda. Prima l'app mandava sempre 5 minuti e
+/// il valore del profilo non lo leggeva nessuno.
+pub(crate) async fn checkin_limits(st: &AppState, tid: Uuid, uid: Uuid, cfg: &Value) -> (i64, i64) {
+    let def_t = cfg.get("default_minutes").and_then(|v| v.as_i64()).unwrap_or(30);
+    let max_min = cfg.get("max_minutes").and_then(|v| v.as_i64()).unwrap_or(120);
+    let prof: Option<i32> = sqlx::query_scalar("SELECT p.checkin_minutes FROM app.protection_profile_members m
+         JOIN app.protection_profiles p ON p.id=m.profile_id AND p.tenant_id=m.tenant_id AND p.enabled
+         WHERE m.tenant_id=$1 AND m.user_id=$2 LIMIT 1").bind(tid).bind(uid)
+        .fetch_optional(&st.owner_pool).await.ok().flatten().flatten();
+    (prof.map(|x| x as i64).unwrap_or(def_t).clamp(1, max_min.max(1)), max_min.max(1))
+}
 /// SL-10: il check-in ATTIVO del lavoratore (per ripristinarlo dopo un ricaricamento dell'app).
 pub async fn my_active_checkin(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
@@ -1950,9 +1966,13 @@ pub async fn my_active_checkin(State(st): State<AppState>, h: HeaderMap) -> R {
     let r = sqlx::query("SELECT id,due_at FROM app.checkins WHERE user_id=$1 AND state='attivo' ORDER BY due_at DESC LIMIT 1")
         .bind(s.user_id).fetch_optional(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    // SL-10: anche la durata da proporre nell'app (profilo o azienda) e il massimo ammesso
+    let cfg = tool_config(&st, tid, "loneworker", "checkin_timer").await;
+    let (def_min, max_min) = checkin_limits(&st, tid, s.user_id, &cfg).await;
     Ok(Json(match r {
-        Some(r) => json!({"id":r.get::<Uuid,_>("id"),"due_at":r.get::<chrono::DateTime<chrono::Utc>,_>("due_at")}),
-        None => Value::Null,
+        Some(r) => json!({"id":r.get::<Uuid,_>("id"),"due_at":r.get::<chrono::DateTime<chrono::Utc>,_>("due_at"),
+            "default_minutes":def_min,"max_minutes":max_min}),
+        None => json!({"id":null,"default_minutes":def_min,"max_minutes":max_min}),
     }))
 }
 
@@ -1988,8 +2008,9 @@ pub async fn shift_start(State(st): State<AppState>, h: HeaderMap, Json(b): Json
         let started: Dt = sqlx::query_scalar("SELECT started_at FROM app.shifts WHERE id=$1").bind(id).fetch_one(&mut *tx).await.map_err(ise)?;
         (id, started, true)
     } else {
-        let row = sqlx::query("INSERT INTO app.shifts(tenant_id,user_id,note) VALUES($1,$2,$3) RETURNING id, started_at")
-            .bind(tid).bind(s.user_id).bind(note).fetch_one(&mut *tx).await.map_err(ise)?;
+        // SL-15 (audit 30/11): orologio unico (st.clock), come il controllo del silenzio che lo confronta
+        let row = sqlx::query("INSERT INTO app.shifts(tenant_id,user_id,note,started_at) VALUES($1,$2,$3,$4) RETURNING id, started_at")
+            .bind(tid).bind(s.user_id).bind(note).bind(st.clock.now()).fetch_one(&mut *tx).await.map_err(ise)?;
         (row.get("id"), row.get("started_at"), false)
     };
     tx.commit().await.map_err(ise)?;
@@ -2008,8 +2029,8 @@ pub async fn shift_end(State(st): State<AppState>, h: HeaderMap) -> R {
     let tid = s.tenant_id.unwrap();
     let max_h = shift_max_hours(&st, tid).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let row = sqlx::query("UPDATE app.shifts SET state='terminato', ended_at=now() WHERE user_id=$1 AND state='in_corso' RETURNING id, started_at, ended_at")
-        .bind(s.user_id).fetch_optional(&mut *tx).await.map_err(ise)?;
+    let row = sqlx::query("UPDATE app.shifts SET state='terminato', ended_at=$2 WHERE user_id=$1 AND state='in_corso' RETURNING id, started_at, ended_at")
+        .bind(s.user_id).bind(st.clock.now()).fetch_optional(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     match row {
         Some(r) => {
@@ -2034,8 +2055,8 @@ pub async fn shift_current(State(st): State<AppState>, h: HeaderMap) -> R {
     Ok(Json(match row {
         Some(r) => {
             let started: Dt = r.get("started_at");
-            // wall-clock: started_at e' il DEFAULT now() SQL (wall). Coerenza con lo storage.
-            let elapsed = (chrono::Utc::now() - started).num_minutes().max(0);
+            // SL-15: started_at è scritto con st.clock (orologio unico del dominio)
+            let elapsed = (st.clock.now() - started).num_minutes().max(0);
             json!({"active":true,"id":r.get::<Uuid,_>("id"),"started_at":started,
                 "elapsed_minutes":elapsed,"max_hours":max_h,"over_max":elapsed > max_h*60})
         }
