@@ -320,7 +320,8 @@ const baseVisible = n => roleOrCap(n) && modOk(n) && featOk(n) && aiFeatOk(n);
 // schede visibili di un hub (stessa pagina sotto due voci, es. Piantine di Sicurezza e di Campo: una volta sola)
 function hubTabs(h){ const seen=new Set(); return (h.hub||[]).filter(([sub,,key])=>{ const n=NAV.find(x=>x.k===key);
   if(!n||!baseVisible(n)||seen.has(sub)) return false; seen.add(sub); return true; }); }
-const visibleNav = ()=>allNav().filter(n=> !n.hidden && (n.hub ? hubTabs(n).length>0 : baseVisible(n)));
+// SL-11 (decisione PO 30/11/2026): azienda sospesa -> in console resta solo la Centrale (allarmi salva-vita)
+const visibleNav = ()=>allNav().filter(n=> !n.hidden && (!(ME&&ME.tenant_suspended) || n.k==='centrale') && (n.hub ? hubTabs(n).length>0 : baseVisible(n)));
 // vecchio indirizzo di una pagina diventata scheda -> [hub, scheda]
 function hubOf(key){ for(const h of NAV.filter(n=>n.hub)) for(const [sub,,k] of h.hub) if(k===key) return [h.k,sub]; return null; }
 // carica stato moduli + feature flag UI del tenant (voci menu Mappa/Piantine configurabili dall'admin)
@@ -480,9 +481,11 @@ function renderShell(){
         <button class="btn ghost small" style="margin-left:auto" onclick="stopImpersonate()">Esci impersonazione</button></div>`:''}
       ${ME.suspension_notice?`<div role="alert" style="background:var(--bad-soft);color:var(--fg);border-left:4px solid var(--bad);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
         <b>⚠ Sospensione del servizio programmata il ${esc(new Date(ME.suspension_notice.suspend_at).toLocaleString(LANG==='en'?'en-GB':'it-IT',{dateStyle:'full',timeStyle:'short'}))}.</b>
-        Da quel momento ${brandName()} <b>non riceverà né inoltrerà più gli allarmi</b> (SOS, uomo a terra, perdita di contatto, check-in) e gli utenti non potranno accedere.
+        Da quel momento la console si blocca e restano attivi solo gli allarmi salva-vita: SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto continuano ad arrivare ai reperibili e in Centrale, e i lavoratori possono usare l'app di sicurezza.
         ${ME.suspension_notice.note?`<div style="margin-top:var(--s-4)">Motivo: ${esc(ME.suspension_notice.note)}</div>`:''}
         <div class="small" style="margin-top:var(--s-4)">Per evitarla contatta l'assistenza.</div></div>`:''}
+      ${ME.tenant_suspended?`<div role="alert" id="suspBanner" style="background:var(--bad-soft);color:var(--fg);border-left:4px solid var(--bad);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
+        <b>Accesso dell'azienda sospeso.</b> Restano attivi solo gli allarmi salva-vita (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): arrivano ai reperibili e qui in Centrale, dove puoi prenderli in carico e chiuderli con l'esito. Le altre funzioni sono bloccate: per riattivarle contatta l'assistenza.</div>`:''}
       ${(ME.license_notice||[]).length?`<div role="status" style="background:var(--warn-soft);color:var(--fg);border-left:4px solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
         <b>Licenze superate:</b> ${ME.license_notice.map(l=>`<span>${esc(l.label)}</span> ${l.used}/${l.limit}`).join(' · ')}.
         <span>Il servizio continua a funzionare normalmente; contatta l'assistenza per adeguare le licenze.</span></div>`:''}
@@ -6043,8 +6046,9 @@ async function ocContacts(btn){
       <b class="small">${esc(m.email)}</b>
       <div class="row small" style="gap:var(--s-6);align-items:center;flex-wrap:wrap;margin-top:var(--s-4)">
         <span class="tag">tel</span> <span>${m.phone?esc(m.phone):'<i class="mut">nessun numero</i>'}</span>
-        ${m.opted_out?'<span style="color:var(--bad)">⛔ opt-out (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
-        ${m.opted_out?`<button class="btn ghost small" onclick="ocReactivate('${m.user_id}')">riabilita</button>`
+        ${m.opted_out?'<span style="color:var(--bad)">⛔ SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
+        ${m.voice_off?'<span style="color:var(--warn,var(--warn))">📵 chiamate disattivate dalla persona (tasto 9): riceve solo SMS</span>':''}
+        ${(m.opted_out||m.voice_off)?`<button class="btn ghost small" onclick="ocReactivate('${m.user_id}')" title="Manda alla persona la richiesta di riattivare gli avvisi: solo lei può farlo (risposta START o codice dall'app)">chiedi riverifica</button>`
           :(m.phone?`<button class="btn ghost small" onclick="ocCmVerify('${m.user_id}')">invia codice</button>
         <button class="btn ghost small" onclick="ocCmCode('${m.user_id}')">inserisci codice</button>
         <button class="btn ghost small" onclick="ocCmTest('${m.user_id}')">prova</button>`:'<span class="small mut">imposta il telefono nella scheda utente</span>')}
@@ -6057,8 +6061,9 @@ async function ocContacts(btn){
 async function ocCmVerify(uid){ try{ const r=await api('/oncall-contacts/verify',{method:'POST',body:JSON.stringify({user_id:uid})}); toast('Codice inviato ('+(r.delivery||'')+')','ok'); }catch(e){ toast(e,'bad'); } }
 async function ocCmCode(uid){ const c=await askPrompt('Codice ricevuto?'); if(!c)return; try{ await api('/oncall-contacts/code',{method:'POST',body:JSON.stringify({user_id:uid,code:String(c).trim()})}); toast('Recapito verificato','ok'); ocContacts(); }catch(e){ toast(e,'bad'); } }
 async function ocCmTest(uid){ try{ await api('/oncall-contacts/test',{method:'POST',body:JSON.stringify({user_id:uid})}); toast('Messaggio di prova inviato','ok'); }catch(e){ toast(e,'bad'); } }
-async function ocReactivate(uid){ if(!await askConfirm('Riabilitare i recapiti (toglie opt-out)? Andranno ri-verificati.'))return;
-  try{ await api('/oncall-contacts/'+uid+'/reactivate',{method:'POST'}); toast('Riabilitato','ok'); ocContacts(); }catch(e){ toast(e,'bad'); } }
+// ES-11 (decisione PO 30/11/2026): lo STOP lo annulla solo la persona; l'amministratore chiede la riverifica
+async function ocReactivate(uid){ if(!await askConfirm("Mandare alla persona la richiesta di riattivare gli avvisi? Il recapito resta disattivato finché la persona non risponde START dal suo telefono o conferma il codice dall'app."))return;
+  try{ const r=await api('/oncall-contacts/'+uid+'/reverify',{method:'POST'}); toast('Richiesta di riverifica inviata alla persona','ok'); ocContacts(); }catch(e){ toast(e,'bad'); } }
 const UR_KINDS=[['sms','SMS'],['voice','Chiamata vocale'],['email','Email']];
 const CM_KIND_LAB=Object.fromEntries(UR_KINDS.concat([['push','Notifica app'],['slack','Slack'],['webhook','Webhook']]));
 function cmKindLab(k){ return CM_KIND_LAB[k]||humanizeCode(k)||'Recapito'; }
@@ -6539,7 +6544,7 @@ const AUDIT_LABELS={
   beacon_delete:'Beacon eliminato',beacon_save:'Beacon salvato',client_create:'Cliente creato',client_delete:'Cliente eliminato',close_round:'Ronda chiusa',
   commessa_create:'Commessa creata',commessa_delete:'Commessa eliminata',commessa_fattura:'Fattura di commessa emessa',commessa_fattura_delete:'Fattura di commessa eliminata',
   commessa_fattura_stato:'Stato fattura cambiato',commessa_sal:'Avanzamento lavori (SAL) registrato',commessa_update:'Commessa modificata',
-  contact_optout:'Recapito disattivato (opt-out)',contact_reactivate:'Recapito riattivato',create_absence:'Assenza registrata',create_asset:'Asset creato',
+  contact_optout:'Recapito disattivato (opt-out)',contact_reactivate:'Recapito riattivato',contact_voice_optout:'Chiamate d\'allarme disattivate dalla persona (tasto 9)',contact_reverify_requested:'Richiesta di riverifica del recapito',contact_reactivated_by_person:'Avvisi riattivati dalla persona',contact_reactivate_code_sent:'Codice di riattivazione inviato',push_subscribe:'Notifiche push attivate',create_absence:'Assenza registrata',create_asset:'Asset creato',
   create_custom_role:'Ruolo personalizzato creato',create_device:'Dispositivo creato',create_geofence:'Area (geofence) creata',create_ingest_token:'Token di ingest creato',
   create_patrol_route:'Percorso di ronda creato',create_qualification:'Qualifica creata',create_shift_plan:'Turno pianificato',create_site:'Sede creata',
   create_tenant:'Tenant creato',create_user:'Utente creato',create_user_group:'Gruppo utenti creato',

@@ -4,7 +4,7 @@
 // Ora con la rete si serve SEMPRE la versione nuova; la copia salvata serve solo senza rete, così
 // l'app (e il pulsante SOS con la sua coda) si apre anche offline. /api/* mai in cache: SOS e
 // allarmi sono sempre live.
-const RT = 'yw-worker-rt-v1';
+const RT = 'yw-worker-rt-v2'; // v2: notifiche push (SL-13)
 const SHELL = ['/worker/', '/worker/index.html', '/app.css', '/app.js', '/i18n.js', '/i18n-en.js', '/worker/manifest.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(RT).then(c => c.addAll(SHELL)).catch(() => {})); });
 self.addEventListener('activate', e => e.waitUntil((async () => {
@@ -28,5 +28,34 @@ self.addEventListener('fetch', e => {
       if (req.mode === 'navigate') { const app = await c.match('/worker/index.html'); if (app) return app; }
       throw err;
     }
+  })());
+});
+
+// SL-13 (decisione PO 30/11/2026): notifica push del preavviso di immobilità «Stai bene?».
+// Il messaggio (cifrato per questo telefono) porta solo un codice e i secondi mancanti all'allarme:
+// il testo è scelto qui, nella lingua del telefono. Toccandola si apre l'app sul «Stai bene?».
+const PUSH_TXT = {
+  it: { stai_bene: ['Stai bene?', s => `Sei fermo da tempo. Tocca per rispondere «Sto bene»: ${s ? 'tra circa ' + s + ' secondi' : 'a breve'} la centrale riceve un allarme.`],
+        prova: ['Notifiche di sicurezza attive', () => 'Il «Stai bene?» arriverà anche a schermo bloccato.'] },
+  en: { stai_bene: ['Are you OK?', s => `You have not moved for a while. Tap to answer "I'm OK": ${s ? 'in about ' + s + ' seconds' : 'shortly'} the control room receives an alarm.`],
+        prova: ['Safety notifications on', () => 'The "Are you OK?" check will also reach you with the screen locked.'] },
+};
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) {}
+  const lang = (self.navigator.language || 'it').toLowerCase().startsWith('it') ? 'it' : 'en';
+  const t = (PUSH_TXT[lang][d.k] || PUSH_TXT[lang].stai_bene);
+  e.waitUntil(self.registration.showNotification(t[0], {
+    body: t[1](d.s), tag: 'yw-' + (d.k || 'stai_bene'), renotify: true, requireInteraction: d.k === 'stai_bene',
+    vibrate: [400, 200, 400, 200, 400], icon: '/worker/icon.svg', badge: '/worker/icon.svg',
+    data: { url: '/worker/?stai_bene=1', k: d.k || 'stai_bene' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/worker/';
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) { if (new URL(c.url).pathname.startsWith('/worker')) { c.postMessage({ k: 'stai_bene' }); return c.focus(); } }
+    return self.clients.openWindow(url);
   })());
 });

@@ -68,7 +68,8 @@ pub async fn oncall_contacts(State(st): State<AppState>, h: HeaderMap) -> R {
     // NATIVO: recapiti = telefono/email dell'utente + stato verifica (users.phone_verified_at).
     // Membri = utenti presenti in almeno un gruppo di escalation.
     let rows = sqlx::query(
-        "SELECT DISTINCT u.id,u.email,u.phone,u.phone_verified_at,u.phone_opt_out_at
+        "SELECT DISTINCT u.id,u.email,u.phone,u.phone_verified_at,u.phone_opt_out_at,
+                EXISTS (SELECT 1 FROM app.contact_optout_voice v WHERE v.value=u.phone) AS voice_off
            FROM app.users u JOIN app.alarm_group_members m ON m.user_id=u.id
           WHERE u.tenant_id=$1 ORDER BY u.email")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
@@ -77,7 +78,8 @@ pub async fn oncall_contacts(State(st): State<AppState>, h: HeaderMap) -> R {
         let verified: Option<chrono::DateTime<chrono::Utc>> = r.try_get("phone_verified_at").ok().flatten();
         let opt_out: Option<chrono::DateTime<chrono::Utc>> = r.try_get("phone_opt_out_at").ok().flatten();
         json!({"user_id":r.get::<Uuid,_>("id"),"email":r.get::<String,_>("email"),
-               "phone":phone,"verified":verified.is_some(),"verified_at":verified,"opted_out":opt_out.is_some()})
+               "phone":phone,"verified":verified.is_some(),"verified_at":verified,"opted_out":opt_out.is_some(),
+               "voice_off":r.try_get::<bool,_>("voice_off").unwrap_or(false)})
     }).collect();
     Ok(Json(json!({"members":out,"engine":"native"})))
 }
@@ -213,21 +215,94 @@ pub async fn user_rule_del(State(st): State<AppState>, h: HeaderMap, Path(rid): 
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "regola inesistente")); }
     Ok(Json(json!({"ok":true})))
 }
-/// G1 — riabilita (admin) i recapiti di un utente in opt-out: toglie dal DNC telefono primario e
-/// contact method; i recapiti vanno poi ri-verificati (OTP). Compliance: azione tracciata.
+/// ES-11 (decisione PO 30/11/2026): l'amministratore NON toglie più l'opt-out (STOP) dato dalla persona.
+/// «Chiedi riverifica» manda alla persona (email) la richiesta di riattivare gli avvisi: lo STOP si
+/// annulla solo con START dal suo telefono o con il codice che lei stessa conferma nell'app. Tocca solo
+/// la riga della persona nell'azienda dell'amministratore.
 pub async fn user_reactivate(State(st): State<AppState>, h: HeaderMap, Path(uid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "users.manage")?;
     let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, ESCALATION_MODS).await?;
-    // raccogli i valori dell'utente (telefono + CM) e togli ciascuno dal DNC globale
-    let mut vals: Vec<String> = sqlx::query_scalar("SELECT value FROM app.user_contact_methods WHERE tenant_id=$1 AND user_id=$2")
-        .bind(tid).bind(uid).fetch_all(&st.owner_pool).await.map_err(ise)?;
-    if let Some(ph) = sqlx::query_scalar::<_,Option<String>>("SELECT phone FROM app.users WHERE id=$1 AND tenant_id=$2").bind(uid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten() {
-        vals.push(ph);
+    let row = sqlx::query("SELECT email, phone FROM app.users WHERE id=$1 AND tenant_id=$2 AND anonymized_at IS NULL")
+        .bind(uid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
+    let email: String = row.get("email");
+    let phone: Option<String> = row.try_get::<Option<String>,_>("phone").ok().flatten().filter(|p| !p.trim().is_empty());
+    let Some(phone) = phone else { return Err(err(StatusCode::BAD_REQUEST, "l'utente non ha un numero di telefono")); };
+    if !esc_is_opted_out(&st, &phone).await && !esc_is_voice_opted_out(&st, &phone).await {
+        return Err(err(StatusCode::BAD_REQUEST, "il numero non è disattivato: non serve una riverifica"));
     }
-    for v in vals.iter().filter(|v| !v.trim().is_empty()) { esc_optout_clear(&st, v).await; }
-    audit(&st, tid, "youworkforce", "contact_reactivate", json!({"user":uid})).await;
-    Ok(Json(json!({"ok":true,"note":"recapiti riattivati: da ri-verificare"})))
+    sqlx::query("UPDATE app.users SET optout_reverify_requested_at=now() WHERE id=$1 AND tenant_id=$2")
+        .bind(uid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    let text = format!("YouWorkforce: la tua azienda ti chiede di riattivare gli avvisi d'allarme sul numero {phone}, che hai disattivato. Se vuoi riattivarli: invia START da quel telefono in risposta a un nostro SMS, oppure apri l'app YouWorkforce e usa «Riattiva i miei avvisi» (ricevi un codice da confermare). Se non vuoi, ignora questo messaggio: nulla cambia senza la tua conferma.");
+    let res = esc_send_code_native(&st, "email", &email, &text).await;
+    audit(&st, tid, &s.email, "contact_reverify_requested", json!({"user":uid,"delivery":res.state})).await;
+    Ok(Json(json!({"ok":true,"delivery":res.state,
+        "note":"richiesta inviata alla persona: il recapito resta disattivato finché la persona non risponde START o conferma il codice dall'app"})))
+}
+
+/// ES-11: stato degli avvisi sul numero della persona (app del lavoratore).
+pub async fn my_contact_status(State(st): State<AppState>, h: HeaderMap) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let tid = s.tenant_id.unwrap();
+    require_any_module(&st, tid, ESCALATION_MODS).await?; // recapiti degli avvisi d'allarme
+    let row = sqlx::query("SELECT phone, optout_reverify_requested_at FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let phone: Option<String> = row.as_ref().and_then(|r| r.try_get::<Option<String>,_>("phone").ok().flatten()).filter(|p| !p.trim().is_empty());
+    let (sms_off, voice_off) = match &phone { Some(p) => (esc_is_opted_out(&st, p).await, esc_is_voice_opted_out(&st, p).await), None => (false, false) };
+    let req: Option<chrono::DateTime<chrono::Utc>> = row.as_ref().and_then(|r| r.try_get("optout_reverify_requested_at").ok().flatten());
+    Ok(Json(json!({"has_phone":phone.is_some(),"sms_off":sms_off,"voice_off":voice_off,"reverify_requested_at":req})))
+}
+/// ES-11: la persona chiede il codice per riattivare gli avvisi sul proprio numero. Se gli SMS sono
+/// disattivati (STOP) il codice arriva con una CHIAMATA vocale.
+pub async fn my_contact_reactivate(State(st): State<AppState>, h: HeaderMap) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let tid = s.tenant_id.unwrap();
+    require_any_module(&st, tid, ESCALATION_MODS).await?; // recapiti degli avvisi d'allarme
+    let phone: Option<String> = sqlx::query_scalar("SELECT phone FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten();
+    let phone = phone.filter(|p| !p.trim().is_empty()).ok_or_else(|| err(StatusCode::BAD_REQUEST, "nel tuo profilo non c'è un numero di telefono"))?;
+    let (sms_off, voice_off) = (esc_is_opted_out(&st, &phone).await, esc_is_voice_opted_out(&st, &phone).await);
+    if !sms_off && !voice_off { return Err(err(StatusCode::BAD_REQUEST, "gli avvisi sul tuo numero sono già attivi")); }
+    let code: u32 = { use rand::Rng as _; rand::thread_rng().gen_range(100000..1000000) };
+    let exp = st.clock.now() + chrono::Duration::minutes(10);
+    sqlx::query("UPDATE app.users SET optout_reactivate_code=$1, optout_reactivate_expires=$2, optout_reactivate_attempts=0 WHERE id=$3 AND tenant_id=$4")
+        .bind(code.to_string()).bind(exp).bind(s.user_id).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    let spaced: String = code.to_string().chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
+    let (kind, text) = if sms_off && !voice_off { ("voice", format!("YouWorkforce. Il tuo codice per riattivare gli avvisi è: {spaced}. Ripeto: {spaced}.")) }
+                       else { ("sms", format!("YouWorkforce: codice per riattivare le chiamate d'allarme {code} (10 minuti).")) };
+    let res = esc_send_code_native(&st, kind, &phone, &text).await;
+    audit(&st, tid, &s.email, "contact_reactivate_code_sent", json!({"canale":kind,"delivery":res.state})).await;
+    Ok(Json(json!({"ok":true,"channel":kind,"delivery":res.state})))
+}
+#[derive(Deserialize)] pub struct MyCodeReq { pub code: String }
+/// ES-11: la persona conferma il codice: lo STOP (e lo spegnimento delle chiamate) si annulla.
+pub async fn my_contact_reactivate_confirm(State(st): State<AppState>, h: HeaderMap, Json(b): Json<MyCodeReq>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let tid = s.tenant_id.unwrap();
+    require_any_module(&st, tid, ESCALATION_MODS).await?; // recapiti degli avvisi d'allarme
+    let row = sqlx::query("SELECT phone, optout_reactivate_code, optout_reactivate_expires FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "utente inesistente"))?;
+    let phone: String = row.try_get::<Option<String>,_>("phone").ok().flatten().unwrap_or_default();
+    let saved: Option<String> = row.try_get("optout_reactivate_code").ok().flatten();
+    let exp: Option<chrono::DateTime<chrono::Utc>> = row.try_get("optout_reactivate_expires").ok().flatten();
+    let saved = saved.ok_or_else(|| err(StatusCode::BAD_REQUEST, "nessun codice in attesa: chiedine uno nuovo"))?;
+    if matches!(exp, Some(e) if st.clock.now() > e) { return Err(err(StatusCode::BAD_REQUEST, "codice scaduto: chiedine uno nuovo")); }
+    if saved.trim() != b.code.trim() {
+        let n: i32 = sqlx::query_scalar("UPDATE app.users SET optout_reactivate_attempts=optout_reactivate_attempts+1 WHERE id=$1 AND tenant_id=$2 RETURNING optout_reactivate_attempts")
+            .bind(s.user_id).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+        if n >= 5 { let _ = sqlx::query("UPDATE app.users SET optout_reactivate_code=NULL, optout_reactivate_attempts=0 WHERE id=$1 AND tenant_id=$2").bind(s.user_id).bind(tid).execute(&st.owner_pool).await;
+            return Err(err(StatusCode::BAD_REQUEST, "troppi tentativi: il codice è annullato, chiedine uno nuovo")); }
+        return Err(err(StatusCode::BAD_REQUEST, "codice non valido"));
+    }
+    // il consenso è della persona che possiede il numero: vale ovunque il numero compaia (come START)
+    esc_optout_clear(&st, &phone).await;
+    sqlx::query("UPDATE app.users SET optout_reactivate_code=NULL, optout_reactivate_expires=NULL, optout_reactivate_attempts=0,
+                 optout_reverify_requested_at=NULL, phone_verified_at=now() WHERE id=$1 AND tenant_id=$2")
+        .bind(s.user_id).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    audit(&st, tid, &s.email, "contact_reactivated_by_person", json!({"user":s.user_id})).await;
+    Ok(Json(json!({"ok":true,"note":"avvisi riattivati sul tuo numero"})))
 }
 
 // ---- G2: verifica OTP per singolo contact method (sms/voice/email) ----
@@ -1497,6 +1572,7 @@ pub(crate) async fn esc_deliver_step_rungs_ex(
         for (chn, to, dm) in rungs {
             if to.trim().is_empty() { continue; }
             if esc_is_opted_out(st, &to).await { continue; } // G1: recapito in opt-out (DNC) -> salta
+            if chn == Channel::Voice && esc_is_voice_opted_out(st, &to).await { continue; } // ES-13: solo le chiamate
             out.reachable += 1;
             if step_fired_at + chrono::Duration::minutes(dm) > now { out.pending += 1; continue; } // non ancora dovuto
             let claimed = sqlx::query("INSERT INTO app.esc_delivery_log(tenant_id,incident_id,step,channel,to_value,attempt,state) VALUES($1,$2,$3,$4,$5,$6,'queued') ON CONFLICT (tenant_id,incident_id,step,channel,to_value,attempt) DO NOTHING RETURNING id")
@@ -1729,8 +1805,10 @@ pub(crate) async fn esc_process_incident(
 /// l'ack applica la transizione sull'incidente. Idempotenza su `esc_delivery_log`; i fallimenti si
 /// ritentano a oltranza sugli invii di sicurezza.
 pub async fn escalation_delivery_run_tenant(st: &AppState, tid: Uuid) -> (i64, i64) {
-    // SA-5: tenant sospeso -> nessuna consegna (riprende alla riattivazione per gli incidenti ancora aperti).
-    if tenant_suspended(st, tid).await { return (0, 0); }
+    // SL-11/ES-12 (decisione PO 30/11/2026): con l'azienda sospesa si consegnano ancora gli allarmi
+    // salva-vita (anche quelli aperti prima della sospensione), con la rete di ultima istanza; gli altri
+    // restano fermi e ripartono alla riattivazione.
+    let suspended = tenant_suspended(st, tid).await;
     // MAINTENANCE nativo: finestra attiva -> sospendi le consegne (gli incidenti continuano a
     // essere creati; la ladder riparte a fine finestra).
     // SL-13: la manutenzione sospende solo gli allarmi NON salva-vita; SOS, uomo a terra, immobilità,
@@ -1741,7 +1819,7 @@ pub async fn escalation_delivery_run_tenant(st: &AppState, tid: Uuid) -> (i64, i
         let _ = sqlx::query("UPDATE app.incidents SET bundled_at=now() WHERE tenant_id=$1 AND state<>'chiuso' AND bundled_at IS NULL AND NOT (etype = ANY($2))")
             .bind(tid).bind(LIFE_SAFETY).execute(&st.owner_pool).await;
     }
-    if !in_maintenance {
+    if !in_maintenance && !suspended {
     // USCITA manutenzione: se ci sono incidenti accumulati, invia UN solo riepilogo (motore nativo
     // alert bundling) agli on-call del gruppo di default, poi riprende l'escalation normale.
     let bundled: i64 = sqlx::query_scalar("SELECT count(*) FROM app.incidents WHERE tenant_id=$1 AND state<>'chiuso' AND bundled_at IS NOT NULL")
@@ -1820,7 +1898,7 @@ pub async fn escalation_delivery_run_tenant(st: &AppState, tid: Uuid) -> (i64, i
             AND (NOT $3 OR i.etype = ANY($4))
           ORDER BY i.priority DESC, i.opened_at ASC
           LIMIT $2")
-        .bind(tid).bind(ESC_INCIDENTS_PER_TICK).bind(in_maintenance).bind(LIFE_SAFETY).fetch_all(&st.owner_pool).await.unwrap_or_default();
+        .bind(tid).bind(ESC_INCIDENTS_PER_TICK).bind(in_maintenance || suspended).bind(LIFE_SAFETY).fetch_all(&st.owner_pool).await.unwrap_or_default();
     let tr = EscTransport{ from:&from, sink:&sink, relay:&relay, slack_token:&slack_token, public_base:&public_base, live_on, live_cfg: live_cfg.as_ref() };
     let (mut seen, mut delivered) = (0i64, 0i64);
     // Un incidente per volta, pollato da uno stack shallow: `Box::pin` sposta il future (grande) del
@@ -1832,7 +1910,7 @@ pub async fn escalation_delivery_run_tenant(st: &AppState, tid: Uuid) -> (i64, i
             st, tid, inc, voice_on, voice_min, repeat, &engine, live_on, ga_opt, now, &tr,
         )).await;
     }
-    delivered += Box::pin(esc_fallback_run(st, tid, now, &tr, in_maintenance)).await;
+    delivered += Box::pin(esc_fallback_run(st, tid, now, &tr, in_maintenance || suspended)).await;
     (seen, delivered)
 }
 
@@ -2098,7 +2176,8 @@ pub async fn slack_announce_scan(st: &AppState) {
 pub async fn escalation_delivery_scan(st: &AppState) {
     let tids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT i.tenant_id FROM app.incidents i JOIN app.tenants t ON t.id=i.tenant_id
-          WHERE i.state <> 'chiuso' AND t.status <> 'sospeso'")
+          WHERE i.state <> 'chiuso' AND (t.status <> 'sospeso' OR i.etype = ANY($1))")
+        .bind(LIFE_SAFETY)
         .fetch_all(&st.owner_pool).await.unwrap_or_default();
     // Per-tenant su task DEDICATO: il future (profondo) del tenant viene pollato dal runtime dalla
     // cima dello stack del task, non annidato nel frame dello scan -> isolamento di profondità.
@@ -2199,6 +2278,10 @@ pub(crate) async fn esc_alert_text(st: &AppState, tid: Uuid, iid: Uuid, etype: &
             parts.push(format!("posizione https://maps.google.com/?q={la:.5},{lo:.5}"));
         }
     }
+    // ES-06: un salva-vita non si chiude via SMS (serve l'esito): il testo non lo propone
+    if LIFE_SAFETY.contains(&etype) {
+        return format!("{}. Rispondi OK {short} per prenderlo in carico. La chiusura si fa con l'esito dalla console o dall'app.", parts.join(" - "));
+    }
     format!("{}. Rispondi OK {short} per prenderlo in carico, CHIUDI {short} per chiuderlo.", parts.join(" - "))
 }
 
@@ -2253,25 +2336,51 @@ pub(crate) async fn esc_incident_last_called(st: &AppState, number: &str) -> Opt
     Some((row.get("tenant_id"), row.get("incident_id")))
 }
 
-/// Registra l'ack: stato macchina + delivery_log(acked) + timeline e applica la transizione
-/// reale dell'incidente (preso_in_carico / chiuso).
-pub(crate) async fn esc_apply_ack(st: &AppState, tid: Uuid, iid: Uuid, action: &str, via: &str) {
-    let status = if action == "close" { "closed" } else { "ack" };
+/// Registra la risposta del reperibile (SMS o tasto della chiamata): stato della macchina di escalation,
+/// cronologia con l'AUTORE, transizione reale dell'incidente, riga outbox ed evento live in Centrale.
+/// ES-06 (decisione PO 30/11/2026): «CHIUDI» su un allarme salva-vita vale solo come PRESA IN CARICO;
+/// la chiusura richiede l'esito dalla console o dall'app. Ritorna l'azione applicata («ack»/«close»)
+/// oppure None se l'allarme era già stato gestito.
+pub(crate) async fn esc_apply_ack(st: &AppState, tid: Uuid, iid: Uuid, action: &str, via: &str, number: &str) -> Option<&'static str> {
+    let row = sqlx::query("SELECT etype, state, correlation FROM app.incidents WHERE id=$1 AND tenant_id=$2")
+        .bind(iid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten()?;
+    let etype: String = row.get("etype"); let correlation: String = row.get("correlation");
+    let life = LIFE_SAFETY.contains(&etype.as_str());
+    let eff: &'static str = if action == "close" && !life { "close" } else { "ack" };
+    // autore: la persona del tenant che ha quel numero (telefono o recapito aggiuntivo)
+    let who = sqlx::query(
+        "SELECT u.id, COALESCE(NULLIF(btrim(u.full_name),''), u.email) AS name FROM app.users u
+          WHERE u.tenant_id=$1 AND (u.phone=$2 OR EXISTS (SELECT 1 FROM app.user_contact_methods cm
+                 WHERE cm.tenant_id=u.tenant_id AND cm.user_id=u.id AND cm.value=$2)) ORDER BY u.email LIMIT 1")
+        .bind(tid).bind(number.trim()).fetch_optional(&st.owner_pool).await.ok().flatten();
+    let actor: Option<Uuid> = who.as_ref().map(|r| r.get("id"));
+    let via_lab = if via == "voice" { "chiamata" } else { "SMS" };
+    let actor_label = match &who { Some(r) => format!("{} ({via_lab})", r.get::<String,_>("name")), None => format!("numero {} ({via_lab})", number.trim()) };
+    let outcome = format!("chiuso via {via_lab} da {actor_label}");
+    let mut tx = match st.owner_pool.begin().await { Ok(t) => t, Err(_) => return None };
+    let changed = if eff == "close" {
+        sqlx::query("UPDATE app.incidents SET state='chiuso', closed_at=now(), outcome=$3, version=version+1 WHERE id=$1 AND tenant_id=$2 AND state<>'chiuso'")
+            .bind(iid).bind(tid).bind(&outcome).execute(&mut *tx).await.map(|r| r.rows_affected()).unwrap_or(0)
+    } else {
+        sqlx::query("UPDATE app.incidents SET state='preso_in_carico', assigned_user=COALESCE(assigned_user,$3), version=version+1 WHERE id=$1 AND tenant_id=$2 AND state='aperto'")
+            .bind(iid).bind(tid).bind(actor).execute(&mut *tx).await.map(|r| r.rows_affected()).unwrap_or(0)
+    };
+    let status = if eff == "close" { "closed" } else { "ack" };
     let _ = sqlx::query("INSERT INTO app.esc_alert_state(tenant_id,incident_id,step,step_fired_at,status) VALUES($1,$2,0,now(),$3) ON CONFLICT (tenant_id,incident_id) DO UPDATE SET status=$3,updated_at=now()")
-        .bind(tid).bind(iid).bind(status).execute(&st.owner_pool).await;
-    // motore di escalation nativo (unico): la risposta del reperibile applica sempre la transizione reale
-    let apply = true;
+        .bind(tid).bind(iid).bind(status).execute(&mut *tx).await;
     let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'esc_ack_inbound',$3)")
-        .bind(tid).bind(iid).bind(json!({"action":action,"via":via,"applied":apply})).execute(&st.owner_pool).await;
-    if apply {
-        if action == "close" {
-            let _ = sqlx::query("UPDATE app.incidents SET state='chiuso', closed_at=now() WHERE id=$1 AND tenant_id=$2 AND state<>'chiuso'").bind(iid).bind(tid).execute(&st.owner_pool).await;
-        } else {
-            let _ = sqlx::query("UPDATE app.incidents SET state='preso_in_carico' WHERE id=$1 AND tenant_id=$2 AND state='aperto'").bind(iid).bind(tid).execute(&st.owner_pool).await;
-        }
-        // G3 status-update: avvisa gli altri on-call (attore = chi ha risposto dal carrier, ignoto qui)
-        esc_status_update_notify(st, tid, iid, None, &format!("recapito ({via})"), action).await;
-    }
+        .bind(tid).bind(iid).bind(json!({"action":action,"applied":eff,"via":via,"by":actor_label,"user_id":actor,"numero":number.trim(),
+            "changed":changed > 0,
+            "nota": if action == "close" && life { Some("allarme salva-vita: la risposta CHIUDI vale come presa in carico; la chiusura richiede l'esito dalla console o dall'app") } else { None }}))
+        .execute(&mut *tx).await;
+    let _ = sqlx::query("INSERT INTO app.outbox(tenant_id,kind,payload) VALUES($1,$2,$3)")
+        .bind(tid).bind(eff).bind(json!({"incident_id":iid,"summary":format!("{eff} {correlation} ({via})"),"dedup":correlation,"etype":etype,"by":actor_label}))
+        .execute(&mut *tx).await;
+    if tx.commit().await.is_err() { return None; }
+    publish_event(st, TenantEvent{tenant_id:tid,payload:json!({"type": if eff == "close" {"incident_closed"} else {"incident_ack"},"incident_id":iid,"by":actor_label,"via":via})}).await;
+    // G3 status-update: avvisa gli altri reperibili (non chi ha risposto)
+    esc_status_update_notify(st, tid, iid, actor, &actor_label, eff).await;
+    Some(eff)
 }
 
 // ============================================================================
@@ -2548,10 +2657,13 @@ pub(crate) async fn esc_optout_mark(st: &AppState, value: &str, kind: &str, reas
     let _ = sqlx::query("UPDATE app.users SET phone_opt_out_at=now() WHERE phone=$1 AND phone_opt_out_at IS NULL").bind(v).execute(&st.owner_pool).await;
     for tid in tids { audit(st, tid, "carrier", "contact_optout", json!({"value":v,"kind":kind,"reason":reason})).await; }
 }
-/// G1 — riattivazione (START): toglie dal DNC e segna i recapiti come DA RI-VERIFICARE.
+/// G1 — riattivazione (START dalla persona, o codice confermato dalla persona: ES-11): toglie dal DNC e
+/// segna i recapiti come DA RI-VERIFICARE. Mai su iniziativa di un amministratore.
 pub(crate) async fn esc_optout_clear(st: &AppState, value: &str) {
     let v = value.trim(); if v.is_empty() { return; }
     let _ = sqlx::query("DELETE FROM app.contact_optout WHERE value=$1").bind(v).execute(&st.owner_pool).await;
+    // ES-11/ES-13: il consenso dato dalla persona (START o codice confermato) riattiva anche le chiamate
+    let _ = sqlx::query("DELETE FROM app.contact_optout_voice WHERE value=$1").bind(v).execute(&st.owner_pool).await;
     let _ = sqlx::query("UPDATE app.user_contact_methods SET disabled_at=NULL, verified_at=NULL WHERE value=$1").bind(v).execute(&st.owner_pool).await;
     let _ = sqlx::query("UPDATE app.users SET phone_opt_out_at=NULL WHERE phone=$1").bind(v).execute(&st.owner_pool).await;
 }
@@ -2621,9 +2733,14 @@ pub async fn twilio_ingress_sms(State(st): State<AppState>, h: HeaderMap, axum::
     };
     match esc_incident_for_reply(&st, &from, code.as_deref(), action).await {
         ReplyTarget::One(tid, iid) => {
-            esc_apply_ack(&st, tid, iid, action, "sms").await;
-            let what = if action == "close" { "Chiuso" } else { "Preso in carico" };
-            twiml(&format!("<Response><Message>{what}: allarme {}.</Message></Response>", &iid.to_string()[..8]))
+            let short = &iid.to_string()[..8];
+            match esc_apply_ack(&st, tid, iid, action, "sms", &from).await {
+                Some("close") => twiml(&format!("<Response><Message>Chiuso: allarme {short}.</Message></Response>")),
+                // ES-06: un salva-vita non si chiude via SMS: lo si dice chiaramente
+                Some(_) if action == "close" => twiml(&format!("<Response><Message>Allarme {short} PRESO IN CARICO, non chiuso: per chiuderlo registra l'esito dalla console o dall'app.</Message></Response>")),
+                Some(_) => twiml(&format!("<Response><Message>Preso in carico: allarme {short}.</Message></Response>")),
+                None => twiml("<Response><Message>Nessun allarme aperto corrisponde alla risposta.</Message></Response>"),
+            }
         }
         ReplyTarget::Ambiguous(codes) => twiml(&format!(
             "<Response><Message>Hai piu' allarmi aperti: rispondi {} seguito dal codice ({}).</Message></Response>",
@@ -2634,8 +2751,14 @@ pub async fn twilio_ingress_sms(State(st): State<AppState>, h: HeaderMap, axum::
 
 /// Inbound VOCE: Twilio invia i `Digits` del Gather. "1" -> presa in carico. Se mancano i Digits
 /// (hit iniziale) ripropone il Gather. Firma Twilio validata (se token configurato).
-pub async fn twilio_ingress_voice(State(st): State<AppState>, h: HeaderMap, axum::extract::Form(params): axum::extract::Form<Vec<(String,String)>>) -> Response {
-    if let Err(r) = esc_verify_inbound(&h, "/api/ingress/twilio/voice", &params) { return r; }
+/// ES-13 (decisione PO 30/11/2026): il tasto 9 non disattiva subito nulla. Chiede una seconda conferma
+/// (`step=conferma9`); confermato, disattiva SOLO le chiamate d'allarme verso quel numero (gli SMS
+/// restano) e avvisa subito gli amministratori delle aziende in cui il numero è un recapito.
+pub async fn twilio_ingress_voice(State(st): State<AppState>, h: HeaderMap, axum::extract::Query(qs): axum::extract::Query<std::collections::HashMap<String,String>>,
+    axum::extract::Form(params): axum::extract::Form<Vec<(String,String)>>) -> Response {
+    let confirm9 = qs.get("step").map(|s| s == "conferma9").unwrap_or(false);
+    let path = if confirm9 { "/api/ingress/twilio/voice?step=conferma9" } else { "/api/ingress/twilio/voice" };
+    if let Err(r) = esc_verify_inbound(&h, path, &params) { return r; }
     let get = |k: &str| params.iter().find(|(n,_)| n==k).map(|(_,v)| v.clone()).unwrap_or_default();
     // ES-02 (audit 30/11): le chiamate d'allarme sono IN USCITA. Twilio mette il reperibile in `To` e il
     // nostro numero in `From` (Direction=outbound-api). Prima si cercava il reperibile su `From`: il
@@ -2644,22 +2767,63 @@ pub async fn twilio_ingress_voice(State(st): State<AppState>, h: HeaderMap, axum
     let callee = if get("Direction").starts_with("outbound") { get("To") } else { get("From") };
     let digits = get("Digits");
     if digits.is_empty() {
-        return twiml("<Response><Gather numDigits=\"1\" timeout=\"20\"><Say language=\"it-IT\">Allarme. Premi 1 per prendere in carico, oppure 9 per non ricevere piu' chiamate.</Say></Gather></Response>");
+        return twiml("<Response><Gather numDigits=\"1\" timeout=\"20\"><Say language=\"it-IT\">Allarme. Premi 1 per prendere in carico, oppure 9 per non ricevere piu' chiamate d'allarme.</Say></Gather></Response>");
     }
     if digits == "1" {
         // si conferma SOLO se un allarme aperto chiamato a questo numero è stato davvero preso in carico
         return match esc_incident_last_called(&st, &callee).await {
-            Some((tid, iid)) => { esc_apply_ack(&st, tid, iid, "ack", "voice").await;
-                twiml("<Response><Say language=\"it-IT\">Preso in carico. Grazie.</Say></Response>") }
+            Some((tid, iid)) => match esc_apply_ack(&st, tid, iid, "ack", "voice", &callee).await {
+                Some(_) => twiml("<Response><Say language=\"it-IT\">Preso in carico. Grazie.</Say></Response>"),
+                None => twiml("<Response><Say language=\"it-IT\">Nessun allarme aperto da prendere in carico: potrebbe essere già stato gestito.</Say></Response>"),
+            },
             None => twiml("<Response><Say language=\"it-IT\">Nessun allarme aperto da prendere in carico: potrebbe essere già stato gestito.</Say></Response>"),
         };
     }
-    if digits == "9" {
-        // opt-out voce (mappatura YW: tasto 9; l'ack resta 1). Disattiva il recapito e il DNC.
-        if is_e164(&callee) { esc_optout_mark(&st, &callee, "voice", "carrier_stop").await; }
-        return twiml("<Response><Say language=\"it-IT\">Recapito disattivato. Riattivalo da YouWorkforce.</Say></Response>");
+    if digits == "9" && !confirm9 {
+        // prima pressione: nessun effetto, si chiede la conferma
+        return twiml("<Response><Gather numDigits=\"1\" timeout=\"15\" action=\"/api/ingress/twilio/voice?step=conferma9\"><Say language=\"it-IT\">Hai premuto 9: non riceverai piu' chiamate d'allarme su questo numero. Gli SMS restano attivi. Per confermare premi di nuovo 9. Per prendere in carico l'allarme premi 1.</Say></Gather><Say language=\"it-IT\">Nessuna conferma: le chiamate restano attive.</Say></Response>");
     }
+    if digits == "9" {
+        if is_e164(&callee) { esc_voice_optout_mark(&st, &callee).await; }
+        return twiml("<Response><Say language=\"it-IT\">Chiamate d'allarme disattivate per questo numero. Gli SMS restano attivi. L'amministratore e' stato avvisato.</Say></Response>");
+    }
+    if confirm9 { return twiml("<Response><Say language=\"it-IT\">Nessuna conferma: le chiamate restano attive.</Say></Response>"); }
     twiml("<Response><Say language=\"it-IT\">Tasto non valido.</Say></Response>")
+}
+
+/// ES-13: opt-out delle sole chiamate (tasto 9 confermato). Registro per numero; per ogni azienda in
+/// cui il numero è un recapito: registro attività, evento live e avviso immediato agli amministratori.
+pub(crate) async fn esc_voice_optout_mark(st: &AppState, value: &str) {
+    let v = value.trim(); if v.is_empty() { return; }
+    let _ = sqlx::query("INSERT INTO app.contact_optout_voice(value,reason) VALUES($1,'tasto_9_confermato') ON CONFLICT (value) DO UPDATE SET at=now()")
+        .bind(v).execute(&st.owner_pool).await;
+    // persone (e aziende) che hanno questo numero come telefono o recapito
+    let rows = sqlx::query(
+        "SELECT DISTINCT u.tenant_id, u.id, COALESCE(NULLIF(btrim(u.full_name),''), u.email) AS name FROM app.users u
+          WHERE u.anonymized_at IS NULL AND (u.phone=$1 OR EXISTS (SELECT 1 FROM app.user_contact_methods cm
+                 WHERE cm.tenant_id=u.tenant_id AND cm.user_id=u.id AND cm.value=$1))")
+        .bind(v).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    for r in &rows {
+        let (tid, uid, name): (Uuid, Uuid, String) = (r.get("tenant_id"), r.get("id"), r.get("name"));
+        audit(st, tid, "carrier", "contact_voice_optout", json!({"user_id":uid,"persona":name,"value":v,"solo":"chiamate"})).await;
+        publish_event(st, TenantEvent{tenant_id:tid,payload:json!({"type":"contact_voice_optout","user_id":uid})}).await;
+        let text = format!("YouWorkforce: {name} ha disattivato dal telefono ({v}) le CHIAMATE d'allarme (tasto 9 confermato). Gli SMS restano attivi. Controlla la copertura dei reperibili in Reperibilità > Recapiti.");
+        // avviso agli amministratori dell'azienda (email; SMS se il loro numero è verificato)
+        let admins = sqlx::query("SELECT email, phone, phone_verified_at IS NOT NULL AND phone_opt_out_at IS NULL AS sms_ok FROM app.users
+                                  WHERE tenant_id=$1 AND role='tenant_admin' AND anonymized_at IS NULL AND disabled_at IS NULL")
+            .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
+        for a in &admins {
+            let _ = esc_send_code_native(st, "email", &a.get::<String,_>("email"), &text).await;
+            if a.get::<bool,_>("sms_ok") { if let Some(p) = a.try_get::<Option<String>,_>("phone").ok().flatten().filter(|p| !p.trim().is_empty()) {
+                if !esc_is_opted_out(st, &p).await { let _ = esc_send_sms_native(st, &p, &text).await; }
+            } }
+        }
+    }
+}
+/// ES-13: chiamate d'allarme disattivate per questo numero (tasto 9 confermato)?
+pub(crate) async fn esc_is_voice_opted_out(st: &AppState, value: &str) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM app.contact_optout_voice WHERE value=$1)")
+        .bind(value.trim()).fetch_one(&st.owner_pool).await.unwrap_or(false)
 }
 
 

@@ -22,6 +22,7 @@ pub(crate) use crate::devices::*; // split: Dispositivi e localizzazione: ingest
 pub(crate) use crate::iot::*; // split: IoT nativo: telemetria, attributi, comandi, blueprint, MQTT, alert e monitoraggio IoT, scenari
 pub(crate) use crate::field::*; // split: Lavoro sul campo: clienti, interventi, listino, consuntivi, registro ore, ronde, forza lavoro e turni, cantieri
 pub(crate) use crate::ai::*; // split: Assistente e processi AI (youworker.ai): assistente, processi nei moduli, agente con strumenti, report AI, connessione e funzioni AI
+pub(crate) use crate::webpush::{push_vapid_key, push_subscribe, push_unsubscribe, push_test}; // SL-13
 pub(crate) use crate::oncall::*; // split: Escalation nativa e reperibilità: impostazioni, recapiti, assenze, manutenzione, calendari, consegna, ack Twilio, servizi
 
 pub(crate) type R = Result<Json<Value>, (StatusCode, String)>;
@@ -157,12 +158,12 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
         // Utente eliminato o anonimizzato -> sessione non valida. Impersonazione: ruolo tenant_admin.
         "SELECT s.user_id, s.tenant_id, s.email, s.is_super, s.impersonator, s.client, s.ttl_s,
                 (s.expires_at < now() + make_interval(secs => GREATEST(s.ttl_s - 900, 0))) AS renew,
-                CASE WHEN s.tenant_id IS NULL OR s.impersonator IS NOT NULL THEN s.role ELSE u.role END AS role
+                CASE WHEN s.tenant_id IS NULL OR s.impersonator IS NOT NULL THEN s.role ELSE u.role END AS role,
+                (t.status = 'sospeso' AND s.impersonator IS NULL) AS susp
          FROM app.sessions s
          LEFT JOIN app.tenants t ON t.id = s.tenant_id
          LEFT JOIN app.users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
          WHERE s.token=$1 AND s.expires_at > now()
-           AND (s.tenant_id IS NULL OR s.impersonator IS NOT NULL OR t.status IS DISTINCT FROM 'sospeso')
            AND (s.tenant_id IS NULL OR (u.id IS NOT NULL AND u.anonymized_at IS NULL))
            -- AC-13: accesso disattivato dall'amministratore -> sessione non valida
            AND (s.tenant_id IS NULL OR s.impersonator IS NOT NULL OR u.disabled_at IS NULL)
@@ -172,6 +173,12 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
            AND (s.impersonator IS NULL OR EXISTS (SELECT 1 FROM app.superadmins sa WHERE sa.email=s.impersonator AND NOT sa.disabled))")
         .bind(&tok_h).fetch_optional(&state.owner_pool).await.ok().flatten()?;
     let tenant_id = r.try_get::<Option<Uuid>, _>("tenant_id").ok().flatten();
+    // SL-11 (decisione PO 30/11/2026): azienda sospesa -> la sessione vale solo per le funzioni
+    // salva-vita; per tutto il resto la richiesta riceve «azienda sospesa» (audit_ctx_mw).
+    if r.try_get::<Option<bool>,_>("susp").ok().flatten().unwrap_or(false) && !ls_scope() {
+        let _ = REQ_SUSP.try_with(|c| c.set(true));
+        return None;
+    }
     let role: String = r.get("role");
     let uid: Uuid = r.get("user_id");
     let caps = match tenant_id { Some(tid) => effective_caps_user(state, tid, &role, uid).await, None => vec![] };
@@ -201,8 +208,41 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
 // registro attività a nome dell'amministratore dell'azienda. Ogni richiesta ha uno spazio in cui
 // session_of annota l'impersonatore; audit() lo aggiunge all'autore («superadmin:X come Y»).
 tokio::task_local! { pub(crate) static REQ_IMPERSONATOR: std::cell::RefCell<Option<String>>; }
+// SL-11/ES-12 (decisione PO 30/11/2026): con l'azienda sospesa restano attive solo le funzioni
+// salva-vita. REQ_LS = la richiesta è una di quelle (elenco in `life_safety_path`); REQ_SUSP = la
+// sessione è di un'azienda sospesa e la richiesta non è salva-vita (si risponde «azienda sospesa»).
+tokio::task_local! { pub(crate) static REQ_LS: bool; }
+tokio::task_local! { pub(crate) static REQ_SUSP: std::cell::Cell<bool>; }
 pub async fn audit_ctx_mw(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    REQ_IMPERSONATOR.scope(std::cell::RefCell::new(None), next.run(req)).await
+    let ls = life_safety_path(req.method(), req.uri().path());
+    REQ_LS.scope(ls, REQ_SUSP.scope(std::cell::Cell::new(false), REQ_IMPERSONATOR.scope(std::cell::RefCell::new(None), async move {
+        let resp = next.run(req).await;
+        let blocked = REQ_SUSP.try_with(|c| c.get()).unwrap_or(false);
+        if blocked && (resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN) {
+            return (StatusCode::FORBIDDEN, Json(json!({"error": SUSPENDED_MSG, "tenant_suspended": true}))).into_response();
+        }
+        resp
+    }))).await
+}
+pub(crate) const SUSPENDED_MSG: &str = "azienda sospesa: restano attivi solo SOS, check-in, controlli di sicurezza e la gestione degli allarmi salva-vita. Per il resto contatta l'assistenza";
+/// La richiesta in corso è una funzione salva-vita (ammessa anche con l'azienda sospesa)?
+pub(crate) fn ls_scope() -> bool { REQ_LS.try_with(|v| *v).unwrap_or(false) }
+/// SL-11: funzioni che restano attive con l'azienda sospesa. App del lavoratore (SOS, check-in,
+/// battito, posizione, immobilità, turno che delimita la sorveglianza, notifiche push), gestione degli
+/// allarmi in Centrale (elenco, cronologia, presa in carico, chiusura con esito, note, eventi live),
+/// accesso/uscita, ricezione dai dispositivi e risposte SMS/voce dei reperibili.
+pub(crate) fn life_safety_path(m: &axum::http::Method, p: &str) -> bool {
+    use axum::http::Method;
+    const EXACT: &[&str] = &["/api/login", "/api/me", "/api/logout", "/api/modules", "/api/stream", "/api/sos",
+        "/api/checkins", "/api/checkins/mine", "/api/incidents", "/api/shifts/start", "/api/shifts/end", "/api/shifts/current",
+        "/api/ingress/gps", "/api/ingress/gps/position", "/api/ingress/osmand", "/api/my/contact-reactivate", "/api/my/contact-reactivate/confirm"];
+    if EXACT.contains(&p) { return true; }
+    if p == "/api/events" { return m == Method::POST; }
+    if let Some(rest) = p.strip_prefix("/api/incidents/") {
+        // azioni sul singolo allarme; mai le operazioni in blocco né l'AI (funzione commerciale)
+        return !rest.starts_with("ack-all") && !rest.starts_with("close-all") && !rest.ends_with("/ai-summary");
+    }
+    ["/api/worker/", "/api/checkins/", "/api/push/", "/api/ingress/twilio/"].iter().any(|x| p.starts_with(x))
 }
 
 /// Persist a new console session. Opportunistic cleanup of expired rows.
@@ -620,10 +660,9 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
         .fetch_optional(&st.owner_pool).await.ok().flatten();
     let Some(trow) = trow else { return (StatusCode::NOT_FOUND, Json(json!({"error":"tenant not found"}))).into_response() };
     let tid: Uuid = trow.get("id");
-    if trow.try_get::<String,_>("status").ok().as_deref() == Some("sospeso") {
-        login_audit(&st, Some(tid), &b.email, "login_rifiutato", Some("azienda sospesa"), &h, b.client.as_deref()).await;
-        return (StatusCode::FORBIDDEN, Json(json!({"error":"tenant sospeso — contatta l'assistenza"}))).into_response();
-    }
+    // SL-11 (decisione PO 30/11/2026): con l'azienda sospesa entrano solo l'app del lavoratore (SOS,
+    // check-in) e chi gestisce gli allarmi in Centrale; la sessione vale solo per le funzioni salva-vita.
+    let suspended = trow.try_get::<String,_>("status").ok().as_deref() == Some("sospeso");
     let key = rl_keys(&h, &format!("{slug}|"), &b.email);
     if let Some(ra) = rl_check_all(&st, &key).await {
         login_audit(&st, Some(tid), &b.email, "login_bloccato", Some("troppi tentativi sbagliati"), &h, b.client.as_deref()).await;
@@ -657,9 +696,13 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
             }
             let csrf = auth::new_token();
             let sess = Session { user_id: uid, tenant_id: Some(tid), email: r.get::<String,_>("email"), role: role.clone(), is_super: false, impersonator: None, caps: effective_caps_user(&st, tid, &role, uid).await, via_key: None };
+            if suspended && b.client.as_deref() != Some("app") && !has_cap(&sess, "incidents.view") && !has_cap(&sess, "incidents.handle") {
+                login_audit(&st, Some(tid), &b.email, "login_rifiutato", Some("azienda sospesa"), &h, b.client.as_deref()).await;
+                return (StatusCode::FORBIDDEN, Json(json!({"error":"azienda sospesa: contatta l'assistenza. Restano attivi solo l'app di sicurezza dei lavoratori e la gestione degli allarmi salva-vita","tenant_suspended":true}))).into_response();
+            }
             let app = persist_session_as(&st, &tok, &sess, b.client.as_deref() == Some("app")).await;
-            login_audit(&st, Some(tid), &b.email, "login_ok", None, &h, b.client.as_deref()).await;
-            (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"}}))).into_response()
+            login_audit(&st, Some(tid), &b.email, "login_ok", if suspended { Some("azienda sospesa: solo funzioni salva-vita") } else { None }, &h, b.client.as_deref()).await;
+            (StatusCode::OK, cookie_headers(&tok, &csrf, app), Json(json!({"ok":true,"role":role,"tenant":slug,"csrf":csrf,"session":if app {"app"} else {"console"},"tenant_suspended":suspended}))).into_response()
         }
         other => {
             rl_fail_all(&st, &key).await;
@@ -692,7 +735,10 @@ pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
         Some(tid) if has_cap(&s, "admin") || s.impersonator.is_some() => json!(license_overage(&st, tid).await),
         _ => json!([]),
     };
-    Ok(Json(json!({"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice})))
+    // SL-11: azienda sospesa -> console e app mostrano che restano attive solo le funzioni salva-vita
+    let suspended = match s.tenant_id { Some(tid) => crate::superadmin::tenant_suspended(&st, tid).await, None => false };
+    Ok(Json(json!({"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice,
+        "tenant_suspended":suspended,"suspended_msg": if suspended { Some(SUSPENDED_MSG) } else { None }})))
 }
 
 pub async fn logout(State(st): State<AppState>, h: HeaderMap) -> impl IntoResponse {
@@ -1794,8 +1840,11 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
          ORDER BY i.state<>'chiuso' DESC, i.priority DESC, i.opened_at DESC")
         .bind(s.user_id).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    // SL-11: con l'azienda sospesa la Centrale mostra solo gli allarmi salva-vita
+    let susp = crate::superadmin::tenant_suspended(&st, s.tenant_id.unwrap()).await;
     let out: Vec<Value> = rows.iter()
         .filter(|r| site_allowed(&acl, r.try_get::<Uuid,_>("site_id").ok()))
+        .filter(|r| !susp || LIFE_SAFETY.contains(&r.get::<String,_>("etype").as_str()))
         .map(|r| json!({
         "id": r.get::<Uuid,_>("id"), "etype": r.get::<String,_>("etype"),
         "state": r.get::<String,_>("state"), "priority": r.get::<i32,_>("priority"),
@@ -2374,9 +2423,14 @@ pub(crate) fn is_supervisor(s: &Session) -> bool {
 
 pub async fn module_active(st: &AppState, tid: Uuid, code: &str) -> bool {
     // SA-5: tenant sospeso => nessun modulo attivo (ingress, allarmi, funzioni di modulo fermi).
+    // SL-11 (decisione PO 30/11/2026): nelle funzioni salva-vita (ls_scope) i moduli restano attivi.
+    module_active_ex(st, tid, code, ls_scope()).await
+}
+/// Modulo attivo; con `allow_suspended` anche se l'azienda è sospesa (funzioni salva-vita).
+pub async fn module_active_ex(st: &AppState, tid: Uuid, code: &str, allow_suspended: bool) -> bool {
     sqlx::query_scalar::<_, String>("SELECT m.state FROM app.tenant_modules m JOIN app.tenants t ON t.id=m.tenant_id
-        WHERE m.tenant_id=$1 AND m.module_code=$2 AND t.status<>'sospeso'")
-        .bind(tid).bind(code).fetch_optional(&st.owner_pool).await.ok().flatten()
+        WHERE m.tenant_id=$1 AND m.module_code=$2 AND (t.status<>'sospeso' OR $3)")
+        .bind(tid).bind(code).bind(allow_suspended).fetch_optional(&st.owner_pool).await.ok().flatten()
         .map(|s| s == "attivo").unwrap_or(false)
 }
 

@@ -821,14 +821,39 @@ pub(crate) async fn system_alert_notify(st: &AppState, sev: &str, kind: &str, de
     pub at: Option<chrono::DateTime<chrono::Utc>>,
     pub note: Option<String>,
 }
-/// Chiude le sessioni del tenant (non quelle d'impersonazione del superadmin per assistenza).
+/// Sospensione: chiude le sessioni del tenant (non quelle d'impersonazione del superadmin per
+/// assistenza). SL-11 (decisione PO 30/11/2026): restano aperte l'app dei lavoratori (SOS, check-in) e
+/// le sessioni di chi gestisce gli allarmi in Centrale; valgono solo per le funzioni salva-vita.
 pub(crate) async fn close_tenant_sessions(st: &AppState, tid: Uuid) -> u64 {
-    sqlx::query("DELETE FROM app.sessions WHERE tenant_id=$1 AND impersonator IS NULL")
-        .bind(tid).execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0)
+    let rows = sqlx::query("SELECT DISTINCT s.user_id, u.role FROM app.sessions s JOIN app.users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id
+                             WHERE s.tenant_id=$1 AND s.impersonator IS NULL AND s.client<>'app'")
+        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    let mut close: Vec<Uuid> = vec![];
+    for r in &rows {
+        let (uid, role): (Uuid, String) = (r.get("user_id"), r.get("role"));
+        let caps = crate::api::effective_caps_user(st, tid, &role, uid).await;
+        if !caps.iter().any(|c| c == "incidents.view" || c == "incidents.handle" || c == "admin") { close.push(uid); }
+    }
+    sqlx::query("DELETE FROM app.sessions WHERE tenant_id=$1 AND impersonator IS NULL AND client<>'app' AND user_id = ANY($2)")
+        .bind(tid).bind(&close).execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0)
 }
-/// Sospende/riattiva un tenant. Superadmin. SA-5 (decisione PO): un tenant SOSPESO non riceve né
-/// scala allarmi (moduli spenti in `module_active`, worker ed escalation fermi), i suoi utenti sono
-/// disconnessi e non accedono. Con `at` nel futuro la sospensione è PROGRAMMATA: il tenant resta
+/// SL-11: cosa resta attivo se si sospende ora l'azienda (turni aperti, check-in in corso, allarmi
+/// salva-vita aperti). Il superadmin lo vede prima di confermare: la sicurezza resta accesa.
+pub async fn tenant_suspension_impact(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>) -> R {
+    require_super(&st, &h).await?;
+    let r = sqlx::query(
+        "SELECT (SELECT count(*) FROM app.shifts WHERE tenant_id=$1 AND state='in_corso') AS shifts,
+                (SELECT count(*) FROM app.checkins WHERE tenant_id=$1 AND state='attivo') AS checkins,
+                (SELECT count(*) FROM app.incidents WHERE tenant_id=$1 AND state<>'chiuso' AND etype = ANY($2)) AS alarms")
+        .bind(tid).bind(crate::api::LIFE_SAFETY).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    Ok(Json(json!({"shifts_open": r.get::<i64,_>("shifts"), "checkins_active": r.get::<i64,_>("checkins"),
+        "life_safety_open": r.get::<i64,_>("alarms"),
+        "note": "Con l'azienda sospesa restano attivi SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto: ricezione, controlli ed escalation ai reperibili continuano. Si bloccano la console (salvo la gestione degli allarmi salva-vita) e le funzioni commerciali."})))
+}
+/// Sospende/riattiva un tenant. Superadmin. SA-5 rivista da SL-11/ES-12 (decisione PO 30/11/2026): un
+/// tenant SOSPESO ha console e funzioni commerciali bloccate, ma ricezione, controlli ed escalation dei
+/// soli allarmi salva-vita restano attivi (vedi `api::life_safety_path`); restano collegati l'app dei
+/// lavoratori e chi gestisce gli allarmi, gli altri utenti sono disconnessi. Con `at` nel futuro la sospensione è PROGRAMMATA: il tenant resta
 /// attivo, l'amministratore vede l'avviso con data e note, alla data il worker la applica.
 /// 'attivo' riattiva e annulla una sospensione programmata.
 pub async fn set_tenant_status(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>, Json(b): Json<TenantStatusReq>) -> R {
@@ -863,7 +888,7 @@ pub async fn tenant_suspension_scan(st: &AppState) {
     for tid in due {
         let closed = close_tenant_sessions(st, tid).await;
         audit(st, tid, "system", "tenant_status", json!({"status":"sospeso","programmata":true,"sessions_closed":closed})).await;
-        tracing::warn!(tenant=%tid, "sospensione programmata applicata: allarmi e accessi fermi");
+        tracing::warn!(tenant=%tid, "sospensione programmata applicata: accessi fermi, restano attivi solo gli allarmi salva-vita");
     }
 }
 /// SA-6 (decisione PO 24/11/2026): le licenze sono SOLO INDICATIVE, mai bloccanti. Uso:
@@ -931,7 +956,7 @@ pub async fn immobility_watchdog(st: &AppState) {
            FROM app.devices d
            JOIN app.protection_profile_members m ON m.tenant_id=d.tenant_id AND m.user_id=d.assigned_user
            JOIN app.protection_profiles p ON p.id=m.profile_id AND p.tenant_id=d.tenant_id AND p.enabled AND p.immobility_enabled
-           JOIN app.tenants t ON t.id=d.tenant_id AND t.status<>'sospeso'
+           -- SL-11 (decisione PO 30/11/2026): l'immobilità è sorvegliata anche con l'azienda sospesa
           WHERE d.assigned_user IS NOT NULL AND COALESCE(d.enabled,true) AND d.moved_at IS NOT NULL
             AND d.source IN ('gps','pwa') AND (d.source<>'gps' OR d.service_state='in_servizio')
             -- SL-09 (audit 30/11): per l'app conta solo la POSIZIONE. Il battito (ogni minuto) non dice se
@@ -955,6 +980,8 @@ pub async fn immobility_watchdog(st: &AppState) {
         if pre_s > 0 && elapsed >= after_s - pre_s && elapsed < after_s && pre_for != Some(moved) && alarm_for != Some(moved) {
             let _ = sqlx::query("UPDATE app.devices SET imm_prewarn_for=$2 WHERE id=$1").bind(dev).bind(moved).execute(&st.owner_pool).await;
             publish_event(st, TenantEvent{tenant_id: tid, payload: json!({"type":"immobility_prewarn","user_id":uid,"device_id":dev,"alarm_in_s":after_s-elapsed})}).await;
+            // SL-13: anche come notifica push (schermo bloccato), se l'azienda la tiene accesa
+            if let Some(u) = uid { crate::webpush::push_prewarn(st, tid, u, after_s - elapsed); }
         }
         if elapsed >= after_s && alarm_for != Some(moved) {
             // presa atomica: un solo allarme per periodo di immobilità anche con più istanze

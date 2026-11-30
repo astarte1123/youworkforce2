@@ -154,7 +154,7 @@ async fn handle(st: AppState, mut sock: TcpStream, peer: String) -> std::io::Res
     // Identità: IMEI -> UN SOLO device `gps` in tutto il sistema. Sconosciuto o AMBIGUO (stesso
     // IMEI in più tenant) = rifiutato: non si associa mai automaticamente un'identità contesa.
     let (tid, did, source) = match crate::api::teltonika_resolve(&st, &imei).await {
-        crate::api::ImeiMatch::One(t, d, s) if crate::api::any_device_module(&st, t).await => (t, d, s),
+        crate::api::ImeiMatch::One(t, d, s) if crate::api::any_device_module_ls(&st, t).await => (t, d, s), // SL-11: anche da sospesa (solo salva-vita)
         crate::api::ImeiMatch::Ambiguous(n) => {
             let _ = sock.write_all(&[0x00]).await;
             tracing::warn!("teltonika: IMEI {imei} RIFIUTATO: registrato in {n} tenant (identità ambigua)");
@@ -258,9 +258,10 @@ async fn read_loop(st: &AppState, tid: uuid::Uuid, did: uuid::Uuid, imei: &str, 
             tracing::warn!("teltonika: IMEI {imei} non più del tenant {tid}: connessione chiusa");
             return Ok(());
         }
-        // SA-5: tenant sospeso (o tutti i moduli dispositivi spenti) dopo l'handshake -> chiude.
-        if !crate::api::any_device_module(st, tid).await {
-            tracing::warn!("teltonika: tenant {tid} sospeso o senza moduli dispositivi: connessione chiusa");
+        // Moduli dispositivi spenti dopo l'handshake -> chiude. SL-11 (decisione PO 30/11/2026): con
+        // l'azienda sospesa il badge resta collegato; persist_ingest lascia passare solo i salva-vita.
+        if !crate::api::any_device_module_ls(st, tid).await {
+            tracing::warn!("teltonika: tenant {tid} senza moduli dispositivi: connessione chiusa");
             return Ok(());
         }
         match decode_avl(data) {

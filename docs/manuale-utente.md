@@ -218,8 +218,10 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
 3. Gestisci l'emergenza, aggiungi note, **chiudi** con l'esito.
 
 **Reperibile**
-1. Ricevi SMS, chiamate o email. Rispondi `OK <codice>` per prendere in carico o `CHIUDI <codice>`
-   per chiudere, oppure premi **1** durante la chiamata.
+1. Ricevi SMS, chiamate o email. Rispondi `OK <codice>` per prendere in carico, oppure premi **1**
+   durante la chiamata. `CHIUDI <codice>` chiude solo gli allarmi non salva-vita: su SOS, uomo a
+   terra, immobilità, check-in mancato e perdita di contatto vale come presa in carico e la chiusura
+   si fa con l'esito dalla console o dall'app.
 2. In console la Centrale si apre sulla scheda **Assegnati a me**.
 3. Verifica il tuo telefono in Escalation e reperibilità (lo fa l'amministratore con te).
 
@@ -496,7 +498,10 @@ Si attiva nel **profilo di protezione** (Regole di sicurezza → Profili di prot
 | Solo durante il turno | sì | serve il modulo Forza lavoro e turni; senza, togli la spunta o l'immobilità non scatterà mai |
 
 Come funziona: se il lavoratore resta fermo, l'app mostra a tutto schermo **«Stai bene?»** con
-suono e vibrazione; **Sto bene** fa ripartire il conteggio. Alla soglia si apre l'allarme
+suono e vibrazione; **Sto bene** fa ripartire il conteggio. Se nell'app sono attive le **notifiche
+di sicurezza**, il «Stai bene?» arriva anche come **notifica push**, visibile a schermo bloccato:
+toccandola si apre l'app sulla domanda (parametro «Notifica push del «Stai bene?»», acceso di
+predefinito; dettagli nel capitolo 4). Alla soglia si apre l'allarme
 *Immobilità prolungata*. Sul badge non c'è preavviso. Vale per badge in servizio o app che stanno
 trasmettendo; un dispositivo muto è gestito dalla perdita di contatto.
 
@@ -654,9 +659,14 @@ aprono un allarme.
 - Recapiti aggiuntivi (SMS, voce, email) e **regole personali**: quale recapito e dopo quanti
   minuti (es. SMS subito, chiamata dopo 2 minuti). Gli avvisi personali continuano fino alla presa
   in carico, anche se nel frattempo l'escalation è passata al passo successivo.
-- **Opt-out**: chi risponde STOP a un SMS o preme 9 durante una chiamata non riceve più nulla su
-  quel recapito. Per riattivarlo risponde START, oppure l'amministratore preme **Riabilita**; poi
-  il recapito va verificato di nuovo. Lo stato è segnato in rosso.
+- **Opt-out**: chi risponde STOP a un SMS non riceve più SMS né chiamate su quel recapito; chi
+  durante una chiamata d'allarme preme **9** e lo **conferma premendo di nuovo 9** non riceve più
+  le **chiamate** (gli SMS restano) e l'amministratore riceve subito un avviso (email, SMS se il suo
+  numero è verificato, registro attività). Solo la persona può annullare l'opt-out: risponde START
+  oppure, dall'app, **Riattiva i miei avvisi** e conferma il codice che riceve. L'amministratore può
+  solo premere **chiedi riverifica**: la persona riceve per email la richiesta, il recapito resta
+  disattivato finché lei non conferma (decisione PO ES-11/ES-13 del 30/11/2026). Lo stato è segnato
+  in rosso («SMS disattivati dalla persona») o in arancione («chiamate disattivate»).
 
 Il telefono principale della persona si inserisce in **Persone e permessi** (formato
 internazionale, es. `+393331234567`).
@@ -741,8 +751,8 @@ Esempio: Mario, solo in un capannone, cade e il badge segnala «uomo a terra».
 1. L'allarme compare subito in Centrale con suono e finestra rossa: «Uomo a terra – Mario –
    Capannone A, zona Verniciatura».
 2. Il reperibile del gruppo riceve un SMS del tipo: «ALLARME Uomo a terra - mario@… - Capannone A -
-   posizione https://… Rispondi OK 1a2b3c4d per prenderlo in carico, CHIUDI 1a2b3c4d per
-   chiuderlo.»
+   posizione https://… Rispondi OK 1a2b3c4d per prenderlo in carico. La chiusura si fa con l'esito
+   dalla console o dall'app.»
 3. Se non risponde entro i minuti del fallback, riceve una chiamata: **1** prende in carico.
 4. Se ancora nessuno risponde, la policy passa al gradino successivo (es. i responsabili). Alla
    fine, la rete di ultima istanza.
@@ -751,7 +761,10 @@ Esempio: Mario, solo in un capannone, cade e il badge segnala «uomo a terra».
 6. Chi interviene chiude l'allarme con l'esito.
 
 **Rispondere a un SMS**: la parola deve essere la **prima** del messaggio. `OK`, `ACK`, `1` o
-`PRESO` = presa in carico; `CHIUDI` o `RISOLTO` = chiusura. Il codice dopo la parola indica
+`PRESO` = presa in carico; `CHIUDI` o `RISOLTO` = chiusura, ma solo per gli allarmi non salva-vita
+(su un salva-vita vale come presa in carico e la risposta lo dice: «PRESO IN CARICO, non chiuso»).
+In ogni caso YW registra chi ha risposto (la persona del numero), aggiorna subito la Centrale e
+avvisa gli altri reperibili. Il codice dopo la parola indica
 l'allarme. Senza codice la risposta vale solo se hai un unico allarme da gestire; altrimenti ricevi
 l'elenco dei codici. Valgono solo gli allarmi per cui quel numero è stato avvisato.
 
@@ -848,6 +861,26 @@ condivisione** la ferma. Serve il permesso di posizione del telefono.
 Se sei fermo da troppo tempo (quando l'immobilità è attiva) compare a tutto schermo «Stai bene?»
 con suono e vibrazione. Tocca **Sto bene** per far ripartire il conteggio. Se non rispondi parte
 l'allarme.
+
+### Notifiche di sicurezza (push)
+
+Nella schermata Oggi compare **Attiva le notifiche di sicurezza** (solo se la tua azienda usa il
+controllo di immobilità e tiene acceso il parametro «Notifica push del «Stai bene?»»). Premendo
+**Attiva le notifiche** il telefono chiede il permesso: consentilo. Da quel momento, se resti fermo
+a lungo, il «Stai bene?» arriva anche con il telefono in tasca o a schermo bloccato; toccando la
+notifica si apre l'app sulla domanda e **Sto bene** azzera il conteggio.
+
+Cosa viene inviato e a chi: la notifica passa dal servizio di notifiche del tuo telefono (Google
+per Android/Chrome, Apple per iPhone, Mozilla per Firefox, Microsoft per Edge). Contiene solo un
+codice («stai bene» o «prova») e i secondi che mancano all'allarme, cifrati per il tuo telefono:
+nessun nome, posizione, azienda o altro dato personale. È l'unica eccezione approvata alla regola
+per cui YouWorkforce non si collega a servizi esterni. Su iPhone le notifiche funzionano solo con
+l'app aggiunta alla schermata Home (iOS 16.4 o successivo). Se le notifiche sono bloccate, il
+«Stai bene?» compare solo ad app aperta.
+
+**Avvisi d'allarme disattivati** (per i reperibili): se hai risposto STOP o hai disattivato le
+chiamate con il tasto 9, l'app lo mostra e offre **Riattiva i miei avvisi**: ricevi un codice
+(con una chiamata se gli SMS sono disattivati) e lo confermi. Solo tu puoi riattivarli.
 
 ### Com'è fatta l'app
 L'app si compone da sola secondo i moduli attivi dell'azienda.
@@ -1703,9 +1736,18 @@ revocato o un'azienda sospesa chiudono la connessione entro questo tempo).
   indirizzo, modello e chiave (salvata cifrata). Dopo il salvataggio YW verifica che il fornitore
   risponda.
 - **Sospendi**: *subito* oppure *alla data* con un motivo (fino ad allora l'amministratore vede un
-  avviso). Un'azienda sospesa è ferma del tutto: non riceve né inoltra allarmi, dispositivi e app
-  sono ignorati, gli utenti sono disconnessi. **Riattiva** o **Annulla sospensione programmata**
-  la riportano attiva; l'escalation riprende per gli allarmi rimasti aperti.
+  avviso). Prima di confermare la finestra mostra quanti turni aperti, check-in in corso e
+  allarmi salva-vita aperti ci sono. Decisione PO SL-11/ES-12 (30/11/2026): un'azienda sospesa ha
+  la console bloccata e le funzioni commerciali ferme, ma la **sicurezza dei lavoratori resta
+  attiva**: SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto continuano a
+  essere ricevuti (badge e app), controllati e inoltrati ai reperibili con la rete di ultima
+  istanza, anche quelli aperti prima della sospensione. L'app del lavoratore resta collegata e
+  mostra «Accesso dell'azienda sospeso: restano attivi SOS, check-in e controlli di sicurezza».
+  Chi gestisce gli allarmi (permesso «vedere/gestire gli allarmi», es. amministratore, operatore,
+  reperibile) può ancora accedere: la console mostra un avviso rosso e solo la **Centrale**, con
+  i soli allarmi salva-vita, da prendere in carico e chiudere con l'esito. Gli altri utenti sono
+  disconnessi e non accedono; gli eventi non salva-vita dei dispositivi sono ignorati.
+  **Riattiva** o **Annulla sospensione programmata** la riportano attiva.
 - **Elimina**: cancellazione definitiva di tutti i dati; per confermare si riscrive lo slug.
 
 ### Sistema

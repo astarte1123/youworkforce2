@@ -47,11 +47,11 @@ I1=$(newinc a "$G1"); RUN
 [ "$(q "SELECT count(*) FROM app.esc_delivery_log WHERE incident_id='$I1' AND step=-1")" -ge 1 ] && ok "contatto della rete avvisato" || no "rete avvisata" "-"
 U2=$(uid optout); A -X POST "$BASE/api/users/$U2" -d '{"phone":"+390000001'"${R:0:3}"'"}' >/dev/null
 G2=$(group "Opt-out" "$U2")
-# STOP mandato dalla persona (tasto 9 in una chiamata in uscita: il reperibile è «To»)
-curl -s -o /dev/null -X POST "$BASE/api/ingress/twilio/voice" -H 'content-type: application/x-www-form-urlencoded' \
-  --data-urlencode "Direction=outbound-api" --data-urlencode "From=+390000000000" --data-urlencode "To=+390000001${R:0:3}" --data-urlencode "Digits=9"
+# STOP mandato dalla persona via SMS (ES-13: il tasto 9, confermato, spegne solo le chiamate)
+curl -s -o /dev/null -X POST "$BASE/api/ingress/twilio/sms" -H 'content-type: application/x-www-form-urlencoded' \
+  --data-urlencode "From=+390000001${R:0:3}" --data-urlencode "Body=STOP"
 I2=$(newinc b "$G2"); RUN
-[ "$(reason "$I2")" = "irraggiungibili" ] && ok "reperibile in opt-out (tasto 9 sul suo numero): rete avviata subito" || no "opt-out" "$(reason "$I2")"
+[ "$(reason "$I2")" = "irraggiungibili" ] && ok "reperibile in opt-out (STOP dal suo numero): rete avviata subito" || no "opt-out" "$(reason "$I2")"
 U3=$(uid conTel); A -X POST "$BASE/api/users/$U3" -d '{"phone":"+390000002'"${R:0:3}"'"}' >/dev/null
 G3=$(group "Raggiungibile" "$U3")
 I3=$(newinc c "$G3"); RUN

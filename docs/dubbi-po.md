@@ -53,19 +53,19 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
 - **SL-04** · Dispositivi / ingest · Deduplica allarmi per correlazione — Un nuovo SOS o uomo a terra dallo stesso badge finisce nell'incidente ancora aperto (anche già preso in carico) senza nuove notifiche
   - **Contesto**: Esempio: alle 9:00 un SOS viene preso in carico (ack) ma l'incidente resta aperto. Alle 15:00 lo stesso lavoratore preme di nuovo SOS per un pericolo reale. Resta solo una riga nella timeline: nessuna notifica, nessun evento live in Centrale, l'escalation non riparte. Succede lo stesso se la ladder è esaurita.
   - **Opzioni**: A) Ogni nuova pressione dopo la presa in carico apre un nuovo SOS (default più sicuro). B) Si aggiunge all'esistente, ma riattiva l'escalation e il popup in Centrale. In entrambi i casi le pressioni ripetute entro pochi secondi restano unite.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: per SOS e uomo a terra dai dispositivi una nuova pressione apre un NUOVO allarme (popup in Centrale, escalation) se il precedente è preso in carico o ha la sequenza finita; le pressioni entro `sicurezza.sos_unione_s` (Parametri, predefinito 60 s) restano unite; cronologia «nuova_pressione» sull'allarme precedente; regole dei sensori invariate (IO-21). Test: qa/po-safety-e2e.sh (SL-04).
   - **Decisione PO**: A) 30/11/2026: ogni nuova pressione dopo la presa in carico apre un NUOVO SOS (popup + escalation); le pressioni ripetute entro pochi secondi restano unite.
 
 - **SL-11** · Superadmin / tenant · Tenant sospeso — Con la sospensione del tenant si ferma l'intera catena salva-vita e ai lavoratori non viene detto che non sono più protetti
   - **Contesto**: Una sospensione (anche programmata, applicata dal worker alla scadenza) a turno in corso: SOS dei badge rifiutati, check-in scaduti senza allarme, allarmi già aperti non più notificati. I lavoratori sul campo vedono solo «accesso scaduto». Alla riattivazione partono in blocco allarmi vecchi (check-in scaduti, silenzi).
   - **Opzioni**: A) (default più sicuro) Durante la sospensione restano attivi ingest, watchdog ed escalation dei soli allarmi LIFE_SAFETY; si bloccano console e funzioni commerciali. B) Si ferma tutto, come oggi, ma la sospensione è impossibile con turni o check-in in corso, e prima di applicarla avvisa ogni lavoratore (SMS/app) e l'amministratore che la protezione cessa.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: con l'azienda sospesa restano attivi ricezione (badge, app, Teltonika) dei soli salva-vita, check-in scaduti, silenzio, immobilità ed escalation con rete di ultima istanza; console bloccata salvo la Centrale (solo salva-vita) per chi gestisce gli allarmi; app con avviso «restano attivi SOS, check-in e controlli»; il superadmin vede prima turni, check-in e allarmi aperti. Test: qa/po-safety-e2e.sh (SL-11/ES-12), qa/tenant-suspension-e2e.sh aggiornata.
   - **Decisione PO**: A) 30/11/2026: durante la sospensione restano attivi ricezione, controlli ed escalation dei soli allarmi salva-vita; si bloccano console e funzioni commerciali.
 
 - **SL-13** · Immobilità · Preavviso «Stai bene?» — Il preavviso di immobilità arriva solo con l'app in primo piano: con lo schermo bloccato la centrale riceve l'allarme senza che il lavoratore abbia potuto rispondere
   - **Contesto**: Il telefono in tasca è il caso tipico: il «Stai bene?» non si vede e l'allarme parte sempre. Più falsi allarmi e meno fiducia nel sistema.
   - **Opzioni**: A) SMS di preavviso anche per l'immobilità (default più sicuro, costo SMS). B) Solo notifica push dell'app (richiede permesso, non funziona su tutti gli iPhone).
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: Web Push standard (VAPID ES256 + RFC 8291 aes128gcm, con ring, senza librerie esterne); chiave VAPID nel DB cifrata; iscrizione dall'app (mig 0186); contenuto solo {k,s}; solo servizi push https noti (anti-SSRF); parametro `sicurezza.push_stai_bene` (predefinito acceso). Test: unità webpush (vettore RFC 8291 App. A, JWT VAPID, SSRF) + qa/po-safety-e2e.sh con finto servizio push locale che decifra. Non provato verso Google/Apple reali.
   - **Decisione PO**: B) 30/11/2026: notifica push dell'app. Eccezione alla regola self-contained approvata: la push passa dai servizi push di Google/Apple/Mozilla, solo testo minimo senza dati personali, attivabile per azienda.
 
 ### Escalation e reperibilità
@@ -73,25 +73,25 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
 - **ES-06** · escalation · Risposta SMS «CHIUDI» — Un SMS «CHIUDI» chiude un SOS o un uomo a terra senza esito e senza autore: niente evento in tempo reale, niente riga outbox, niente persona registrata
   - **Contesto**: Un salva-vita può risultare «chiuso» senza sapere chi l'ha chiuso, perché e se il lavoratore è stato soccorso. È un buco nella tracciabilità richiesta per i lavoratori isolati (D.Lgs 81/08) e nella revisione post-evento. In Centrale l'allarme non si aggiorna in tempo reale (manca publish_event) e si rischiano doppi interventi o, al contrario, la falsa idea che sia ancora scoperto.
   - **Opzioni**: A) «CHIUDI» via SMS su un salva-vita vale solo come presa in carico; la chiusura richiede l'esito dalla console o dall'app (DEFAULT più sicuro). B) Chiusura via SMS ammessa per tutti gli allarmi, con esito automatico «chiuso via SMS da <persona>». In entrambi i casi vanno registrati autore ed evento in tempo reale.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: «CHIUDI» via SMS su un salva-vita = presa in carico (la risposta dice «non chiuso»); sugli altri chiude con esito «chiuso via SMS da <persona>»; sempre autore (persona dal numero), riga outbox, publish_event e avviso agli altri; l'SMS d'allarme salva-vita non propone più CHIUDI. Test: qa/po-safety-e2e.sh (ES-06), qa/sms-ack-e2e.sh aggiornata.
   - **Decisione PO**: A) 30/11/2026: «CHIUDI» via SMS su un salva-vita vale solo come presa in carico; la chiusura richiede l'esito da console o app. Autore ed evento in tempo reale sempre registrati.
 
 - **ES-11** · reperibilità · Riabilita recapiti (opt-out) — «Riabilita» di un admin toglie l'opt-out del numero in TUTTI i tenant e annulla lo STOP dato dalla persona
   - **Contesto**: La revoca del consenso data con STOP da una persona viene annullata da un terzo senza nuovo consenso (ePrivacy/GDPR, regole del carrier), e l'effetto si propaga ai dati di altri tenant (righe di users e contact method di un'altra azienda modificate). Un admin può togliere l'opt-out di un numero qualsiasi.
   - **Opzioni**: A) Lo STOP della persona si annulla solo con START o con un OTP verificato dalla persona stessa; l'admin può solo chiedere la riverifica (DEFAULT più sicuro per la compliance). B) L'admin può riabilitare, ma solo nel proprio tenant e con motivazione obbligatoria in audit.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: «Riabilita» diventa «chiedi riverifica»: email alla persona, nessuna modifica dell'opt-out, solo la riga dell'azienda dell'admin; la persona annulla lo STOP con START o con il codice confermato dall'app («Riattiva i miei avvisi»). Test: qa/po-safety-e2e.sh (ES-11).
   - **Decisione PO**: A) 30/11/2026: lo STOP si annulla solo con START o con OTP verificato dalla persona; l'admin può solo chiedere la riverifica.
 
 - **ES-12** · escalation · Tenant sospeso — La sospensione di un tenant ferma subito anche gli SOS e gli uomo a terra già aperti, senza controllo né avviso al momento della sospensione
   - **Contesto**: Una sospensione amministrativa (es. per un pagamento) che scatta mentre un lavoratore è a terra interrompe catena e rete di ultima istanza e scollega gli operatori: l'allarme resta orfano. La regola SA-5 è stata decisa dal PO, ma il caso degli allarmi salva-vita già in corso non risulta valutato.
   - **Opzioni**: A) Gli allarmi salva-vita aperti prima della sospensione continuano escalation e rete fino alla presa in carico; la sospensione blocca solo i nuovi (DEFAULT più sicuro). B) Sospensione rifiutata finché ci sono salva-vita aperti. C) Comportamento attuale, ma con conferma esplicita che indica quanti salva-vita aperti verranno abbandonati.
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: vedi SL-11: gli allarmi salva-vita aperti prima della sospensione continuano escalation e rete. Test: qa/po-safety-e2e.sh (SL-11/ES-12).
   - **Decisione PO**: A) 30/11/2026 (coerente con SL-11): gli allarmi salva-vita continuano escalation e rete anche con azienda sospesa.
 
 - **ES-13** · escalation · Opt-out da tastiera durante la chiamata — Il tasto 9 disattiva per sempre, senza conferma, SMS e chiamate di quel numero per tutti i tenant
   - **Contesto**: Il reperibile che durante un allarme preme 9 per sbaglio (o un risponditore automatico) non riceverà più nessun SMS né chiamata salva-vita; il gruppo sembra coperto ma non lo è (vedi ES-01).
   - **Opzioni**: A) Opt-out vocale con doppia conferma, valido solo per le chiamate, con avviso immediato all'admin (DEFAULT più sicuro). B) Togliere l'opt-out dalla chiamata d'allarme e lasciarlo solo via SMS STOP (obbligo del carrier).
-  - **Applicato nel frattempo**: —
+  - **Applicato nel frattempo**: 30/11/2026: tasto 9 con seconda conferma (step=conferma9), vale solo per le chiamate (tabella contact_optout_voice, gli SMS restano), avviso immediato agli amministratori (email, SMS se verificato, registro attività, evento live). Test: qa/po-safety-e2e.sh (ES-13), qa/escalation-delivery-guards-e2e.sh aggiornata.
   - **Decisione PO**: A) 30/11/2026: opt-out vocale con doppia conferma, solo per le chiamate, con avviso immediato all'amministratore.
 
 ### GPS, badge e dispositivi

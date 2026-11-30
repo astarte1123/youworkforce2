@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SA-5 (mig 0130): sospensione del tenant programmabile e con effetto su TUTTO il servizio.
-# Decisione PO: un tenant sospeso non riceve né scala allarmi; l'amministratore è avvisato prima.
+# Decisione PO SA-5, rivista il 30/11/2026 (SL-11/ES-12): da sospeso console e funzioni commerciali sono
+# bloccate, ma gli allarmi salva-vita sono ancora ricevuti e scalati; l'amministratore è avvisato prima.
 #  1. programmata nel futuro -> tenant ancora attivo, avviso con data+note all'amministratore
-#  2. alla data (orologio di test) il worker la applica: sessioni chiuse, login e ingress 403
+#  2. alla data (orologio di test) il worker la applica: console bloccata, SOS ancora ricevuti
 #  3. riattivazione -> login e ingress di nuovo ok
 #  4. sospensione immediata -> sessioni aperte chiuse subito
 # Usa globex (ripristinato a 'attivo' anche se la suite si interrompe). Richiede TEST_CLOCK=1.
@@ -46,9 +47,9 @@ echo "== 2. alla data il worker sospende =="
 code -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":7300}' >/dev/null
 for i in $(seq 1 40); do [ "$(q "SELECT status FROM app.tenants WHERE id='$GID'")" = "sospeso" ] && break; sleep 2; done
 [ "$(q "SELECT status FROM app.tenants WHERE id='$GID'")" = "sospeso" ] && ok "worker: sospensione applicata alla data" || no "scan" "non sospeso dopo 80s"
-C=$(code -b "$A" -H 'x-tenant-slug: globex' "$BASE/api/me"); [ "$C" = "401" ] && ok "sessione aperta chiusa (401)" || no "sessione" "$C"
-C=$(login); [ "$C" = "403" ] && ok "login bloccato (403)" || no "login" "$C"
-C=$(ingest); [ "$C" = "403" ] && ok "allarmi in ingresso rifiutati (403)" || no "ingest" "$C"
+me | python -c "import sys,json;sys.exit(0 if json.load(sys.stdin).get('tenant_suspended') else 1)" && ok "chi gestisce gli allarmi resta collegato, con l'avviso di sospensione" || no "sessione" "-"
+C=$(code -b "$A" -H 'x-tenant-slug: globex' "$BASE/api/users"); [ "$C" = "403" ] && ok "funzioni non salva-vita bloccate (403)" || no "console" "$C"
+C=$(ingest); [ "$C" = "200" ] && ok "SL-11: gli SOS in ingresso sono ancora ricevuti" || no "ingest" "$C"
 [ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$GID' AND action='tenant_status' AND detail->>'programmata'='true'")" -ge 1 ] \
   && ok "audit della sospensione programmata" || no "audit" "assente"
 
@@ -61,9 +62,9 @@ C=$(ingest); [ "$C" = "200" ] && ok "riattivato: allarmi di nuovo ricevuti" || n
 echo "== 4. sospensione immediata =="
 login >/dev/null
 R=$(setst '{"status":"sospeso"}')
-echo "$R" | python -c "import sys,json;d=json.load(sys.stdin);sys.exit(0 if d.get('status')=='sospeso' and d.get('sessions_closed',0)>=1 else 1)" \
-  && ok "sospesa subito, sessioni chiuse" || no "immediata" "$R"
-C=$(code -b "$A" -H 'x-tenant-slug: globex' "$BASE/api/me"); [ "$C" = "401" ] && ok "sessione non più valida (401)" || no "sessione imm" "$C"
+echo "$R" | python -c "import sys,json;d=json.load(sys.stdin);sys.exit(0 if d.get('status')=='sospeso' else 1)" \
+  && ok "sospesa subito" || no "immediata" "$R"
+C=$(code -b "$A" -H 'x-tenant-slug: globex' "$BASE/api/users"); [ "$C" = "403" ] && ok "console bloccata subito (403)" || no "sessione imm" "$C"
 
 # teardown: chiude gli incidenti di prova
 docker exec -i ywdb psql -U postgres -d youworkforce -tAc "UPDATE app.incidents SET state='chiuso', closed_at=now(), outcome='teardown tenant-suspension-e2e' WHERE tenant_id='$GID' AND correlation LIKE 'susp-%' AND state<>'chiuso'" >/dev/null

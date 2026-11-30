@@ -67,6 +67,28 @@ Protezioni: non puoi anonimizzare **te stesso** (400), né **l'ultimo** `tenant_
 attivo (400); se l'utente ha **incidenti aperti** assegnati → 409 (riassegnali/chiudili
 prima). Tracciato in audit (`gdpr_anonymize`).
 
+## Notifiche push dell'app (SL-13, decisione PO 30/11/2026)
+
+Unica eccezione approvata alla regola self-contained, limitata al preavviso di immobilità «Stai
+bene?» (e alla notifica di prova che il lavoratore lancia da sé):
+
+- **A chi va**: al servizio push del browser del telefono (Google FCM, Apple, Mozilla, Microsoft),
+  che la recapita al telefono. Si invia solo verso indirizzi https di questi servizi (controllo
+  anti-SSRF, nessun redirect).
+- **Cosa contiene**: un codice (`stai_bene` o `prova`) e i secondi che mancano all'allarme, cifrati
+  end-to-end per quel telefono (RFC 8291, aes128gcm): il servizio push non li legge. Nessun nome,
+  email, posizione, azienda o identificativo d'allarme. Il servizio push vede l'indirizzo
+  dell'iscrizione, l'ora e la firma VAPID della piattaforma (chiave privata cifrata nel DB).
+- **Cosa si conserva in YW**: `app.push_subscriptions` (azienda, persona, indirizzo dell'iscrizione
+  e chiavi pubbliche del browser, esito dell'ultimo invio). Si cancella con la persona o l'azienda,
+  quando il servizio push risponde che l'iscrizione non esiste più, o se la persona la revoca.
+- **Base e controllo**: il lavoratore la attiva consentendo le notifiche nell'app (può revocarle dal
+  browser); l'azienda può spegnerla con il parametro «Notifica push del «Stai bene?»».
+
+Opt-out dei recapiti (ES-11/ES-13): lo STOP o il 9 confermato li annulla solo la persona (START o
+codice confermato nell'app); l'amministratore può solo chiedere la riverifica (registro attività
+`contact_reverify_requested`), che non modifica dati di altre aziende.
+
 ## Ritenzione dati
 
 `GET /api/gdpr/retention` → `{enabled, days, audit_min_days, note}`. Dal 29/11/2026 la

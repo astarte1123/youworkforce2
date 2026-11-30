@@ -246,6 +246,7 @@ function app(){
     ${sosWorker()?`<button type="button" class="sosbtn" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale" aria-describedby="sosNote">${ICON.sos} SOS</button>
     <div class="small mut center sos-note" id="sosNote">Il canale SOS è indipendente da dettatura e documenti.</div>`:''}
     <div id="immWarn"></div>
+    <div id="suspBan"></div><div id="pushCard"></div><div id="contactCard"></div>
     <div id="wxCard"></div>
     ${MODS.has('workforce')?`<section class="tcard" aria-label="Turno"><div id="shiftBox" aria-live="polite"></div></section>`:''}
     ${MODS.has('interventi')?`<div id="dayBanner"></div><div id="nowCard"></div><div id="myday" aria-live="polite"></div>`:''}
@@ -277,6 +278,7 @@ function app(){
 
   ${tabs.length>1?`<nav class="tabbar" aria-label="Sezioni" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr))">${tabs.map(t=>`<button type="button" data-k="${t.k}" class="${t.k==='oggi'?'on':''}" onclick="showTab('${t.k}')">${TICO[t.k]}${esc(t.l)}</button>`).join('')}</nav>`:''}`;
   if(safetyWorker()){ renderCheckin(); renderTracking(); restoreCI(); immPoll(); hbTick(); }
+  renderSuspended(); if(!OFFLINE){ renderPush(); renderContact(); }
   if(MODS.has('interventi')){ loadDay(0); loadOrders(); }
   if(MODS.has('workforce')){ renderShift(); loadPlans(); } // turno nell'app solo con Gestione turni (PO 25/11)
   if(fieldDiary()){ loadDiary(); flushNotes(); }
@@ -462,6 +464,56 @@ async function immPoll(){
   }catch(e){}
   clearTimeout(IMM_TIMER); IMM_TIMER=setTimeout(immPoll, IMM_SHOWN?5000:15000);
 }
+// ---- SL-11: azienda sospesa: si dice chiaramente cosa resta attivo ----
+function renderSuspended(){ const b=$('#suspBan'); if(!b) return;
+  b.innerHTML=(ME&&ME.tenant_suspended)?`<div class="card" role="status"><div class="card-b small"><b>Accesso dell'azienda sospeso</b><div class="mt-4">Restano attivi SOS, check-in e controlli di sicurezza: in pericolo la centrale viene avvisata come sempre. Le altre funzioni dell'app non sono disponibili.</div></div></div>`:''; }
+// ---- SL-13: notifica push del «Stai bene?» (si vede anche a schermo bloccato) ----
+function b64uToBytes(s){ const p='='.repeat((4-s.length%4)%4); const b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(b,c=>c.charCodeAt(0)); }
+async function renderPush(){ const box=$('#pushCard'); if(!box) return;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){ box.innerHTML=''; return; }
+  let K; try{ K=await api('/push/vapid'); }catch(e){ box.innerHTML=''; return; }
+  if(!K||!K.enabled){ box.innerHTML=''; return; }
+  let sub=null; try{ const reg=await navigator.serviceWorker.ready; sub=await reg.pushManager.getSubscription(); }catch(e){}
+  if(Notification.permission==='granted' && sub){ box.innerHTML=''; pushSave(sub); return; }   // già attive: si riallinea l'iscrizione
+  if(Notification.permission==='denied'){ box.innerHTML=`<div class="card"><div class="card-b small"><b>Notifiche bloccate</b><div class="mt-4">Con le notifiche bloccate il «Stai bene?» compare solo ad app aperta. Per riattivarle apri le impostazioni del browser per questa app e consenti le notifiche.</div></div></div>`; return; }
+  box.innerHTML=`<div class="card" id="pushAsk"><div class="card-b small"><b>Attiva le notifiche di sicurezza</b>
+    <div class="mt-4">Se resti fermo a lungo, prima di avvisare la centrale l'app ti chiede «Stai bene?». Con le notifiche lo vedi anche con il telefono in tasca o a schermo bloccato. La notifica contiene solo «Stai bene?», nessun dato personale, e passa dal servizio di notifiche del tuo telefono (Google, Apple o Mozilla).</div>
+    <button class="btn block mt-10" id="pushOn" onclick="pushEnable()">Attiva le notifiche</button></div></div>`; }
+async function pushSave(sub){ const j=sub.toJSON(); await api('/push/subscribe',{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})}); }
+async function pushEnable(){
+  try{ const perm=await Notification.requestPermission();
+    if(perm!=='granted'){ toast('Notifiche non consentite: il «Stai bene?» comparirà solo ad app aperta','warn'); renderPush(); return; }
+    const K=await api('/push/vapid'); const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToBytes(K.public_key)});
+    await pushSave(sub); toast('Notifiche di sicurezza attive','ok'); const b=$('#pushCard'); if(b) b.innerHTML='';
+  }catch(e){ toast(friendlyError(e),'bad'); } }
+// il tocco sulla notifica apre l'app sul «Stai bene?»
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message',e=>{ if(e.data&&e.data.k==='stai_bene'&&ME) immPoll(); });
+if(/[?&]stai_bene=1/.test(location.search)) window.addEventListener('load',()=>setTimeout(()=>{ if(ME) immPoll(); },300));
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&ME&&safetyWorker()) immPoll(); });
+// ---- ES-11: avvisi disattivati sul proprio numero (STOP): solo la persona li riattiva ----
+async function renderContact(){ const box=$('#contactCard'); if(!box) return; let r;
+  try{ r=await api('/my/contact-reactivate'); }catch(e){ box.innerHTML=''; return; }
+  if(!r||!(r.sms_off||r.voice_off)){ box.innerHTML=''; return; }
+  const what=r.sms_off&&r.voice_off?'gli SMS e le chiamate':r.sms_off?'gli SMS':'le chiamate';
+  box.innerHTML=`<div class="card"><div class="card-b small"><b>Avvisi d'allarme disattivati sul tuo numero</b>
+    <div class="mt-4">Hai disattivato ${what} d'allarme${r.reverify_requested_at?' e la tua azienda ti chiede di riattivarli':''}. Solo tu puoi riattivarli: rispondi START a un nostro SMS oppure chiedi qui un codice.</div>
+    <button class="btn block mt-10" onclick="contactCode()">Riattiva i miei avvisi</button></div></div>`; }
+async function contactCode(){
+  try{ const r=await api('/my/contact-reactivate',{method:'POST',body:'{}'});
+    toast(r.channel==='voice'?'Ti chiamiamo e ti dettiamo il codice':'Ti mandiamo il codice via SMS','ok');
+    const c=await askPromptW('Scrivi il codice di 6 cifre che hai ricevuto'); if(!c) return;
+    await api('/my/contact-reactivate/confirm',{method:'POST',body:JSON.stringify({code:String(c).trim()})});
+    toast('Avvisi riattivati','ok'); renderContact();
+  }catch(e){ toast(friendlyError(e),'bad'); } }
+function askPromptW(msg){ return new Promise(res=>{
+  const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','dialog'); m.setAttribute('aria-modal','true');
+  m.innerHTML=`<div class="tcard"><label class="mb-6" for="_wpIn">${esc(msg)}</label><input id="_wpIn" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+    <button class="btn block mt-10" data-yes>Conferma</button><button class="btn ghost block mt-10" data-no>Annulla</button></div>`;
+  const done=v=>{ try{m.remove();}catch(e){} res(v); };
+  m.querySelector('[data-no]').onclick=()=>done(null); m.querySelector('[data-yes]').onclick=()=>done(m.querySelector('#_wpIn').value);
+  document.body.appendChild(m); m.querySelector('#_wpIn').focus(); }); }
 // all'avvio: un SOS rimasto in coda (app chiusa, rete assente) riparte da solo
 window.addEventListener('load',()=>{ if(sosPending()){ sosBanner(sosPending()); setTimeout(sosSend,500); } });
 window.addEventListener('online',()=>{ if(sosPending()) sosSend(); });

@@ -28,6 +28,7 @@ mod sites; // servizio core: sedi e asset/mezzi condivisi
 mod iam; // servizio core: permessi (capability) e ruoli personalizzati
 mod users; // servizio core: identità/utenti (CRUD anagrafica + ACL sedi); login/sessione restano in api.rs
 mod settings; // Fase P collaudo: parametri di funzionamento da UI (azienda + piattaforma), registro unico
+mod webpush; // SL-13: notifica push del «Stai bene?» (eccezione approvata alla regola self-contained)
 mod scheduling; // motore regole/validazione pianificazione (puro, riusabile): turni oggi, poi reperibilità/ordini/giri
 
 use std::sync::Arc;
@@ -122,6 +123,7 @@ fn superadmin_routes() -> Router<AppState> {
         .route("/api/superadmin/password", post(api::super_own_password))
         .route("/api/superadmin/tenants", post(api::create_tenant).get(api::list_tenants))
         .route("/api/superadmin/tenants/:id/status", post(api::set_tenant_status))
+        .route("/api/superadmin/tenants/:id/suspension-impact", get(api::tenant_suspension_impact)) // SL-11
         .route("/api/superadmin/tenants/:id", axum::routing::delete(api::delete_tenant))
         .route("/api/superadmin/tenants/:id/modules", post(api::set_module).get(api::super_list_modules))
         .route("/api/superadmin/tenants/:id/ai", get(api::super_get_ai).post(api::super_set_ai))
@@ -338,6 +340,11 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/login", post(api::tenant_login))
         .route("/api/auth/providers", get(api::auth_providers))
         .route("/api/my/day", get(api::my_day))
+        .route("/api/my/contact-reactivate", get(api::my_contact_status).post(api::my_contact_reactivate)) // ES-11
+        .route("/api/my/contact-reactivate/confirm", post(api::my_contact_reactivate_confirm))
+        .route("/api/push/vapid", get(api::push_vapid_key)) // SL-13
+        .route("/api/push/subscribe", post(api::push_subscribe).delete(api::push_unsubscribe))
+        .route("/api/push/test", post(api::push_test))
         .route("/api/auth/oidc/start", get(api::oidc_start))
         .route("/api/auth/oidc/callback", get(api::oidc_callback))
         .route("/api/auth/backchannel-logout", post(api::backchannel_logout))
@@ -495,7 +502,8 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/oncall-contacts/methods/:id/test", post(api::user_cm_test))
         .route("/api/oncall-contacts/:uid/rules", post(api::user_rule_add))
         .route("/api/oncall-contacts/rules/:id", axum::routing::delete(api::user_rule_del))
-        .route("/api/oncall-contacts/:uid/reactivate", post(api::user_reactivate))
+        .route("/api/oncall-contacts/:uid/reactivate", post(api::user_reactivate)) // ES-11: ora «chiedi riverifica»
+        .route("/api/oncall-contacts/:uid/reverify", post(api::user_reactivate))
         .route("/api/oncall-contacts/:uid/status-pref", post(api::user_status_pref_set))
         .route("/api/oncall-overrides", get(api::oncall_overrides_list).post(api::oncall_override_add))
         .route("/api/oncall-overrides/delete", post(api::oncall_override_del))

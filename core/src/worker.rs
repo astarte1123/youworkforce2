@@ -89,7 +89,8 @@ pub async fn gps_silence_watchdog(st: &AppState) -> anyhow::Result<()> {
         "SELECT d.id AS device_id, d.tenant_id, d.source, d.external_id, d.last_lat, d.last_lon, d.last_seen_at, d.last_pos_at,
                 d.silence_armed_at, sh.since AS shift_since, (SELECT u.phone FROM app.users u WHERE u.id=d.assigned_user) AS user_phone
          FROM app.devices d
-         JOIN app.tenants tn ON tn.id=d.tenant_id AND tn.status<>'sospeso'
+         -- SL-11 (decisione PO 30/11/2026): sorvegliato anche con l'azienda sospesa (salva-vita)
+         JOIN app.tenants tn ON tn.id=d.tenant_id
          LEFT JOIN LATERAL (SELECT min(x) AS since FROM (
                SELECT s.started_at AS x FROM app.shifts s
                 WHERE s.tenant_id=d.tenant_id AND s.user_id=d.assigned_user AND s.state='in_corso'
@@ -270,7 +271,7 @@ async fn sweep_checkins(st: &AppState) -> anyhow::Result<()> {
         let row = sqlx::query(
             "SELECT c.id, c.tenant_id, c.user_id, c.site_id FROM app.checkins c
               WHERE c.state='attivo' AND c.due_at <= $1
-                AND NOT EXISTS (SELECT 1 FROM app.tenants t WHERE t.id=c.tenant_id AND t.status='sospeso')
+                -- SL-11 (decisione PO 30/11/2026): il check-in scaduto fa scattare l'allarme anche con l'azienda sospesa
               ORDER BY c.due_at LIMIT 1 FOR UPDATE SKIP LOCKED")
             .bind(now).fetch_optional(&mut *tx).await?;
         let Some(r) = row else { tx.rollback().await?; break; };

@@ -21,9 +21,10 @@ say "1 crea tenant (password diretta) + login ok"
 TID=$(S -X POST $BASE/api/superadmin/tenants -d "{\"slug\":\"$SLUG\",\"name\":\"Life $R\",\"admin_email\":\"$EMAIL\",\"admin_password\":\"DirectPass9\",\"plan\":\"sicurezza\"}" | jq1 "print(json.load(sys.stdin).get('id',''))")
 [ -n "$TID" ] && [ "$(LOGIN)" = "200" ] && ok || no "id=$TID login=$(LOGIN)"
 
-say "2 sospendi -> login 403"
+say "2 sospendi -> admin entra solo per gli allarmi salva-vita (SL-11)"
 S -X POST $BASE/api/superadmin/tenants/$TID/status -d '{"status":"sospeso"}' -o /dev/null
-[ "$(LOGIN)" = "403" ] && ok || no "login=$(LOGIN)"
+LB=$(curl -s -X POST $BASE/api/login -H 'content-type: application/json' -H "x-tenant-slug: $SLUG" -d "{\"email\":\"$EMAIL\",\"password\":\"DirectPass9\"}")
+echo "$LB" | grep -q '"tenant_suspended":true' && ok || no "login=$LB"
 
 say "3 lista espone status=sospeso"
 ST=$(S $BASE/api/superadmin/tenants | jq1 "t=next(t for t in json.load(sys.stdin) if t['id']=='$TID');print(t.get('status'))")

@@ -183,12 +183,19 @@ pub(crate) fn payload_origin_time(p: &Value) -> Option<chrono::DateTime<chrono::
 
 // Il futuro di persist_ingest è molto grande (escalation, notifiche, regole): va sul heap, altrimenti
 // le catene GPS -> geofence/batteria -> persist_ingest sforano lo stack dei worker tokio (crash 25/11).
+/// SL-04: allarmi che nascono da un gesto della persona (pulsante SOS, caduta rilevata dal badge).
+pub(crate) fn person_press(etype: &str) -> bool { etype == "sos" || etype == "man_down" }
+
 pub async fn persist_ingest(st: &AppState, tid: Uuid, n: Normalized) -> R {
     Box::pin(persist_ingest_inner(st, tid, n)).await
 }
 pub(crate) async fn persist_ingest_inner(st: &AppState, tid: Uuid, n: Normalized) -> R {
-    // SA-5: ultima barriera per ogni canale (HTTP, Teltonika, MQTT, worker): un tenant sospeso non riceve.
-    if tenant_suspended(st, tid).await { return Err(err(StatusCode::FORBIDDEN, "tenant sospeso")); }
+    // SA-5 rivista dalle decisioni PO SL-11/ES-12 (30/11/2026): un'azienda sospesa riceve ancora i soli
+    // allarmi salva-vita (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto), da
+    // qualunque canale; tutto il resto viene ignorato (né salvato né rifiutato: il dispositivo non ritrasmette).
+    if !crate::api::LIFE_SAFETY.contains(&n.etype.as_str()) && tenant_suspended(st, tid).await {
+        return Ok(Json(json!({"ignored":true,"motivo":"azienda sospesa: si ricevono solo gli allarmi salva-vita","correlation":n.correlation})));
+    }
     // policy "ignora": evento non significativo per questo tenant -> nessuna persistenza.
     if n.etype == "ignore" { return Ok(Json(json!({"ignored":true,"correlation":n.correlation}))); }
     let now = st.clock.now();
@@ -250,9 +257,34 @@ pub(crate) async fn persist_ingest_inner(st: &AppState, tid: Uuid, n: Normalized
         // di dedup (correlation), NON se ne apre un altro — l'evento resta a trail e si annota sulla
         // timeline dell'incidente esistente. La correlation di default è casuale (nessun dedup
         // involontario); il dedup scatta solo quando il chiamante fornisce una chiave stabile.
-        let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM app.incidents WHERE tenant_id=$1 AND correlation=$2 AND state<>'chiuso' ORDER BY opened_at DESC LIMIT 1")
+        let existing = sqlx::query(
+            "SELECT i.id, i.state FROM app.incidents i
+              WHERE i.tenant_id=$1 AND i.correlation=$2 AND i.state<>'chiuso' ORDER BY i.opened_at DESC LIMIT 1")
             .bind(tid).bind(&n.correlation).fetch_optional(&mut *tx).await.map_err(ise)?;
+        let mut repress_of: Option<Uuid> = None;
+        let existing: Option<Uuid> = match existing {
+            None => None,
+            Some(r) => {
+                let exid: Uuid = r.get("id");
+                // SL-04 (decisione PO 30/11/2026): una nuova pressione di SOS / uomo a terra della persona
+                // dopo la presa in carico (o a sequenza di avvisi finita) apre un NUOVO allarme, con popup
+                // in Centrale ed escalation. Le pressioni ripetute entro la finestra (parametro
+                // sicurezza.sos_unione_s) restano unite. Le regole dei sensori non cambiano (IO-21).
+                if person_press(&n.etype) {
+                    let state: String = r.get("state");
+                    // stato della sequenza di avvisi (tabella del motore, letta con il filtro d'azienda)
+                    let esc: String = sqlx::query_scalar("SELECT status FROM app.esc_alert_state WHERE tenant_id=$1 AND incident_id=$2")
+                        .bind(tid).bind(exid).fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_else(|| "new".into());
+                    let taken = state != "aperto" || matches!(esc.as_str(), "ack" | "closed" | "exhausted");
+                    let last: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+                        "SELECT max(received_ts) FROM app.events WHERE tenant_id=$1 AND correlation=$2 AND id<>$3")
+                        .bind(tid).bind(&n.correlation).bind(eid).fetch_one(&mut *tx).await.map_err(ise)?;
+                    let window = crate::settings::tenant_int(st, tid, "sicurezza.sos_unione_s").await.max(5);
+                    let within = last.map(|t| (now - t).num_seconds() <= window).unwrap_or(false);
+                    if within || !taken { Some(exid) } else { repress_of = Some(exid); None }
+                } else { Some(exid) }
+            }
+        };
         if let Some(exid) = existing {
             sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'dedup_suppressed',$3)")
                 .bind(tid).bind(exid).bind(json!({"etype":n.etype,"source":n.source,"event_id":eid})).execute(&mut *tx).await.map_err(ise)?;
@@ -271,7 +303,12 @@ pub(crate) async fn persist_ingest_inner(st: &AppState, tid: Uuid, n: Normalized
         incident_id = Some(iid);
         // timeline + outbox notify request in the SAME transaction (contract line 48)
         sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'notify_requested',$3)")
-            .bind(tid).bind(iid).bind(json!({"etype":n.etype,"source":n.source,"priority":pri,"repeat_seconds":repeat})).execute(&mut *tx).await.map_err(ise)?;
+            .bind(tid).bind(iid).bind(json!({"etype":n.etype,"source":n.source,"priority":pri,"repeat_seconds":repeat,"nuova_pressione_dopo":repress_of})).execute(&mut *tx).await.map_err(ise)?;
+        if let Some(old) = repress_of {
+            // SL-04: sull'allarme precedente resta il collegamento al nuovo
+            sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'nuova_pressione',$3)")
+                .bind(tid).bind(old).bind(json!({"etype":n.etype,"source":n.source,"event_id":eid,"nuovo_allarme":iid})).execute(&mut *tx).await.map_err(ise)?;
+        }
         sqlx::query("INSERT INTO app.outbox(tenant_id,kind,payload) VALUES($1,'notify',$2)")
             .bind(tid).bind(json!({
                 "incident_id": iid, "summary": format!("{} [{}] @ {} (src:{})", n.etype, n.correlation, n.site_name.clone().unwrap_or("-".into()), n.source),
@@ -1563,6 +1600,12 @@ pub fn connect_reason_label(r: &str) -> &'static str {
 /// Almeno un modulo dispositivi attivo sul tenant?
 pub async fn any_device_module(st: &AppState, tid: Uuid) -> bool {
     for m in DEVICE_MODS { if module_active(st, tid, m).await { return true; } }
+    false
+}
+/// SL-11: come `any_device_module` ma vale anche con l'azienda sospesa (canali dei dispositivi che
+/// portano allarmi salva-vita, es. Teltonika TCP). Il filtro per tipo d'evento è in persist_ingest.
+pub async fn any_device_module_ls(st: &AppState, tid: Uuid) -> bool {
+    for m in DEVICE_MODS { if crate::api::module_active_ex(st, tid, m, true).await { return true; } }
     false
 }
 /// Ingest di un record AVL Teltonika decodificato: posizione (pipeline nativa) + eventuale allarme.

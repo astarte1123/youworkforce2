@@ -53,11 +53,12 @@ RE=$(sql "SELECT count(*) FROM app.esc_delivery_log el JOIN app.tenants t ON t.i
 
 # ---- G1 voce: tasto 9 = opt-out ----
 PHONE2="+390000777009"
-sql "DELETE FROM app.contact_optout WHERE value='$PHONE2'" >/dev/null
-curl -s -o /dev/null -X POST "$BASE/api/ingress/twilio/voice" -H 'content-type: application/x-www-form-urlencoded' --data-urlencode "From=$PHONE2" --data-urlencode "Digits=9"
-V=$(sql "SELECT count(*) FROM app.contact_optout WHERE value='$PHONE2'")
-[ "$V" = 1 ] && ok "voce tasto 9 = opt-out" || no "voce opt-out fallito" "$V"
-sql "DELETE FROM app.contact_optout WHERE value='$PHONE2'" >/dev/null
+sql "DELETE FROM app.contact_optout_voice WHERE value='$PHONE2'" >/dev/null
+# ES-13 (decisione PO 30/11/2026): il 9 va confermato e spegne solo le chiamate
+curl -s -o /dev/null -X POST "$BASE/api/ingress/twilio/voice?step=conferma9" -H 'content-type: application/x-www-form-urlencoded' --data-urlencode "From=$PHONE2" --data-urlencode "Digits=9"
+V=$(sql "SELECT count(*) FROM app.contact_optout_voice WHERE value='$PHONE2'")
+[ "$V" = 1 ] && ok "voce tasto 9 confermato = opt-out delle sole chiamate" || no "voce opt-out fallito" "$V"
+sql "DELETE FROM app.contact_optout_voice WHERE value='$PHONE2'" >/dev/null
 
 # ---- G2: verifica OTP su recapito aggiuntivo ----
 CMID=$(api -H 'content-type: application/json' -X POST "$BASE/api/oncall-contacts/$UID1/methods" -d '{"kind":"sms","value":"+390000888111","label":"cell2"}' | python -c "import sys,json;print(json.load(sys.stdin)['id'])")

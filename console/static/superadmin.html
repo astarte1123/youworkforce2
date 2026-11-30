@@ -835,13 +835,14 @@ function statusChip(t){
   return ''; }
 function fmtDT(v){ try{ return new Date(v).toLocaleString(ywI18n.locale(),{dateStyle:'short',timeStyle:'short'}); }catch(e){ return String(v); } }
 // SA-5: sospensione subito o programmata (con avviso all'amministratore del tenant). Ritorna {at,note} o null.
-function askSuspend(name){ return new Promise(res=>{
+function askSuspend(name,tid){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='sa-ov';
   const def=new Date(Date.now()+7*864e5); def.setMinutes(0,0,0);
   const loc=new Date(def.getTime()-def.getTimezoneOffset()*6e4).toISOString().slice(0,16);
   m.innerHTML=`<div class="card sa-dlg dlg-480">
     <h3 class="mb-8">Sospendere «${esc(name)}»?</h3>
-    <div class="small mb-10">Da sospeso il tenant <b>non riceve e non inoltra più allarmi</b> (SOS, uomo a terra, perdita di contatto, check-in): dispositivi e app vengono ignorati, i reperibili non sono avvisati, gli utenti sono disconnessi e non possono accedere.</div>
+    <div class="small mb-10">Da sospeso il tenant ha la console bloccata e le funzioni commerciali ferme. <b>La sicurezza dei lavoratori resta attiva</b> (decisione del 30/11/2026): SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto continuano a essere ricevuti, controllati e inoltrati ai reperibili, anche quelli già aperti; i lavoratori possono usare l'app di sicurezza e chi gestisce gli allarmi può ancora prenderli in carico in Centrale.</div>
+    <div class="small mb-10" data-impact role="status">Controllo turni e check-in in corso…</div>
     <label class="row gap-6 my-4"><input type="radio" name="_sw" value="now"> Subito</label>
     <label class="row gap-6 my-4"><input type="radio" name="_sw" value="at" checked> Alla data <input type="datetime-local" data-at value="${loc}" class="ml-6" aria-label="Data e ora della sospensione"></label>
     <div class="small mut mt-2 mb-10">Fino alla data l’amministratore del tenant vede un avviso con la data e le limitazioni.</div>
@@ -850,6 +851,11 @@ function askSuspend(name){ return new Promise(res=>{
   let restore=()=>{};
   const done=v=>{ try{m.remove();}catch(e){} restore(); res(v); };
   restore=saDialog(m,'Sospendere '+name,()=>done(null));
+  // SL-11: cosa resta acceso adesso (turni, check-in, allarmi salva-vita aperti)
+  if(tid) api('/superadmin/tenants/'+tid+'/suspension-impact').then(r=>{ const el=m.querySelector('[data-impact]'); if(!el) return;
+    const busy=r.shifts_open+r.checkins_active+r.life_safety_open;
+    el.innerHTML=busy?`<div class="chip chip-warn">In questo momento: ${r.shifts_open} turni aperti, ${r.checkins_active} check-in in corso, ${r.life_safety_open} allarmi salva-vita aperti. Restano sorvegliati anche dopo la sospensione.</div>`:'In questo momento non ci sono turni aperti, check-in in corso né allarmi salva-vita aperti.';
+  }).catch(()=>{ const el=m.querySelector('[data-impact]'); if(el) el.textContent=''; });
   m.addEventListener('click',e=>{ if(e.target===m) done(null); });
   m.querySelector('[data-no]').onclick=()=>done(null);
   m.querySelector('[data-yes]').onclick=()=>{
@@ -872,9 +878,9 @@ async function setStatus(tid,status){
   // finestre interne: window.confirm/prompt sono bloccati nella webview (FE-3)
   const t=tenantOf(tid)||{};
   let body={status};
-  if(status==='sospeso'){ const r=await askSuspend(t.name||t.slug||''); if(!r) return; body={status,at:r.at,note:r.note}; }
+  if(status==='sospeso'){ const r=await askSuspend(t.name||t.slug||'',tid); if(!r) return; body={status,at:r.at,note:r.note}; }
   try{ const r=await api('/superadmin/tenants/'+tid+'/status',{method:'POST',body:JSON.stringify(body)});
-    toast(r.suspend_at?('Sospensione programmata il '+fmtDT(r.suspend_at)):status==='sospeso'?'Tenant sospeso: allarmi e accessi fermi':'Tenant attivo','ok'); load(); }catch(e){ toast(e,'bad'); }
+    toast(r.suspend_at?('Sospensione programmata il '+fmtDT(r.suspend_at)):status==='sospeso'?'Tenant sospeso: console bloccata, sicurezza dei lavoratori attiva':'Tenant attivo','ok'); load(); }catch(e){ toast(e,'bad'); }
 }
 async function delTenant(tid,slug){
   const c=await askPrompt('ELIMINAZIONE DEFINITIVA di «'+slug+'» e di TUTTI i suoi dati.\nScrivi lo slug per confermare:','');

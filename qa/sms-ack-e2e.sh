@@ -54,8 +54,9 @@ M=$(sms "$PH" "OK $C1")
 [ "$(st $I1)" = "preso_in_carico" ] && [ "$(st $I2)" = "aperto" ] && ok "«OK <codice>» prende in carico solo quell'allarme" || no "con codice" "$(st $I1)/$(st $I2)"
 sms "$PH" "ok" >/dev/null
 [ "$(st $I2)" = "preso_in_carico" ] && ok "«OK» vale per l'unico allarme ancora aperto" || no "unico" "$(st $I2)"
-sms "$PH" "chiudi ${I2:0:8}" >/dev/null
-[ "$(st $I2)" = "chiuso" ] && ok "«CHIUDI <codice>» chiude quell'allarme" || no "chiudi" "$(st $I2)"
+M=$(sms "$PH" "chiudi ${I2:0:8}")
+# ES-06 (decisione PO 30/11/2026): su un salva-vita «CHIUDI» vale solo come presa in carico
+[ "$(st $I2)" = "preso_in_carico" ] && echo "$M" | grep -q "non chiuso" && ok "«CHIUDI <codice>» su un uomo a terra: resta preso in carico, la risposta lo dice" || no "chiudi" "$(st $I2) $M"
 
 echo "sms-ack: $PASS passed, $FAIL failed"
 [ "$FAIL" = "0" ]

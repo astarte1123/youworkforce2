@@ -236,20 +236,30 @@ chi è di turno in questo momento.
 
 **Rispondendo all'SMS** — il messaggio dice di cosa si tratta e come rispondere, ad esempio:
 «ALLARME Uomo a terra - mario@… - Capannone A - posizione https://… . Rispondi OK 1a2b3c4d per
-prenderlo in carico, CHIUDI 1a2b3c4d per chiuderlo.»
+prenderlo in carico, CHIUDI 1a2b3c4d per chiuderlo.» (per gli allarmi salva-vita: «Rispondi OK
+1a2b3c4d per prenderlo in carico. La chiusura si fa con l'esito dalla console o dall'app.»)
 - la parola deve essere la **prima** del messaggio: `OK`, `ACK`, `1` o `PRESO` = presa in carico;
-  `CHIUDI` o `RISOLTO` = chiusura (quindi «NON OK» non vale);
+  `CHIUDI` o `RISOLTO` = chiusura (quindi «NON OK» non vale). ES-06 (decisione PO 30/11/2026): su
+  SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto `CHIUDI` vale solo come
+  **presa in carico** e la risposta lo dice; la chiusura richiede l'esito dalla console o dall'app.
+  Sugli altri allarmi chiude con esito «chiuso via SMS da <persona>». Sempre: autore registrato in
+  cronologia (persona risolta dal numero), riga outbox, evento live in Centrale, avviso agli altri;
 - il **codice** dopo la parola indica l'allarme. Senza codice la risposta vale solo se quel numero
   ha un unico allarme da gestire, altrimenti arriva un SMS con l'elenco dei codici;
 - valgono solo gli allarmi per cui **quel numero è stato avvisato**.
 
 **Rispondendo alla chiamata** — la voce legge l'allarme: **1** = presa in carico, **9** = non
-ricevere più chiamate (opt-out).
+ricevere più chiamate d'allarme. ES-13: il 9 va **confermato** premendo di nuovo 9; vale solo per
+le **chiamate** (gli SMS restano attivi) e avvisa subito gli amministratori dell'azienda (email, SMS
+se il loro numero è verificato, registro attività «Chiamate d'allarme disattivate dalla persona»).
 
-**Opt-out.** Chi risponde **STOP** a un SMS o preme **9** al telefono non riceve più nulla su quel
-recapito (vale ovunque quel numero compaia, anche nella rete di ultima istanza). Per riattivarlo:
-la persona risponde **START**, oppure l'amministratore preme **Riabilita** nella scheda Recapiti;
-poi il recapito va **verificato di nuovo**. Lo stato di opt-out è segnato in rosso.
+**Opt-out.** Chi risponde **STOP** a un SMS non riceve più nulla su quel recapito (vale ovunque
+quel numero compaia, anche nella rete di ultima istanza); il 9 confermato spegne solo le chiamate.
+ES-11 (decisione PO 30/11/2026): l'opt-out lo annulla **solo la persona**, rispondendo **START** o
+confermando nell'app («Riattiva i miei avvisi») il codice che riceve. L'amministratore preme
+**chiedi riverifica** nella scheda Recapiti: la persona riceve per email la richiesta, nulla cambia
+finché non conferma, e viene toccata solo la riga della propria azienda. Lo stato è segnato in rosso
+(SMS) o arancione (chiamate).
 
 **Verifica dei recapiti** (scheda Recapiti): **invia codice** (arriva un SMS con un codice valido
 10 minuti), **inserisci codice**, **prova** (SMS di test). La verifica conferma che il numero è
