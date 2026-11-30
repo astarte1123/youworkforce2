@@ -113,15 +113,20 @@ pub async fn serve(st: AppState) {
     };
     tracing::info!("teltonika edge TCP in ascolto su {addr}");
     // GP-06: massimo collegamenti insieme (prima nessun limite: esauribile da chiunque).
-    // Predefinito 5000, come YW_MQTT_MAX_CONN per l'MQTT.
-    let max_conn = std::env::var("YW_TELTONIKA_MAX_CONN").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| *n > 0).unwrap_or(5000);
-    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(max_conn));
+    // Predefinito 5000. IO-35: in Parametri (teltonika.connessioni_max); YW_TELTONIKA_MAX_CONN resta
+    // come valore d'installazione se il parametro non è impostato. Riletto a ogni collegamento.
+    static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    struct Open;
+    impl Drop for Open { fn drop(&mut self) { OPEN.fetch_sub(1, std::sync::atomic::Ordering::Relaxed); } }
     loop {
         match listener.accept().await {
             Ok((sock, peer)) => {
                 let st = st.clone();
-                let Ok(permit) = slots.clone().try_acquire_owned() else {
-                    tracing::warn!("teltonika: troppi collegamenti aperti, rifiutato {peer}"); drop(sock); continue; };
+                let max_conn = crate::settings::platform_int("teltonika.connessioni_max").max(1) as usize;
+                if OPEN.load(std::sync::atomic::Ordering::Relaxed) >= max_conn {
+                    tracing::warn!("teltonika: troppi collegamenti aperti, rifiutato {peer}"); drop(sock); continue; }
+                OPEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let permit = Open;
                 tokio::spawn(async move {
                     let _permit = permit;
                     if let Err(e) = handle(st, sock, peer.to_string()).await {

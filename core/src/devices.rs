@@ -39,7 +39,7 @@ pub async fn ingest_event(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
         return Err(err(StatusCode::FORBIDDEN, "modulo loneworker non abilitato"));
     }
     // Fase A: token device-bound -> il fix è attribuito a QUEL device (anti-spoof dell'external_id).
-    let bound_ext = match cred.device_id { Some(did) => bound_device_external(&st, did).await, None => None };
+    let bound_ext = match cred.device_id { Some(did) => bound_device_external(&st, cred.tenant_id, did).await, None => None };
 
     let idem = b.idem_key.clone().unwrap_or_else(|| b.source_event.clone());
     if idem.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "idem key required")); }
@@ -327,7 +327,7 @@ pub async fn ingest_gps_event(
     if !any_device_module(&st, tid).await {
         return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo"));
     }
-    let bound_ext = match cred.device_id { Some(did) => bound_device_external(&st, did).await, None => None };
+    let bound_ext = match cred.device_id { Some(did) => bound_device_external(&st, cred.tenant_id, did).await, None => None };
 
     let ev = b.get("event");
     let dev = b.get("device");
@@ -1323,7 +1323,7 @@ pub async fn ingest_gps_position(
     let pos = b.get("position").or(Some(&b)).unwrap_or(&b);
     let dev = b.get("device");
     // Fase A: token device-bound -> external_id forzato (il payload non può spacciarsi per un altro device).
-    let bound_ext = match cred.device_id { Some(did) => bound_device_external(&st, did).await, None => None };
+    let bound_ext = match cred.device_id { Some(did) => bound_device_external(&st, cred.tenant_id, did).await, None => None };
     let unique_id = bound_ext.as_deref()
         .or_else(|| dev.and_then(|d| d.get("uniqueId")).and_then(|v| v.as_str()))
         .or_else(|| q.get("id").map(|s| s.as_str()));
@@ -1353,7 +1353,7 @@ pub async fn ingest_osmand(
     let mut mod_ok=false; for m in DEVICE_MODS { if module_active(&st, tid, m).await { mod_ok=true; break; } }
     if !mod_ok { return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo")); }
     // device-bound: external_id forzato (il payload non può spacciarsi per un altro device)
-    let ext = match cred.device_id { Some(did) => bound_device_external(&st, did).await, None => None }
+    let ext = match cred.device_id { Some(did) => bound_device_external(&st, cred.tenant_id, did).await, None => None }
         .or_else(|| q.get("id").cloned()).or_else(|| q.get("deviceid").cloned())
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "device id mancante"))?;
     // sorgente reale del device (per far combaciare la risoluzione in persist_ingest/position)
@@ -2183,9 +2183,10 @@ pub async fn resolve_ingest_token(st: &AppState, token: &str) -> Option<IngestCr
     Some(IngestCred { tenant_id: row.get("tenant_id"), source: row.get("source"), device_id: row.try_get("device_id").ok().flatten() })
 }
 /// external_id del dispositivo legato a un token device-bound (per attribuire/forzare il fix).
-pub async fn bound_device_external(st: &AppState, device_id: Uuid) -> Option<String> {
-    sqlx::query_scalar::<_, Option<String>>("SELECT external_id FROM app.devices WHERE id=$1")
-        .bind(device_id).fetch_optional(&st.owner_pool).await.ok().flatten().flatten()
+/// IO-32: con il filtro esplicito dell'azienda (owner_pool salta le regole per azienda del DB).
+pub async fn bound_device_external(st: &AppState, tid: Uuid, device_id: Uuid) -> Option<String> {
+    sqlx::query_scalar::<_, Option<String>>("SELECT external_id FROM app.devices WHERE id=$1 AND tenant_id=$2")
+        .bind(device_id).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten().flatten()
 }
 
 pub async fn list_ingest_tokens(State(st): State<AppState>, h: HeaderMap) -> R {

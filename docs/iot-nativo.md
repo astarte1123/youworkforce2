@@ -55,8 +55,9 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
 
 | Scopo | Endpoint |
 |---|---|
-| Ingest telemetria | `POST /api/ingress/telemetry?token=…&id=…` body `{ts?, values:{k:v}, attributes?:{} }` |
-| Pull device (config+comandi) | `GET /api/ingress/pull?token=…&id=…` → `{shared, commands}` (li marca `sent`) |
+| Ingest telemetria | `POST /api/ingress/telemetry` con intestazione `x-ingest-token: …` (`?id=…` se il token non è legato a un dispositivo) body `{ts?, values:{k:v}, attributes?:{} }`. `?token=` resta accettato per i dispositivi già configurati, ma il segreto finisce nei log: le istruzioni di attivazione usano l'intestazione (IO-25) |
+| Pull device (config+comandi) | `GET /api/ingress/pull` (intestazione `x-ingest-token`) → `{shared, commands, ack_url}`; i comandi consegnati passano a `sent` («inviato, non confermato»), quelli scaduti non si consegnano (IO-33) |
+| Conferma comandi | `POST /api/ingress/ack` (intestazione `x-ingest-token`) `{ids:[…], result?, ok?}` → `acked` («confermato dal dispositivo») o `error` con `ok:false`; vale solo per i comandi di quel dispositivo (IO-33) |
 | Storico telemetria | `GET /api/iot/devices/:id/telemetry?key=&from=&to=&limit=` |
 | Ultimi valori | `GET /api/iot/devices/:id/telemetry/latest` (include `metric`+`unit`) |
 | Metriche canoniche | `GET /api/iot/metrics` (catalogo con etichetta IT + unità) |
@@ -68,7 +69,7 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
 | Catalogo modelli | `GET /api/catalog/devices?scope=iot` (o `safety`) — include `blueprint` + `capabilities`; `scope=iot` ritorna solo sensori |
 | Attivazione zero-touch | `POST /api/iot/activate` (`{blueprint? | model_code?, external_id, label?}`) → device+token+mappa+soglie+istruzioni |
 | Webhook LoRaWAN/TTN | `POST /api/ingress/lorawan?token=…` (uplink con payload decodificato) |
-| Broker MQTT nativo | TCP **1883** · PUBLISH su `yw/{tid}/{ext}/telemetry` · SUBSCRIBE a `yw/{tid}/{ext}/command` |
+| Broker MQTT nativo | TCP **1883** (in chiaro) e/o **8883** (TLS) · PUBLISH su `yw/{tid}/{ext}/telemetry` · SUBSCRIBE a `yw/{tid}/{ext}/command` |
 | Alert IoT (lista) | `GET /api/iot/alerts?state=&device=&severity=` · `GET /api/iot/alerts/summary` |
 | Alert IoT (azioni) | `POST /api/iot/alerts/:id/ack` · `POST /api/iot/alerts/:id/close` |
 | Monitoraggio flotta | `GET /api/iot/monitor` (stato online/offline + ultimi valori + trend + alert) |
@@ -82,12 +83,36 @@ mondo sicurezza. In console: menu **IoT Dashboard → Alert IoT** (notifica nati
 - **Tipi** (`kind`): `soglia` (regola sensori superata), `offline` (device muto oltre la soglia),
   `ripristino` (device tornato online).
 - **Gravità** (`severity`): `critical` (`*_critico`, `perdita_alimentazione`), `warning` (batteria,
-  offline, generico), `info` (ripristino/telemetria).
+  offline, generico), `info` (ripristino/telemetria). Una regola sensori con evento «uomo a terra»
+  oggi produce un alert `warning` e apre l'allarme con escalation **solo** se è attivo Lone Worker
+  (dubbio PO IO-22).
 - **Ciclo di vita**: `aperto` → `preso_in_carico` (ack) → `chiuso`. Anti-spam: mentre un alert è
   aperto, nuove osservazioni ne incrementano le occorrenze senza duplicarlo né ri-notificare.
+  Vale per l'**alert IoT**; l'allarme di sicurezza in coesistenza con Lone Worker ha una sua
+  correlazione per dispositivo, metrica e tipo (IO-21). Un alert di soglia non si chiude da solo
+  quando il valore rientra (dubbio PO IO-39).
+  **Un solo alert aperto per dispositivo, tipo e metrica** è garantito dal database (indice unico
+  parziale `iot_alerts_open_uniq`, mig `0182`, IO-34): prima il controllo era una lettura seguita da
+  una scrittura e due campioni insieme aprivano due alert con due notifiche. La migrazione ha unito
+  i doppioni già presenti (occorrenze sommate, gli altri chiusi con «sistema: doppione unito»).
+- **Testo leggibile** (IO-36): la console compone il messaggio dai dati dell'alert, con nome e
+  unità della metrica dal catalogo (es. «Temperatura: 20 °C, limite 8 °C», «Nessun dato da
+  2 ore (limite 15 minuti)», «Mai collegato»). L'etichetta scritta da chi ha creato la regola si
+  salva a parte (`label`) e resta la prima riga. Il campo `message` resta per compatibilità.
 - **Watchdog offline**: per-device `offline_after_s` (impostato dal blueprint all'attivazione);
-  il worker confronta `last_telemetry_at` con l'orologio controllabile (coerente, pilotabile in
-  test). Alla ripresa della telemetria l'alert offline si chiude e nasce un `ripristino`.
+  i sensori IoT senza una soglia propria usano la **soglia predefinita dell'azienda** (Parametri →
+  Sensori IoT, `iot.silenzio_predefinito_min`, predefinito 60 minuti, 0 = nessun avviso; IO-35).
+  Anche un sensore **mai collegato** (attivato ma senza nessun dato, ad esempio con il token
+  sbagliato) apre l'alert «offline» dopo la soglia, contata dalla creazione (IO-29). Il worker
+  confronta `last_telemetry_at` con l'orologio controllabile (coerente, pilotabile in test). Alla
+  ripresa della telemetria l'alert offline si chiude e nasce un `ripristino`.
+- **Orario della misura** (IO-30): `last_telemetry_at` non torna mai indietro. Un campione arretrato
+  (buffer di un gateway, messaggi fuori ordine) entra nello storico ma non sposta l'ultimo contatto
+  né gli ultimi valori, e chiude un alert offline solo se è recente (entro la soglia di silenzio).
+  L'allarme di sicurezza in coesistenza porta l'orario della misura (`origin_ts`), così si attribuisce
+  al lavoratore che indossava il dispositivo in quel momento. Un orario oltre la tolleranza nel
+  futuro (Parametri della piattaforma, `dispositivi.orologio_anticipo_s`, 120 s) vale come ora di
+  arrivo (IO-10).
 - **Notifica nativa**: evento SSE `iot_alert` (nessun YWAlert: self-contained). Il record in
   `iot_alerts` è il registro persistente consultabile dalla vista.
 - **Coesistenza**: con Lone Worker attivo la soglia alza **anche** l'incidente di sicurezza (bridge
@@ -98,15 +123,41 @@ mondo sicurezza. In console: menu **IoT Dashboard → Alert IoT** (notifica nati
 `GET /api/iot/monitor` dà l'overview della flotta IoT in una chiamata; in console: menu
 **IoT Dashboard → Monitoraggio IoT**.
 
-- **Stato online/offline** per device: `online` = `last_telemetry_at` entro `offline_after_s`
-  (o un default di 3600 s se il watchdog non è impostato — segnalato come `has_watchdog:false`).
-  Orologio controllabile (coerente col watchdog).
+- **Stato online/offline** per device: `online` = `last_telemetry_at` entro `offline_after_s`,
+  oppure entro la soglia predefinita dell'azienda (la **stessa del watchdog**, IO-35: prima qui
+  valeva 1 ora fissa e il watchdog non avvisava mai). Con soglia predefinita 0 e nessuna soglia
+  propria il sensore è segnalato «nessun controllo di silenzio impostato» (`has_watchdog:false`).
+  Campi `silence_after_s` (soglia effettiva) e `summary.silence_default_s`. Orologio controllabile.
 - **Ultimi valori canonici**: una riga per metrica (etichetta + unità dal catalogo `iot_metrics`),
   ordinate per categoria.
 - **Tendenza**: `spark` = ultimi 24 punti numerici della metrica primaria (sparkline in console).
 - **Alert aperti** per device + **riepilogo** flotta (totali / online / offline / senza watchdog /
   alert aperti).
 - Aggiornamento **live** via SSE (telemetria e alert).
+
+## Chi vede i dati IoT (IO-26 / IO-27, audit 30/11/2026)
+
+- Alert IoT (lista e riepilogo), Monitoraggio IoT, regole sensori e cruscotti degli scenari
+  richiedono uno dei permessi **gestione IoT** (`iot.manage`), **vedere gli allarmi**
+  (`incidents.view`) o **vedere la configurazione** (`config.view`). Il lavoratore (solo lavoro
+  personale) riceve 403 e non ha voci di menu dei cruscotti. Prima bastava essere collegati.
+- Lo storico dei comandi di un dispositivo (con i parametri) richiede `devices.manage` o `iot.manage`.
+- **Sedi**: chi è assegnato a delle sedi vede solo alert, sensori e comandi dei dispositivi di
+  quelle sedi (i dispositivi senza sede restano visibili, come per gli allarmi). Il cruscotto di uno
+  scenario non è ancora filtrato per sede (dati per lo più dimostrativi).
+- **Analisi AI dello scenario**: richiede `iot.manage` o `config.view` e passa dall'interruttore AI
+  dell'azienda (funzione «Analisi dei cruscotti IoT», `scenario_analysis`). Poiché manda al provider
+  valori, posizioni dei dispositivi e allarmi, che in alcuni scenari riguardano persone, parte
+  **spenta** e si accende con la conferma privacy dell'amministratore. Prima la usava chiunque,
+  anche con le funzioni AI spente.
+
+## Conservazione dei dati IoT (IO-28)
+
+Con «Conservazione dei dati» impostata (Parametri → Privacy, `privacy.retention_days`) la pulizia
+cancella anche, oltre il limite: le misure dei sensori (`device_telemetry`), gli alert IoT chiusi e
+i comandi ai dispositivi già conclusi (mai quelli ancora in coda). Prima restavano per sempre. Gira
+da sola ogni ora circa; da Privacy e audit → «Applica adesso» (`POST /api/gdpr/retention/run`,
+permesso `gdpr.manage`) la si applica subito, con il conteggio di cosa è stato cancellato.
 
 ## Catalogo sensori reali (Fase 5)
 
@@ -146,7 +197,7 @@ token come username** della CONNECT e:
 - **pubblica** la telemetria JSON `{"values":{…}}` sul topic `yw/{tid}/{ext}/telemetry` → stessa
   normalizzazione + soglie + incidenti dell'HTTP (QoS 0 e 1 supportati; PUBACK sui QoS 1);
 - **sottoscrive** `yw/{tid}/{ext}/command` per ricevere i comandi in coda (downlink): al momento
-  della SUBSCRIBE il broker consegna i comandi `pending` del device e li marca `sent`.
+  della SUBSCRIBE il broker consegna i comandi `pending` non scaduti del device e li marca `sent`.
 
 **Isolamento multi-tenant**: il tenant è sempre quello del token; se il topic porta un `{tid}`,
 deve combaciare, altrimenti la PUBLISH viene scartata. Un token vincolato a un device deve
@@ -159,17 +210,47 @@ l'ingest dei sensori e il downlink dei comandi. Disattivabile con `YW_MQTT_PORT=
 - **TLS**: con `YW_MQTT_TLS_CERT` e `YW_MQTT_TLS_KEY` (file PEM) si apre la porta cifrata
   `YW_MQTTS_PORT` (default **8883**). Così il token, che è lo username, non viaggia in chiaro.
   `YW_MQTT_PLAIN=off` chiude la porta in chiaro 1883.
-- **Limiti**: al massimo `YW_MQTT_MAX_CONN` connessioni contemporanee (default 500). La CONNECT
-  deve arrivare entro 10 s. Il keepalive del client viene applicato (1,5 × il valore; senza
-  keepalive 10 minuti di inattività): la scadenza si sposta solo quando arriva un pacchetto, il
-  controllo dei comandi ogni 5 s non la azzera (correzione review 25/11). Ogni scrittura verso il
-  client ha un limite di 15 s: un client che non legge più viene chiuso e libera il posto.
+- **Limiti** (in **Parametri della piattaforma → Broker MQTT dei sensori**, IO-24/IO-35, audit
+  30/11/2026; prima variabili d'ambiente e costanti):
+  - `mqtt.connessioni_max` collegamenti in totale (predefinito 500; `YW_MQTT_MAX_CONN` resta come
+    valore d'installazione se il parametro non è impostato);
+  - `mqtt.connessioni_per_azienda` collegamenti autenticati di una stessa azienda (400): un'azienda
+    non occupa i posti delle altre (CONNACK 3 oltre il limite);
+  - `mqtt.attesa_max` collegamenti **non ancora autenticati** in totale (50) e
+    `mqtt.attesa_per_indirizzo` dallo stesso indirizzo di rete (10): chi apre socket a vuoto non
+    blocca più i sensori veri; i sensori autenticati dietro lo stesso router non contano;
+  - `mqtt.attesa_credenziale_s` tempo per cifratura TLS + CONNECT (5 s, prima 10 + 10);
+  - `mqtt.inattivita_s` chiusura dei client senza keepalive (600 s). Il keepalive dichiarato viene
+    applicato (1,5 × il valore): la scadenza si sposta solo quando arriva un pacchetto, il
+    controllo dei comandi ogni 5 s non la azzera. Ogni scrittura verso il client ha un limite di
+    15 s: un client che non legge più viene chiuso e libera il posto.
+  - Restano fissi, per scelta tecnica: controllo dei comandi ogni 5 s, pacchetto massimo 2 MB.
+- **Revoca a connessione aperta** (IO-23): la credenziale si ricontrolla ogni
+  `mqtt.ricontrollo_credenziale_s` (30 s). Token revocato o scaduto, azienda sospesa o modulo
+  dispositivi spento: la connessione si chiude entro quel tempo. Prima la sessione restava valida
+  finché il client restava collegato. Gli stessi controlli (azienda sospesa compresa) valgono per
+  la CONNECT, l'ingest HTTP/LoRaWAN, il pull e la conferma dei comandi.
 - **Conferme vere**: il PUBACK dei QoS 1 parte solo se il dato è stato accettato. Un dato scartato
   chiude la connessione: prima veniva confermato anche ciò che non entrava.
 - **Comandi**: consegnati anche mentre il client resta collegato (controllo ogni 5 s), non più
   solo al momento della SUBSCRIBE. Lettura e marcatura «inviato» sono un'unica istruzione (un
   comando creato in quel momento non si perde) e se la scrittura al client fallisce i comandi
   non scritti tornano «in attesa».
+
+**Scadenza e conferma dei comandi (IO-33, mig `0182`).** Ogni comando ha una scadenza
+(`expires_at`, Parametri → Sensori IoT, `iot.comandi_scadenza_min`, predefinito 60 minuti). Un
+comando non ritirato entro la scadenza diventa **«Scaduto»** e non viene più consegnato: un
+attuatore ordinato quando il dispositivo era spento non scatta ore o giorni dopo. Ritirato con il
+pull o via MQTT diventa **«Inviato, non confermato»**; il dispositivo HTTP conferma con
+`POST /api/ingress/ack` e il comando diventa **«Confermato dal dispositivo»**. Un comando non
+confermato non viene riconsegnato da solo (eviterebbe doppie esecuzioni di comandi non ripetibili):
+la console lo mostra come non confermato e l'operatore verifica prima di ripeterlo.
+
+**Istruzioni di collegamento (IO-25).** All'attivazione: per HTTP l'indirizzo è senza segreto e il
+token va nell'intestazione `x-ingest-token`; per MQTT si indicano la porta su cui il broker è
+davvero in ascolto, preferendo quella cifrata (TLS) se attiva, e se si usa il chiaro le istruzioni
+avvisano che il token viaggia leggibile. Se il broker non è attivo lo si dice invece di indicare
+una porta sbagliata.
 
 **Comandi IoT (IO-12).** Il metodo di un comando RPC verso un sensore è un nome (lettere, cifre,
 `_ . : -`, al massimo 64 caratteri). I parametri sono al massimo 4 KB. Il testo GPRS libero verso

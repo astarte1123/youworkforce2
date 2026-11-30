@@ -10,8 +10,15 @@
 // IO-11 (25/11/2026):
 // - TLS opzionale: YW_MQTT_TLS_CERT + YW_MQTT_TLS_KEY (PEM) aprono la porta YW_MQTTS_PORT
 //   (default 8883); con YW_MQTT_PLAIN=off la porta in chiaro non si apre;
-// - limiti: connessioni contemporanee (YW_MQTT_MAX_CONN, default 500), CONNECT entro 10 s,
-//   keepalive applicato (1,5 × il valore del client; senza keepalive, 10 minuti di inattività);
+// - limiti (audit 30/11/2026, IO-24/IO-35: ora in Parametri, sezione «Broker MQTT dei sensori»;
+//   YW_MQTT_MAX_CONN resta come valore d'installazione se il parametro non è impostato):
+//   collegamenti totali (mqtt.connessioni_max), per azienda dopo l'autenticazione
+//   (mqtt.connessioni_per_azienda), collegamenti NON ancora autenticati in totale (mqtt.attesa_max)
+//   e per indirizzo di rete (mqtt.attesa_per_indirizzo), tempo per cifratura + CONNECT
+//   (mqtt.attesa_credenziale_s), keepalive applicato (1,5 × il valore del client; senza keepalive
+//   mqtt.inattivita_s);
+// - IO-23: la credenziale si ricontrolla ogni mqtt.ricontrollo_credenziale_s secondi (token revocato o
+//   scaduto, azienda sospesa, modulo spento => la connessione si chiude);
 // - QoS 1: PUBACK SOLO se il dato è stato accettato; un dato scartato chiude la connessione (il
 //   client sa che non è arrivato, invece di una conferma falsa);
 // - comandi: consegnati anche MENTRE il client è collegato (controllo ogni 5 s), non solo alla
@@ -19,8 +26,10 @@
 // Scope volutamente ristretto (no QoS2, no retained/persistenza, no will).
 
 use crate::state::AppState;
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::{timeout, Duration};
@@ -32,9 +41,46 @@ const PINGREQ: u8 = 12;
 const DISCONNECT: u8 = 14;
 
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-fn max_conn() -> usize { std::env::var("YW_MQTT_MAX_CONN").ok().and_then(|v| v.parse().ok()).unwrap_or(500) }
+/// collegamenti aperti che non hanno ancora completato CONNECT + autenticazione
+static PREAUTH: AtomicUsize = AtomicUsize::new(0);
+fn pint(key: &str) -> usize { crate::settings::platform_int(key).max(1) as usize }
+fn max_conn() -> usize { pint("mqtt.connessioni_max") }
 /// Connessioni MQTT aperte in questo momento (pannello di sistema / test).
 pub fn active_connections() -> usize { ACTIVE.load(Ordering::Relaxed) }
+
+// contatori per indirizzo (pre-autenticazione) e per azienda (dopo l'autenticazione)
+static PER_IP: OnceLock<Mutex<HashMap<IpAddr, usize>>> = OnceLock::new();
+static PER_TENANT: OnceLock<Mutex<HashMap<uuid::Uuid, usize>>> = OnceLock::new();
+fn per_ip() -> &'static Mutex<HashMap<IpAddr, usize>> { PER_IP.get_or_init(|| Mutex::new(HashMap::new())) }
+fn per_tenant() -> &'static Mutex<HashMap<uuid::Uuid, usize>> { PER_TENANT.get_or_init(|| Mutex::new(HashMap::new())) }
+/// Prenota un posto in una mappa di contatori se sotto il limite; il posto si libera col Drop.
+fn try_take<K: std::hash::Hash + Eq + Copy + 'static>(m: &'static Mutex<HashMap<K, usize>>, k: K, limit: usize) -> Option<Slot<K>> {
+    let mut g = m.lock().ok()?;
+    let n = g.entry(k).or_insert(0);
+    if *n >= limit { return None; }
+    *n += 1;
+    Some(Slot { m, k })
+}
+struct Slot<K: std::hash::Hash + Eq + Copy + 'static> { m: &'static Mutex<HashMap<K, usize>>, k: K }
+impl<K: std::hash::Hash + Eq + Copy + 'static> Drop for Slot<K> {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.m.lock() {
+            if let Some(n) = g.get_mut(&self.k) { *n = n.saturating_sub(1); if *n == 0 { g.remove(&self.k); } }
+        }
+    }
+}
+/// Posto «non ancora autenticato»: rilasciato appena la CONNECT è accettata o la connessione chiude.
+struct PreAuth { ip: Option<Slot<IpAddr>>, live: bool }
+impl PreAuth { fn done(&mut self) { if self.live { self.live = false; PREAUTH.fetch_sub(1, Ordering::Relaxed); } self.ip = None; } }
+impl Drop for PreAuth { fn drop(&mut self) { self.done(); } }
+/// Collegamenti non autenticati aperti ora (test / pannello).
+pub fn preauth_connections() -> usize { PREAUTH.load(Ordering::Relaxed) }
+
+// IO-25: porte effettivamente in ascolto (per le istruzioni di collegamento date all'attivazione)
+static TLS_PORT: OnceLock<u16> = OnceLock::new();
+static PLAIN_PORT: OnceLock<u16> = OnceLock::new();
+/// (porta TLS, porta in chiaro) su cui il broker è davvero in ascolto; None = non attiva.
+pub fn listen_ports() -> (Option<u16>, Option<u16>) { (TLS_PORT.get().copied(), PLAIN_PORT.get().copied()) }
 
 /// Avvia i listener configurati. `YW_MQTT_PORT` = "off"/"0" disabilita il chiaro; default 1883.
 pub async fn serve(st: AppState) {
@@ -44,7 +90,9 @@ pub async fn serve(st: AppState) {
         tokio::spawn(async move {
             let addr = format!("0.0.0.0:{port}");
             match TcpListener::bind(&addr).await {
-                Ok(l) => { tracing::info!("mqtt broker nativo TLS in ascolto su {addr}"); accept_loop(st2, l, Some(acceptor)).await; }
+                Ok(l) => {
+                    if let Ok(a) = l.local_addr() { let _ = TLS_PORT.set(a.port()); }
+                    tracing::info!("mqtt broker nativo TLS in ascolto su {addr}"); accept_loop(st2, l, Some(acceptor)).await; }
                 Err(e) => tracing::warn!("mqtt tls: bind {addr} fallito: {e}"),
             }
         });
@@ -54,7 +102,9 @@ pub async fn serve(st: AppState) {
     if plain_off || port == "off" || port == "0" { tracing::info!("mqtt in chiaro disabilitato"); return; }
     let addr = format!("0.0.0.0:{port}");
     match TcpListener::bind(&addr).await {
-        Ok(l) => { tracing::info!("mqtt broker nativo in ascolto su {addr}"); accept_loop(st, l, None).await; }
+        Ok(l) => {
+            if let Ok(a) = l.local_addr() { let _ = PLAIN_PORT.set(a.port()); }
+            tracing::info!("mqtt broker nativo in ascolto su {addr}"); accept_loop(st, l, None).await; }
         Err(e) => tracing::warn!("mqtt: bind {addr} fallito: {e}"),
     }
 }
@@ -80,16 +130,31 @@ async fn accept_loop(st: AppState, listener: TcpListener, tls: Option<tokio_rust
                     tracing::warn!("mqtt: limite connessioni raggiunto, rifiuto {peer}");
                     drop(sock); continue;
                 }
+                // IO-24: i collegamenti non ancora autenticati hanno un limite proprio, basso, in
+                // totale e per indirizzo: chi apre socket a vuoto non esaurisce i posti dei sensori veri
+                if PREAUTH.load(Ordering::Relaxed) >= pint("mqtt.attesa_max") {
+                    tracing::warn!("mqtt: troppi collegamenti non autenticati, rifiuto {peer}");
+                    drop(sock); continue;
+                }
+                let ip_slot = match try_take(per_ip(), peer.ip(), pint("mqtt.attesa_per_indirizzo")) {
+                    Some(x) => x,
+                    None => { tracing::warn!("mqtt: troppi collegamenti non autenticati da {}, rifiuto", peer.ip()); drop(sock); continue; }
+                };
+                PREAUTH.fetch_add(1, Ordering::Relaxed);
+                let pre = PreAuth { ip: Some(ip_slot), live: true };
                 sock.set_nodelay(true).ok();
                 let st = st.clone(); let tls = tls.clone();
                 tokio::spawn(async move {
                     ACTIVE.fetch_add(1, Ordering::Relaxed);
+                    let wait = Duration::from_secs(pint("mqtt.attesa_credenziale_s") as u64);
+                    let started = tokio::time::Instant::now();
                     let r = match tls {
-                        Some(acc) => match timeout(Duration::from_secs(10), acc.accept(sock)).await {
-                            Ok(Ok(s)) => handle(st, s).await,
+                        Some(acc) => match timeout(wait, acc.accept(sock)).await {
+                            // il tempo della cifratura conta nel tempo concesso per la CONNECT
+                            Ok(Ok(s)) => handle(st, s, pre, wait.saturating_sub(started.elapsed())).await,
                             _ => Ok(()),
                         },
-                        None => handle(st, sock).await,
+                        None => handle(st, sock, pre, wait).await,
                     };
                     ACTIVE.fetch_sub(1, Ordering::Relaxed);
                     if let Err(e) = r { tracing::debug!("mqtt[{peer}]: chiusa ({e})"); }
@@ -145,11 +210,11 @@ async fn send<W: AsyncWrite + Unpin>(wr: &mut W, type_flags: u8, body: &[u8]) ->
     }
 }
 
-async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState, sock: S) -> std::io::Result<()> {
+async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState, sock: S, mut pre: PreAuth, wait: Duration) -> std::io::Result<()> {
     let (mut rd, mut wr) = tokio::io::split(sock);
 
-    // 1) deve arrivare una CONNECT per prima, entro 10 s
-    let (ptype, _flags, body) = match timeout(Duration::from_secs(10), read_packet(&mut rd)).await {
+    // 1) deve arrivare una CONNECT per prima, entro il tempo concesso (Parametri)
+    let (ptype, _flags, body) = match timeout(wait.max(Duration::from_millis(500)), read_packet(&mut rd)).await {
         Ok(r) => r?, Err(_) => return Ok(()) };
     if ptype != CONNECT { return Ok(()); } // protocollo violato: chiudi
     let mut c = Cur::new(&body);
@@ -173,6 +238,12 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState
         Ok(x) => x,
         Err(e) => { tracing::debug!("mqtt: CONNECT rifiutata ({e})"); let _ = send(&mut wr, 0x20, &[0x00, 0x05]).await; return Ok(()); } // 0x05 not authorized
     };
+    // IO-24: limite per azienda dopo l'autenticazione (un'azienda non occupa i posti delle altre)
+    let _tenant_slot = match try_take(per_tenant(), tid, pint("mqtt.connessioni_per_azienda")) {
+        Some(x) => x,
+        None => { tracing::warn!("mqtt: limite collegamenti dell'azienda {tid} raggiunto"); let _ = send(&mut wr, 0x20, &[0x00, 0x03]).await; return Ok(()); } // 0x03 server unavailable
+    };
+    pre.done();
     send(&mut wr, 0x20, &[0x00, 0x00]).await?; // CONNACK accepted
     tracing::info!("mqtt: client connesso (tenant {tid})");
 
@@ -182,9 +253,13 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState
         loop { let r = read_packet(&mut rd).await; let end = r.is_err(); if tx.send(r).await.is_err() || end { break; } }
     });
     // keepalive: 1,5 × il valore dichiarato (spec MQTT); senza keepalive, 10 minuti di inattività
-    let idle = if keepalive > 0 { Duration::from_millis(keepalive as u64 * 1500) } else { Duration::from_secs(600) };
+    let idle = if keepalive > 0 { Duration::from_millis(keepalive as u64 * 1500) } else { Duration::from_secs(pint("mqtt.inattivita_s") as u64) };
     let mut cmd_filters: Vec<String> = Vec::new();
     let mut tick = tokio::time::interval(Duration::from_secs(5));
+    // IO-23: la credenziale si ricontrolla anche a connessione aperta (revoca, scadenza, azienda
+    // sospesa, modulo spento): prima valeva per sempre, finché il client restava collegato
+    let recheck = Duration::from_secs(pint("mqtt.ricontrollo_credenziale_s") as u64);
+    let mut checked_at = tokio::time::Instant::now();
     // scadenza unica, spostata solo quando arriva un pacchetto (il timer dei comandi non la azzera)
     let deadline = tokio::time::sleep(idle);
     tokio::pin!(deadline);
@@ -241,7 +316,17 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState
                         _ => { /* UNSUBSCRIBE/PUBACK ecc.: ignora */ }
                     }
                 }
-                _ = tick.tick() => { if !cmd_filters.is_empty() { flush(&st, tid, bound, &cmd_filters, &mut wr).await?; } }
+                _ = tick.tick() => {
+                    if checked_at.elapsed() >= recheck {
+                        checked_at = tokio::time::Instant::now();
+                        match crate::api::mqtt_auth(&st, &token).await {
+                            Ok((t2, b2)) if t2 == tid && b2 == bound => {}
+                            Ok(_) => { tracing::info!("mqtt: credenziale cambiata di azienda o dispositivo: connessione chiusa (tenant {tid})"); return Ok(()); }
+                            Err(e) => { tracing::info!("mqtt: credenziale non più valida ({e}): connessione chiusa (tenant {tid})"); return Ok(()); }
+                        }
+                    }
+                    if !cmd_filters.is_empty() { flush(&st, tid, bound, &cmd_filters, &mut wr).await?; }
+                }
             }
         }
     }.await;

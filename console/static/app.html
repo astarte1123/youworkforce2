@@ -942,6 +942,13 @@ function sparkSvg(arr,w,hh){ w=w||120; hh=hh||28; if(!arr||arr.length<2) return 
   const pts=arr.map((v,i)=>`${(i/(arr.length-1)*w).toFixed(1)},${(hh-2-((v-mn)/rg)*(hh-4)).toFixed(1)}`).join(' ');
   return `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none" style="vertical-align:middle"><polyline points="${pts}" fill="none" stroke="#e2001a" stroke-width="1.5"/></svg>`; }
 function iotAgo(s){ if(s==null) return 'mai'; if(s<60) return s+'s fa'; if(s<3600) return Math.floor(s/60)+'m fa'; if(s<86400) return Math.floor(s/3600)+'h fa'; return Math.floor(s/86400)+'g fa'; }
+// IO-36: durata leggibile (es. «1 giorno», «15 minuti») invece dei secondi grezzi
+function iotDur(sec){ sec=Math.max(0,Math.round(Number(sec)||0)); const en=(typeof LANG!=='undefined'&&LANG==='en');
+  const u=(n,it1,itN,en1,enN)=>n+' '+(n===1?(en?en1:it1):(en?enN:itN));
+  if(sec<60) return u(sec,'secondo','secondi','second','seconds');
+  const m=Math.round(sec/60); if(m<60) return u(m,'minuto','minuti','minute','minutes');
+  const h=Math.round(sec/3600); if(h<48) return u(h,'ora','ore','hour','hours');
+  return u(Math.round(sec/86400),'giorno','giorni','day','days'); }
 async function vIotMonitor(v){
   let d; try{ d=await api('/iot/monitor'); }catch(e){ v.innerHTML='<div class="card pad">Impossibile caricare il monitoraggio IoT.</div>'; return; }
   const sm=d.summary||{}; const devs=d.devices||[];
@@ -949,7 +956,7 @@ async function vIotMonitor(v){
   const cards = devs.map(x=>{
     const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
       : `<span style="color:var(--brand)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
-    const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Nessuna soglia di silenzio impostata">no watchdog</span>';
+    const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato">nessun controllo di silenzio impostato</span>';
     const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--brand);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
     const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
@@ -962,6 +969,7 @@ async function vIotMonitor(v){
   }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → ⚡ Attiva per un lavoro.</div>';
   v.innerHTML=`<div class="page-h"><div><h1>Monitoraggio IoT</h1><div class="mut">Stato dei dispositivi IoT, ultimi valori e tendenza · live</div></div>
       <div class="row">${chip('Totali',sm.total||0,'#64748b')}${chip('Online',sm.online||0,'#16a34a')}${chip('Offline',sm.offline||0,'#e2001a')}${chip('Alert aperti',sm.open_alerts||0,'#b45309')}</div></div>
+    <div class="small mut" style="margin-bottom:var(--s-10)">${sm.silence_default_s>0?`Un sensore senza una sua soglia di silenzio risulta offline, con un alert, dopo ${iotDur(sm.silence_default_s)} senza dati.`:'Per i sensori senza una loro soglia di silenzio l\'avviso predefinito è spento.'} Si cambia in Parametri → Sensori IoT.</div>
     <div class="row" style="flex-wrap:wrap;gap:var(--s-12);align-items:stretch">${cards}</div>`;
 }
 
@@ -975,6 +983,30 @@ const IOTA_OP={'>=':'≥','<=':'≤','>':'>','<':'<','==':'=','!=':'≠'};
 function iotaMsg(m){ const x=/^scn:([a-z0-9_]+):([^:]+):([^:]+):(.+)$/.exec(m||''); if(!x) return m||'';
   return 'Scenario «'+humanizeCode(x[1])+'» · '+x[2]+' '+(IOTA_OP[x[3]]||x[3])+' '+x[4]; }
 const IOTA_SEV={critical:['Critico','#e2001a'],warning:['Attenzione','#b45309'],info:['Info','#64748b']};
+// IO-36: numero con le convenzioni della lingua della console (1.200 / 1,200)
+function iotaNum(v){ return (v==null||isNaN(v))?'':Number(v).toLocaleString(UI_LOCALE(),{maximumFractionDigits:2}); }
+function iotaVal(v,u){ const n=iotaNum(v); return n===''?'':(u?n+' '+u:n); }
+// IO-36: testo dell'alert composto dai dati (nome e unità della metrica dal catalogo, durate leggibili);
+// l'etichetta scritta da chi ha creato la regola, se c'è, resta la prima riga
+function iotaText(a){
+  const ml=a.metric_label||(a.metric?humanizeCode(a.metric):'Valore'), u=a.metric_unit||'';
+  if(a.kind==='soglia'){
+    const head=a.label?iotaMsg(a.label):'';
+    const body=(a.last_value!=null&&a.threshold!=null)?`${ml}: ${iotaVal(a.last_value,u)}, limite ${iotaVal(a.threshold,u)}`
+      :(a.last_value!=null?`${ml}: ${iotaVal(a.last_value,u)}`:`${ml} fuori dal limite`);
+    return head?head+' · '+body:body;
+  }
+  if(a.kind==='offline'){
+    // frasi intere (con le sole durate variabili, già nella lingua della console): traducibili
+    const lim=a.threshold!=null?iotDur(a.threshold):null;
+    if(!a.device_last_seen) return lim?`Mai collegato, nessun dato ricevuto dall'attivazione (limite ${lim})`:'Mai collegato, nessun dato ricevuto dall\'attivazione';
+    const since=iotDur(Math.max(0,(Date.now()-new Date(a.device_last_seen).getTime())/1000));
+    if(a.state==='chiuso') return lim?`Era senza dati oltre il limite di ${lim}`:'Era senza dati oltre il limite';
+    return lim?`Nessun dato da ${since} (limite ${lim})`:`Nessun dato da ${since}`;
+  }
+  if(a.kind==='ripristino') return 'Ha ripreso a trasmettere';
+  return iotaMsg(a.message);
+}
 function iotaSevBadge(s){ const m=IOTA_SEV[s]||[s||'?','#64748b']; return `<span style="display:inline-block;padding:var(--s-2) var(--s-8);border-radius:10px;font-size:12px;color:#fff;background:${m[1]}">${m[0]}</span>`; }
 async function vIotAlerts(v){
   const state = IOTA.tab==='aperti' ? 'aperto' : (IOTA.tab==='presi' ? 'preso_in_carico' : '');
@@ -984,14 +1016,13 @@ async function vIotAlerts(v){
   const tab=(k,lab)=>`<button class="btn ${IOTA.tab===k?'':'ghost'}" onclick="IOTA.tab='${k}';route()">${lab}</button>`;
   const rows = list.map(a=>{
     const kind=IOTA_KIND[a.kind]||humanizeCode(a.kind);
-    const val=(a.last_value!=null)?(' · '+(a.metric?a.metric+' ':'')+a.last_value+(a.threshold!=null?(' (soglia '+a.threshold+')'):'')):'';
     const when=new Date(a.opened_at).toLocaleString(UI_LOCALE());
-    const occ=(a.occurrences>1)?` ·×${a.occurrences}`:'';
+    const occ=(a.occurrences>1)?` · <span title="Quante volte è stato osservato mentre l'alert era aperto">${a.occurrences} volte</span>`:'';
     const act = a.state==='chiuso' ? '<span class="mut">chiuso</span>'
       : `${a.state==='aperto'?`<button class="btn" onclick="iotAlertAck('${a.id}')">Prendi in carico</button> `:''}<button class="btn ghost" onclick="iotAlertClose('${a.id}')">Chiudi</button>`;
     return `<tr>
       <td>${iotaSevBadge(a.severity)}</td>
-      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${esc(iotaMsg(a.message))}${val}</div></td>
+      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${esc(iotaText(a))}</div></td>
       <td>${(a.device_name||'').replace(/</g,'&lt;')}</td>
       <td class="mut" style="font-size:12px">${when}</td>
       <td style="text-align:right">${act}</td></tr>`;
@@ -1001,6 +1032,14 @@ async function vIotAlerts(v){
       <div class="row" style="gap:var(--s-6)">${tab('aperti','Aperti')}${tab('presi','Presi in carico')}${tab('tutti','Tutti')}</div></div>
     <div class="card" style="overflow-x:auto"><table class="table" data-export="alert-iot"><thead><tr><th>Gravità</th><th>Alert</th><th>Dispositivo</th><th>Aperto</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
+// IO-28: applica subito la conservazione (oltre al giro automatico), con conferma
+async function gdprRetentionRun(btn){
+  if(!await askConfirm('Cancellare adesso i dati più vecchi del limite di conservazione? L\'operazione non si può annullare.')) return;
+  btn.disabled=true;
+  try{ const r=await api('/gdpr/retention/run',{method:'POST'}); const d=r.deleted||{};
+    $('#retRunOut').textContent=`Cancellati: ${d.incidents||0} allarmi chiusi, ${d.events||0} segnalazioni, ${d.telemetry||0} misure dei sensori, ${d.iot_alerts||0} alert IoT chiusi, ${d.iot_commands||0} comandi conclusi.`;
+    toast('Conservazione applicata','ok');
+  }catch(e){ toast(e,'bad'); } finally{ btn.disabled=false; } }
 async function iotAlertAck(id){ try{ await api('/iot/alerts/'+id+'/ack',{method:'POST'}); route(); }catch(e){ toast(e,'bad'); } }
 async function iotAlertClose(id){ try{ await api('/iot/alerts/'+id+'/close',{method:'POST'}); route(); }catch(e){ toast(e,'bad'); } }
 
@@ -1289,8 +1328,8 @@ function etypeFamily(e){ return ETYPE_CAT[e]||''; }
 function etLab(e){ return etypeLabel(e); }
 // Riferimento breve dell'allarme (la correlazione è un UUID: mai mostrarlo intero).
 // Stato dei comandi inviati ai dispositivi (app.iot_commands: pending|sent|done|error).
-const CMD_ST_LAB={pending:'In coda',sent:'Consegnato al dispositivo',done:'Eseguito',acked:'Confermato dal dispositivo',error:'Non riuscito',failed:'Non riuscito'};
-const CMD_ST_HINT={pending:'Il dispositivo lo riceverà al prossimo collegamento',sent:'In attesa della risposta del dispositivo',done:'Il dispositivo ha eseguito il comando',error:'Il comando non è stato eseguito: vedi il dettaglio'};
+const CMD_ST_LAB={pending:'In coda',sent:'Inviato, non confermato',done:'Eseguito',acked:'Confermato dal dispositivo',error:'Non riuscito',failed:'Non riuscito',scaduto:'Scaduto'};
+const CMD_ST_HINT={pending:'Il dispositivo lo riceverà al prossimo collegamento, se arriva prima della scadenza',sent:'Il dispositivo l\'ha ritirato ma non ha ancora confermato di averlo ricevuto: se la conferma non arriva, verifica sul posto prima di ripeterlo',done:'Il dispositivo ha eseguito il comando',acked:'Il dispositivo ha confermato di aver ricevuto il comando',error:'Il comando non è stato eseguito: vedi il dettaglio',scaduto:'Il dispositivo non l\'ha ritirato entro la scadenza (Parametri → Sensori IoT): non verrà più consegnato. Se serve ancora, invialo di nuovo'};
 // Origine dei dispositivi / delle credenziali di ingest (devices.source).
 const DEV_SRC_LAB={manual:'Manuale',gps:'GPS / badge',iot:'Sensore IoT',pwa:'App lavoratore (telefono)',scenario:'Scenario IoT dimostrativo',traccar:'GPS (import storico)',thingsboard:'Sensore IoT (import storico)'};
 function devSrcLab(s){ return DEV_SRC_LAB[s]||humanizeCode(s)||'Dispositivo'; }
@@ -4388,9 +4427,11 @@ async function iotActivateRun(){
     let how='';
     if(c.protocol==='lorawan'){ how=`<div class="small">Imposta su TTN/ChirpStack il <b>webhook di uplink</b>:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.webhook_url)}</code>
       ${c.header_name?`<div class="small">e aggiungi l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}`; }
-    else if(c.protocol==='mqtt'){ how=`<div class="small">Broker MQTT nativo YW (porta 1883). Pubblica <code>{"values":{…}}</code>.</div>
+    else if(c.protocol==='mqtt'){ how=`<div class="small">${esc(c.note||'')}</div>
+        ${c.port?`<div class="small">Server: <code>${esc(location.hostname)}</code> · porta: <code>${esc(c.port)}</code> · ${c.tls?'collegamento cifrato (TLS)':'<b style="color:var(--bad)">collegamento NON cifrato</b>'}</div>`:''}
         <div class="small">Topic: <code>${esc(c.topic)}</code><br>Username: <code>${esc(c.username)}</code></div>`; }
-    else { how=`<div class="small">Invia una <b>POST JSON</b> ad ogni misura:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.url)}</code>
+    else { how=`<div class="small">Invia una <b>POST JSON</b> a ogni misura a questo indirizzo:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.url)}</code>
+        ${c.header_name?`<div class="small">con l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}
         <div class="small mut">corpo es.: <code>${esc(JSON.stringify(c.body_example||{values:{}}))}</code></div>`; }
     document.getElementById('bpOut').innerHTML=`<div class="card pad" style="margin-top:var(--s-8);border-color:var(--ok,green)">
         <b>✓ Attivato.</b> Dispositivo pronto a ricevere dati normalizzati${r.rules_added?` · ${r.rules_added} soglia/e di default`:''}.
@@ -4599,10 +4640,10 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
 }
 // Attributi (client/shared/server) + comandi IoT nativi.
 async function devIot(id){ const el=$('#iotBox'); if(!el)return; el.textContent='carico…';
-  try{ const [a,cmds]=await Promise.all([api('/iot/devices/'+id+'/attributes'),api('/iot/devices/'+id+'/commands').catch(()=>[])]);
+  try{ const [a,cmds]=await Promise.all([api('/iot/devices/'+id+'/attributes'),api('/iot/devices/'+id+'/commands').catch(()=>null)]);
     const chips=o=>Object.keys(o||{}).length?Object.entries(o).map(([k,v])=>`<span class="tag"><b>${esc(k)}</b>: ${esc(typeof v==='object'?JSON.stringify(v):String(v))}</span>`).join(' '):'<span class="mut">—</span>';
     const sharedStr=JSON.stringify(a.shared||{},null,0);
-    const cmdRows=(cmds||[]).map(c=>`<div class="small"><span class="chip ${c.status==='done'?'s-attivo':(c.status==='error'?'s-critico':'')}" title="${esc(CMD_ST_HINT[c.status]||'')}">${esc(CMD_ST_LAB[c.status]||stateLabel(c.status))}</span> <b>${esc(c.method)}</b>${c.result?' · '+esc(c.result):''}</div>`).join('')||'<div class="small mut">nessun comando</div>';
+    const cmdRows=(cmds||[]).map(c=>`<div class="small"><span class="chip ${c.status==='done'?'s-attivo':(c.status==='error'?'s-critico':'')}" title="${esc(CMD_ST_HINT[c.status]||'')}">${esc(CMD_ST_LAB[c.status]||stateLabel(c.status))}</span> <b>${esc(c.method)}</b>${c.status==='pending'&&c.expires_at?` · <span class="mut">scade alle ${esc(new Date(c.expires_at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}))}</span>`:''}${c.result&&c.status!=='scaduto'?' · '+esc(c.result):''}</div>`).join('')||'<div class="small mut">nessun comando</div>';
     el.innerHTML=`<div class="small mut" style="margin-top:var(--s-4)">Riportati dal device (client)</div>${chips(a.client)}
       <div class="small mut" style="margin-top:var(--s-8)">Interni (server)</div>${chips(a.server)}
       <div class="small mut" style="margin-top:var(--s-8)">Config verso il device (shared) — JSON</div>
@@ -4610,7 +4651,7 @@ async function devIot(id){ const el=$('#iotBox'); if(!el)return; el.textContent=
       <button class="btn ghost small" onclick="devSharedSave('${id}')">Salva config shared</button>
       <div class="small mut" style="margin-top:var(--s-10)">Comando / RPC</div>
       <div class="row" style="gap:var(--s-6)"><input id="iotCmd" class="grow small" placeholder="metodo (es. setOutput)"><input id="iotParams" class="grow small" placeholder='params JSON (opz.)'><button class="btn ghost small" onclick="devCmdSend('${id}')">invia</button></div>
-      <div style="margin-top:var(--s-6)">${cmdRows}</div>`;
+      <div style="margin-top:var(--s-6)">${cmds===null?'<div class="small mut">Lo storico dei comandi è visibile a chi gestisce i dispositivi.</div>':cmdRows}</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
 async function devSharedSave(id){ let vals; try{ vals=JSON.parse($('#iotShared').value||'{}'); }catch(e){ return toast('JSON non valido','bad'); }
   try{ await api('/iot/devices/'+id+'/attributes',{method:'POST',body:JSON.stringify({scope:'shared',values:vals})}); toast('Config salvata','ok'); devIot(id);}catch(e){toast(e,'bad');} }
@@ -4948,7 +4989,7 @@ async function renderSensorRules(){
   box.innerHTML=`<div class="card pad"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Regole sensori (IoT)</h2>
     <button class="btn ghost small" onclick="aiSuggestRules(this)">✦ Suggerisci regole (AI)</button></div>
     <div id="srSuggest"></div>
-    <div class="small mut" style="margin-bottom:var(--s-8)">Trasformano la telemetria in allarmi, in modo parametrico: <b>metrica</b> (chiave nel payload) + <b>operatore</b> + <b>soglia</b> → <b>evento</b>. Gli eventi critici attivano la catena allarmi nativa (incidente + escalation). Ogni regola vale per tutti i dispositivi o solo per uno, un modello, una sede o uno scenario. Si valutano <b>tutte</b> le regole: se più regole scattano insieme vale la più grave.</div>
+    <div class="small mut" style="margin-bottom:var(--s-8)">Trasformano la telemetria in allarmi, in modo parametrico: <b>metrica</b> (chiave nel payload) + <b>operatore</b> + <b>soglia</b> → <b>evento</b>. Gli eventi critici aprono un alert IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation. Ogni regola vale per tutti i dispositivi o solo per uno, un modello, una sede o uno scenario. Si valutano <b>tutte</b> le regole: se più regole scattano insieme vale la più grave.</div>
     <table class="table" data-export="regole-sensori"><thead><tr><th>Metrica</th><th>Condizione</th><th>Evento</th><th>Vale per</th><th>Etichetta</th><th></th></tr></thead>
     <tbody>${R.map(r=>`<tr class="clk" onclick='ruleEdit(${jattr(r)})'><td class="mono small">${esc(r.metric)}</td>
       <td class="small">${opLab(r.op)}${numeric(r.op)?' '+(r.threshold??''):''}</td>
@@ -4956,7 +4997,7 @@ async function renderSensorRules(){
       <td class="small">${esc(r.scope_label||'Tutti i dispositivi')}</td>
       <td class="small mut">${esc(ruleLabelText(r.label))}</td>
       <td style="text-align:right"><button class="btn-ico btn ghost" onclick="event.stopPropagation();ruleDel('${r.id}')">${ICON.x}</button></td></tr>`).join('')
-      ||emptyRow(6, null, 'Nessuna regola sensore', 'Le regole decidono quando un dato di un sensore diventa un incidente (es. temperatura oltre soglia). Senza regole si applica solo la soglia temperatura di base.', null)}</tbody></table>
+      ||emptyRow(6, null, 'Nessuna regola sensore', 'Le regole decidono quando un dato di un sensore diventa un alert (es. temperatura oltre soglia). Senza regole i dati vengono solo registrati: nessun avviso.', null)}</tbody></table>
     <div class="card pad" style="margin-top:var(--s-8);background:var(--bg2)"><b class="small">Nuova regola</b>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-8);flex-wrap:wrap;align-items:flex-end">
         <label class="small mut">Metrica<input id="srMetric" placeholder="es. gas, co, smoke, temperature, water" style="width:min(200px,100%)"></label>
@@ -5006,8 +5047,9 @@ const AI_FEAT_LAB={
   interventi_assist:['Assistenza interventi','Brief operativo su un ordine di lavoro.'],
   consuntivi_summary:['Sintesi consuntivi','Riepilogo leggibile di ore/spese per l\'approvatore.'],
   voice_diary:['Diario vocale (STT)','Trascrizione server-side dell\'audio del diario via youworker.ai.'],
+  scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
 };
-const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary'];
+const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis'];
 async function vAI(v){
   let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}; AI_PERSONAL=d.personal||[];
@@ -5296,7 +5338,7 @@ async function renderScenarioDash(code){
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
   box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${d.device_count} device demo${d.generated?' · <span class="chip s-attivo">generato da descrizione+immagini</span>':''}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
-      <button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button></div>
+      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button>`:''}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
     <div id="scnAiOut"></div>
     ${dashKpis(d.kpis)}
@@ -5354,11 +5396,11 @@ function siloTrend(silos,label){
 function renderGroupedDash(code,d){
   const box=$('#dashBox');
   const geo=(d.silos||[]).filter(x=>x.lat!=null&&x.lon!=null);
-  const mapCard=geo.length?`<div class="card" style="padding:0;overflow:hidden;margin-top:var(--s-14)"><div class="card-h"><h2 style="margin:0">Mappa ${esc((d.group_label||'')+'s')}</h2></div><div id="dashMap" style="height:300px"></div></div>`:'';
+  const mapCard=geo.length?`<div class="card" style="padding:0;overflow:hidden;margin-top:var(--s-14)"><div class="card-h"><h2 style="margin:0">Mappa${d.group_label?' · '+esc(d.group_label):''}</h2></div><div id="dashMap" style="height:300px"></div></div>`:'';
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
-  box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${(d.silos||[]).length} ${esc((d.group_label||'gruppo').toLowerCase())}${(d.silos||[]).length===1?'':'s'}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
-      <button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button></div>
+  box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${esc(d.group_label||'Gruppi')}: ${(d.silos||[]).length}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
+      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button>`:''}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
     <div id="scnAiOut"></div>
     ${dashKpis(d.kpis)}
@@ -6379,6 +6421,7 @@ async function vPrivacyAudit(v){
       ? `<span class="chip s-ok">attiva · ${ret.days} giorni</span> <span class="small mut">${esc(ret.note)}</span>`
       : `<span class="chip">disattivata</span> <span class="small mut">i dati non vengono cancellati automaticamente. ${esc(ret.note)}</span>`)
       + (hasCap('settings.manage')?` <a href="#/parametri" class="small">Cambia in Parametri →</a>`:'')
+      + (ret.enabled?` <button class="btn ghost small" id="retRunBtn" onclick="gdprRetentionRun(this)">Applica adesso</button>`:'')
     : '<span class="small mut">non disponibile</span>';
   const actions = (audit&&audit.actions)||[];
   const roles = (gusers&&gusers.roles)||[];
@@ -6398,7 +6441,7 @@ async function vPrivacyAudit(v){
     <div id="gdPager" class="row" style="gap:var(--s-8);margin-top:var(--s-10);padding:0 var(--gutter);align-items:center;flex-wrap:wrap">${renderGdPager(gusers)}</div></div>
 
   <div class="card pad" style="margin-top:var(--s-16)"><div class="spread"><div><h2>Ritenzione dati</h2><div class="small mut">cancellazione automatica dei dati vecchi.</div></div></div>
-    <div style="margin-top:var(--s-8)">${retTxt}</div></div>
+    <div style="margin-top:var(--s-8)">${retTxt}</div><div id="retRunOut" class="small" style="margin-top:var(--s-6)"></div></div>
 
   <div class="card pad" style="margin-top:var(--s-16)"><div class="spread"><div><h2>Registro attività (audit log)</h2><div class="small mut">azioni tracciate nel tenant. Sola lettura.</div></div>
     </div>

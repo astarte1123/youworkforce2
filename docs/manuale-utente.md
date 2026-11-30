@@ -953,10 +953,20 @@ In **Dispositivi e app → Attiva per un lavoro (IoT)**:
 2. inserisci l'identificativo;
 3. YW configura tutto: dispositivo, chiave, conversione dei valori, soglie predefinite, controllo
    «offline»; e mostra le **istruzioni di collegamento** per il protocollo (HTTP, MQTT o LoRaWAN).
+   La chiave va in un'**intestazione** della richiesta, mai nell'indirizzo (finirebbe nei log). Per
+   MQTT le istruzioni indicano la porta vera del server e se il collegamento è cifrato; se non lo
+   è, avvisano che la chiave viaggia leggibile.
 
 Nella scheda del sensore: telemetria, **mappa dei dati** (collega i nomi che usa il sensore,
 es. `t` o `temp`, alle grandezze standard come *temperatura*, con eventuale scala), attributi e
 comandi, collegamento a uno **scenario IoT**.
+
+**Comandi ai sensori.** Ogni comando mostra il suo stato: **In coda** (con l'ora di scadenza),
+**Inviato, non confermato** (il sensore l'ha ritirato ma non ha confermato), **Confermato dal
+dispositivo**, **Eseguito**, **Non riuscito**, **Scaduto**. Un comando che il sensore non ritira
+entro la scadenza (**Parametri → Sensori IoT**, predefinita 60 minuti) non viene più consegnato:
+così un'uscita o un'aerazione non scatta ore dopo, quando nessuno se lo aspetta. Se serve ancora,
+va inviato di nuovo. Lo storico dei comandi lo vede chi gestisce i dispositivi.
 
 ### Regole sensori
 Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condizione** + **soglia** →
@@ -967,13 +977,27 @@ Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condiz
   senza aprire alert.
 - Clic sulla riga per modificarla. **Suggerisci regole (AI)** propone regole dai dati (se attivo).
 - Le regole «uomo a terra» si creano solo a mano.
+- **Senza regole** i dati vengono solo registrati: nessun avviso. Gli eventi critici aprono un alert
+  IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation.
+- Ogni creazione, modifica ed **eliminazione** di una regola resta nel registro attività, con chi
+  l'ha fatta e cosa diceva la regola.
 
 ### Monitoraggio IoT e Alert IoT
 - **Monitoraggio IoT**: per ogni sensore stato online/offline, ultimi valori con unità, tendenza
-  e alert aperti; riepilogo della flotta. Si aggiorna da solo.
-- **Alert IoT**: alert di **soglia**, **offline** (sensore muto oltre il tempo previsto) e
-  **ripristino**. Gravità critica, avviso o informazione. Stati aperto → preso in carico → chiuso.
-  Se il problema continua mentre l'alert è aperto, ne aumentano le occorrenze senza nuovi avvisi.
+  e alert aperti; riepilogo della flotta. Si aggiorna da solo. Un sensore senza una sua soglia di
+  silenzio usa quella **predefinita dell'azienda** (**Parametri → Sensori IoT**, predefinita 60
+  minuti): la stessa vale per l'avviso «offline», così pagina e avvisi dicono la stessa cosa. Con
+  0 l'avviso è spento e il sensore mostra «nessun controllo di silenzio impostato».
+- **Alert IoT**: alert di **soglia**, **offline** (sensore muto oltre il tempo previsto, anche un
+  sensore attivato e **mai collegato**) e **ripristino**. Gravità critica, avviso o informazione.
+  Stati aperto → preso in carico → chiuso. Il testo è in chiaro, con nome e unità della grandezza
+  (es. «Temperatura: 20 °C, limite 8 °C», «Nessun dato da 2 ore»). Se il problema continua mentre
+  l'alert è aperto, ne aumentano le occorrenze senza nuovi avvisi; c'è sempre un solo alert aperto
+  per sensore e grandezza, anche con molti dati in arrivo insieme.
+- Un dato arrivato in ritardo (es. dal buffer di un gateway) finisce nello storico ma non fa
+  risultare il sensore «offline» né lo fa risultare tornato in linea.
+- **Chi li vede**: chi gestisce l'IoT, chi segue gli allarmi o chi consulta la configurazione. Il
+  lavoratore no. Chi è assegnato a delle sedi vede solo i sensori di quelle sedi.
 
 ### Cruscotti degli scenari
 Gli **scenari IoT** (16 ambienti predefiniti, come energia, catena del freddo, SCADA) li attiva il
@@ -986,6 +1010,10 @@ l'azienda ha anche la sicurezza lavoratore. Servono il modulo IoT e i dispositiv
 scenario. Comandi come **l'aerazione di un silo** sono comandi veri, registrati tra i comandi del
 dispositivo: un dispositivo reale li riceve e risponde con il nuovo stato; un dispositivo demo li
 esegue subito.
+
+Il pulsante **Analisi AI** del cruscotto compare solo se l'amministratore ha acceso la funzione AI
+«Analisi dei cruscotti IoT» (parte spenta, perché manda al provider AI valori, posizioni e allarmi
+che in alcuni scenari riguardano persone) e solo a chi gestisce l'IoT o consulta la configurazione.
 
 ---
 
@@ -1448,7 +1476,10 @@ attività»; di default l'amministratore).
   consuntivi e ronde resta, con un identificativo anonimo. Non si può anonimizzare sé stessi,
   l'ultimo amministratore o chi ha allarmi aperti assegnati (riassegnali prima).
 - **Conservazione dei dati**: mostra se è attiva la cancellazione automatica dei dati vecchi e
-  dopo quanti giorni. La imposta chi gestisce il server.
+  dopo quanti giorni (si imposta in **Parametri → Privacy**). Oltre il limite si cancellano allarmi
+  chiusi, segnalazioni non collegate ad allarmi, misure dei sensori IoT, alert IoT chiusi e comandi
+  ai dispositivi già conclusi. Gira da sola ogni ora circa; **Applica adesso** la esegue subito,
+  dopo una conferma, e dice quanti dati ha cancellato.
 - **Registro attività**: chi ha fatto cosa e quando, con filtri per azione, persona, testo e date,
   ed export CSV. Le azioni sono descritte in chiaro (es. «Campo: valore»). Anche gli export sono
   registrati.
@@ -1546,7 +1577,17 @@ virgole. Solo da loro si accetta l'indirizzo del client indicato dal proxy (serv
 tentativi). Vuoto se non c'è un proxy; mai indirizzi che non controlli.
 
 **Parametri → Dispositivi → Conservazione dei tentativi di collegamento rifiutati** (1–365 giorni,
-iniziale 30).
+iniziale 30). Nella stessa sezione: **tolleranza sull'orologio dei dispositivi** (10–3600 secondi,
+iniziale 120: un orario della misura più avanti di così vale come ora di arrivo) e **collegamenti
+contemporanei dei badge Teltonika** (iniziale 5000; `YW_TELTONIKA_MAX_CONN` vale solo se il
+parametro non è impostato).
+
+**Parametri → Broker MQTT dei sensori**: collegamenti in totale (iniziale 500; `YW_MQTT_MAX_CONN`
+vale solo se il parametro non è impostato) e per azienda (400); collegamenti non ancora autenticati
+in totale (50) e dallo stesso indirizzo (10), così chi apre collegamenti a vuoto non blocca i
+sensori veri; tempo per presentare la credenziale (5 s); chiusura per inattività dei sensori senza
+keepalive (600 s); ogni quanto si ricontrolla la credenziale dei sensori collegati (30 s: un token
+revocato o un'azienda sospesa chiudono la connessione entro questo tempo).
 
 **Dettaglio di un'azienda**
 - **Moduli** raggruppati per area (Sicurezza lavoratore, Lavoro sul campo, IoT, Assistente AI):
@@ -1680,8 +1721,11 @@ console, non da variabili d'ambiente.
     5000 m, predefinito 500; oltre, la presenza vale ma è «fuori area») e **chiusura d'ufficio delle
     presenze dimenticate** (da 4 a 48 ore, predefinito 16);
   - *Privacy*: **conservazione dei dati** (0 = mai cancellare, oppure da 30 a 3650 giorni). Si
-    cancellano allarmi chiusi e segnalazioni non collegate ad allarmi; il registro attività resta
-    almeno 365 giorni.
+    cancellano allarmi chiusi, segnalazioni non collegate ad allarmi, misure dei sensori IoT, alert
+    IoT chiusi e comandi ai dispositivi già conclusi; il registro attività resta almeno 365 giorni.
+  - *Sensori IoT* (se il modulo IoT è attivo): **sensore silenzioso** (dopo quanti minuti un
+    sensore senza una sua soglia risulta offline e apre l'alert; da 5 a 10080, predefinito 60,
+    0 = nessun avviso) e **scadenza dei comandi ai sensori** (da 1 a 10080 minuti, predefinito 60).
   - *Ronde* (se il modulo è attivo): quando una ronda mai chiusa diventa **abbandonata** e apre
     l'allarme «Ronda abbandonata» in Centrale: minuti oltre la durata massima del percorso (da 5 a
     240, predefinito 60) e ore per i percorsi senza durata massima (da 1 a 24, predefinito 8);

@@ -41,7 +41,9 @@ for fn in sorted(os.listdir(SRC)):
     if not fn.endswith('.rs'): continue
     txt = open(os.path.join(SRC, fn), encoding='utf-8').read()
     funcs = [(m.start(), m.group(1)) for m in re.finditer(r'^(?:pub(?:\(crate\))? )?(?:async )?fn ([a-zA-Z0-9_]+)', txt, re.M)]
-    for m in re.finditer(r'sqlx::query(?:_scalar|_as)?(?:::<[^>]*>)?\(\s*(?:&format!\()?\s*(r#"(?:.*?)"#|"(?:[^"\\]|\\.)*")', txt, re.S):
+    # IO-32 (audit 30/11/2026): generici annidati, es. query_scalar::<_,Option<String>>( — prima la
+    # classe [^>]* si fermava al primo '>' e queste query sfuggivano al controllo
+    for m in re.finditer(r'sqlx::query(?:_scalar|_as)?(?:::<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?\(\s*(?:&format!\()?\s*(r#"(?:.*?)"#|"(?:[^"\\]|\\.)*")', txt, re.S):
         sql = m.group(1)
         # catena fino al ';' (esecutore)
         end = txt.find(';', m.end()); chain = txt[m.end():end if end > 0 else m.end() + 600]

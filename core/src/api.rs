@@ -1586,6 +1586,7 @@ pub struct SensorRuleReq { pub metric: String, pub op: String, pub threshold: Op
 pub async fn list_sensor_rules(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?; // AR-1: controllo del modulo dichiarato
+    require_any_cap(&s, IOT_READ_CAPS)?; // IO-26: le regole di sicurezza non sono per tutti
     let tid = s.tenant_id.unwrap();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query("SELECT r.id,r.metric,r.op,r.threshold,r.etype,r.label,r.enabled,r.sort,r.scope_kind,r.scope_ref,
@@ -1658,10 +1659,18 @@ pub async fn update_sensor_rule(State(st): State<AppState>, h: HeaderMap, Path(i
 pub async fn delete_sensor_rule(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; require_cap(&s, "iot.manage")?;
     require_any_module(&st, s.tenant_id.unwrap(), DEVICE_MODS).await?; // AR-1: controllo del modulo dichiarato
-    let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let n = sqlx::query("DELETE FROM app.sensor_rules WHERE id=$1").bind(id).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+    let tid = s.tenant_id.unwrap();
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // IO-31: si registra COSA è stato tolto (dopo un incidente mancato si ricostruisce chi e quando)
+    let gone = sqlx::query("DELETE FROM app.sensor_rules WHERE id=$1 RETURNING metric,op,threshold,etype,label,scope_kind,scope_ref,enabled")
+        .bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    if n==0 { return Err(err(StatusCode::NOT_FOUND, "regola inesistente")); }
+    let r = gone.ok_or_else(|| err(StatusCode::NOT_FOUND, "regola inesistente"))?;
+    audit(&st, tid, &s.email, "sensor_rule_delete", json!({"id":id,
+        "metric":r.get::<String,_>("metric"),"op":r.get::<String,_>("op"),"threshold":r.try_get::<Option<f64>,_>("threshold").ok().flatten(),
+        "etype":r.get::<String,_>("etype"),"label":r.try_get::<Option<String>,_>("label").ok().flatten(),
+        "scope_kind":r.get::<String,_>("scope_kind"),"scope_ref":r.try_get::<Option<String>,_>("scope_ref").ok().flatten(),
+        "enabled":r.get::<bool,_>("enabled")})).await;
     Ok(Json(json!({"ok":true})))
 }
 

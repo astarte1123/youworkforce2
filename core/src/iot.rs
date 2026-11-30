@@ -13,6 +13,40 @@ use crate::state::{AppState, Session, TenantEvent};
 use crate::{auth, db};
 use crate::api::*;
 
+// ===== Audit 30/11/2026, lotto IoT medi/bassi: controlli comuni =====
+/// IO-23: una credenziale di dispositivo vale solo se l'azienda NON è sospesa e ha un modulo
+/// dispositivi attivo (prima bastava il token: un'azienda sospesa continuava a ricevere dati).
+pub(crate) async fn device_tenant_ok(st: &AppState, tid: Uuid) -> Result<(), (StatusCode, String)> {
+    if crate::superadmin::tenant_suspended(st, tid).await { return Err(err(StatusCode::FORBIDDEN, "azienda sospesa")); }
+    let mut mod_ok=false; for m in DEVICE_MODS { if module_active(st, tid, m).await { mod_ok=true; break; } }
+    if !mod_ok { return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo")); }
+    Ok(())
+}
+/// IO-26: chi può LEGGERE i dati IoT (alert, monitoraggio, regole, cruscotti): gestione IoT, chi
+/// segue gli allarmi o chi consulta la configurazione. Un lavoratore (solo lavoro personale) no.
+pub(crate) const IOT_READ_CAPS: &[&str] = &["iot.manage", "incidents.view", "config.view"];
+/// IO-26: sedi visibili come elenco per i filtri SQL (None = tutte). Un dato senza sede resta
+/// visibile (stessa regola degli allarmi, SL-6).
+pub(crate) async fn acl_vec(st: &AppState, s: &Session) -> Option<Vec<Uuid>> {
+    allowed_sites(st, s).await.map(|x| x.into_iter().collect())
+}
+/// IO-35: soglia di silenzio predefinita dell'azienda, in secondi (0 = nessun avviso), per i sensori
+/// IoT senza una soglia propria. La usano sia il Monitoraggio IoT sia il watchdog offline.
+pub(crate) async fn iot_silence_default_s(st: &AppState, tid: Uuid) -> i64 {
+    crate::settings::tenant_int(st, tid, "iot.silenzio_predefinito_min").await.max(0) * 60
+}
+/// IO-33: scadenza di un nuovo comando (Parametri «iot.comandi_scadenza_min»).
+pub(crate) async fn command_expiry(st: &AppState, tid: Uuid) -> chrono::DateTime<chrono::Utc> {
+    let min = crate::settings::tenant_int(st, tid, "iot.comandi_scadenza_min").await.clamp(1, 10080);
+    st.clock.now() + chrono::Duration::minutes(min)
+}
+/// IO-33: i comandi in coda oltre la scadenza passano a «scaduto» e non si consegnano più.
+pub(crate) async fn expire_commands(st: &AppState, tid: Uuid, dev: Option<Uuid>) {
+    let _ = sqlx::query("UPDATE app.iot_commands SET status='scaduto', result='scaduto prima di essere ritirato dal dispositivo'
+            WHERE tenant_id=$1 AND ($2::uuid IS NULL OR device_id=$2) AND status='pending' AND expires_at IS NOT NULL AND expires_at <= $3")
+        .bind(tid).bind(dev).bind(st.clock.now()).execute(&st.owner_pool).await;
+}
+
 // ===== IoT nativo F1: telemetria time-series =====
 /// Ingest telemetria nativa (token device-bound): body {ts?, values:{key:val,...}} oppure {key:val,...}.
 pub async fn ingest_telemetry(State(st): State<AppState>, h: HeaderMap,
@@ -21,8 +55,7 @@ pub async fn ingest_telemetry(State(st): State<AppState>, h: HeaderMap,
         .or_else(|| q.get("token").cloned()).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing ingest token"))?;
     let cred = resolve_ingest_token(&st, &token).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "bad ingest token"))?;
     let tid = cred.tenant_id;
-    let mut mod_ok=false; for m in DEVICE_MODS { if module_active(&st, tid, m).await { mod_ok=true; break; } }
-    if !mod_ok { return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo")); }
+    device_tenant_ok(&st, tid).await?; // IO-23: anche l'azienda sospesa
     // device: dal token (bound) o da external id in query
     let dev_id: Uuid = match cred.device_id {
         Some(d) => d,
@@ -44,16 +77,18 @@ pub async fn ingest_telemetry(State(st): State<AppState>, h: HeaderMap,
 /// Usato dall'ingest HTTP nativo e dai webhook di protocollo (LoRaWAN/TTN, ...).
 /// Ritorna (record salvati, alert IoT, incidente sicurezza). L'alert IoT (vista separata) è SEMPRE
 /// alzato se una soglia scatta; l'incidente di sicurezza SOLO in coesistenza col modulo Lone Worker.
-/// IO-10: orario dichiarato dal dispositivo oltre 2 minuti nel futuro -> ora di ricezione.
+/// IO-10: orario dichiarato dal dispositivo oltre la tolleranza nel futuro -> ora di ricezione.
+/// IO-35: la tolleranza (prima 2 minuti fissi) è in Parametri «dispositivi.orologio_anticipo_s».
 pub fn clamp_future(st: &AppState, ts: chrono::DateTime<chrono::Utc>) -> chrono::DateTime<chrono::Utc> {
     let now = st.clock.now();
-    if ts > now + chrono::Duration::minutes(2) { tracing::debug!("orario dispositivo nel futuro ({ts}): uso l'ora di ricezione"); now } else { ts }
+    let tol = crate::settings::platform_int("dispositivi.orologio_anticipo_s");
+    if ts > now + chrono::Duration::seconds(tol) { tracing::debug!("orario dispositivo nel futuro ({ts}): uso l'ora di ricezione"); now } else { ts }
 }
 pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
     ts: chrono::DateTime<chrono::Utc>, values: &serde_json::Map<String,Value>,
     attrs: Option<&serde_json::Map<String,Value>>) -> Result<(usize, Value, Value),(StatusCode,String)> {
     // IO-10: un orario nel futuro (orologio del dispositivo sbagliato) lo farebbe risultare sempre
-    // in linea e sfalserebbe le serie: oltre 2 minuti di anticipo vale l'ora di ricezione
+    // in linea e sfalserebbe le serie: oltre la tolleranza vale l'ora di ricezione
     let ts = clamp_future(st, ts);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // NORMALIZZAZIONE: mappa del device (chiave grezza -> metrica canonica + trasformazione lineare)
@@ -96,12 +131,25 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
     }
     // last_telemetry_at sull'orologio controllabile (= ts): il watchdog offline lo confronta con
     // lo stesso orologio, quindi è coerente e pilotabile in test (TEST_CLOCK).
-    sqlx::query("UPDATE app.devices SET last_attributes=COALESCE(last_attributes,'{}'::jsonb)||$2::jsonb, last_telemetry_at=$3, updated_at=now() WHERE id=$1")
-        .bind(dev_id).bind(Value::Object(last)).bind(ts).execute(&mut *tx).await.map_err(ise)?;
+    // IO-30: non torna MAI indietro. Un campione arretrato (buffer di un gateway, messaggi fuori
+    // ordine) prima riportava indietro l'ultimo contatto e faceva risultare offline un sensore
+    // appena sentito. Gli ultimi valori mostrati restano quelli del campione più recente.
+    let prev = sqlx::query("SELECT last_telemetry_at, offline_after_s, source FROM app.devices WHERE id=$1 AND tenant_id=$2")
+        .bind(dev_id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    let prev_last: Option<chrono::DateTime<chrono::Utc>> = prev.as_ref().and_then(|r| r.try_get("last_telemetry_at").ok().flatten());
+    let dev_after: Option<i32> = prev.as_ref().and_then(|r| r.try_get("offline_after_s").ok().flatten());
+    let newest = prev_last.map(|p| ts >= p).unwrap_or(true);
+    if newest {
+        sqlx::query("UPDATE app.devices SET last_attributes=COALESCE(last_attributes,'{}'::jsonb)||$2::jsonb, last_telemetry_at=$3, updated_at=now() WHERE id=$1")
+            .bind(dev_id).bind(Value::Object(last)).bind(ts).execute(&mut *tx).await.map_err(ise)?;
+    }
     tx.commit().await.map_err(ise)?;
     publish_event(st, TenantEvent{tenant_id:tid,payload:json!({"type":"telemetry","device_id":dev_id})}).await;
     // RIPRISTINO: il device ha parlato -> se c'era un alert offline aperto, chiudilo e segnala il rientro.
-    iot_recover_online(st, tid, dev_id).await;
+    // IO-30: solo con un dato RECENTE (entro la soglia di silenzio): un campione vecchio arrivato in
+    // ritardo non dimostra che il sensore sia in linea adesso.
+    let after_s = match dev_after { Some(a) if a > 0 => a as i64, _ => { let d = iot_silence_default_s(st, tid).await; if d > 0 { d } else { 3600 } } };
+    if (st.clock.now() - ts).num_seconds() <= after_s { iot_recover_online(st, tid, dev_id).await; }
     let mut incident = json!(null);
     let mut alert = json!(null);
     let payload = Value::Object(canon.clone());
@@ -113,7 +161,7 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
         // 2) COESISTENZA: se il tenant ha anche Lone Worker, la soglia alza ANCHE l'incidente di
         //    sicurezza (centrale + escalation), come prima. Un tenant puramente IoT non lo fa.
         if module_active(st, tid, "loneworker").await {
-            let ext: String = sqlx::query_scalar("SELECT external_id FROM app.devices WHERE id=$1").bind(dev_id)
+            let ext: String = sqlx::query_scalar("SELECT external_id FROM app.devices WHERE id=$1 AND tenant_id=$2").bind(dev_id).bind(tid)
                 .fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_default();
             let ev = format!("iot-telem-{}", Uuid::new_v4());
             // IO-21 (audit 30/11/2026): correlazione STABILE per dispositivo, metrica e tipo. Prima era
@@ -121,6 +169,9 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
             // da un solo sensore, 4 nello stesso minuto). Ora i campioni successivi finiscono nella
             // cronologia dell'allarme ancora aperto; l'evento resta unico (idem).
             let corr = format!("iot-{}-{}-{}", dev_id, hit.metric, etype);
+            // IO-30: l'allarme porta l'orario della MISURA (attribuzione al lavoratore di quel momento)
+            let mut payload = payload.clone();
+            if let Some(o) = payload.as_object_mut() { o.entry("ts").or_insert_with(|| json!(ts.to_rfc3339())); }
             // il dispositivo è già noto (qualunque sia la sua sorgente: iot, lorawan, mqtt, scenario…):
             // l'evento gli resta legato, così l'allarme ha sede, lavoratore assegnato e instradamento
             let r = persist_ingest(st, tid, Normalized{ device_id: Some(dev_id),
@@ -142,8 +193,7 @@ pub async fn ingest_lorawan(State(st): State<AppState>, h: HeaderMap,
         .or_else(|| q.get("token").cloned()).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing ingest token"))?;
     let cred = resolve_ingest_token(&st, &token).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "bad ingest token"))?;
     let tid = cred.tenant_id;
-    let mut mod_ok=false; for m in DEVICE_MODS { if module_active(&st, tid, m).await { mod_ok=true; break; } }
-    if !mod_ok { return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo")); }
+    device_tenant_ok(&st, tid).await?; // IO-23: anche l'azienda sospesa
     // payload decodificato: TTN v3 = uplink_message.decoded_payload; ChirpStack = object/objectJSON.
     let decoded = b.pointer("/uplink_message/decoded_payload")
         .or_else(|| b.get("object")).or_else(|| b.get("objectJSON")).or_else(|| b.get("decoded_payload"))
@@ -350,18 +400,32 @@ pub async fn iot_activate(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
             "webhook_url": "/api/ingress/lorawan",
             "header_name": "x-ingest-token", "header_value": secret,
             "note":"Imposta questo URL come webhook di uplink su TTN/ChirpStack e aggiungi l'intestazione indicata (serve un decoder a monte che produca il payload decodificato)."}),
-        "mqtt" => json!({"protocol":"mqtt",
-            "host": "il server YouWorkforce", "port": 1883,
+        // IO-25: porta e cifratura reali del broker (prima 1883 fissa, anche con TLS attivo o il
+        // chiaro spento); con il chiaro il token (username) viaggia leggibile: lo si dice
+        "mqtt" => {
+            let (tls_port, plain_port) = crate::mqtt::listen_ports();
+            let (port, tls) = match (tls_port, plain_port) { (Some(p), _) => (Some(p), true), (None, Some(p)) => (Some(p), false), _ => (None, false) };
+            let note = match (port, tls) {
+                (Some(p), true) => format!("Broker MQTT nativo YW, collegamento cifrato (TLS) sulla porta {p}. Connetti con il token come username; pubblica JSON {{values:{{...}}}} sul topic telemetria. Sottoscrivi il topic comandi per ricevere i comandi in coda."),
+                (Some(p), false) => format!("Broker MQTT nativo YW sulla porta {p}, SENZA cifratura: il token viaggia leggibile sulla rete. Usalo solo su una rete privata o chiedi al gestore della piattaforma di attivare il TLS. Connetti con il token come username; pubblica JSON {{values:{{...}}}} sul topic telemetria."),
+                _ => "Il broker MQTT non è attivo su questa installazione: chiedi al gestore della piattaforma di attivarlo, oppure usa l'invio HTTP.".to_string(),
+            };
+            json!({"protocol":"mqtt",
+            "host": "il server YouWorkforce", "port": port, "tls": tls, "plain_warning": port.is_some() && !tls,
             "topic": format!("yw/{tid}/{ext}/telemetry"),
             "command_topic": format!("yw/{tid}/{ext}/command"),
             "username": secret,
             "body_example": {"values":{"co2":650,"temperature":22.4}},
-            "note":"Broker MQTT nativo YW (porta 1883). Connetti con il token come username; pubblica JSON {values:{...}} sul topic telemetria. Sottoscrivi il topic comandi per ricevere i comandi in coda."}),
+            "note": note})
+        }
+        // IO-25: come per LoRaWAN (IO-13) il segreto va nell'intestazione, non nell'URL (che finisce
+        // nei log di proxy e dispositivi); ?token= resta accettato per i dispositivi già configurati
         _ => json!({"protocol":"http",
-            "url": format!("/api/ingress/telemetry?token={secret}"),
+            "url": "/api/ingress/telemetry",
             "method":"POST",
+            "header_name": "x-ingest-token", "header_value": secret,
             "body_example": {"values":{"temperature":4.2}},
-            "note":"Invia una POST JSON a questo URL ad ogni misura."}),
+            "note":"Invia una POST JSON a questo indirizzo a ogni misura, con l'intestazione indicata."}),
     };
     Ok(Json(json!({"ok":true,"device_id":dev_id,"external_id":ext,"blueprint":bp_code,"model_code":model_code,
         "token":secret,"rules_added":rules_added,"connect":connect,
@@ -439,8 +503,9 @@ pub async fn iot_command_post(State(st): State<AppState>, h: HeaderMap, Path(dev
     if (src == "gps" && !gps_text_ok) || (src != "gps" && !rpc_ok) {
         return Err(err(StatusCode::BAD_REQUEST, "metodo non valido: usa un nome di comando (lettere, cifre, _ . : -)"));
     }
-    let id: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id")
-        .bind(tid).bind(dev).bind(b.method.trim()).bind(&b.params).bind(s.user_id).fetch_one(&mut *tx).await.map_err(ise)?;
+    let exp = command_expiry(&st, tid).await; // IO-33
+    let id: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
+        .bind(tid).bind(dev).bind(b.method.trim()).bind(&b.params).bind(s.user_id).bind(exp).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     // consegna immediata se il device è sul bridge Teltonika (source gps) di QUESTO tenant;
     // altrimenti resta in coda (il device fa pull)
@@ -459,42 +524,82 @@ pub async fn iot_command_post(State(st): State<AppState>, h: HeaderMap, Path(dev
 pub async fn iot_commands_list(State(st): State<AppState>, h: HeaderMap, Path(dev): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, DEVICE_MODS).await?;
+    // IO-26: i comandi (e i loro parametri) li vede chi gestisce i dispositivi o l'IoT
+    require_any_cap(&s, &["devices.manage", "iot.manage"])?;
+    let acl = acl_vec(&st, &s).await;
+    let site: Option<Option<Uuid>> = sqlx::query_scalar("SELECT site_id FROM app.devices WHERE id=$1 AND tenant_id=$2")
+        .bind(dev).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let site = site.ok_or_else(|| err(StatusCode::NOT_FOUND, "device inesistente"))?;
+    if let (Some(a), Some(sid)) = (&acl, site) { if !a.contains(&sid) { return Err(err(StatusCode::FORBIDDEN, "dispositivo di una sede non assegnata")); } }
+    expire_commands(&st, tid, Some(dev)).await; // IO-33
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT id,method,params,status,result,created_at,sent_at FROM app.iot_commands WHERE device_id=$1 ORDER BY created_at DESC LIMIT 50").bind(dev).fetch_all(&mut *tx).await.map_err(ise)?;
+    let rows = sqlx::query("SELECT id,method,params,status,result,created_at,sent_at,expires_at,acked_at FROM app.iot_commands WHERE device_id=$1 ORDER BY created_at DESC LIMIT 50").bind(dev).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    let ts = |r: &sqlx::postgres::PgRow, c: &str| r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>(c).ok().flatten().map(|d| d.to_rfc3339());
     let out: Vec<Value> = rows.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"method":r.get::<String,_>("method"),
         "params":r.try_get::<Value,_>("params").ok(),"status":r.get::<String,_>("status"),"result":r.try_get::<String,_>("result").ok(),
-        "created_at":r.get::<chrono::DateTime<chrono::Utc>,_>("created_at").to_rfc3339() })).collect();
+        "created_at":r.get::<chrono::DateTime<chrono::Utc>,_>("created_at").to_rfc3339(),
+        "sent_at":ts(r,"sent_at"),"expires_at":ts(r,"expires_at"),"acked_at":ts(r,"acked_at") })).collect();
     Ok(Json(json!(out)))
 }
-/// Pull del device (via token): config shared da applicare + comandi pending (li marca 'sent').
+/// Pull del device (via token): config shared da applicare + comandi in coda (li marca 'sent').
+/// IO-33: i comandi scaduti non si consegnano più; 'sent' vuol dire «ritirato dal dispositivo, non
+/// ancora confermato». Il dispositivo conferma con POST /api/ingress/ack {ids:[...]} e il comando
+/// passa a 'acked'. Senza conferma resta 'sent': la console lo mostra come non confermato.
 pub async fn iot_device_pull(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> R {
     let token = h.get("x-ingest-token").and_then(|v| v.to_str().ok()).map(|s| s.to_string()).or_else(|| q.get("token").cloned())
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing ingest token"))?;
     let cred = resolve_ingest_token(&st, &token).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "bad ingest token"))?;
     let tid = cred.tenant_id;
+    device_tenant_ok(&st, tid).await?; // IO-23: modulo dispositivi e azienda non sospesa
     let dev_id: Uuid = match cred.device_id { Some(d)=>d, None=>{ let ext=q.get("id").ok_or_else(|| err(StatusCode::BAD_REQUEST,"device id mancante"))?;
         sqlx::query_scalar("SELECT id FROM app.devices WHERE tenant_id=$1 AND external_id=$2").bind(tid).bind(ext).fetch_optional(&st.owner_pool).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND,"device"))? } };
+    expire_commands(&st, tid, Some(dev_id)).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let sh = sqlx::query("SELECT key,value FROM app.device_attributes WHERE device_id=$1 AND scope='shared'").bind(dev_id).fetch_all(&mut *tx).await.map_err(ise)?;
-    let cmds = sqlx::query("SELECT id,method,params FROM app.iot_commands WHERE device_id=$1 AND status='pending' ORDER BY created_at").bind(dev_id).fetch_all(&mut *tx).await.map_err(ise)?;
-    sqlx::query("UPDATE app.iot_commands SET status='sent',sent_at=now() WHERE device_id=$1 AND status='pending'").bind(dev_id).execute(&mut *tx).await.map_err(ise)?;
+    // una sola istruzione: i comandi marcati sono esattamente quelli restituiti
+    let mut cmds = sqlx::query("UPDATE app.iot_commands SET status='sent',sent_at=now() WHERE device_id=$1 AND status='pending'
+            AND (expires_at IS NULL OR expires_at > $2) RETURNING id,method,params,created_at")
+        .bind(dev_id).bind(st.clock.now()).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    cmds.sort_by_key(|r| r.get::<chrono::DateTime<chrono::Utc>,_>("created_at"));
     let mut shared=serde_json::Map::new(); for r in &sh { shared.insert(r.get::<String,_>("key"), r.get::<Value,_>("value")); }
     let cmd_v: Vec<Value> = cmds.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"method":r.get::<String,_>("method"),"params":r.try_get::<Value,_>("params").ok()})).collect();
-    Ok(Json(json!({"shared":shared,"commands":cmd_v})))
+    Ok(Json(json!({"shared":shared,"commands":cmd_v,"ack_url":"/api/ingress/ack"})))
+}
+#[derive(Deserialize)] pub struct AckReq { pub ids: Vec<Uuid>, #[serde(default)] pub result: Option<String>, #[serde(default)] pub ok: Option<bool> }
+/// IO-33: conferma del dispositivo (token) dei comandi ricevuti: 'sent' -> 'acked' (o 'error' con
+/// ok:false). Vale solo per i comandi di QUESTO dispositivo e di questa azienda.
+pub async fn iot_device_ack(State(st): State<AppState>, h: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>, Json(b): Json<AckReq>) -> R {
+    let token = h.get("x-ingest-token").and_then(|v| v.to_str().ok()).map(|s| s.to_string()).or_else(|| q.get("token").cloned())
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing ingest token"))?;
+    let cred = resolve_ingest_token(&st, &token).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "bad ingest token"))?;
+    let tid = cred.tenant_id;
+    device_tenant_ok(&st, tid).await?;
+    if b.ids.is_empty() || b.ids.len() > 200 { return Err(err(StatusCode::BAD_REQUEST, "da 1 a 200 comandi")); }
+    let dev_id: Uuid = match cred.device_id { Some(d)=>d, None=>{ let ext=q.get("id").ok_or_else(|| err(StatusCode::BAD_REQUEST,"device id mancante"))?;
+        sqlx::query_scalar("SELECT id FROM app.devices WHERE tenant_id=$1 AND external_id=$2").bind(tid).bind(ext).fetch_optional(&st.owner_pool).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND,"device"))? } };
+    let ok = b.ok.unwrap_or(true);
+    let result = b.result.as_deref().map(|r| r.chars().filter(|c| !c.is_control()).take(500).collect::<String>());
+    let n = sqlx::query("UPDATE app.iot_commands SET status=$4, acked_at=now(), result=COALESCE($5,result)
+            WHERE tenant_id=$1 AND device_id=$2 AND id=ANY($3) AND status='sent'")
+        .bind(tid).bind(dev_id).bind(&b.ids).bind(if ok { "acked" } else { "error" }).bind(&result)
+        .execute(&st.owner_pool).await.map_err(ise)?.rows_affected();
+    Ok(Json(json!({"ok":true,"acked":n})))
 }
 // ---- MQTT nativo (broker YW porta 1883): helper d'ingest/comandi riusabili ----
 // Il broker vive in mqtt.rs; qui stanno le funzioni che toccano DEVICE_MODS/persist_telemetry
 // (private a questo modulo) e che impongono l'ISOLAMENTO TENANT a partire dal topic.
 /// Risolve token+device da una CONNECT MQTT. Ritorna (tenant, source, device-bound?).
 /// Rifiuta se il token è invalido o nessun modulo dispositivi è attivo.
+/// IO-23: richiamata anche a connessione aperta (ricontrollo periodico del broker); rifiuta anche
+/// l'azienda sospesa.
 pub async fn mqtt_auth(st: &AppState, token: &str) -> Result<(Uuid, Option<Uuid>), String> {
     let cred = resolve_ingest_token(st, token).await.ok_or("credenziale di ingest non valida")?;
     let tid = cred.tenant_id;
-    let mut mod_ok=false; for m in DEVICE_MODS { if module_active(st, tid, m).await { mod_ok=true; break; } }
-    if !mod_ok { return Err("nessun modulo dispositivi attivo per questo tenant".into()); }
+    device_tenant_ok(st, tid).await.map_err(|(_, m)| m)?;
     Ok((tid, cred.device_id))
 }
 /// Dal topic `yw/{tid}/{ext}/...` ricava l'external_id, imponendo che il tenant del topic
@@ -513,7 +618,7 @@ pub(crate) async fn mqtt_device(st: &AppState, tid: Uuid, bound: Option<Uuid>, e
     match bound {
         Some(d) => {
             if let Some(ext) = ext_topic {
-                if let Some(be) = bound_device_external(st, d).await {
+                if let Some(be) = bound_device_external(st, tid, d).await {
                     if be != ext { return Err("l'external_id del topic non combacia con il device del token".into()); }
                 }
             }
@@ -546,12 +651,14 @@ pub async fn mqtt_ingest(st: &AppState, tid: Uuid, bound: Option<Uuid>, topic: &
 pub async fn mqtt_flush_commands(st: &AppState, tid: Uuid, bound: Option<Uuid>, topic: &str) -> Result<Vec<Value>, String> {
     let ext = mqtt_topic_ext(topic, tid)?;
     let dev_id = mqtt_device(st, tid, bound, ext.as_deref()).await?;
+    expire_commands(st, tid, Some(dev_id)).await; // IO-33
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(|e| e.to_string())?;
     // una sola istruzione: i comandi marcati «inviati» sono esattamente quelli restituiti (niente
     // comandi inseriti fra lettura e aggiornamento persi). Se la scrittura sul socket fallisce,
     // mqtt_commands_unsent li rimette in coda.
-    let mut cmds = sqlx::query("UPDATE app.iot_commands SET status='sent',sent_at=now() WHERE device_id=$1 AND status='pending' RETURNING id,method,params,created_at")
-        .bind(dev_id).fetch_all(&mut *tx).await.map_err(|e| e.to_string())?;
+    let mut cmds = sqlx::query("UPDATE app.iot_commands SET status='sent',sent_at=now() WHERE device_id=$1 AND status='pending'
+            AND (expires_at IS NULL OR expires_at > $2) RETURNING id,method,params,created_at")
+        .bind(dev_id).bind(st.clock.now()).fetch_all(&mut *tx).await.map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
     cmds.sort_by_key(|r| r.get::<chrono::DateTime<chrono::Utc>,_>("created_at"));
     Ok(cmds.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"method":r.get::<String,_>("method"),"params":r.try_get::<Value,_>("params").ok()})).collect())
@@ -579,22 +686,21 @@ pub(crate) fn iot_severity_for(etype: &str) -> &'static str {
 /// (anti-spam). Ritorna Some(alert) se NUOVO (e notifica via SSE), None se duplicato.
 #[allow(clippy::too_many_arguments)]
 pub async fn raise_iot_alert(st: &AppState, tid: Uuid, device_id: Uuid, kind: &str, severity: &str,
-    metric: Option<&str>, value: Option<f64>, threshold: Option<f64>, rule_etype: Option<&str>, message: &str) -> Option<Value> {
-    let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM app.iot_alerts WHERE tenant_id=$1 AND device_id=$2 AND kind=$3 AND state<>'chiuso' AND metric IS NOT DISTINCT FROM $4 ORDER BY opened_at DESC LIMIT 1")
-        .bind(tid).bind(device_id).bind(kind).bind(metric).fetch_optional(&st.owner_pool).await.ok().flatten();
-    if let Some(id) = existing {
-        let _ = sqlx::query("UPDATE app.iot_alerts SET occurrences=occurrences+1, last_value=COALESCE($2,last_value), updated_at=now() WHERE id=$1")
-            .bind(id).bind(value).execute(&st.owner_pool).await;
-        return None;
-    }
+    metric: Option<&str>, value: Option<f64>, threshold: Option<f64>, rule_etype: Option<&str>, message: &str, label: Option<&str>) -> Option<Value> {
+    // IO-34: una sola istruzione contro l'indice unico parziale (migrazione 0182). Prima SELECT e poi
+    // INSERT: due campioni insieme aprivano due alert con due notifiche. xmax=0 => riga nuova.
     let row = sqlx::query(
-        "INSERT INTO app.iot_alerts(tenant_id,device_id,kind,severity,metric,last_value,threshold,rule_etype,message)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id")
-        .bind(tid).bind(device_id).bind(kind).bind(severity).bind(metric).bind(value).bind(threshold).bind(rule_etype).bind(message)
-        .fetch_optional(&st.owner_pool).await.ok().flatten()?;
+        "INSERT INTO app.iot_alerts(tenant_id,device_id,kind,severity,metric,last_value,threshold,rule_etype,message,label)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (tenant_id, device_id, kind, (COALESCE(metric,''))) WHERE state<>'chiuso'
+         DO UPDATE SET occurrences=app.iot_alerts.occurrences+1, last_value=COALESCE(EXCLUDED.last_value, app.iot_alerts.last_value), updated_at=now()
+         RETURNING id, (xmax = 0) AS inserted")
+        .bind(tid).bind(device_id).bind(kind).bind(severity).bind(metric).bind(value).bind(threshold).bind(rule_etype).bind(message).bind(label)
+        .fetch_optional(&st.owner_pool).await;
+    let row = match row { Ok(r) => r?, Err(e) => { tracing::warn!("alert IoT non registrato ({e})"); return None; } };
+    if !row.get::<bool,_>("inserted") { return None; }
     let id: Uuid = row.get("id");
-    let alert = json!({"id":id,"device_id":device_id,"kind":kind,"severity":severity,"metric":metric,"value":value,"threshold":threshold,"message":message});
+    let alert = json!({"id":id,"device_id":device_id,"kind":kind,"severity":severity,"metric":metric,"value":value,"threshold":threshold,"message":message,"label":label});
     publish_event(st, TenantEvent{tenant_id:tid, payload:json!({"type":"iot_alert","alert":alert})}).await;
     Some(alert)
 }
@@ -605,12 +711,16 @@ pub(crate) async fn raise_iot_soglia_alert(st: &AppState, tid: Uuid, device_id: 
     let etype = hit.etype.as_str();
     let (metric, threshold, value, label) = (hit.metric.clone(), hit.threshold, hit.value, hit.label.clone());
     let severity = iot_severity_for(etype);
-    let msg = label.filter(|s| !s.is_empty()).unwrap_or_else(|| {
+    // IO-36: il messaggio salvato resta per compatibilità (export, versioni precedenti); la console
+    // compone il testo dai dati strutturati con nome e unità della metrica. L'etichetta scelta da chi
+    // ha scritto la regola si salva a parte.
+    let label = label.filter(|s| !s.trim().is_empty());
+    let msg = label.clone().unwrap_or_else(|| {
         let ml = if metric.is_empty() { etype.to_string() } else { metric.clone() };
         match (value, threshold) { (Some(v),Some(t)) => format!("{ml} fuori soglia ({v} vs {t})"), _ => format!("{ml} fuori soglia") }
     });
     let m_opt = (!metric.is_empty()).then_some(metric.as_str());
-    match raise_iot_alert(st, tid, device_id, "soglia", severity, m_opt, value, threshold, Some(etype), &msg).await {
+    match raise_iot_alert(st, tid, device_id, "soglia", severity, m_opt, value, threshold, Some(etype), &msg, label.as_deref()).await {
         Some(a) => a, None => json!({"deduplicated":true}),
     }
 }
@@ -621,30 +731,42 @@ pub async fn iot_recover_online(st: &AppState, tid: Uuid, device_id: Uuid) {
          WHERE tenant_id=$1 AND device_id=$2 AND kind='offline' AND state<>'chiuso' RETURNING id")
         .bind(tid).bind(device_id).fetch_all(&st.owner_pool).await.unwrap_or_default();
     if !closed.is_empty() {
-        let name = sqlx::query_scalar::<_,Option<String>>("SELECT COALESCE(label,external_id) FROM app.devices WHERE id=$1")
-            .bind(device_id).fetch_optional(&st.owner_pool).await.ok().flatten().flatten().unwrap_or_else(|| "device".into());
-        let _ = raise_iot_alert(st, tid, device_id, "ripristino", "info", None, None, None, None, &format!("{name} è tornato online")).await;
+        let name = sqlx::query_scalar::<_,Option<String>>("SELECT COALESCE(label,external_id) FROM app.devices WHERE id=$1 AND tenant_id=$2")
+            .bind(device_id).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten().flatten().unwrap_or_else(|| "device".into());
+        let _ = raise_iot_alert(st, tid, device_id, "ripristino", "info", None, None, None, None, &format!("{name} è tornato online"), None).await;
     }
 }
 /// Watchdog offline: per ogni device IoT con soglia di silenzio superata alza un alert 'offline'.
 /// Orologio controllabile (coerente con last_telemetry_at, scritto dallo stesso orologio) -> testabile.
 pub async fn iot_offline_watchdog(st: &AppState) -> anyhow::Result<()> {
     let now = st.clock.now();
+    // IO-29: anche un sensore MAI collegato (riferimento = creazione del dispositivo): prima un
+    // sensore attivato con il token sbagliato restava silenzioso per sempre senza nessun avviso.
+    // IO-35: i sensori IoT senza soglia propria usano la soglia predefinita dell'azienda
+    // (Parametri «iot.silenzio_predefinito_min», 0 = nessun avviso), la stessa del Monitoraggio.
+    let def_min = crate::settings::param("iot.silenzio_predefinito_min").map(|p| p.default_int).unwrap_or(60);
     let rows = sqlx::query(
-        "SELECT d.id,d.tenant_id,d.offline_after_s,d.last_telemetry_at,COALESCE(d.label,d.external_id) AS name
-         FROM app.devices d JOIN app.tenant_modules m ON m.tenant_id=d.tenant_id AND m.module_code='iot' AND m.state='attivo'
-         JOIN app.tenants tn ON tn.id=d.tenant_id AND tn.status<>'sospeso'
-         WHERE d.offline_after_s IS NOT NULL AND d.offline_after_s>0 AND d.last_telemetry_at IS NOT NULL")
-        .fetch_all(&st.owner_pool).await?;
+        "SELECT * FROM (
+           SELECT d.id,d.tenant_id,d.last_telemetry_at,d.created_at,COALESCE(d.label,d.external_id) AS name,
+                  COALESCE(d.offline_after_s,
+                           CASE WHEN d.source='iot' THEN COALESCE((ts.value #>> '{}')::int, $1) * 60 END) AS after_s
+             FROM app.devices d
+             JOIN app.tenant_modules m ON m.tenant_id=d.tenant_id AND m.module_code='iot' AND m.state='attivo'
+             JOIN app.tenants tn ON tn.id=d.tenant_id AND tn.status<>'sospeso'
+             LEFT JOIN app.tenant_settings ts ON ts.tenant_id=d.tenant_id AND ts.key='iot.silenzio_predefinito_min'
+         ) x WHERE x.after_s IS NOT NULL AND x.after_s > 0")
+        .bind(def_min as i32).fetch_all(&st.owner_pool).await?;
     for r in rows {
-        let after: i32 = r.get("offline_after_s");
-        let last: chrono::DateTime<chrono::Utc> = r.get("last_telemetry_at");
-        let secs = (now - last).num_seconds();
+        let after: i32 = r.get("after_s");
+        let last: Option<chrono::DateTime<chrono::Utc>> = r.try_get("last_telemetry_at").ok().flatten();
+        let created: chrono::DateTime<chrono::Utc> = r.get("created_at");
+        let secs = (now - last.unwrap_or(created)).num_seconds();
         if secs <= after as i64 { continue; }
         let tid: Uuid = r.get("tenant_id"); let dev: Uuid = r.get("id");
-        let name: Option<String> = r.try_get("name").ok();
-        let msg = format!("{} silenzioso da {}s (soglia {}s)", name.unwrap_or_else(|| "device".into()), secs, after);
-        let _ = raise_iot_alert(st, tid, dev, "offline", "warning", None, None, Some(after as f64), Some("offline"), &msg).await;
+        let name: String = r.try_get::<Option<String>,_>("name").ok().flatten().unwrap_or_else(|| "device".into());
+        let msg = if last.is_none() { format!("{name} mai collegato (attivato da {}s, soglia {after}s)", secs) }
+                  else { format!("{name} silenzioso da {secs}s (soglia {after}s)") };
+        let _ = raise_iot_alert(st, tid, dev, "offline", "warning", None, None, Some(after as f64), Some("offline"), &msg, None).await;
     }
     Ok(())
 }
@@ -673,15 +795,20 @@ pub async fn iot_alerts_list(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<IotAlertQuery>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, IOT_MODS).await?;
+    require_any_cap(&s, IOT_READ_CAPS)?; // IO-26
+    let acl = acl_vec(&st, &s).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query(
         "SELECT a.id,a.device_id,COALESCE(d.label,d.external_id) AS device_name,a.kind,a.severity,a.state,
-                a.metric,a.last_value,a.threshold,a.rule_etype,a.message,a.occurrences,a.opened_at,a.updated_at,
-                a.ack_at,a.ack_by,a.closed_at,a.closed_by
+                a.metric,a.last_value,a.threshold,a.rule_etype,a.message,a.label,a.occurrences,a.opened_at,a.updated_at,
+                a.ack_at,a.ack_by,a.closed_at,a.closed_by,d.last_telemetry_at AS device_last_seen,
+                m.label AS metric_label, m.unit AS metric_unit
          FROM app.iot_alerts a LEFT JOIN app.devices d ON d.id=a.device_id
+         LEFT JOIN app.iot_metrics m ON m.metric=a.metric
          WHERE ($1::text IS NULL OR a.state=$1) AND ($2::uuid IS NULL OR a.device_id=$2) AND ($3::text IS NULL OR a.severity=$3)
+           AND ($4::uuid[] IS NULL OR d.site_id IS NULL OR d.site_id=ANY($4))
          ORDER BY (a.state<>'chiuso') DESC, a.opened_at DESC LIMIT 500")
-        .bind(&q.state).bind(q.device).bind(&q.severity).fetch_all(&mut *tx).await.map_err(ise)?;
+        .bind(&q.state).bind(q.device).bind(&q.severity).bind(&acl).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<Uuid,_>("id"), "device_id": r.get::<Uuid,_>("device_id"),
@@ -692,6 +819,10 @@ pub async fn iot_alerts_list(State(st): State<AppState>, h: HeaderMap,
         "threshold": r.try_get::<Option<f64>,_>("threshold").ok().flatten(),
         "rule_etype": r.try_get::<Option<String>,_>("rule_etype").ok().flatten(),
         "message": r.get::<String,_>("message"), "occurrences": r.get::<i32,_>("occurrences"),
+        "label": r.try_get::<Option<String>,_>("label").ok().flatten(),
+        "metric_label": r.try_get::<Option<String>,_>("metric_label").ok().flatten(),
+        "metric_unit": r.try_get::<Option<String>,_>("metric_unit").ok().flatten(),
+        "device_last_seen": r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("device_last_seen").ok().flatten(),
         "opened_at": r.get::<chrono::DateTime<chrono::Utc>,_>("opened_at"),
         "updated_at": r.get::<chrono::DateTime<chrono::Utc>,_>("updated_at"),
         "ack_at": r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("ack_at").ok().flatten(),
@@ -704,14 +835,17 @@ pub async fn iot_alerts_list(State(st): State<AppState>, h: HeaderMap,
 pub async fn iot_alerts_summary(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, IOT_MODS).await?;
+    require_any_cap(&s, IOT_READ_CAPS)?; // IO-26
+    let acl = acl_vec(&st, &s).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let r = sqlx::query(
-        "SELECT count(*) FILTER (WHERE state<>'chiuso') AS open,
-                count(*) FILTER (WHERE state<>'chiuso' AND severity='critical') AS critical,
-                count(*) FILTER (WHERE state<>'chiuso' AND severity='warning') AS warning,
-                count(*) FILTER (WHERE state<>'chiuso' AND severity='info') AS info,
-                count(*) FILTER (WHERE state='aperto') AS unacked
-         FROM app.iot_alerts").fetch_one(&mut *tx).await.map_err(ise)?;
+        "SELECT count(*) FILTER (WHERE a.state<>'chiuso') AS open,
+                count(*) FILTER (WHERE a.state<>'chiuso' AND a.severity='critical') AS critical,
+                count(*) FILTER (WHERE a.state<>'chiuso' AND a.severity='warning') AS warning,
+                count(*) FILTER (WHERE a.state<>'chiuso' AND a.severity='info') AS info,
+                count(*) FILTER (WHERE a.state='aperto') AS unacked
+         FROM app.iot_alerts a LEFT JOIN app.devices d ON d.id=a.device_id
+         WHERE ($1::uuid[] IS NULL OR d.site_id IS NULL OR d.site_id=ANY($1))").bind(&acl).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({
         "open": r.get::<i64,_>("open"), "critical": r.get::<i64,_>("critical"),
@@ -750,14 +884,18 @@ pub async fn iot_alert_close(State(st): State<AppState>, h: HeaderMap, Path(id):
 pub async fn iot_monitor(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, IOT_MODS).await?;
+    require_any_cap(&s, IOT_READ_CAPS)?; // IO-26
+    let acl = acl_vec(&st, &s).await;
     let now = st.clock.now();
+    // IO-35: stessa soglia predefinita del watchdog (prima 1 h fissa qui e nessun avviso là)
+    let def_s = iot_silence_default_s(&st, tid).await;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let devs = sqlx::query(
         "SELECT d.id, COALESCE(d.label,d.external_id) AS name, d.external_id, d.last_telemetry_at, d.offline_after_s,
                 s.name AS site_name
          FROM app.devices d LEFT JOIN app.sites s ON s.id=d.site_id
-         WHERE d.source='iot' ORDER BY name")
-        .fetch_all(&mut *tx).await.map_err(ise)?;
+         WHERE d.source='iot' AND ($1::uuid[] IS NULL OR d.site_id IS NULL OR d.site_id=ANY($1)) ORDER BY name")
+        .bind(&acl).fetch_all(&mut *tx).await.map_err(ise)?;
     let mut out: Vec<Value> = Vec::new();
     let (mut n_online, mut n_offline, mut n_nowd, mut n_alerts) = (0i64,0i64,0i64,0i64);
     for d in &devs {
@@ -765,10 +903,14 @@ pub async fn iot_monitor(State(st): State<AppState>, h: HeaderMap) -> R {
         let last: Option<chrono::DateTime<chrono::Utc>> = d.try_get("last_telemetry_at").ok().flatten();
         let oas: Option<i32> = d.try_get("offline_after_s").ok().flatten();
         let secs = last.map(|t| (now - t).num_seconds());
-        let stale_after = oas.unwrap_or(3600) as i64;
+        // soglia effettiva: quella del sensore, altrimenti la predefinita dell'azienda (0 = nessuna)
+        let eff: i64 = match oas { Some(a) => a as i64, None => def_s };
+        let watched = eff > 0;
+        // senza nessuna soglia il sensore risulta «in linea» solo se ha mai parlato nell'ultima ora
+        let stale_after = if watched { eff } else { 3600 };
         let online = secs.map(|sx| sx <= stale_after).unwrap_or(false);
         if online { n_online+=1; } else { n_offline+=1; }
-        if oas.is_none() { n_nowd+=1; }
+        if !watched { n_nowd+=1; }
         // ultimi valori canonici (una riga per metrica) + etichetta/unità/sort dal catalogo
         let latest = sqlx::query(
             "SELECT DISTINCT ON (t.metric) t.metric, t.num, t.unit, t.ts, m.label, m.sort
@@ -800,13 +942,14 @@ pub async fn iot_monitor(State(st): State<AppState>, h: HeaderMap) -> R {
             "id": dev, "name": d.try_get::<Option<String>,_>("name").ok().flatten(),
             "external_id": d.get::<String,_>("external_id"),
             "site": d.try_get::<Option<String>,_>("site_name").ok().flatten(),
-            "online": online, "has_watchdog": oas.is_some(), "offline_after_s": oas,
+            "online": online, "has_watchdog": watched, "offline_after_s": oas, "silence_after_s": if watched { Some(eff) } else { None },
+            "silence_default": oas.is_none() && watched,
             "last_telemetry_at": last, "seconds_since": secs, "open_alerts": alerts,
             "metrics": metrics.into_iter().map(|(_,v)| v).collect::<Vec<_>>(), "primary": primary, "spark": spark }));
     }
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({
-        "summary": {"total": devs.len() as i64, "online": n_online, "offline": n_offline, "no_watchdog": n_nowd, "open_alerts": n_alerts},
+        "summary": {"total": devs.len() as i64, "online": n_online, "offline": n_offline, "no_watchdog": n_nowd, "open_alerts": n_alerts, "silence_default_s": def_s},
         "devices": out })))
 }
 
@@ -1412,6 +1555,8 @@ pub async fn tenant_scenarios_list(State(st): State<AppState>, h: HeaderMap) -> 
     let tid = s.tenant_id.unwrap();
     // IO-17: senza modulo IoT nessun cruscotto (lista vuota: la console la chiede a ogni avvio)
     if !module_active(&st, tid, "iot").await { return Ok(Json(json!([]))); }
+    // IO-26: chi non può leggere i dati IoT non ha cruscotti (nessuna voce di menu che poi fallisce)
+    if require_any_cap(&s, IOT_READ_CAPS).is_err() { return Ok(Json(json!([]))); }
     let rows = sqlx::query("SELECT scenario_code FROM app.tenant_scenarios WHERE tenant_id=$1 ORDER BY applied_at")
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let cat = scenario_catalog(&st).await;
@@ -1584,6 +1729,7 @@ pub async fn scenario_dashboard(State(st): State<AppState>, h: HeaderMap, Path(c
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "iot").await?; // IO-17
+    require_any_cap(&s, IOT_READ_CAPS)?; // IO-26
     let cat = scenario_catalog(&st).await;
     let scn = scenario_applied(&st, tid, &code, &cat).await?;
     Ok(Json(scenario_dash_json(&st, tid, scn).await?))
@@ -1610,8 +1756,9 @@ pub async fn scenario_aeration_set(State(st): State<AppState>, h: HeaderMap, Pat
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "il dispositivo non fa parte di questo scenario"))?;
     let simulated = dev.get::<String,_>("source") == "scenario";
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let cid: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by) VALUES($1,$2,'set_aeration',$3,$4) RETURNING id")
-        .bind(tid).bind(b.device_id).bind(json!({"on": b.on})).bind(s.user_id).fetch_one(&mut *tx).await.map_err(ise)?;
+    let exp = command_expiry(&st, tid).await; // IO-33
+    let cid: Uuid = sqlx::query_scalar("INSERT INTO app.iot_commands(tenant_id,device_id,method,params,created_by,expires_at) VALUES($1,$2,'set_aeration',$3,$4,$5) RETURNING id")
+        .bind(tid).bind(b.device_id).bind(json!({"on": b.on})).bind(s.user_id).bind(exp).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let mut status = "pending";
     if simulated {
@@ -1636,10 +1783,13 @@ pub async fn scenario_ai_analysis(State(st): State<AppState>, h: HeaderMap, Path
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "iot").await?; // IO-17
+    // IO-27: permesso esplicito e interruttore AI dell'azienda (prima: qualsiasi utente, anche con
+    // le funzioni AI spente dall'amministratore, mandava i dati del cruscotto al provider esterno)
+    require_any_cap(&s, &["iot.manage", "config.view"])?;
     let cat = scenario_catalog(&st).await;
     let scn = scenario_applied(&st, tid, &code, &cat).await?;
     if !module_active(&st, tid, "assistant").await { return Err(err(StatusCode::FORBIDDEN, "modulo assistant non abilitato")); }
-    let c = ai_conn(&st, tid).await.ok_or_else(|| err(StatusCode::BAD_REQUEST, "provider AI non configurato (superadmin)"))?;
+    let c = ai_gate(&st, tid, "scenario_analysis").await?;
     let facts = scenario_dash_json(&st, tid, scn).await?;
     let sys = format!("Sei un analista IoT di YouWorkforce per lo scenario «{}» (settore {}). {} \
         Usa SOLO i fatti forniti (widget con valori/serie, KPI, incidenti). Non inventare numeri. \

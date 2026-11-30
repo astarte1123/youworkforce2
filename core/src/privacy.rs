@@ -327,8 +327,19 @@ pub async fn gdpr_retention_info(State(st): State<AppState>, h: HeaderMap) -> R 
         "days": days,
         "enabled": days > 0,
         "audit_min_days": AUDIT_MIN_DAYS,
-        "note": "Si cancellano gli allarmi chiusi e le segnalazioni dei dispositivi non collegate ad allarmi più vecchi del limite; il registro attività si conserva almeno 365 giorni. Si imposta in Parametri."
+        "note": "Si cancellano, oltre il limite: gli allarmi chiusi, le segnalazioni dei dispositivi non collegate ad allarmi, le misure dei sensori IoT, gli alert IoT chiusi e i comandi ai dispositivi già conclusi. Il registro attività si conserva almeno 365 giorni. Si imposta in Parametri."
     })))
+}
+
+/// IO-28: applica subito la conservazione all'azienda (oltre al giro automatico ogni ora circa).
+pub async fn gdpr_retention_run(State(st): State<AppState>, h: HeaderMap) -> R {
+    let s = require_tenant(&st, &h).await?; require_cap(&s, "gdpr.manage")?;
+    let tid = s.tenant_id.unwrap();
+    let days = crate::settings::tenant_int(&st, tid, "privacy.retention_days").await;
+    if days <= 0 { return Err(err(StatusCode::BAD_REQUEST, "la conservazione è disattivata: impostala in Parametri")); }
+    let n = purge_tenant(&st, tid, days).await;
+    audit(&st, tid, &s.email, "gdpr_retention_run", json!({"days":days,"deleted":n})).await;
+    Ok(Json(json!({"ok":true,"days":days,"deleted":n})))
 }
 
 /// Il registro attività non scende mai sotto un anno, qualunque sia la scelta dell'azienda:
@@ -337,17 +348,30 @@ pub const AUDIT_MIN_DAYS: i64 = 365;
 
 /// #7 Ritenzione: purga dei dati vecchi, PER AZIENDA, secondo il suo parametro (0 = mai).
 /// Conservativa: incidenti CHIUSI + eventi non referenziati oltre N giorni; audit oltre max(N, 365).
+/// IO-28 (audit 30/11/2026): anche misure dei sensori IoT, alert IoT CHIUSI e comandi ai dispositivi
+/// conclusi (mai quelli ancora in coda). Prima restavano per sempre.
 pub async fn purge_retention(st: &AppState) {
     for (tid, days) in crate::settings::tenants_with_int(st, "privacy.retention_days").await {
-        let cutoff = st.clock.now() - chrono::Duration::days(days);
-        let audit_cutoff = st.clock.now() - chrono::Duration::days(days.max(AUDIT_MIN_DAYS));
-        let _ = sqlx::query("DELETE FROM app.incident_timeline WHERE incident_id IN (SELECT id FROM app.incidents WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1)")
-            .bind(cutoff).bind(tid).execute(&st.owner_pool).await;
-        let n_inc = sqlx::query("DELETE FROM app.incidents WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1")
-            .bind(cutoff).bind(tid).execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0);
-        let _ = sqlx::query("DELETE FROM app.events WHERE tenant_id=$2 AND received_ts < $1 AND id NOT IN (SELECT event_id FROM app.incidents WHERE tenant_id=$2 AND event_id IS NOT NULL)")
-            .bind(cutoff).bind(tid).execute(&st.owner_pool).await;
-        let _ = sqlx::query("DELETE FROM app.audit_log WHERE tenant_id=$2 AND at < $1").bind(audit_cutoff).bind(tid).execute(&st.owner_pool).await;
-        if n_inc > 0 { tracing::info!("conservazione: azienda {tid}, cancellati {n_inc} allarmi chiusi oltre {days} giorni"); }
+        purge_tenant(st, tid, days).await;
     }
+}
+
+/// Conservazione di una sola azienda. Ritorna quante righe sono state cancellate, per tabella.
+pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
+    let cutoff = st.clock.now() - chrono::Duration::days(days);
+    let audit_cutoff = st.clock.now() - chrono::Duration::days(days.max(AUDIT_MIN_DAYS));
+    let del = |q: &'static str| { let st = st.clone(); async move {
+        sqlx::query(q).bind(cutoff).bind(tid).execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0) } };
+    let _ = del("DELETE FROM app.incident_timeline WHERE incident_id IN (SELECT id FROM app.incidents WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1)").await;
+    let n_inc = del("DELETE FROM app.incidents WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1").await;
+    let n_ev = del("DELETE FROM app.events WHERE tenant_id=$2 AND received_ts < $1 AND id NOT IN (SELECT event_id FROM app.incidents WHERE tenant_id=$2 AND event_id IS NOT NULL)").await;
+    let n_tel = del("DELETE FROM app.device_telemetry WHERE tenant_id=$2 AND ts < $1").await;
+    let n_al = del("DELETE FROM app.iot_alerts WHERE tenant_id=$2 AND state='chiuso' AND closed_at < $1").await;
+    let n_cmd = del("DELETE FROM app.iot_commands WHERE tenant_id=$2 AND status<>'pending' AND created_at < $1").await;
+    let n_aud = sqlx::query("DELETE FROM app.audit_log WHERE tenant_id=$2 AND at < $1").bind(audit_cutoff).bind(tid)
+        .execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0);
+    if n_inc + n_ev + n_tel + n_al + n_cmd > 0 {
+        tracing::info!("conservazione: azienda {tid}, oltre {days} giorni cancellati {n_inc} allarmi chiusi, {n_ev} segnalazioni, {n_tel} misure, {n_al} alert IoT chiusi, {n_cmd} comandi conclusi");
+    }
+    json!({"incidents":n_inc,"events":n_ev,"telemetry":n_tel,"iot_alerts":n_al,"iot_commands":n_cmd,"audit":n_aud})
 }

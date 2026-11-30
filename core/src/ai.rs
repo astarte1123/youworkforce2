@@ -979,12 +979,15 @@ pub async fn ai_report_get(State(st): State<AppState>, h: HeaderMap, Path(id): P
 // connessione manca o fallisce, si degrada al piano deterministico locale senza mai
 // togliere l'inserimento manuale, il check-in o l'SOS.
 
-pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary"];
+pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis"];
 /// IO-15 (decisione PO 25/11/2026): processi che mandano al provider AI dati personali (nomi,
 /// email, posizioni, note, audio). Partono SPENTI e si accendono solo con conferma dell'avviso
 /// privacy da parte dell'admin del tenant (registrata nell'audit). `sensor_suggest` lavora sui
 /// dati dei sensori e segue la regola generale (acceso con la connessione).
-pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary"];
+/// IO-27 (audit 30/11/2026): `scenario_analysis` (analisi AI del cruscotto di uno scenario) manda al
+/// provider valori, posizioni dei dispositivi e allarmi, che in scenari come health_care riguardano
+/// persone: per prudenza parte SPENTA e si accende con la conferma privacy (dubbio PO aperto).
+pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis"];
 pub(crate) fn ai_feature_default(feature: &str, configured: bool) -> bool { configured && !AI_PERSONAL_FEATURES.contains(&feature) }
 
 #[derive(Clone)]

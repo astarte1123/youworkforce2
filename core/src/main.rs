@@ -107,6 +107,7 @@ fn iot_routes() -> Router<AppState> {
         .route("/api/iot/alerts/:id/close", post(api::iot_alert_close))
         .route("/api/ingress/lorawan", post(api::ingest_lorawan))
         .route("/api/ingress/pull", get(api::iot_device_pull))
+        .route("/api/ingress/ack", post(api::iot_device_ack)) // IO-33: conferma dei comandi ricevuti
 }
 // Sub-router superadmin: estratto per contenere la profondità di codegen del tipo Router
 // (evita lo STATUS_STACK_BUFFER_OVERRUN di rustc quando la catena principale cresce).
@@ -174,6 +175,7 @@ fn extra_routes() -> Router<AppState> {
         .route("/api/dashboard/layout", get(dashboard::dashboard_layout_get).put(dashboard::dashboard_layout_set))
         .route("/api/settings/params", get(settings::tenant_settings_get).post(settings::tenant_settings_set))
         .route("/api/gdpr/retention", get(privacy::gdpr_retention_info))
+        .route("/api/gdpr/retention/run", post(privacy::gdpr_retention_run)) // IO-28: applica adesso
         .route("/api/gdpr/users", get(privacy::gdpr_users_list))
         .route("/api/gdpr/users/export", get(privacy::gdpr_users_export))
         .route("/api/audit-log", get(privacy::audit_log_list))

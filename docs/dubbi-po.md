@@ -140,6 +140,27 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: —
   - **Decisione PO**: —
 
+- **IO-27b** · IoT / Assistente AI · Analisi AI dei cruscotti degli scenari — accesa o spenta di base?
+  - **Contesto**: la correzione IO-27 fa passare l'analisi AI dello scenario dall'interruttore AI dell'azienda (nuova funzione «Analisi dei cruscotti IoT», `scenario_analysis`) e chiede il permesso `iot.manage` o `config.view`. I dati inviati al provider sono valori dei sensori, posizioni dei dispositivi e allarmi dello scenario; in scenari come health_care riguardano persone (battito, cadute). Prova: `qa/iot-guards-e2e.sh` (funzione presente e spenta).
+  - **Opzioni**: A (più sicura): funzione «su dati personali», spenta finché l'amministratore non la accende confermando l'avviso privacy. B: come «Suggerimento regole sensori», accesa con la connessione AI e spegnibile dall'amministratore. C: B per gli scenari industriali, A per quelli che riguardano persone (health_care, smart_office…), con pseudonimizzazione dei dati inviati.
+  - **Applicato nel frattempo**: A (lotto IO medi/bassi, `core/src/ai.rs` `AI_PERSONAL_FEATURES`). Per tornare a B: togliere `scenario_analysis` da `AI_PERSONAL_FEATURES`.
+  - **Impatto**: con A le aziende che usavano l'analisi la ritrovano spenta finché l'amministratore non la riaccende (Impostazioni AI). Nessun rischio per la sicurezza delle persone; riduce il rischio GDPR (art. 9).
+  - **Decisione PO**: —
+
+- **IO-35b** · IoT · Sensore silenzioso senza soglia propria: avvisare di base?
+  - **Contesto**: prima il Monitoraggio IoT mostrava «Offline» dopo 1 ora un sensore senza soglia di silenzio, ma il watchdog non avvisava mai. Ora entrambi usano il parametro dell'azienda «Sensore silenzioso» (`iot.silenzio_predefinito_min`). Sul DB nessuno dei 134 sensori IoT esistenti ha una soglia propria: con il predefinito 60 minuti, alla messa in produzione i sensori già muti da più di un'ora aprono un alert «offline» (non un allarme in Centrale, nessuna escalation).
+  - **Opzioni**: A (più sicura): predefinito 60 minuti, avviso per tutti i sensori IoT (anche mai collegati). B: predefinito 0 (nessun avviso finché l'azienda non lo imposta), con il Monitoraggio che mostra «nessun controllo di silenzio impostato».
+  - **Applicato nel frattempo**: A (lotto IO medi/bassi, `core/src/settings.rs`). Per tornare a B: `default_int: 0` del parametro.
+  - **Impatto**: con A un'ondata iniziale di alert IoT nelle aziende con sensori dimostrativi o dismessi ma non eliminati; con B un sensore di gas staccato per errore resta silenzioso senza avviso.
+  - **Decisione PO**: —
+
+- **IO-33b** · IoT · Comando non confermato: riconsegnarlo?
+  - **Contesto**: con IO-33 un comando ritirato col pull HTTP è «Inviato, non confermato» finché il dispositivo non lo conferma (`POST /api/ingress/ack`). Se la risposta del pull va persa, il comando non viene riconsegnato da solo.
+  - **Opzioni**: A (applicata): nessuna riconsegna automatica; la console mostra «non confermato» e l'operatore verifica sul posto prima di ripeterlo (evita doppie esecuzioni di comandi non ripetibili, es. «apri/chiudi»). B: riconsegna al pull successivo dei comandi non confermati entro la scadenza, solo per i dispositivi che dichiarano di confermare (consegna «almeno una volta»).
+  - **Applicato nel frattempo**: A.
+  - **Impatto**: con A un comando perso resta da ripetere a mano; con B un dispositivo che non conferma potrebbe eseguire due volte.
+  - **Decisione PO**: —
+
 ### Lavoro sul campo
 
 - **CA-17** · Ronde / Manutenzioni · Parametri cablati — La finestra di 6 ore per le ronde mancate e l'ora 09:00 delle manutenzioni generate sono cablate nel codice
