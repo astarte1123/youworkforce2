@@ -856,6 +856,12 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   della rete con il motivo. e2e `qa/escalation-delivery-guards-e2e.sh` 9/9 col core di prova (+1 con
   destinazione muta), 8/8 sul core reale; 17 suite escalation/Teltonika verdi
   (`escalation-policy-targets` ora ignora gli invii della rete di altri allarmi del tenant condiviso).
+- SL-07: l'app del lavoratore usava il primo dispositivo assegnato alla persona; con un badge non
+  ancora in servizio si agganciava al badge, il controllo del silenzio dell'app non aveva nulla da
+  guardare e l'app diceva comunque «sei sorvegliato». Ora battito, posizione e SOS dell'app vanno
+  sempre al dispositivo «app» della persona (`pwa-<id>`, creato se manca) e «sorvegliato» è falso se
+  l'amministratore lo ha disabilitato. e2e `life-safety-guards` 17/17; silenzio in turno 20,
+  immobilità 10, check-in/SOS 9, badge in servizio 25 col core di prova.
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

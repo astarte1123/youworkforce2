@@ -1765,8 +1765,11 @@ pub async fn worker_heartbeat(State(st): State<AppState>, h: HeaderMap) -> R {
         .bind(tid).bind(s.user_id).fetch_one(&st.owner_pool).await.map_err(ise)?;
     let after = tool_config(&st, tid, "loneworker", "app_silence").await
         .get("app_silence_after_s").and_then(|v| v.as_i64()).unwrap_or(900);
-    Ok(Json(json!({"ok":true, "monitored": in_shift && !badge && after > 0, "in_shift": in_shift,
-        "badge_in_service": badge, "silence_after_s": after})))
+    // SL-07: il dispositivo app disabilitato dall'amministratore non è sorvegliato dal watchdog
+    let app_enabled: bool = sqlx::query_scalar("SELECT COALESCE(enabled,true) FROM app.devices WHERE tenant_id=$1 AND id=$2")
+        .bind(tid).bind(dev_id).fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or(false);
+    Ok(Json(json!({"ok":true, "monitored": in_shift && !badge && after > 0 && app_enabled, "in_shift": in_shift,
+        "badge_in_service": badge, "silence_after_s": after, "app_device_enabled": app_enabled})))
 }
 
 pub async fn process_gps_position(st: &AppState, tid: Uuid, pos: &Value, ext: &str) -> anyhow::Result<Value> {

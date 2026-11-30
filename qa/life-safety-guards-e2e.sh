@@ -93,6 +93,16 @@ C=$(code A POST /api/devices "{\"external_id\":\"88$R\",\"source\":\"gps\",\"mod
 C=$(code A POST /api/devices "{\"external_id\":\"S-$R\",\"source\":\"iot\",\"label\":\"Sensore\"}")
 [ "$C" = "200" ] && ok "un sensore IoT non richiede il modello" || no "iot" "$C"
 
+echo "== SL-07: l'app usa il proprio dispositivo, non il badge =="
+# lavoratore nuovo con SOLO un badge assegnato e non in servizio (prima l'app si agganciava a quello)
+W2=$(call A POST /api/users "{\"email\":\"w2@$SLUG.test\",\"role\":\"lavoratore\",\"password\":\"WorkPass9\"}" | py "d['id']")
+call A POST /api/devices "{\"external_id\":\"89$R\",\"source\":\"gps\",\"label\":\"Badge di W2\",\"model_code\":\"teltonika-gh-5200\",\"assigned_user\":\"$W2\"}" >/dev/null
+login W2 "w2@$SLUG.test" WorkPass9 app
+HB=$(call W2 POST /api/worker/heartbeat '{}')
+[ "$(q "SELECT count(*) FROM app.devices WHERE tenant_id='$TID' AND source='pwa' AND external_id='pwa-$W2' AND last_seen_at IS NOT NULL")" = "1" ]   && [ "$(q "SELECT count(*) FROM app.devices WHERE tenant_id='$TID' AND external_id='89$R' AND last_seen_at IS NOT NULL")" = "0" ]   && ok "battito dell'app sul dispositivo «app» del lavoratore, non sul badge non in servizio" || no "dispositivo app" "$HB"
+sqlq "UPDATE app.devices SET enabled=false WHERE tenant_id='$TID' AND external_id='pwa-$W2'"
+call W2 POST /api/worker/heartbeat '{}' | py "d['monitored'], d['app_device_enabled']" | grep -q "^False False$"   && ok "dispositivo app disabilitato: l'app non si dice sorvegliata" || no "disabilitato" "$(call W2 POST /api/worker/heartbeat '{}')"
+
 echo
 echo "RISULTATO: $PASS PASS, $FAIL FAIL"
 [ "$FAIL" = "0" ]

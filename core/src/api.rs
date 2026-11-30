@@ -1748,11 +1748,15 @@ pub async fn close_incident(State(st): State<AppState>, h: HeaderMap, Path(iid):
 /// Usa il device assegnato (devices.assigned_user) se presente; altrimenti auto-provisiona
 /// un device source='pwa' external_id `pwa-<uid>` intestato al lavoratore.
 pub async fn worker_app_device(st: &AppState, tid: Uuid, uid: Uuid, email: &str) -> Result<(Uuid, String), (StatusCode, String)> {
-    if let Some(row) = sqlx::query("SELECT id,external_id FROM app.devices WHERE tenant_id=$1 AND assigned_user=$2 AND COALESCE(enabled,true) ORDER BY created_at LIMIT 1")
-        .bind(tid).bind(uid).fetch_optional(&st.owner_pool).await.map_err(ise)? {
-        return Ok((row.get("id"), row.get("external_id")));
-    }
+    // SL-07 (audit 30/11): sempre il dispositivo «app» della persona, mai un badge o un sensore a lei
+    // assegnato. Prima si prendeva il primo dispositivo qualsiasi: con un badge non ancora in servizio
+    // l'app si agganciava al badge, il controllo del silenzio dell'app non aveva nulla da guardare e
+    // l'app diceva comunque «sei sorvegliato».
     let ext = format!("pwa-{}", uid);
+    if let Some(row) = sqlx::query("SELECT id FROM app.devices WHERE tenant_id=$1 AND source='pwa' AND external_id=$2")
+        .bind(tid).bind(&ext).fetch_optional(&st.owner_pool).await.map_err(ise)? {
+        return Ok((row.get("id"), ext));
+    }
     let label = format!("App {}", email);
     let row = sqlx::query(
         "INSERT INTO app.devices(tenant_id,source,external_id,label,assigned_user,enabled) VALUES($1,'pwa',$2,$3,$4,true) \
