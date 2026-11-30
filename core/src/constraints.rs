@@ -586,7 +586,9 @@ pub async fn list_deadlines(State(st): State<AppState>, h: HeaderMap, Query(q): 
     require_any_cap(&s, &["plan", "users.manage", "sites.manage"])?;
     let (quals, mezzi) = (module_active(&st, tid, "qualifiche").await, module_active(&st, tid, "mezzi").await);
     if !quals && !mezzi { return Err(err(StatusCode::FORBIDDEN, "modulo qualifiche o mezzi non abilitato")); }
-    let days = q.days.unwrap_or(60).clamp(1, 365);
+    // UI-17: orizzonte e preavviso dai Parametri dell'azienda (prima 60/30 cablati nella pagina)
+    let days = match q.days { Some(d) => d, None => crate::settings::tenant_int(&st, tid, "scadenze.orizzonte_giorni").await }.clamp(1, 365);
+    let warn_days = crate::settings::tenant_int(&st, tid, "scadenze.preavviso_giorni").await;
     let tz = crate::field::tenant_tz(&st, tid).await;
     let today = st.clock.now().with_timezone(&tz).date_naive();
     let limit = today + chrono::Duration::days(days);
@@ -615,7 +617,7 @@ pub async fn list_deadlines(State(st): State<AppState>, h: HeaderMap, Query(q): 
     }
     tx.commit().await.map_err(ise)?;
     out.sort_by_key(|x| x["days_left"].as_i64().unwrap_or(0));
-    Ok(Json(json!({"days": days, "items": out})))
+    Ok(Json(json!({"days": days, "warn_days": warn_days, "items": out})))
 }
 
 /// GET /api/assets/:id/deadlines

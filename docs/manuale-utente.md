@@ -296,7 +296,9 @@ consuntivi e altro. Un riquadro compare se hai il permesso per quello che mostra
 dando a un ruolo il permesso di vedere la Centrale compare anche il riquadro degli allarmi. Il riquadro **Cosa fare adesso** elenca le azioni in
 sospeso per te (allarmi da prendere in carico, interventi da gestire, turni da confermare, i tuoi
 interventi). Il riquadro **Scadenze** (moduli Qualifiche o Mezzi) elenca patentini delle persone e
-scadenze dei mezzi già scaduti o in scadenza nei prossimi 60 giorni. Chi ha il permesso «Dashboard · Organizzare» può scegliere, ordinare e
+scadenze dei mezzi già scaduti o in scadenza nei prossimi giorni: quanti lo decide l'amministratore
+in **Parametri → Scadenze** («Scadenze mostrate in anticipo», iniziale 60 giorni; «Preavviso in
+evidenza», iniziale 30 giorni: entro il preavviso la scadenza è arancione, scaduta è rossa). Chi ha il permesso «Dashboard · Organizzare» può scegliere, ordinare e
 dimensionare i riquadri per tutta l'azienda con **Organizza**.
 
 ---
@@ -711,7 +713,9 @@ Menu **Operatività → Centrale allarmi**.
   dispositivi.
 
 **Allarme in arrivo.** Da qualunque pagina della console: suono a tre impulsi, finestra rossa
-«NUOVO ALLARME» (accumula più allarmi), riga lampeggiante. Il browser attiva l'audio dopo il primo
+«NUOVO ALLARME» (accumula più allarmi) con tipo, lavoratore, sede e zona o posizione, riferimento
+e ora; riga lampeggiante. La Centrale si aggiorna da sola a ogni allarme nuovo, preso in carico o
+chiuso, senza perdere la ricerca, la scheda e la pagina che stai guardando. Il browser attiva l'audio dopo il primo
 clic sulla pagina: all'inizio del turno fai un clic qualsiasi.
 
 **Gestire un allarme** (clic sulla riga):
@@ -719,7 +723,8 @@ clic sulla pagina: all'inizio del turno fai un clic qualsiasi.
 - **Prendi in carico** — ferma l'escalation;
 - **Assegna** a un collega, **aggiungi una nota**;
 - **Chiudi** con l'esito (es. «risolto sul posto»);
-- cronologia completa: avvisi inviati, risposte, note, rete di ultima istanza;
+- cronologia completa con l'ora di ogni passo (e la data, se non è di oggi): avvisi inviati,
+  risposte, presa in carico, note, rete di ultima istanza;
 - sintesi AI dell'allarme, se attiva ([capitolo 8](#cap8)).
 
 Ogni allarme ha un riferimento breve (es. `#AB12CD34`), lo stesso che arriva nei messaggi.
@@ -1425,7 +1430,7 @@ ruoli»).
   sue chiavi di integrazione vengono revocate e i link di invito annullati. Lo storico (interventi,
   consuntivi, ronde, allarmi) resta intatto: per questo è la strada giusta quando l'eliminazione è
   bloccata da uno storico. Gli instradamenti degli allarmi **non** si toccano da soli: un avviso
-  elenca dove la persona compare ancora (gruppi di allarme, escalation, profili di protezione,
+  elenca dove la persona compare ancora (gruppi di escalation, assegnazioni di escalation, profili di protezione,
   reperibilità future) perché tu la sostituisca con chi è in servizio. **Riattiva accesso** la fa
   rientrare. Non si disattiva sé stessi né l'ultimo amministratore; tutto finisce nel registro.
 - **Email di accesso**: maiuscole e minuscole non contano (Mario.Rossi@… e mario.rossi@… sono la
@@ -1568,7 +1573,7 @@ nel registro attività. Il suggerimento delle regole sensori non usa dati person
 **Usare l'agente** — **Operatività → Agente AI** in console, o **Assistente AI sul campo**
 nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone le azioni.
 - Le azioni sensibili compaiono come **proposte da confermare**, descritte in chiaro (per
-  l'attivazione di un dispositivo: modello, identificativo, lavoratore, gruppo di allarme e profilo;
+  l'attivazione di un dispositivo: modello, identificativo, lavoratore, gruppo di escalation e profilo;
   per una regola sensori: condizione e tipo di allarme). La conferma vale una volta, per te, entro
   il tempo impostato in Parametri (iniziale 30 minuti). Anche nell'app del lavoratore la proposta
   si conferma con un tocco.
@@ -1714,7 +1719,9 @@ revocato o un'azienda sospesa chiudono la connessione entro questo tempo).
 - **Canali di consegna degli allarmi**: Twilio per SMS e chiamate (con numero mittente in formato
   internazionale), Slack, relay email. Sono gli unici collegamenti esterni oltre all'AI. Le
   credenziali le imposta solo il superadmin, sono cifrate e non vengono più mostrate dopo il
-  salvataggio.
+  salvataggio. Con **modifica** i valori non segreti compaiono già scritti; i segreti si scrivono
+  in una casella nascosta. Lasciare la casella vuota non cambia nulla: per togliere un valore c'è
+  il pulsante **togli**.
 - **Cifratura dei segreti**: la chiave che protegge le chiavi AI, i canali di consegna e i codici
   della verifica in due passaggi. YW la genera da solo e la conserva sigillata dal server.
   - Imposta subito una **passphrase di recupero** (almeno 12 caratteri) e conservala in un posto

@@ -272,3 +272,9 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Opzioni**: A) MFA TOTP nativa obbligatoria per tenant_admin e per chi ha *.manage, facoltativa per gli altri, regolabile in Parametri (più sicuro, default consigliato). B) Nessuna MFA nativa: l'azienda che la vuole usa Autentika/OIDC con MFA lato IdP (va documentato come requisito per la PA).
   - **Applicato nel frattempo**: —
   - **Decisione PO**: —
+
+- **UI-08 (seguito)** · Centrale e cruscotto · Aggiornamento live — Quali eventi devono ridisegnare il cruscotto in tempo reale
+  - **Contesto**: Corretto UI-08: Centrale e cruscotto si aggiornano da soli solo per gli allarmi (aperto, preso in carico, assegnato, chiuso), per gli avvisi inviati e per gli alert IoT, raggruppati in 1,5 s; in Centrale si ridisegnano solo righe e contatori. Posizioni GPS, presenze e misure dei sensori aggiornano solo la mappa. Prima ogni posizione ridisegnava tutto. Effetto: i riquadri del cruscotto basati sulle misure (es. valori IoT) non cambiano più a ogni misura, ma al prossimo allarme o ricaricando la pagina.
+  - **Opzioni**: A) com'è ora: live solo per allarmi e alert (più stabile, default applicato). B) in più, un ricaricamento leggero del cruscotto ogni N secondi (N in Parametri) per i riquadri delle misure.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —

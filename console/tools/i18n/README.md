@@ -29,6 +29,11 @@ python -I -X utf8 console/tools/i18n/build.py --missing    # elenca i testi senz
 python -I -X utf8 console/tools/i18n/build.py              # rigenera console/static/i18n-en.js
 ```
 
+Controllo in `qa/run-all.sh` (`qa/i18n-gate.sh` → `build.py --gate`): fallisce se una frase vera
+mostrata all'utente non ha traduzione. I frammenti che l'estrazione trova ma che non sono frasi
+intere (pezzi spezzati dagli apostrofi, dati di prova, messaggi dei test) stanno in
+`missing-ok.txt`, una riga per testo: una frase nuova si traduce, non si aggiunge lì.
+
 `en.json` è la fonte (si committa); `i18n-en.js` è generato (si committa anche lui: la console lo
 serve così com'è). Nei modelli i segnaposto `{0}`, `{1}` devono essere gli stessi nelle due lingue
 (`build.py` si ferma se non lo sono). Le traduzioni seguono il glossario (`docs/glossario.md`):

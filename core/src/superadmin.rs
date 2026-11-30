@@ -683,6 +683,12 @@ pub async fn super_channels_get(State(st): State<AppState>, h: HeaderMap) -> R {
 pub async fn super_channels_set(State(st): State<AppState>, h: HeaderMap, Json(b): Json<ChannelSet>) -> R {
     let sa = require_super(&st, &h).await?;
     let secret = chan_secret(&b.key).ok_or_else(|| err(StatusCode::BAD_REQUEST, "canale sconosciuto"))?;
+    // UI-10 (audit 30/11/2026): solo `null` (pulsante «togli») toglie il canale. Un valore vuoto
+    // (OK su «modifica» senza scrivere) era trattato come «togli»: SMS e chiamate ai reperibili si
+    // fermavano mentre la console diceva «Canale salvato». Ora è rifiutato.
+    if b.value.as_deref().is_some_and(|x| x.trim().is_empty()) {
+        return Err(err(StatusCode::BAD_REQUEST, "valore vuoto: nessuna modifica (per togliere il valore usa «togli»)"));
+    }
     let v = b.value.as_deref().map(str::trim).filter(|x| !x.is_empty());
     match v {
         None => { sqlx::query("DELETE FROM app.delivery_channels WHERE key=$1").bind(&b.key).execute(&st.owner_pool).await.map_err(ise)?; }

@@ -1833,6 +1833,9 @@ pub async fn incident_timeline(State(st): State<AppState>, h: HeaderMap, Path(ii
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({
         "kind": r.get::<String,_>("kind"),
+        // UI-07 (audit 30/11/2026): l'ora di ogni passo (avviso, risposta, presa in carico) per
+        // giudicare i ritardi dell'escalation e ricostruire i tempi d'intervento
+        "at": r.try_get::<chrono::DateTime<chrono::Utc>,_>("at").ok().map(|t| t.to_rfc3339()),
         "detail": r.try_get::<Value,_>("detail").unwrap_or(json!(null)) })).collect();
     Ok(Json(json!(out)))
 }

@@ -535,12 +535,18 @@ async function loadChannels(){ const box=$('#chanBox'); if(!box) return;
   box.innerHTML=`<div class="srow"><span class="k">Consegna oggi</span><span class="v">${dl.mode==='reale'?'<span class="dot ok"></span>reale':(dl.mode==='prova'?'<span class="dot warn"></span>di prova':'<span class="dot bad"></span>simulata')}</span></div>
     ${(d.channels||[]).map(c=>`<div class="srow"><span class="k">${esc(c.label)}</span><span class="v">${c.set?(c.secret?'••••••':esc(c.value||'')):'<span class="mut">—</span>'}
       <span class="small mut">· ${esc(CHAN_SRC[c.source]??'')}</span>
-      <button class="btn ghost small" aria-label="Modifica ${esc(c.label)}" onclick='chanEdit(${jattr(c.key)},${jattr(c.label)},${c.secret?'true':'false'})'>modifica</button>
+      <button class="btn ghost small" aria-label="Modifica ${esc(c.label)}" onclick='chanEdit(${jattr(c.key)},${jattr(c.label)},${c.secret?'true':'false'},${jattr(c.secret?'':(c.value||''))})'>modifica</button>
       ${c.source==='superadmin'?`<button class="btn ghost small" aria-label="Togli ${esc(c.label)}" onclick='chanClear(${jattr(c.key)})'>togli</button>`:''}</span></div>`).join('')}
     ${d.encryption?'':'<div class="small t-bad mt-6" role="alert">La chiave dei segreti è bloccata: i valori segreti non si possono salvare finché non la sblocchi.</div>'}`; }
-async function chanEdit(key,label,secret){
-  const v=await askPrompt(label+(secret?' (il valore non verrà più mostrato)':''),'');
+// UI-10 (audit 30/11/2026): il valore attuale (non segreto) è precompilato; i segreti si scrivono in
+// una casella nascosta; lasciare vuoto = nessuna modifica (per togliere c'è «togli»).
+async function chanEdit(key,label,secret,cur){
+  let v;
+  if(secret){ const r=await secAsk(label,['Nuovo valore'],'Il valore non verrà più mostrato. Lascia vuoto per non cambiare nulla.'); v=r?r[0]:null; }
+  else v=await askPrompt(label,cur||'');
   if(v===null||v===undefined) return;
+  if(!String(v).trim()){ toast('Nessuna modifica: per togliere il valore usa «togli»','warn'); return; }
+  if(!secret && String(v).trim()===String(cur||'').trim()){ toast('Nessuna modifica','ok'); return; }
   try{ await api('/superadmin/channels',{method:'POST',body:JSON.stringify({key,value:v})}); toast('Canale salvato','ok'); loadChannels(); loadSystem(); }catch(e){ toast(e,'bad'); } }
 async function chanClear(key){ if(!await askConfirm('Togliere questo valore? Resta valido solo quello della configurazione di installazione, se c’è.')) return;
   try{ await api('/superadmin/channels',{method:'POST',body:JSON.stringify({key,value:null})}); toast('Valore tolto','ok'); loadChannels(); loadSystem(); }catch(e){ toast(e,'bad'); } }

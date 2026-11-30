@@ -235,6 +235,15 @@ function enhanceSelect(sel){
   panel.addEventListener('mousedown',e=>{ const d=e.target.closest('.combo-opt'); if(d){ e.preventDefault(); pick(items[+d.dataset.i]); } });
   document.addEventListener('mousedown',e=>{ if(!wrap.contains(e.target)) close(true); });
   sel.addEventListener('change',()=>{ if(document.activeElement!==inp) inp.value=curLabel(); });
+  // UI-09 (audit 30/11/2026): anche i cambi fatti dal codice (sel.value=..., selectedIndex=...,
+  // opzioni ricaricate) riallineano la casella visibile. Prima restava il testo vecchio: es. il
+  // superadmin vedeva ancora un pacchetto scelto mentre il nuovo tenant nasceva senza moduli.
+  const sync=()=>{ if(panel.hidden) inp.value=curLabel(); };
+  ['value','selectedIndex'].forEach(p=>{ try{
+    const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,p); if(!d||!d.set) return;
+    Object.defineProperty(sel,p,{configurable:true,enumerable:d.enumerable,get(){ return d.get.call(this); },set(v){ d.set.call(this,v); sync(); }});
+  }catch(e){} });
+  try{ new MutationObserver(sync).observe(sel,{childList:true,subtree:true,attributes:true,attributeFilter:['selected']}); }catch(e){}
 }
 function enhanceAllSelects(root){ try{ (root||document).querySelectorAll('select:not([data-combo])').forEach(s=>{ try{ enhanceSelect(s); }catch(e){} }); }catch(e){} }
 let _comboT=null;

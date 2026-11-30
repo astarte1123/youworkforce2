@@ -1,0 +1,58 @@
+# UI-16 (audit 30/11/2026): testi che il controllo i18n (build.py --gate) NON deve chiedere di tradurre.
+# Sono pezzi di frase spezzati dagli apostrofi o da valori variabili (la frase intera è tradotta
+# come modello), dati di prova, messaggi dei test e righe di log mai mostrati. Una riga = un testo esatto.
+# Una frase NUOVA e visibile va tradotta in en.json, non aggiunta qui.
+ALLARME SOS - Anna Bianchi. Rispondi OK 1 per prenderlo
+ALLARME SOS / richiesta soccorso, Mario Rossi, Magazzino. La posizione esatta è nel messaggio SMS.
+Accesso con l'account YouCo tramite
+Anna Bianchi
+La posizione esatta è nel messaggio SMS.
+SOS in coda parte all
+SOS parte da solo appena hai fatto l
+Sign in with Autentika
+Taglio erba e rifilature
+a ogni misura a questo indirizzo:
+accesso e, appena rientrato, l
+al login con email e password: sulla pagina di accesso del tenant compare «Login con Autentika» quando è attivo. In Autentika il tenant deve avere un client
+allarmi chiusi,
+altra azienda scrivi il suo nome e premi Accedi.
+altra azienda scrivi il suo nome e premi Accedi: si apre il suo indirizzo.
+app con l
+app non deve perdere il pulsante SOS. Si ricordano l
+appuntamento si spostava di un
+comandi conclusi.
+con escalation. L
+con lo storico,
+con questo indirizzo di ritorno, PKCE S256 e scope
+con una chiave di integrazione
+della proposta. Riduci il periodo o le squadre, oppure alza il limite in Parametri → Pianificazione automatica.
+dice "ciao"
+etichetta scritta da chi ha creato la regola, se c
+extra su
+i membri del gruppo vedono ed eseguono l
+interventi aperti non considerati: oltre il limite di
+interventi chiusi: ognuno stimato con i soli dati precedenti. Entro ±20% del tempo reale:
+interventi extra su
+interventi sono fatti. Buon rientro.
+intervento generato eredita tipo e quantità: durata stimata, patentini e mezzi richiesti.
+min dopo l'orario
+min · avvio da
+misure dei sensori,
+orario della sede, persona assente: passa il mouse su ⛔ per il motivo.
+orario previsto la ronda può partire e valere per quell
+rete di ultima istanza ·
+senza dati.
+settimane prima · SLA senza contratto
+settimane · confronto con le
+ultimo intervento.
+veri: il menu ricercabile li avvolge in uno
+· da avviare entro le
+· fine prevista
+chiave duplicata {0}
+chiave non valida {0}
+fallback env solo per la piattaforma: {0}
+la notte in corso deve esserci: {0}
+mqtt: limite collegamenti dell'azienda {0} raggiunto
+mqtt: troppi collegamenti non autenticati da {0}, rifiuto
+mqtt: troppi collegamenti non autenticati, rifiuto {0}
+predefinito fuori limiti {0}

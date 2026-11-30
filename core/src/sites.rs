@@ -79,6 +79,8 @@ pub async fn delete_site(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
 // --- Asset ---
 pub async fn list_assets(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
+    // UI-17: soglia di preavviso delle scadenze dei mezzi dai Parametri
+    let warn_days = crate::settings::tenant_int(&st, s.tenant_id.unwrap(), "scadenze.preavviso_giorni").await;
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let rows = sqlx::query("SELECT a.id,a.name,a.kind,a.identifier,a.site_id,si.name AS site,a.note,a.status,a.required_qualification_id,q.name AS qname,
             (SELECT d.due_date FROM app.asset_deadlines d WHERE d.asset_id=a.id AND d.done_at IS NULL ORDER BY d.due_date LIMIT 1) AS next_due,
@@ -91,7 +93,7 @@ pub async fn list_assets(State(st): State<AppState>, h: HeaderMap) -> R {
         "site":r.try_get::<String,_>("site").ok(),"note":r.try_get::<String,_>("note").ok(),
         "status":r.try_get::<String,_>("status").unwrap_or_else(|_| "disponibile".into()),
         "required_qualification_id":r.try_get::<Uuid,_>("required_qualification_id").ok(),"required_qualification":r.try_get::<String,_>("qname").ok(),
-        "next_deadline": r.try_get::<chrono::NaiveDate,_>("next_due").ok().map(|d| json!({"kind": r.try_get::<String,_>("next_kind").ok(), "due_date": d.to_string()})) })).collect();
+        "next_deadline": r.try_get::<chrono::NaiveDate,_>("next_due").ok().map(|d| json!({"kind": r.try_get::<String,_>("next_kind").ok(), "due_date": d.to_string(), "warn_days": warn_days})) })).collect();
     Ok(Json(json!(out)))
 }
 #[derive(Deserialize)]

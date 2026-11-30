@@ -14,6 +14,15 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 SRC = os.path.join(HERE, 'en.json')
 OUT = os.path.join(ROOT, 'console', 'static', 'i18n-en.js')
 STRINGS = os.path.join(HERE, 'strings.json')
+MISSING_OK = os.path.join(HERE, 'missing-ok.txt')
+
+
+def real_phrase(k):
+    """Una frase mostrabile: almeno due parole, senza segni di codice e senza iniziare con punteggiatura."""
+    k2 = re.sub(r'\{\d+\}', '', k)
+    if re.search(r"[(){}\[\];=<>|\\`+$&]|\.\w+\(|=>|\b(Some|None|bind|replace)\b", k2): return False
+    if not re.match(r"^[A-Za-zÀ-ÖØ-öø-ÿ«“0-9⚠✓✦•·🔎📞]", k2.strip()): return False
+    return bool(re.search(r"[A-Za-zÀ-ÿ]{3,}\s+\S*[A-Za-zÀ-ÿ]{2,}", k2))
 
 
 def main():
@@ -22,9 +31,19 @@ def main():
     bad = [k for k, v in tpl.items() if sorted(re.findall(r'\{\d+\}', k)) != sorted(re.findall(r'\{\d+\}', v))]
     if bad:
         sys.exit('segnaposto diversi tra italiano e inglese: %r' % bad[:5])
-    if '--missing' in sys.argv:
+    if '--missing' in sys.argv or '--gate' in sys.argv:
         s = json.load(open(STRINGS, encoding='utf-8'))
         miss = [k for k in s['phrases'] if k not in ph] + [k for k in s['templates'] if k not in tpl]
+        if '--gate' in sys.argv:
+            # UI-16 (audit 30/11/2026): controllo per qa/run-all.sh. Contano solo le FRASI vere
+            # (niente pezzi di codice, chiavi o simboli); i frammenti noti stanno in missing-ok.txt.
+            ok = set()
+            if os.path.exists(MISSING_OK):
+                ok = {l.rstrip('\n') for l in open(MISSING_OK, encoding='utf-8') if l.strip() and not l.startswith('#')}
+            miss = [k for k in miss if real_phrase(k) and k not in ok]
+            for k in miss: print('SENZA TRADUZIONE  ' + k)
+            print('i18n-gate: %d frasi senza traduzione inglese (aggiungile a en.json, poi build.py)' % len(miss))
+            sys.exit(1 if miss else 0)
         print('\n'.join(miss)); print('-- %d senza traduzione' % len(miss), file=sys.stderr); return
     # una parola o etichetta in minuscolo compare spesso con l'iniziale maiuscola (stati, pulsanti)
     for k, v in list(ph.items()):

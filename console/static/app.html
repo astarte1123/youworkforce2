@@ -224,6 +224,8 @@ let LANG='it';
 try{ LANG=localStorage.getItem('yw_lang')|| (navigator.language||'it').slice(0,2); }catch(e){}
 if(LANG!=='en') LANG='it';
 function t(k, itFallback){ if(LANG==='en' && I18N.en[k]!=null) return I18N.en[k]; return itFallback!=null?itFallback:(I18N.it&&I18N.it[k])||k; }
+// UI-07: ora del passo della cronologia; con la data se non è di oggi
+function tlWhen(d){ try{ const t=new Date(d), loc=UI_LOCALE(); return (t.toDateString()===new Date().toDateString())?t.toLocaleTimeString(loc):t.toLocaleString(loc); }catch(e){ return ''; } }
 function fmtDT(d){ try{ return new Date(d).toLocaleString(LANG==='en'?'en-GB':'it-IT'); }catch(e){ return ''+d; } }
 // NB: fmtD è definita più sotto (versione datetime con fallback '—'); evitata la ridefinizione qui.
 function setLang(l){ LANG=(l==='en')?'en':'it'; try{localStorage.setItem('yw_lang',LANG);}catch(e){} try{document.documentElement.lang=LANG;}catch(e){} location.reload(); }
@@ -728,11 +730,22 @@ let SSE_PRIMED=false;
 async function sseResync(silent){
   try{ const I=await api('/incidents');
     if(!silent) (I||[]).filter(x=>x.state==='aperto' && !SSE_SEEN.has(x.id))
-      .forEach(x=>incidentAlert({incident_id:x.id,etype:x.etype,correlation:x.correlation}));
+      .forEach(x=>incidentAlert(Object.assign({incident_id:x.id},x)));
     (I||[]).forEach(x=>SSE_SEEN.add(x.id)); SSE_PRIMED=true;
   }catch(e){}
   if(silent) return;
   try{ const [k]=(location.hash.replace('#/','')||'dashboard').split('/'); if(['centrale','dashboard','mappa'].includes(k)) route(); }catch(e){}
+}
+// UI-08: eventi che cambiano Centrale e dashboard (allarmi, avvisi inviati, alert IoT)
+const LIVE_TYPES=/^(incident_|notify_sent$|iot_alert)/;
+let LIVE_T=null;
+function liveRefresh(k, sub){
+  clearTimeout(LIVE_T);
+  LIVE_T=setTimeout(()=>{
+    const [k2,sub2]=(location.hash.replace('#/','')||'dashboard').split('/');
+    if(k2!==k || (sub2||'')!==(sub||'')) return; // l'utente ha cambiato pagina nel frattempo
+    if(k==='centrale' && $('#incBody')) cenLiveRefresh(); else route();
+  }, 1500);
 }
 function connectSSE(){
   try{SSE&&SSE.close()}catch(e){}
@@ -757,8 +770,11 @@ function connectSSE(){
     if(d.type==='presence' && alarmMap) route();
     // mappa allarmi = solo non gestiti: aggiorna live quando un incidente si apre/gestisce/chiude
     if(alarmMap && (d.type==='incident_opened'||d.type==='incident_ack'||d.type==='incident_closed'||d.type==='incident_updated')) route();
-    // Centrale (anche la scheda «Assegnati a me», FE-1) e dashboard: aggiornamento live
-    if((k==='centrale' && (sub!=='assegnati' || /^incident_/.test(d.type||''))) || k==='dashboard') route();
+    // Centrale (anche «Assegnati a me», FE-1) e dashboard: aggiornamento live SOLO per gli allarmi
+    // (UI-08: prima ogni posizione GPS/presenza/telemetria ridisegnava tutta la pagina: scheletro,
+    // ricerca che perdeva il fuoco, ritorno a pagina 1). Raggruppato in 1,5 s; in «Tutti» si
+    // ridisegnano solo righe e contatori, senza toccare ricerca, scheda e pagina.
+    if(LIVE_TYPES.test(d.type||'') && (k==='centrale' || k==='dashboard')) liveRefresh(k, sub);
     // Alert IoT (vista separata): notifica nativa live + refresh della vista
     if(d.type==='iot_alert'){ const a=d.alert||{}; const sev=a.severity==='critical'?'bad':(a.severity==='info'?'':'warn');
       toast('Alert IoT: '+(a.message||a.kind||''), sev==='bad'?'bad':'warn'); if(sev==='bad') alarmBeep(); }
@@ -800,11 +816,19 @@ function incidentAlert(d){
   }
   const list=m.querySelector('#almList');
   const row=document.createElement('div'); row.className='card pad'; row.style.cssText='border-left:4px solid var(--bad);cursor:pointer';
-  row.innerHTML=`<b>${esc(label)}</b><div class="small mut">rif. ${esc(corr||'—')} · ${new Date().toLocaleTimeString(UI_LOCALE())}</div>`;
+  const when=new Date().toLocaleTimeString(UI_LOCALE());
+  // UI-13 (audit 30/11/2026): chi e dove, come promette il manuale (lavoratore, sede, zona/posizione)
+  const fill=i=>{ row.innerHTML=`<b>${esc(label)}</b>${almWho(i)}<div class="small mut">rif. ${esc(incRef(i.correlation)||'—')} · ${when}</div>`; };
+  fill(d);
   if(d.incident_id) row.onclick=()=>{ almClose(); openIncident(d.incident_id); };
   list.prepend(row);
+  // evento live = solo tipo e riferimento; i dettagli arrivano dalla lista allarmi (stessi permessi e sedi)
+  if(d.incident_id && !(d.worker||d.site)) api('/incidents').then(I=>{ const i=(I||[]).find(x=>x.id===d.incident_id); if(i) fill(i); }).catch(()=>{});
   const n=list.children.length, nb=m.querySelector('#almN'); if(nb)nb.textContent=(n>1?n+' allarmi':'1 allarme');
 }
+function almWho(i){ const w=i.worker?`👤 ${esc(i.worker)}`:`<span class="mut">lavoratore non indicato</span>`;
+  const loc=(i.site||i.zone||i.floorplan_name||i.lat!=null)?incLoc(i):'';
+  return `<div class="small">${w}${loc?' · '+loc:''}</div>`; }
 function almClose(){ const m=document.getElementById('almModal'); if(m)m.remove(); }
 
 // ---------------- Dashboard ----------------
@@ -832,12 +856,13 @@ const DASH_WIDGETS={
   rounds:{ title:'Ronde', goto:'ronde', load:()=>api('/patrol-routes').catch(()=>null),
     body:R=>{ if(!R)return dMut(); const act=(R||[]).filter(x=>x.active!==false).length;
       return dKpi('route','Percorsi di ronda attivi',act)+dTbl((R||[]).slice(0,6).map(r=>`<tr><td><b>${esc(r.name)}</b><div class="small mut">${esc(r.site||'—')}</div></td><td>${r.assigned_group?('👥 '+esc(r.group_name||'')):''}</td></tr>`).join('')||emptyRow('Nessun percorso di ronda')); } },
-  // Fase 1: scadenziario (patentini delle persone e scadenze dei mezzi) entro 60 giorni
-  deadlines:{ title:'Scadenze', goto:'anagrafiche', load:()=>api('/deadlines?days=60').catch(()=>null),
-    body:D=>{ if(!D)return dMut(); const it=D.items||[]; const past=it.filter(x=>x.days_left<0).length;
-      return dKpi('clock','Scadute',past,past?'pri3':'')+`<div class="small mut" style="margin:-4px 0 var(--s-6)">${it.length-past} in scadenza nei prossimi 60 giorni</div>`
+  // Fase 1: scadenziario (patentini delle persone e scadenze dei mezzi). UI-17: orizzonte e preavviso
+  // dai Parametri dell'azienda (sezione Scadenze), non più 60/30 giorni fissi
+  deadlines:{ title:'Scadenze', goto:'anagrafiche', load:()=>api('/deadlines').catch(()=>null),
+    body:D=>{ if(!D)return dMut(); const it=D.items||[]; const past=it.filter(x=>x.days_left<0).length; const warn=D.warn_days??30;
+      return dKpi('clock','Scadute',past,past?'pri3':'')+`<div class="small mut" style="margin:calc(-1 * var(--s-4)) 0 var(--s-6)">${it.length-past} in scadenza nei prossimi ${D.days??60} giorni</div>`
         +dTbl(it.slice(0,6).map(x=>`<tr><td><b>${esc(x.what)}</b><div class="small mut">${x.kind==='qualifica'?'👤 ':'🚜 '}${esc(x.who)}</div></td>
-          <td class="small nowrap" style="color:${x.days_left<0?'var(--bad)':x.days_left<=30?'var(--warn,#b8860b)':'inherit'}">${x.days_left<0?'scaduta da '+(-x.days_left)+' gg':'tra '+x.days_left+' gg'}</td></tr>`).join('')||emptyRow('Nessuna scadenza vicina')); } },
+          <td class="small nowrap" style="color:${x.days_left<0?'var(--bad)':x.days_left<=warn?'var(--warn,#b8860b)':'inherit'}">${x.days_left<0?'scaduta da '+(-x.days_left)+' gg':'tra '+x.days_left+' gg'}</td></tr>`).join('')||emptyRow('Nessuna scadenza vicina')); } },
   shifts:{ title:'Turni', goto:'turni', load:()=>api('/shift-plans').catch(()=>null),
     body:P=>{ if(!P)return dMut(); const fut=(P||[]).filter(p=>p.state!=='annullato');
       return dKpi('clipboard','Pianificati',fut.length)+dTbl(fut.slice(0,6).map(p=>`<tr><td><b>${new Date(p.starts_at).toLocaleString(LANG==='en'?'en-GB':'it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</b><div class="small mut">${esc(p.site||'—')}</div></td><td>${chip(p.state)}</td></tr>`).join('')||emptyRow('Nessun turno')); } },
@@ -1052,18 +1077,17 @@ async function vCentrale(v){
   // Pagina salvavita: se gli allarmi non arrivano NON si mostra una centrale vuota.
   if(isLoadFail(I)) return pageLoadError(v, t('cen_title','Centrale allarmi'), I);
   const ckErr=isLoadFail(CK0)?CK0.__loadErr:null; const CK=ckErr?[]:CK0;
-  const scaduti=CK.filter(c=>c.state==='scaduto').length;
   const onc = OC.available ? `<span class="chip s-attivo wrap" title="reperibili di turno in questo momento">📞 reperibili ora: ${(OC.oncall||[]).map(o=>esc(o.user)).join(', ')||'nessuno'}</span>` : '';
   const canBulk = ['operatore','tenant_admin'].includes(ME.role);
   const open = I.filter(i=>i.state!=='chiuso').length;
   const bulk = (canBulk && open>0) ? `<button class="btn ghost small" onclick="incAckAll(this)">${t('cen_ackall','Prendi in carico tutti')}</button>
     <button class="btn ghost small" onclick="incCloseAll(this)">${t('cen_closeall','Chiudi tutti')}</button>` : '';
   // stato vista: mantiene tab/ricerca tra i re-render; reset pagina se cambia il dataset
-  CEN={all:I, tab:CEN.tab||'aperti', q:CEN.q||'', page:1, size:25};
+  CEN={all:I, tab:CEN.tab||'aperti', q:CEN.q||'', page:CEN.page||1, size:25}; // UI-08: la pagina resta (cenRender la limita)
   // export: dataset filtrato COMPLETO (tutte le pagine della vista corrente), non solo la pagina a schermo
   registerExport('centrale-allarmi', ()=>({ headers:['Tipo','Sede','Assegnato','Stato','Priorità','Riferimento'],
     rows: cenFiltered().map(i=>[ etypeLabel(i.etype), i.site||'', i.assignee||'', stateLabel(i.state), (i.priority||0), incRef(i.correlation) ]) }));
-  v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut">${I.length} ${t('cen_incidents','incidenti')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk}${onc}</div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk}${onc}</div></div>
   ${ckErr?`<div class="card pad" role="alert" style="border-left:3px solid var(--bad);margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili: <a href="#" onclick="route();return false">riprova</a>.</span></div>`:''}
   <div class="card" style="padding:var(--s-12)">
     <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap">
@@ -1079,9 +1103,25 @@ async function vCentrale(v){
     ${AI_FEAT.checkin_anomaly?`<button class="btn ghost small" onclick="aiCheckinAnomaly(this)">✦ Anomalie check-in (AI)</button>`:''}</div>
     <div id="aiCkOut"></div>
     <table class="table" data-export="centrale-check-in"><thead><tr><th>${t('col_worker','Lavoratore')}</th><th>${t('col_site','Sede')}</th><th>${t('col_due','Scadenza')}</th><th>${t('col_status','Stato')}</th></tr></thead>
-    <tbody>${CK.map(c=>`<tr><td>${esc(c.email)}</td><td>${esc(c.site||'—')}</td>
+    <tbody id="ckBody">${ckRows(CK)}</tbody></table></div>`:''}`;
+  cenRender();
+}
+function cenHdr(I,CK,ckOn){ const scaduti=CK.filter(c=>c.state==='scaduto').length;
+  return `${I.length} ${t('cen_incidents','incidenti')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}`; }
+function ckRows(CK){ return CK.map(c=>`<tr><td>${esc(c.email)}</td><td>${esc(c.site||'—')}</td>
       <td class="small mut">${new Date(c.due_at).toLocaleString(LANG==='en'?'en-GB':'it-IT')}</td><td>${chip(c.state)}</td></tr>`).join('')
-      ||`<tr><td colspan="4" class="empty">${t('ck_none','nessun check-in attivo')}</td></tr>`}</tbody></table></div>`:''}`;
+      ||`<tr><td colspan="4" class="empty">${t('ck_none','nessun check-in attivo')}</td></tr>`; }
+// UI-08: aggiornamento live della Centrale senza ridisegnare la pagina (ricerca, scheda e pagina restano)
+async function cenLiveRefresh(){
+  const ckOn=ACTIVE_MODS.has('loneworker');
+  const [I,CK]=await Promise.all([api('/incidents').catch(loadFail), ckOn?api('/checkins/list').catch(loadFail):Promise.resolve([])]);
+  if(isLoadFail(I) || !$('#incBody')) return route(); // errore: la pagina mostra l'avviso di caricamento
+  const wasOpen=CEN.all.some(i=>i.state!=='chiuso'), isOpen=I.some(i=>i.state!=='chiuso');
+  if(wasOpen!==isOpen) return route(); // compaiono/spariscono i pulsanti «Prendi in carico tutti»
+  CEN.all=I;
+  const CKl=isLoadFail(CK)?[]:CK;
+  const h=$('#cenHdr'); if(h) h.innerHTML=cenHdr(I,CKl,ckOn);
+  const cb=$('#ckBody'); if(cb && !isLoadFail(CK)) cb.innerHTML=ckRows(CKl);
   cenRender();
 }
 // Lista filtrata per tab (aperti = non chiusi) + ricerca full-text, ordinata (aperti per priorità desc).
@@ -1228,7 +1268,7 @@ async function openIncident(id){
     <div style="margin-bottom:var(--s-6)">${acts}</div>${assignBox}${noteBox}
     ${AI_FEAT.incident_summary?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-14)"><button class="btn ghost small" onclick="aiIncidentSummary('${id}',this)">✦ Sintesi AI</button></div><div id="aiIncOut"></div>`:''}
     <h3 style="margin:var(--s-18) 0 var(--s-10)">Timeline</h3>
-    <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li><div class="t">${tlTitle(e.kind)}${e.at?` <span class="small mut" style="font-weight:400">· ${new Date(e.at).toLocaleTimeString(UI_LOCALE())}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
+    <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li><div class="t">${tlTitle(e.kind)}${e.at?` <span class="small mut" style="font-weight:400">· ${tlWhen(e.at)}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
 }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--brand-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
@@ -1270,7 +1310,7 @@ function fmtDetail(k,d){ if(!d) return '';
     case 'note': return d.body?esc(d.body):'';
     case 'assegnazione': return (d.to||d.user||d.body)?esc(d.to||d.user||d.body):'';
     case 'notify_failed': return d.reason?('motivo: '+esc(d.reason)):'';
-    case 'esc_delivery': return d.rete_ultima_istanza?('rete di ultima istanza · '+esc(CH_LAB[d.channel]||d.channel||'')+(d.giro?(' · giro '+esc(String(d.giro))):''))
+    case 'esc_delivery': return d.rete_ultima_istanza?('rete di ultima istanza · '+esc(CH_LAB[d.channel]||d.channel||'')+(d.giro?(' · ripetizione n. '+esc(String(d.giro))):''))
       :('passo '+esc(String((d.step??0)+1))+' · '+esc(CH_LAB[d.channel]||d.channel||'')+(d.attempt?(' · ripetizione '+esc(String(d.attempt))):''));
     case 'esc_delivery_failed': return esc(CH_LAB[d.channel]||d.channel||'');
     case 'esc_nessun_destinatario': return d.motivo?esc(d.motivo):'';
@@ -6314,7 +6354,7 @@ const ASSET_STATUS_LAB={disponibile:'disponibile',fermo:'fermo',dismesso:'dismes
 function assetStatusHtml(a){ const st=a.status||'disponibile'; const col=st==='disponibile'?'var(--ok,#16a34a)':st==='fermo'?'var(--bad)':'var(--mut)';
   const nd=a.next_deadline; let dl='';
   if(nd){ const days=Math.round((new Date(nd.due_date+'T00:00:00')-new Date(new Date().toDateString()))/864e5);
-    dl=`<div class="small" style="color:${days<0?'var(--bad)':days<=30?'var(--warn,#b8860b)':'var(--mut)'}">${esc(nd.kind)} ${days<0?'scaduta':'il'} ${new Date(nd.due_date+'T00:00:00').toLocaleDateString(UI_LOCALE())}</div>`; }
+    dl=`<div class="small" style="color:${days<0?'var(--bad)':days<=(nd.warn_days??30)?'var(--warn,#b8860b)':'var(--mut)'}">${esc(nd.kind)} ${days<0?'scaduta':'il'} ${new Date(nd.due_date+'T00:00:00').toLocaleDateString(UI_LOCALE())}</div>`; }
   return `<span style="color:${col}">● ${esc(ASSET_STATUS_LAB[st]||st)}</span>${a.required_qualification?`<div class="small mut">richiede ${esc(a.required_qualification)}</div>`:''}${dl}`; }
 const ASSET_KIND_LABELS={veicolo:'Veicolo',attrezzatura:'Attrezzatura',mezzo:'Mezzo d’opera',strumento:'Strumento',altro:'Altro'};
 async function assetForm(a){ a=a||{}; const mz=ACTIVE_MODS.has('mezzi');
@@ -6849,7 +6889,7 @@ async function userSave(id,scoped){
   catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';}
 }
 // AC-13: disattiva/riattiva l'accesso senza cancellare lo storico (dipendente uscito)
-const ROUTING_LABELS={gruppi_allarme:'gruppi di allarme',assegnazioni_escalation:'assegnazioni di escalation',passi_escalation:'passi di escalation',
+const ROUTING_LABELS={gruppi_allarme:'gruppi di escalation',assegnazioni_escalation:'assegnazioni di escalation',passi_escalation:'passi di escalation',
   profili_protezione:'profili di protezione',turni_reperibilita_futuri:'turni di reperibilità futuri'};
 async function userAccess(id,enable){
   if(!enable && !await askConfirm('Disattivare l’accesso di questa persona? Esce subito da console e app, le sue chiavi di integrazione vengono revocate e i link di invito annullati. Lo storico (interventi, consuntivi, allarmi) resta. Potrai riattivarla.'))return;
