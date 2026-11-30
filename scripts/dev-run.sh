@@ -6,7 +6,7 @@
 #
 # Uso:   bash scripts/dev-run.sh
 # Stop:  Ctrl-C (ferma entrambi).
-# Env:   YW_WORKER_STACK_MB (default 32), YW_DB_HOST_PORT (default 55432).
+# Env:   YW_WORKER_STACK_MB (default 32), YW_DB_HOST_PORT (default 55432), YW_MQTT_PLAIN (default on).
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DBPORT="${YW_DB_HOST_PORT:-55432}"
@@ -15,6 +15,9 @@ export YW_DB_RT="postgres://app_rt:app_rt_pw@localhost:${DBPORT}/youworkforce"
 export TEST_CLOCK="${TEST_CLOCK:-1}"
 export YW_SEED_DEMO="${YW_SEED_DEMO:-1}"
 export YW_WORKER_STACK_MB="${YW_WORKER_STACK_MB:-32}"
+# GP-20: la porta MQTT in chiaro (1883) e' spenta di base; in sviluppo si accende qui (le suite MQTT la usano).
+# Vale solo se il parametro della piattaforma «mqtt.chiaro_attivo» non e' salvato (Parametri lo scavalca).
+export YW_MQTT_PLAIN="${YW_MQTT_PLAIN:-on}"
 # chiave di cifratura segreti a riposo (dev); abilita enc:v1: su ai_connections (chiave del provider AI)
 export YW_SECRET_KEY="${YW_SECRET_KEY:-dev-secret-key-youworkforce}"
 

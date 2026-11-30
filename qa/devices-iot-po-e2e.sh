@@ -15,6 +15,14 @@
 #         live); un nuovo superamento apre un alert NUOVO con notifica live; 0 = mai automatico
 #  IO-40  scenario su un'azienda con sensori reali: anteprima dei sensori coinvolti, conferma
 #         obbligatoria lato server (409 senza), con conferma si applica
+# Revisione D2 (30/11/2026):
+#  IO-39  misure ARRETRATE nella norma (buffer di un gateway) non fanno rientrare l'alert
+#  IO-22  i «dati demo» di uno scenario con «uomo a terra» non aprono allarmi né chiamano nessuno
+#         senza Lone Worker (solo l'alert IoT critico)
+#  SL-11  azienda sospesa: l'uomo a terra da regola sensori apre l'allarme con escalation; la
+#         telemetria non salva-vita non viene registrata
+#  IO-40  l'anteprima elenca anche i dispositivi che mandano la misura negli EVENTI (/api/ingest)
+#  GDPR   l'anonimizzazione toglie l'email della persona dalla cronologia e dagli alert IoT
 # Tenant usa-e-getta (eliminati in uscita). Il parametro MQTT viene rimesso com'era.
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
@@ -44,6 +52,7 @@ cleanup(){
   # il parametro MQTT torna com'era (le altre suite MQTT dipendono da lui)
   if [ "$PLAIN0_CUSTOM" = "True" ]; then sa POST /api/superadmin/params "{\"key\":\"mqtt.chiaro_attivo\",\"value\":$PLAIN0}" >/dev/null
   else sa POST /api/superadmin/params '{"key":"mqtt.chiaro_attivo","value":null}' >/dev/null; fi
+  sa POST "/api/superadmin/tenants/$TID/status" '{"status":"attivo"}' >/dev/null
   for t in "$TID:$SLUG" "$TID2:$SLUG2"; do
     curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X DELETE "$BASE/api/superadmin/tenants/${t%%:*}" -d "{\"slug\":\"${t##*:}\"}"; done
   rm -rf "$J"; }
@@ -58,6 +67,8 @@ A(){ call A "$SLUG" "$@"; }; Ac(){ code A "$SLUG" "$@"; }
 B(){ call B "$SLUG2" "$@"; }; Bc(){ code B "$SLUG2" "$@"; }
 login A "$SLUG" "a@$SLUG.test"; login B "$SLUG2" "a@$SLUG2.test"
 telem(){ curl -s -X POST "$BASE/api/ingress/telemetry" -H 'content-type: application/json' -H "x-ingest-token: $1" -d "{\"values\":$2}"; }
+telts(){ curl -s -X POST "$BASE/api/ingress/telemetry" -H 'content-type: application/json' -H "x-ingest-token: $1" -d "{\"ts\":\"$2\",\"values\":$3}"; }
+ago(){ python -c "import datetime as d;print((d.datetime.now(d.timezone.utc)-d.timedelta(minutes=$1)).strftime('%Y-%m-%dT%H:%M:%SZ'))"; }
 
 echo "== IO-22: regola «uomo a terra» e catena di escalation =="
 C=$(Ac POST /api/sensor-rules '{"metric":"fall","op":"is_true","etype":"man_down"}')
@@ -111,6 +122,12 @@ grep -q "\"id\":\"$A1\"" "$J/sse.txt" && grep "\"id\":\"$A1\"" "$J/sse.txt" | gr
 A POST /api/settings/params '{"key":"iot.rientro_campioni","value":0}' >/dev/null
 telem "$TG" '{"gas":5}' >/dev/null; telem "$TG" '{"gas":5}' >/dev/null; telem "$TG" '{"gas":5}' >/dev/null
 [ "$(q "SELECT state FROM app.iot_alerts WHERE id='$A2'")" = aperto ] && ok "IO-39 parametro a 0: l'alert resta aperto finché qualcuno non lo chiude" || no "param 0" "-"
+A POST /api/settings/params '{"key":"iot.rientro_campioni","value":2}' >/dev/null
+telem "$TG" '{"gas":95}' >/dev/null
+telts "$TG" "$(ago 5)" '{"gas":10}' >/dev/null; telts "$TG" "$(ago 4)" '{"gas":11}' >/dev/null
+[ "$(q "SELECT state||':'||normal_streak FROM app.iot_alerts WHERE id='$A2'")" = "aperto:0" ] && [ "$(q "SELECT last_attributes->>'gas' FROM app.devices WHERE id='$DG'")" = 95 ]   && ok "IO-39 due misure ARRETRATE nella norma (buffer del gateway) non fanno rientrare l'alert: l'ultimo valore (95) è ancora fuori soglia" || no "arretrate" "$(q "SELECT state||':'||normal_streak||':'||coalesce(closed_by,'') FROM app.iot_alerts WHERE id='$A2'")"
+telem "$TG" '{"gas":9}' >/dev/null; telem "$TG" '{"gas":8}' >/dev/null
+[ "$(q "SELECT state||':'||closed_by FROM app.iot_alerts WHERE id='$A2'")" = "chiuso:sistema:rientrato" ] && ok "IO-39 con due misure RECENTI nella norma l'alert rientra" || no "rientro recente" "$(q "SELECT state FROM app.iot_alerts WHERE id='$A2'")"
 
 echo "== GP-19: «dispositivo inattivo» dal gateway HTTP =="
 KP=$(A POST /api/devices/onboarding-kit "{\"model_code\":\"smartphone-osmand\",\"external_id\":\"tel-$R\",\"label\":\"Telefono $R\"}")
@@ -180,6 +197,51 @@ C=$(sacode POST "/api/superadmin/tenants/$TID2/scenarios" '{"code":"health_care"
 SK=$(py "[x['etype'] for x in d['rules_skipped']]" < "$J/last")
 [ "$C" = 200 ] && [ "$SK" = "['man_down']" ] && [ "$(q "SELECT count(*) FROM app.sensor_rules WHERE tenant_id='$TID2' AND etype='man_down'")" = 0 ] \
   && ok "IO-22 scenario su azienda senza catena: la regola «uomo a terra» non si crea e la risposta lo dice" || no "scenario man_down" "$C $SK"
+
+echo "== IO-40 (revisione): dispositivi che mandano la misura negli eventi =="
+BD=$(q "INSERT INTO app.devices(tenant_id,external_id,source,label) VALUES('$TID2','badge-$R','pwa','Badge reale $R') RETURNING id")
+docker exec -i ywdb psql -U postgres -d youworkforce -tAc "INSERT INTO app.events(tenant_id,source,source_event,idem_key,device_id,etype,origin_ts,payload_ref,correlation)
+  VALUES('$TID2','pwa','hr-$R','hr-$R','$BD','telemetria',now(),'{\"heart_rate\":130}','hr-$R')" >/dev/null
+IMP=$(sa GET "/api/superadmin/tenants/$TID2/scenarios/health_care/impact")
+echo "$IMP" | py "any(x['name']=='Badge reale $R' and 'heart_rate' in x['metrics'] for x in d['real_devices'])" | grep -q True   && ok "IO-40 anteprima: elencato anche il badge che manda il battito negli eventi (/api/ingest)" || no "anteprima eventi" "$IMP"
+
+echo "== IO-22 (revisione): dati demo di uno scenario con «uomo a terra» =="
+C=$(sacode POST "/api/superadmin/tenants/$TID/scenarios" '{"code":"health_care","with_demo":true,"confirm_real":true}')
+[ "$C" = 200 ] && [ "$(q "SELECT count(*)>0 FROM app.sensor_rules WHERE tenant_id='$TID' AND label LIKE 'scn:health_care:fall:%'")" = t ] && ok "IO-22 scenario con «uomo a terra» applicato (azienda con catena di escalation)" || no "apply health_care" "$C $(cat "$J/last")"
+# lo scenario accende anche Lone Worker (con Lone Worker i dati demo aprono allarmi: IO-7); qui
+# l'azienda lo spegne, come un'azienda che usa solo i sensori (prima si chiudono gli allarmi aperti)
+for i in $(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT id FROM app.incidents WHERE tenant_id='$TID' AND state<>'chiuso'"); do
+  Ac POST "/api/incidents/$i/close" '{"outcome":"prova conclusa"}' >/dev/null; done
+sa POST "/api/superadmin/tenants/$TID/modules" '{"module_code":"loneworker","state":"non_abilitato"}' >/dev/null
+[ "$(q "SELECT count(*) FROM app.tenant_modules WHERE tenant_id='$TID' AND module_code='loneworker' AND state='attivo'")" = 0 ] && ok "IO-22 Lone Worker spento sull'azienda" || no "loneworker ancora attivo" "-"
+NI0=$(q "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID'"); NO0=$(q "SELECT count(*) FROM app.outbox WHERE tenant_id='$TID' AND kind='notify'")
+D=$(sa POST "/api/superadmin/tenants/$TID/scenarios/health_care/demo")
+sleep 1
+[ "$(q "SELECT count(*) FROM app.iot_alerts a JOIN app.devices d ON d.id=a.device_id WHERE a.tenant_id='$TID' AND d.source='scenario' AND a.rule_etype='man_down' AND a.severity='critical'")" = 1 ]   && ok "IO-22 dati demo: alert IoT «uomo a terra» critico sul dispositivo demo" || no "alert demo" "$D"
+[ "$(q "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID'")" = "$NI0" ] && [ "$(q "SELECT count(*) FROM app.outbox WHERE tenant_id='$TID' AND kind='notify'")" = "$NO0" ]   && ok "IO-22 dati demo senza Lone Worker: nessun allarme in Centrale, nessun reperibile chiamato" || no "demo ha aperto allarmi" "$D"
+
+echo "== SL-11 + IO-22 (revisione): azienda sospesa, uomo a terra dai sensori =="
+Ac POST "/api/incidents/$IID/close" '{"outcome":"prova conclusa"}' >/dev/null
+NT=$(q "SELECT count(*) FROM app.device_telemetry WHERE tenant_id='$TID'")
+sa POST "/api/superadmin/tenants/$TID/status" '{"status":"sospeso"}' >/dev/null
+[ "$(q "SELECT status FROM app.tenants WHERE id='$TID'")" = sospeso ] && ok "SL-11 azienda sospesa" || no "sospensione" "-"
+RS=$(telem "$TW" '{"fall":true}')
+[ "$(q "SELECT count(*) FROM app.incidents i JOIN app.events e ON e.id=i.event_id WHERE i.tenant_id='$TID' AND e.device_id='$DW' AND i.etype='man_down'")" = 2 ]   && ok "SL-11 da sospesa: l'uomo a terra dalla regola sensori apre un NUOVO allarme" || no "uomo a terra da sospesa" "$RS"
+I2=$(q "SELECT i.id FROM app.incidents i JOIN app.events e ON e.id=i.event_id WHERE i.tenant_id='$TID' AND e.device_id='$DW' AND i.etype='man_down' AND i.id<>'$IID'")
+waitq "SELECT count(*)>0 FROM app.esc_alert_state WHERE tenant_id='$TID' AND incident_id='$I2'" t 45   && ok "SL-11 da sospesa: escalation dell'uomo a terra partita" || no "escalation da sospesa" "$I2"
+RG=$(telem "$TG" '{"gas":99}')
+echo "$RG" | py "bool(d.get('ignored')) and d.get('stored')==0" | grep -q True && [ "$(q "SELECT count(*) FROM app.device_telemetry WHERE tenant_id='$TID'")" = "$NT" ]   && ok "SL-11 da sospesa: telemetria non salva-vita non registrata (la risposta lo dice)" || no "telemetria da sospesa" "$RG"
+sa POST "/api/superadmin/tenants/$TID/status" '{"status":"attivo"}' >/dev/null
+
+echo "== IO-39 (revisione): diritto all'oblio nella cronologia degli alert IoT =="
+U2=$(B POST /api/users "{\"email\":\"a2@$SLUG2.test\",\"role\":\"tenant_admin\",\"password\":\"DirectPass9\"}" | py "d['id']")
+login C "$SLUG2" "a2@$SLUG2.test"
+telem "$TF" '{"temperature":25}' >/dev/null
+AF=""; for i in $(seq 1 10); do AF=$(q "SELECT id FROM app.iot_alerts WHERE tenant_id='$TID2' AND kind='soglia' AND metric='temperature' AND state='aperto'"); [ -n "$AF" ] && break; sleep 0.5; done
+call C "$SLUG2" POST "/api/iot/alerts/$AF/ack" >/dev/null; call C "$SLUG2" POST "/api/iot/alerts/$AF/close" >/dev/null
+[ "$(q "SELECT count(*) FROM app.iot_alert_events WHERE tenant_id='$TID2' AND alert_id='$AF' AND actor='a2@$SLUG2.test'")" = 2 ] && ok "IO-39 cronologia: presa in carico e chiusura a nome della persona" || no "cronologia persona" "$AF"
+C=$(Bc POST "/api/gdpr/anonymize/$U2")
+[ "$C" = 200 ] && [ "$(q "SELECT count(*) FROM app.iot_alert_events WHERE tenant_id='$TID2' AND actor='a2@$SLUG2.test'")" = 0 ]   && [ "$(q "SELECT count(*) FROM app.iot_alerts WHERE tenant_id='$TID2' AND (ack_by='a2@$SLUG2.test' OR closed_by='a2@$SLUG2.test')")" = 0 ]   && [ "$(q "SELECT ack_by=closed_by AND ack_by LIKE 'anonimizzato-%' FROM app.iot_alerts WHERE id='$AF'")" = t ]   && ok "GDPR: anonimizzata la persona, la sua email sparisce da cronologia e alert IoT (pseudonimo)" || no "gdpr alert iot" "$C $(cat "$J/last")"
 
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" = 0 ]

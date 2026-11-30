@@ -3470,6 +3470,7 @@
   "azienda sospesa": "company suspended",
   "azienda sospesa: contatta l'assistenza": "company suspended: contact support",
   "azienda sospesa: contatta l'assistenza. Restano attivi solo l'app di sicurezza dei lavoratori e la gestione degli allarmi salva-vita": "company suspended: contact support. Only the workers' safety app and the handling of life-safety alarms stay on",
+  "azienda sospesa: dai sensori si ricevono solo gli allarmi salva-vita, il dato non è stato registrato": "company suspended: from sensors only life-safety alarms are received; the data was not recorded",
   "azienda sospesa: restano attivi solo SOS, check-in, controlli di sicurezza e la gestione degli allarmi salva-vita. Per il resto contatta l'assistenza": "company suspended: only SOS, check-ins, safety checks and the handling of life-safety alarms stay on. For anything else contact support",
   "azienda sospesa: si ricevono solo gli allarmi salva-vita": "company suspended: only life-safety alarms are received",
   "azienda sospesa: solo funzioni salva-vita": "company suspended: life-safety features only",

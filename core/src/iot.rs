@@ -22,6 +22,19 @@ pub(crate) async fn device_tenant_ok(st: &AppState, tid: Uuid) -> Result<(), (St
     if !mod_ok { return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo")); }
     Ok(())
 }
+/// SL-11 + IO-22 (revisione D2, 30/11/2026): ingresso della TELEMETRIA (HTTP, LoRaWAN, MQTT). Come
+/// `device_tenant_ok` ma l'azienda sospesa passa: persist_telemetry poi tiene solo gli allarmi
+/// salva-vita delle regole sensori (uomo a terra) e scarta il resto. Ritorna true se sospesa.
+pub(crate) async fn device_ingress_ok(st: &AppState, tid: Uuid) -> Result<bool, (StatusCode, String)> {
+    let suspended = crate::superadmin::tenant_suspended(st, tid).await;
+    let mut mod_ok=false; for m in DEVICE_MODS { if module_active_ex(st, tid, m, true).await { mod_ok=true; break; } }
+    if !mod_ok { return Err(err(StatusCode::FORBIDDEN, "nessun modulo dispositivi attivo")); }
+    Ok(suspended)
+}
+/// Risposta di ingest quando l'azienda è sospesa e il dato non era un salva-vita (SL-11).
+fn suspended_note(suspended: bool, incident: &Value) -> Value {
+    if suspended && incident.is_null() { json!("azienda sospesa: dai sensori si ricevono solo gli allarmi salva-vita, il dato non è stato registrato") } else { json!(null) }
+}
 /// IO-26: chi può LEGGERE i dati IoT (alert, monitoraggio, regole, cruscotti): gestione IoT, chi
 /// segue gli allarmi o chi consulta la configurazione. Un lavoratore (solo lavoro personale) no.
 pub(crate) const IOT_READ_CAPS: &[&str] = &["iot.manage", "incidents.view", "config.view"];
@@ -55,7 +68,8 @@ pub async fn ingest_telemetry(State(st): State<AppState>, h: HeaderMap,
         .or_else(|| q.get("token").cloned()).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing ingest token"))?;
     let cred = resolve_ingest_token(&st, &token).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "bad ingest token"))?;
     let tid = cred.tenant_id;
-    device_tenant_ok(&st, tid).await?; // IO-23: anche l'azienda sospesa
+    // IO-23 + SL-11: modulo dispositivi attivo; da sospesa passano solo i salva-vita delle regole
+    let suspended = device_ingress_ok(&st, tid).await?;
     // device: dal token (bound) o da external id in query
     let dev_id: Uuid = match cred.device_id {
         Some(d) => d,
@@ -69,7 +83,8 @@ pub async fn ingest_telemetry(State(st): State<AppState>, h: HeaderMap,
     if values.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "nessuna telemetria (values vuoto)")); }
     let attrs = b.get("attributes").and_then(|v| v.as_object()).cloned();
     let (n, alert, incident) = persist_telemetry(&st, tid, dev_id, ts, &values, attrs.as_ref()).await?;
-    Ok(Json(json!({"ok":true,"device_id":dev_id,"stored":n,"alert":alert,"incident":incident})))
+    let ignored = suspended_note(suspended, &incident);
+    Ok(Json(json!({"ok":true,"device_id":dev_id,"stored":n,"alert":alert,"incident":incident,"ignored":ignored})))
 }
 
 /// Cuore telemetria riusabile: normalizza (mappa device -> metrica canonica + unità + trasformazione),
@@ -90,6 +105,11 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
     // IO-10: un orario nel futuro (orologio del dispositivo sbagliato) lo farebbe risultare sempre
     // in linea e sfalserebbe le serie: oltre la tolleranza vale l'ora di ricezione
     let ts = clamp_future(st, ts);
+    // SL-11 + IO-22 (revisione D2, 30/11/2026): azienda sospesa => dai sensori passano SOLO gli
+    // allarmi salva-vita delle regole (uomo a terra); niente serie, alert IoT né ultimo stato.
+    if crate::superadmin::tenant_suspended(st, tid).await {
+        return Box::pin(telemetry_suspended_life_only(st, tid, dev_id, ts, values)).await;
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // NORMALIZZAZIONE: mappa del device (chiave grezza -> metrica canonica + trasformazione lineare)
     // e unità delle metriche canoniche. Senza mappa il valore resta grezzo (retro-compatibile).
@@ -138,6 +158,8 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
         .bind(dev_id).bind(tid).fetch_optional(&mut *tx).await.map_err(ise)?;
     let prev_last: Option<chrono::DateTime<chrono::Utc>> = prev.as_ref().and_then(|r| r.try_get("last_telemetry_at").ok().flatten());
     let dev_after: Option<i32> = prev.as_ref().and_then(|r| r.try_get("offline_after_s").ok().flatten());
+    // IO-22/IO-7 (revisione D2): un dispositivo DEMO di uno scenario non chiama nessuno senza Lone Worker
+    let demo = prev.as_ref().and_then(|r| r.try_get::<String,_>("source").ok()).as_deref() == Some("scenario");
     let newest = prev_last.map(|p| ts >= p).unwrap_or(true);
     if newest {
         sqlx::query("UPDATE app.devices SET last_attributes=COALESCE(last_attributes,'{}'::jsonb)||$2::jsonb, last_telemetry_at=$3, updated_at=now() WHERE id=$1")
@@ -154,8 +176,10 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
     let mut alert = json!(null);
     let payload = Value::Object(canon.clone());
     let (rules, ctx) = sensor_rules_for(st, tid, Some(dev_id)).await.unwrap_or_default();
-    // IO-39: rientro degli alert di soglia aperti le cui metriche sono tornate nella norma
-    iot_soglia_recover(st, tid, dev_id, &rules, &ctx, &payload).await;
+    // IO-39: rientro degli alert di soglia aperti le cui metriche sono tornate nella norma.
+    // Solo con il campione PIÙ RECENTE (revisione D2): un gateway che scarica misure vecchie nella
+    // norma non deve chiudere come «rientrato» un alert mentre l'ultimo valore è ancora fuori soglia.
+    if newest { iot_soglia_recover(st, tid, dev_id, &rules, &ctx, &payload).await; }
     // IO-1: «telemetria» = dato registrato, nessun allarme (come dice la UI)
     if let Some(hit) = select_rule(&rules, &ctx, &payload).filter(|h| h.etype != "telemetria") {
         let etype = hit.etype.clone();
@@ -165,7 +189,9 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
         //    sicurezza (centrale + escalation), come prima. Un tenant puramente IoT non lo fa.
         //    IO-22 (decisione PO 30/11/2026): un evento SALVA-VITA (uomo a terra) apre SEMPRE l'allarme
         //    con escalation, anche senza Lone Worker: una persona a terra non resta in una lista.
-        if LIFE_SAFETY.contains(&etype.as_str()) || module_active(st, tid, "loneworker").await {
+        //    Non per i dispositivi DEMO degli scenari (revisione D2): i «dati demo» del superadmin non
+        //    devono chiamare i reperibili veri; con Lone Worker attivo vale la regola di sempre (IO-7).
+        if (LIFE_SAFETY.contains(&etype.as_str()) && !demo) || module_active(st, tid, "loneworker").await {
             let ext: String = sqlx::query_scalar("SELECT external_id FROM app.devices WHERE id=$1 AND tenant_id=$2").bind(dev_id).bind(tid)
                 .fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_default();
             let ev = format!("iot-telem-{}", Uuid::new_v4());
@@ -188,6 +214,44 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
     }
     Ok((n, alert, incident))
 }
+/// SL-11 + IO-22 (revisione D2, 30/11/2026): telemetria di un'azienda SOSPESA. Prima l'ingresso dei
+/// sensori (HTTP, LoRaWAN, MQTT) la rifiutava del tutto, quindi un «uomo a terra» da regola sensori
+/// andava perso, mentre badge e app continuano a far partire i salva-vita. Ora le regole si valutano
+/// (con la stessa normalizzazione) ma non si registra nulla: se la regola scelta è salva-vita si apre
+/// l'allarme con escalation, altrimenti il dato si scarta. Ritorna (0, null, incidente o null).
+async fn telemetry_suspended_life_only(st: &AppState, tid: Uuid, dev_id: Uuid,
+    ts: chrono::DateTime<chrono::Utc>, values: &serde_json::Map<String,Value>) -> Result<(usize, Value, Value),(StatusCode,String)> {
+    let maps = sqlx::query("SELECT raw_key,metric,scale,offset_v FROM app.device_metric_map WHERE tenant_id=$1 AND device_id=$2")
+        .bind(tid).bind(dev_id).fetch_all(&st.owner_pool).await.map_err(ise)?;
+    let mut canon = values.clone();
+    for r in &maps {
+        let raw: String = r.get("raw_key");
+        let Some(v) = values.get(&raw) else { continue };
+        let (sc, off): (f64, f64) = (r.get("scale"), r.get("offset_v"));
+        let num = match v { Value::Number(x) => x.as_f64(), Value::String(x) => x.parse::<f64>().ok(), _ => None };
+        let cv = match num { Some(x) => serde_json::Number::from_f64(sc*x + off).map(Value::Number).unwrap_or_else(|| v.clone()), None => v.clone() };
+        canon.insert(r.get::<String,_>("metric"), cv);
+    }
+    let payload = Value::Object(canon);
+    let (rules, ctx) = sensor_rules_for(st, tid, Some(dev_id)).await.unwrap_or_default();
+    let Some(hit) = select_rule(&rules, &ctx, &payload).filter(|h| LIFE_SAFETY.contains(&h.etype.as_str())) else {
+        return Ok((0, json!(null), json!(null)));
+    };
+    let dev = sqlx::query("SELECT external_id, source FROM app.devices WHERE id=$1 AND tenant_id=$2").bind(dev_id).bind(tid)
+        .fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let Some(dev) = dev else { return Ok((0, json!(null), json!(null))) };
+    if dev.get::<String,_>("source") == "scenario" { return Ok((0, json!(null), json!(null))); }
+    let ev = format!("iot-telem-{}", Uuid::new_v4());
+    let corr = format!("iot-{}-{}-{}", dev_id, hit.metric, hit.etype);
+    let mut payload = payload;
+    if let Some(o) = payload.as_object_mut() { o.entry("ts").or_insert_with(|| json!(ts.to_rfc3339())); }
+    let n = Normalized{ device_id: Some(dev_id), source: "iot".into(), source_event: ev.clone(), idem: ev, etype: hit.etype.clone(),
+        device_external_id: Some(dev.get::<String,_>("external_id")), site_name: None, lat: None, lon: None, accuracy_m: None,
+        correlation: corr, payload, indoor: false, beacon_uid: None, zone: None };
+    // funzione salva-vita: i moduli contano come attivi anche con l'azienda sospesa (SL-11)
+    let r = crate::api::REQ_LS.scope(true, persist_ingest(st, tid, n)).await?;
+    Ok((0, json!(null), r.0))
+}
 
 /// Webhook LoRaWAN/TTN (The Things Network v3) e compatibili (ChirpStack): uplink JSON ->
 /// payload decodificato -> pipeline telemetria nativa (stessa normalizzazione dell'HTTP).
@@ -198,7 +262,8 @@ pub async fn ingest_lorawan(State(st): State<AppState>, h: HeaderMap,
         .or_else(|| q.get("token").cloned()).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing ingest token"))?;
     let cred = resolve_ingest_token(&st, &token).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "bad ingest token"))?;
     let tid = cred.tenant_id;
-    device_tenant_ok(&st, tid).await?; // IO-23: anche l'azienda sospesa
+    // IO-23 + SL-11: modulo dispositivi attivo; da sospesa passano solo i salva-vita delle regole
+    let suspended = device_ingress_ok(&st, tid).await?;
     // payload decodificato: TTN v3 = uplink_message.decoded_payload; ChirpStack = object/objectJSON.
     let decoded = b.pointer("/uplink_message/decoded_payload")
         .or_else(|| b.get("object")).or_else(|| b.get("objectJSON")).or_else(|| b.get("decoded_payload"))
@@ -221,7 +286,8 @@ pub async fn ingest_lorawan(State(st): State<AppState>, h: HeaderMap,
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&chrono::Utc))
         .unwrap_or_else(|| st.clock.now());
     let (n, alert, incident) = persist_telemetry(&st, tid, dev_id, ts, &decoded, None).await?;
-    Ok(Json(json!({"ok":true,"device_id":dev_id,"stored":n,"alert":alert,"incident":incident})))
+    let ignored = suspended_note(suspended, &incident);
+    Ok(Json(json!({"ok":true,"device_id":dev_id,"stored":n,"alert":alert,"incident":incident,"ignored":ignored})))
 }
 pub async fn iot_telemetry_latest(State(st): State<AppState>, h: HeaderMap, Path(dev): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
@@ -602,12 +668,13 @@ pub async fn iot_device_ack(State(st): State<AppState>, h: HeaderMap,
 // (private a questo modulo) e che impongono l'ISOLAMENTO TENANT a partire dal topic.
 /// Risolve token+device da una CONNECT MQTT. Ritorna (tenant, source, device-bound?).
 /// Rifiuta se il token è invalido o nessun modulo dispositivi è attivo.
-/// IO-23: richiamata anche a connessione aperta (ricontrollo periodico del broker); rifiuta anche
-/// l'azienda sospesa.
+/// IO-23: richiamata anche a connessione aperta (ricontrollo periodico del broker).
+/// SL-11 + IO-22 (revisione D2): l'azienda sospesa resta collegata, ma dai suoi sensori passano solo
+/// gli allarmi salva-vita delle regole (persist_telemetry) e non riceve comandi (mqtt_flush_commands).
 pub async fn mqtt_auth(st: &AppState, token: &str) -> Result<(Uuid, Option<Uuid>), String> {
     let cred = resolve_ingest_token(st, token).await.ok_or("credenziale di ingest non valida")?;
     let tid = cred.tenant_id;
-    device_tenant_ok(st, tid).await.map_err(|(_, m)| m)?;
+    device_ingress_ok(st, tid).await.map_err(|(_, m)| m)?;
     Ok((tid, cred.device_id))
 }
 /// Dal topic `yw/{tid}/{ext}/...` ricava l'external_id, imponendo che il tenant del topic
@@ -659,6 +726,8 @@ pub async fn mqtt_ingest(st: &AppState, tid: Uuid, bound: Option<Uuid>, topic: &
 pub async fn mqtt_flush_commands(st: &AppState, tid: Uuid, bound: Option<Uuid>, topic: &str) -> Result<Vec<Value>, String> {
     let ext = mqtt_topic_ext(topic, tid)?;
     let dev_id = mqtt_device(st, tid, bound, ext.as_deref()).await?;
+    // SL-11: con l'azienda sospesa i comandi (funzione non salva-vita) restano in coda
+    if crate::superadmin::tenant_suspended(st, tid).await { return Ok(vec![]); }
     expire_commands(st, tid, Some(dev_id)).await; // IO-33
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(|e| e.to_string())?;
     // una sola istruzione: i comandi marcati «inviati» sono esattamente quelli restituiti (niente
@@ -1286,21 +1355,30 @@ pub struct ApplyScenario { pub code: String, pub with_demo: Option<bool>,
     #[serde(default)] pub confirm_real: bool }
 /// IO-40 (decisione PO 30/11/2026): le regole di uno scenario valgono per TUTTI i dispositivi
 /// dell'azienda. Prima di applicarlo il superadmin vede i dispositivi REALI (non demo) che quelle regole
-/// possono far scattare: chi manda già una delle metriche dello scenario, e i sensori IoT che non hanno
+/// possono far scattare: chi manda già una delle metriche dello scenario (telemetria o payload degli
+/// eventi di badge/app), e i sensori IoT che non hanno
 /// ancora mandato dati (le regole varranno anche per loro).
 pub(crate) async fn scenario_real_impact(st: &AppState, tid: Uuid, scn: &Scenario) -> Result<Vec<Value>, (StatusCode, String)> {
     let mut metrics: Vec<String> = scn.rules.iter().filter(|r| r.etype != "telemetria").map(|r| r.metric.to_string()).collect();
     metrics.sort(); metrics.dedup();
     if metrics.is_empty() { return Ok(vec![]); }
+    // Revisione D2: anche i dispositivi che mandano EVENTI (/api/ingest: badge, app) con quelle misure
+    // nel payload, negli ultimi 30 giorni. Le regole valgono anche lì (eval_sensor_rules alza l'evento
+    // a critico con escalation), ma i loro dati stanno negli eventi, non nella telemetria.
+    let since = st.clock.now() - chrono::Duration::days(30);
     let rows = sqlx::query(
         "SELECT d.id, COALESCE(d.label,d.external_id) AS name, d.source, d.external_id,
-                ARRAY(SELECT DISTINCT COALESCE(t.metric,t.key) FROM app.device_telemetry t
-                       WHERE t.tenant_id=$1 AND t.device_id=d.id AND COALESCE(t.metric,t.key)=ANY($2)
-                       ORDER BY 1) AS hit
+                ARRAY(SELECT m FROM (
+                        SELECT COALESCE(t.metric,t.key) AS m FROM app.device_telemetry t
+                         WHERE t.tenant_id=$1 AND t.device_id=d.id AND COALESCE(t.metric,t.key)=ANY($2)
+                        UNION
+                        SELECT k.k FROM app.events e, LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(e.payload_ref)='object' THEN e.payload_ref ELSE '{}'::jsonb END) AS k(k)
+                         WHERE e.tenant_id=$1 AND e.device_id=d.id AND e.received_ts >= $3 AND k.k=ANY($2)
+                      ) x ORDER BY 1) AS hit
            FROM app.devices d
           WHERE d.tenant_id=$1 AND d.source<>'scenario'
           ORDER BY 2")
-        .bind(tid).bind(&metrics).fetch_all(&st.owner_pool).await.map_err(ise)?;
+        .bind(tid).bind(&metrics).bind(since).fetch_all(&st.owner_pool).await.map_err(ise)?;
     Ok(rows.iter().filter_map(|r| {
         let hit: Vec<String> = r.try_get("hit").unwrap_or_default();
         let source: String = r.get("source");
@@ -1519,7 +1597,7 @@ pub async fn super_scenario_demo(State(st): State<AppState>, h: HeaderMap, Path(
     let scn = cat.iter().find(|s| s.code==code).ok_or_else(|| err(StatusCode::BAD_REQUEST, "scenario sconosciuto"))?;
     // IO-7 (decisione PO 26/11/2026): i dati demo passano dalla pipeline VERA della telemetria
     // (persist_telemetry: serie, ultimo stato, regole, alert IoT; incidente di sicurezza solo con Lone
-    // Worker attivo), come un dispositivo reale. Prima creavano incidenti direttamente, anche con il
+    // Worker attivo, anche per l'uomo a terra: i dispositivi demo non chiamano i reperibili, IO-22), come un dispositivo reale. Prima creavano incidenti direttamente, anche con il
     // modulo spento. Servono il modulo IoT e i dispositivi demo dello scenario.
     if !module_active(&st, tid, "iot").await {
         return Err(err(StatusCode::CONFLICT, "i dati demo arrivano come telemetria IoT: attiva prima il modulo IoT su questa azienda"));

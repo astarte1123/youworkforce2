@@ -111,8 +111,8 @@ RS=$(echo "$X" | py "[p['summary'] for p in d.get('pending',[]) if p['name']=='c
 echo "$RS" | grep -q "≥" && ! echo "$RS" | grep -q "sensore_critico" && ok "regola sensori: condizione e allarme in parole («$RS»)" || no "summary regola" "$RS"
 echo "== AI-02 kit confermato dall'agente: credenziale restituita (mostrata dalla console) =="
 CF=$(call A POST /api/ai/agent/confirm "{\"pending_id\":\"$PID\"}")
-echo "$CF" | py "d['result']['token'].startswith('dev-') and 'token=' in d['result']['ingress_url']" | grep -q True \
-  && ok "conferma del kit: credenziale e indirizzo di collegamento nella risposta" || no "kit confermato" "$(echo "$CF" | head -c 200)"
+echo "$CF" | py "d['result']['token'].startswith('dev-') and 'token=' not in d['result']['ingress_url'] and d['result'].get('ingress_header')=='X-Ingest-Token'" | grep -q True \
+  && ok "conferma del kit: credenziale e indirizzo di collegamento nella risposta (GP-20: segreto nell'intestazione, non nell'URL)" || no "kit confermato" "$(echo "$CF" | head -c 200)"
 grep -q "dokKitShow(x,true)" console/static/app.html && ok "console: dopo la conferma mostra la guida di collegamento con la credenziale" || no "console kit" "-"
 X=$(call W POST /api/ai/agent "{\"goal\":\"PRONTEZZAX=$KX\"}")
 echo "$X" | py "d['actions'][0].get('error','') and not d['actions'][0].get('result')" | grep -q True \

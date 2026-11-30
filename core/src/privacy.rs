@@ -206,6 +206,13 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
         sqlx::query("UPDATE app.device_commands SET actor=$3 WHERE tenant_id=$1 AND actor=$2")
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+        // IO-39 (revisione D2): chi ha preso in carico o chiuso un alert IoT, e la sua cronologia
+        sqlx::query("UPDATE app.iot_alert_events SET actor=$3 WHERE tenant_id=$1 AND actor=$2")
+            .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+        sqlx::query("UPDATE app.iot_alerts SET ack_by = CASE WHEN ack_by=$2 THEN $3 ELSE ack_by END,
+                       closed_by = CASE WHEN closed_by=$2 THEN $3 ELSE closed_by END
+                     WHERE tenant_id=$1 AND (ack_by=$2 OR closed_by=$2)")
+            .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
     }
     sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2").bind(uid).bind(tid).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;

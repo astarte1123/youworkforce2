@@ -1065,8 +1065,10 @@ Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condiz
   (**Parametri → Sensori IoT → Alert di soglia rientrato**, predefinito 3; 0 = mai automatico)
   l'alert passa a **rientrato**: lo chiude il sistema. Se la soglia viene superata di nuovo si apre
   un alert **nuovo**, con l'avviso in tempo reale. Una misura ancora fuori soglia azzera il
-  conteggio. Ogni alert ha la sua **Cronologia** (aperto, preso in carico e da chi, rientrato dopo
-  quante misure, chiuso).
+  conteggio. Contano solo le misure **più recenti**: misure arretrate scaricate in ritardo da un
+  gateway non fanno rientrare un alert mentre l'ultimo valore è ancora fuori soglia. Ogni alert ha
+  la sua **Cronologia** (aperto, preso in carico e da chi, rientrato dopo quante misure, chiuso);
+  se la persona viene anonimizzata (diritto all'oblio) il suo nome sparisce anche da qui.
 - Un dato arrivato in ritardo (es. dal buffer di un gateway) finisce nello storico ma non fa
   risultare il sensore «offline» né lo fa risultare tornato in linea.
 - **Chi li vede**: chi gestisce l'IoT, chi segue gli allarmi o chi consulta la configurazione. Il
@@ -1079,7 +1081,9 @@ dispositivi dimostrativi e i sensori reali collegati allo scenario.
 
 I **dati demo** arrivano come la telemetria di un sensore vero: finiscono nello storico, fanno
 scattare le regole sensori e aprono gli **alert IoT**; aprono un allarme in Centrale solo se
-l'azienda ha anche la sicurezza lavoratore. Servono il modulo IoT e i dispositivi demo dello
+l'azienda ha anche la sicurezza lavoratore. Vale anche per l'**uomo a terra**: da un dispositivo
+demo diventa un alert IoT critico, ma senza la sicurezza lavoratore non apre allarmi e non chiama
+nessun reperibile (un sensore vero, invece, lo apre sempre). Servono il modulo IoT e i dispositivi demo dello
 scenario. Comandi come **l'aerazione di un silo** sono comandi veri, registrati tra i comandi del
 dispositivo: un dispositivo reale li riceve e risponde con il nuovo stato; un dispositivo demo li
 esegue subito.
@@ -1742,7 +1746,8 @@ vale solo se il parametro non è impostato) e per azienda (400); collegamenti no
 in totale (50) e dallo stesso indirizzo (10), così chi apre collegamenti a vuoto non blocca i
 sensori veri; tempo per presentare la credenziale (5 s); chiusura per inattività dei sensori senza
 keepalive (600 s); ogni quanto si ricontrolla la credenziale dei sensori collegati (30 s: un token
-revocato o un'azienda sospesa chiudono la connessione entro questo tempo); **Porta MQTT in chiaro**
+revocato o un modulo spento chiudono la connessione entro questo tempo; un'azienda sospesa resta
+collegata solo per gli allarmi salva-vita); **Porta MQTT in chiaro**
 (0 = spenta, iniziale; 1 = accesa: solo per installazioni di prova o reti private, perché la chiave
 del sensore viaggia leggibile; vale entro pochi secondi e spegnendola i sensori collegati in chiaro
 vengono scollegati).
@@ -1758,7 +1763,8 @@ vengono scollegati).
 - **Scenari IoT (casi d'uso)**: attiva o rimuove gli ambienti IoT sull'azienda. Le regole di uno
   scenario valgono per **tutti** i dispositivi dell'azienda: premendo **Attiva** (o «Attiva tutti»)
   compare prima l'elenco dei **sensori reali** che quelle regole possono far scattare (quelli che
-  mandano già le stesse misure e i sensori IoT senza quelle misure) e serve **Conferma e attiva**;
+  mandano già le stesse misure, anche dentro gli eventi di badge e app degli ultimi 30 giorni, e i
+  sensori IoT senza quelle misure) e serve **Conferma e attiva**;
   anche il server rifiuta l'attivazione senza conferma. Se l'azienda non ha una catena di
   escalation, le regole «Uomo a terra» dello scenario non vengono create e il pannello lo dice.
 - **Visibilità mappe**: quali mappe (esterne, interne) l'azienda vede.
@@ -1783,7 +1789,10 @@ vengono scollegati).
   Chi gestisce gli allarmi (permesso «vedere/gestire gli allarmi», es. amministratore, operatore,
   reperibile) può ancora accedere: la console mostra un avviso rosso e solo la **Centrale**, con
   i soli allarmi salva-vita, da prendere in carico e chiudere con l'esito. Gli altri utenti sono
-  disconnessi e non accedono; gli eventi non salva-vita dei dispositivi sono ignorati.
+  disconnessi e non accedono; gli eventi non salva-vita dei dispositivi sono ignorati. I **sensori
+  IoT** (HTTP, LoRaWAN, MQTT) restano collegati: se scatta una regola salva-vita («Uomo a terra»)
+  l'allarme si apre con escalation; il resto della telemetria non viene registrato e i comandi
+  restano in coda.
   **Riattiva** o **Annulla sospensione programmata** la riportano attiva.
 - **Elimina**: cancellazione definitiva di tutti i dati; per confermare si riscrive lo slug.
 
@@ -1885,9 +1894,10 @@ produzione, rilascio di un'azienda, collaudo, consegna) è nel [manuale tecnico]
   parametro della piattaforma **Porta MQTT in chiaro** (superadmin → Parametri → Broker MQTT dei
   sensori, 1 = accesa) oppure, se il parametro non è salvato, con `YW_MQTT_PLAIN=on`; vale entro
   pochi secondi, senza riavvio, e spegnendola i sensori collegati in chiaro vengono scollegati.
-  `YW_MQTT_PORT=off` la vieta sempre. Installazioni di sviluppo e prova: `docker-compose.yml` e la
-  CI hanno `YW_MQTT_PLAIN=on`; l'installazione di sviluppo locale ha il parametro a 1 (le suite
-  `iot-mqtt`, `iot-guards` usano la 1883). `YW_MQTT_MAX_CONN` (predefinito 500).
+  `YW_MQTT_PORT=off` la vieta sempre. Installazioni di sviluppo e prova: `docker-compose.yml`, la
+  CI e il lanciatore `scripts/dev-run.sh` hanno `YW_MQTT_PLAIN=on` (un database nuovo parte quindi
+  con la 1883 aperta; le suite `iot-mqtt`, `iot-guards`, `devices-iot-po` la usano). Un valore
+  salvato in Parametri vince sempre sull'ambiente. `YW_MQTT_MAX_CONN` (predefinito 500).
 
 Avvio rapido: `docker compose up -d --build` (console su `:8081`, core su `:8080`).
 

@@ -9,7 +9,7 @@
 #  - IO-31 eliminazione di una regola registrata nel registro attività
 #  - IO-28 conservazione: telemetria, alert chiusi e comandi conclusi cancellati; il resto no
 #  - IO-27 analisi AI dello scenario: permesso + interruttore AI (spento di base)
-#  - IO-23 MQTT: token revocato => la connessione aperta si chiude; azienda sospesa => rifiuto
+#  - IO-23 MQTT: token revocato => la connessione aperta si chiude; azienda sospesa => solo salva-vita (SL-11)
 #  - IO-24 MQTT: limite dei collegamenti non autenticati per indirizzo; CONNECT entro il tempo
 #  - IO-35 parametri MQTT/IoT nel registro Parametri
 #  - IO-32 controllo owner_pool con generici annidati
@@ -213,8 +213,13 @@ PY
   # azienda sospesa
   ACT4=$(call A POST /api/iot/activate "{\"blueprint\":\"air-quality\",\"external_id\":\"aria2-$R\"}"); TOK4=$(echo "$ACT4" | py "d['token']")
   sa POST "/api/superadmin/tenants/$TID/status" '{"status":"sospeso"}' >/dev/null
-  python "$HERE/mqtt_client.py" connrc "$MQTT_HOST" "$MQTT_PORT" "$TOK4" | grep -q "CONNACK 5" && ok "IO-23 azienda sospesa: CONNECT MQTT rifiutata" || no "mqtt sospeso" "-"
-  C=$(ing "$TOKB" '{"values":{"temperature":4}}'); [ "$C" = "403" ] && ok "IO-23 azienda sospesa: ingest HTTP rifiutato" || no "http sospeso" "$C"
+  # SL-11 + IO-22 (revisione D2): da sospesa il sensore resta collegato, ma passano solo i salva-vita
+  # delle regole (uomo a terra); il resto non si registra (prova dell'allarme in devices-iot-po-e2e)
+  NT0=$(sql "SELECT count(*) FROM app.device_telemetry WHERE tenant_id='$TID'")
+  python "$HERE/mqtt_client.py" pub "$MQTT_HOST" "$MQTT_PORT" "$TOK4" "yw/$TID/aria2-$R/telemetry" '{"values":{"co2":2500}}' | grep -q "CONNACK 0" && ok "SL-11 azienda sospesa: CONNECT MQTT accettata (per i soli salva-vita)" || no "mqtt sospeso" "-"
+  C=$(ing "$TOKB" '{"values":{"temperature":4}}'); [ "$C" = "200" ] && ok "SL-11 azienda sospesa: ingest HTTP ricevuto" || no "http sospeso" "$C"
+  sleep 1
+  [ "$(sql "SELECT count(*) FROM app.device_telemetry WHERE tenant_id='$TID'")" = "$NT0" ] && ok "SL-11 azienda sospesa: telemetria non salva-vita NON registrata (HTTP e MQTT)" || no "telemetria registrata da sospesa" "$NT0"
   C=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/ingress/pull" -H "x-ingest-token: $TOKB"); [ "$C" = "403" ] && ok "IO-23 azienda sospesa: pull dei comandi rifiutato" || no "pull sospeso" "$C"
   sa POST "/api/superadmin/tenants/$TID/status" '{"status":"attivo"}' >/dev/null
   python "$HERE/mqtt_client.py" connrc "$MQTT_HOST" "$MQTT_PORT" "$TOK4" | grep -q "CONNACK 0" && ok "IO-23 azienda riattivata: CONNECT di nuovo accettata" || no "mqtt riattivato" "-"

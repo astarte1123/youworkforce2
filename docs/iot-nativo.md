@@ -37,8 +37,9 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
   deciso. Una regola **«telemetria» non apre alert** (registra solo il dato). Le regole degli
   scenari restano di tenant (decisione PO IO-40 = B): prima di applicare uno scenario il superadmin
   vede i dispositivi **reali** coinvolti (`GET /api/superadmin/tenants/:id/scenarios/:code/impact`:
-  dispositivi non demo che hanno telemetria su una metrica delle regole dello scenario, più i
-  sensori IoT senza quella telemetria) e conferma; `POST …/scenarios` e `…/scenarios/bulk`
+  dispositivi non demo che hanno telemetria su una metrica delle regole dello scenario, o la
+  portano nel payload degli eventi `/api/ingest` degli ultimi 30 giorni (badge, app: anche lì le
+  regole alzano l'evento a critico), più i sensori IoT senza quella telemetria) e conferma; `POST …/scenarios` e `…/scenarios/bulk`
   rispondono **409** se ci sono dispositivi reali e manca `confirm_real:true`. Prove: `api::sensor_rule_scope_tests` (4) e
   `qa/sensor-rule-scope-e2e.sh` **12/12**.
 - **Alert IoT in vista separata** (Fase 3, vedi sotto): soglia / offline / ripristino, con ciclo
@@ -79,7 +80,7 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
 | Blueprint (lavori) | `GET /api/iot/blueprints` (ogni blueprint include i `models` reali consigliati) |
 | Catalogo modelli | `GET /api/catalog/devices?scope=iot` (o `safety`) — include `blueprint` + `capabilities`; `scope=iot` ritorna solo sensori |
 | Attivazione zero-touch | `POST /api/iot/activate` (`{blueprint? | model_code?, external_id, label?}`) → device+token+mappa+soglie+istruzioni |
-| Webhook LoRaWAN/TTN | `POST /api/ingress/lorawan?token=…` (uplink con payload decodificato) |
+| Webhook LoRaWAN/TTN | `POST /api/ingress/lorawan` con intestazione `x-ingest-token: …` (uplink con payload decodificato). `?token=` resta accettato per i webhook già configurati, ma il segreto finisce nei log: le istruzioni di attivazione usano l'intestazione (IO-13, GP-20) |
 | Broker MQTT nativo | TCP **1883** (in chiaro) e/o **8883** (TLS) · PUBLISH su `yw/{tid}/{ext}/telemetry` · SUBSCRIBE a `yw/{tid}/{ext}/command` |
 | Alert IoT (lista) | `GET /api/iot/alerts?state=&device=&severity=` · `GET /api/iot/alerts/summary` |
 | Alert IoT (azioni) | `POST /api/iot/alerts/:id/ack` · `POST /api/iot/alerts/:id/close` |
@@ -104,12 +105,16 @@ mondo sicurezza. In console: menu **IoT Dashboard → Alert IoT** (notifica nati
 - **Rientro** (IO-39, decisione PO 30/11/2026, mig `0187`): per ogni alert di soglia aperto la cui
   metrica arriva nel campione e **nessuna** regola nel suo ambito scatta su quella metrica
   (`api::breached_metrics`), `normal_streak` sale di 1; un campione ancora fuori soglia lo azzera.
+  Conta solo il campione **più recente** del dispositivo (stessa regola di IO-30): misure arretrate
+  (buffer di un gateway) non incrementano né azzerano il conteggio, quindi non chiudono come
+  «rientrato» un alert il cui ultimo valore è ancora fuori soglia.
   Raggiunto il parametro del tenant `iot.rientro_campioni` (predefinito 3, 0 = mai) l'alert passa a
   `chiuso` con `closed_by='sistema:rientrato'` (console: «rientrato»), voce `rientrato` in
   cronologia ed evento SSE `iot_alert_update` con `rientrato:true`. Il superamento successivo apre
   un alert **nuovo** (l'indice unico vale solo sugli alert non chiusi) con il suo evento SSE
   `iot_alert`. **Cronologia**: `app.iot_alert_events` (aperto, preso_in_carico con l'autore,
-  rientrato, chiuso), restituita come `events` da `GET /api/iot/alerts`.
+  rientrato, chiuso), restituita come `events` da `GET /api/iot/alerts`. L'anonimizzazione GDPR
+  sostituisce l'email della persona in `iot_alert_events.actor` e in `iot_alerts.ack_by/closed_by`.
   **Un solo alert aperto per dispositivo, tipo e metrica** è garantito dal database (indice unico
   parziale `iot_alerts_open_uniq`, mig `0182`, IO-34): prima il controllo era una lettura seguita da
   una scrittura e due campioni insieme aprivano due alert con due notifiche. La migrazione ha unito
@@ -253,10 +258,17 @@ l'ingest dei sensori e il downlink dei comandi. Disattivabile con `YW_MQTT_PORT=
     15 s: un client che non legge più viene chiuso e libera il posto.
   - Restano fissi, per scelta tecnica: controllo dei comandi ogni 5 s, pacchetto massimo 2 MB.
 - **Revoca a connessione aperta** (IO-23): la credenziale si ricontrolla ogni
-  `mqtt.ricontrollo_credenziale_s` (30 s). Token revocato o scaduto, azienda sospesa o modulo
-  dispositivi spento: la connessione si chiude entro quel tempo. Prima la sessione restava valida
-  finché il client restava collegato. Gli stessi controlli (azienda sospesa compresa) valgono per
-  la CONNECT, l'ingest HTTP/LoRaWAN, il pull e la conferma dei comandi.
+  `mqtt.ricontrollo_credenziale_s` (30 s). Token revocato o scaduto o modulo dispositivi spento:
+  la connessione si chiude entro quel tempo. Prima la sessione restava valida finché il client
+  restava collegato. Gli stessi controlli valgono per la CONNECT, l'ingest HTTP/LoRaWAN, il pull e
+  la conferma dei comandi. **Azienda sospesa** (SL-11 + IO-22, revisione 30/11/2026): pull e
+  conferma dei comandi rifiutati (403) e nessun comando consegnato via MQTT; la telemetria (HTTP,
+  LoRaWAN, MQTT) invece passa, ma `persist_telemetry` non registra nulla (né serie, né ultimo stato,
+  né alert IoT): valuta soltanto le regole e, se quella scelta è salva-vita (uomo a terra), apre
+  l'allarme con escalation. La risposta HTTP ha `stored:0` e `ignored` con il motivo.
+- **Dati demo e uomo a terra** (IO-22/IO-7): da un dispositivo `source='scenario'` una regola
+  salva-vita alza l'alert IoT critico, ma apre l'allarme solo se l'azienda ha Lone Worker attivo
+  (come gli altri eventi demo): i «dati demo» del superadmin non chiamano i reperibili.
 - **Conferme vere**: il PUBACK dei QoS 1 parte solo se il dato è stato accettato. Un dato scartato
   chiude la connessione: prima veniva confermato anche ciò che non entrava.
 - **Comandi**: consegnati anche mentre il client resta collegato (controllo ogni 5 s), non più
