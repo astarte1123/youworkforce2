@@ -37,6 +37,10 @@ Chi può fare cosa:
 4. Si seguono i **passi** dell'escalation del gruppo: chi avvisare, con che canale, quanto
    aspettare prima del passo successivo (§4).
 5. La prima **presa in carico** (console, risposta SMS, tasto 1 al telefono) ferma tutto (§7).
+   Il tasto 1 riconosce il reperibile dal numero **chiamato** (la chiamata d'allarme è in uscita) e
+   dice «Preso in carico» solo se un allarme aperto è stato davvero preso in carico (ES-02: prima
+   cercava il numero del mittente, cioè il nostro, e confermava senza fare nulla; il tasto 9 metteva
+   in opt-out il nostro numero invece di quello del reperibile).
 6. Se nessuno risponde, l'allarme passa alla rete di ultima istanza e resta aperto in Centrale
    (§10).
 
@@ -276,6 +280,11 @@ sicurezza, un istituto di vigilanza.
 Interviene **solo per gli allarmi critici** quando:
 - un passo non ha destinatari (fuori dalla fascia di copertura, gruppo vuoto, nessun recapito):
   in cronologia compare «nessun destinatario per questo gradino»;
+- il gruppo ha reperibili ma **nessuno è raggiungibile**: tutti senza telefono, con il recapito in
+  opt-out, oppure ogni invio del giro è fallito e non restano avvisi ritardati. In cronologia
+  «Nessun reperibile raggiungibile» con il motivo; la rete parte **subito** (audit 30/11/2026,
+  ES-01: prima si aspettava la fine della sequenza, circa 5 minuti senza alcun avviso fuori dalla
+  console);
 - l'allarme non ha alcun gruppo (né monitor, né profilo, né routing, né default);
 - tutti i passi (ripetizioni comprese) sono finiti e nessuno ha preso in carico.
 
@@ -311,7 +320,11 @@ In ordine:
    destinatari, l'avvio della rete e il motivo.
 
 Un invio fallito (es. il provider non risponde) viene **ritentato** al giro successivo: un SOS non
-si perde per un errore temporaneo.
+si perde per un errore temporaneo. Vale anche a sequenza finita (ES-05): gli invii falliti
+dell'ultimo giro si ritentano per 30 minuti e gli avvisi personali ritardati (es. «chiamata dopo 10
+minuti») partono comunque; lo stato «esaurita» arriva solo quando non resta nulla in attesa. Ogni
+invio aspetta al massimo 8 secondi la risposta del provider e le aziende sono servite in parallelo
+(ES-04): un provider che non risponde non ferma più gli allarmi delle altre aziende.
 
 Se anche la rete è vuota, l'allarme è visibile solo in console: per questo la rete va configurata
 e la consegna deve essere **reale**.

@@ -245,7 +245,11 @@ async fn run() -> anyhow::Result<()> {
         // è inerte in produzione; in dev/test si abilita con TEST_CLOCK=1.
         clock: Arc::new(clock::Clock::new(env("TEST_CLOCK","0")=="1")),
         bus,
-        http: reqwest::Client::new(),
+        // ES-04 (audit 30/11): prima nessun timeout. Un carrier, relay email, sink o Slack che non
+        // risponde bloccava il worker unico e fermava ogni escalation di tutte le aziende. Ogni
+        // richiesta può alzarlo (AI 120 s, meteo 30 s).
+        http: reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(15)).build().expect("client HTTP"),
         control_host: env("YW_CONTROL_HOST", "tenants.loneworker.eu"),
         base_domain: env("YW_BASE_DOMAIN", "loneworker.eu"),
         secrets: Arc::new(crypto::Secrets::new()),

@@ -845,6 +845,17 @@ prodotto in [dubbi-po](dubbi-po.md). Correzioni a lotti, dal rischio per le pers
   dopo Autentika, non un testo qualsiasi messo nel link (UI-18). Provato nel browser con nomi
   `<img onerror>` e `<b>`. `qa/console-syntax.sh` ora segnala un titolo di pannello concatenato
   senza `esc()` e un export CSV senza neutralizzazione (11 controlli).
+- Lotto A2, consegna degli allarmi (mig 0179): il badge riceve l'ACK solo se allarme e posizione sono
+  salvati (GP-01); con reperibili irraggiungibili (senza telefono, in opt-out, tutti gli invii
+  falliti) la rete di ultima istanza parte subito (ES-01; il nuovo motivo «irraggiungibili» era
+  rifiutato da un vincolo e l'errore scartato in silenzio: ora l'errore va nel log); il tasto 1 della
+  chiamata prende davvero in carico (ES-02); timeout di 8 s sugli invii, 15 s sul client HTTP, 120 s
+  sull'AI, aziende servite in parallelo (ES-04: con un provider muto il giro finisce in 17 s invece
+  di restare bloccato); a sequenza finita ritentativi e avvisi ritardati partono ancora (ES-05). La
+  cronologia dell'allarme mostra in parole avvisi, invii falliti, reperibili irraggiungibili e avvio
+  della rete con il motivo. e2e `qa/escalation-delivery-guards-e2e.sh` 9/9 col core di prova (+1 con
+  destinazione muta), 8/8 sul core reale; 17 suite escalation/Teltonika verdi
+  (`escalation-policy-targets` ora ignora gli invii della rete di altri allarmi del tenant condiviso).
 
 ## 13-bis. Privacy e audit (GDPR + registro attività)
 

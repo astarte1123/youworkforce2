@@ -1177,7 +1177,18 @@ const TL_LAB={
   assegnazione:'👤 Assegnazione',
   note:'📝 Nota',
   notify_failed:'⛔ Notifica non riuscita — ritentativo in corso',
+  // audit 30/11: righe dell'escalation nativa (prima comparivano come codici, senza dettaglio)
+  esc_delivery:'📤 Reperibili avvisati',
+  esc_delivery_failed:'⛔ Avviso a un reperibile non riuscito',
+  esc_nessun_destinatario:'⚠ Nessun reperibile raggiungibile',
+  esc_rete_ultima_istanza:'🛟 Rete di ultima istanza avviata',
+  esc_ack_inbound:'📞 Risposta del reperibile',
+  dedup_suppressed:'🔁 Segnalazione ripetuta unita a questo allarme',
+  attribution_uncertain:'⚠ Lavoratore da verificare',
 };
+const FB_REASON={fuori_copertura:'fuori dalla fascia di copertura del gruppo',nessun_gruppo:'nessun gruppo di escalation per questo allarme',
+  escalation_esaurita:'nessuno ha preso in carico entro la sequenza',irraggiungibili:'nessun reperibile raggiungibile'};
+const CH_LAB={sms:'SMS',voice:'chiamata',email:'email',slack:'Slack'};
 function tlTitle(k){ return TL_LAB[k] || esc(String(k||'').replace(/_/g,' ')); }
 function fmtDetail(k,d){ if(!d) return '';
   switch(k){
@@ -1193,6 +1204,13 @@ function fmtDetail(k,d){ if(!d) return '';
     case 'note': return d.body?esc(d.body):'';
     case 'assegnazione': return (d.to||d.user||d.body)?esc(d.to||d.user||d.body):'';
     case 'notify_failed': return d.reason?('motivo: '+esc(d.reason)):'';
+    case 'esc_delivery': return d.rete_ultima_istanza?('rete di ultima istanza · '+esc(CH_LAB[d.channel]||d.channel||'')+(d.giro?(' · giro '+esc(String(d.giro))):''))
+      :('passo '+esc(String((d.step??0)+1))+' · '+esc(CH_LAB[d.channel]||d.channel||'')+(d.attempt?(' · ripetizione '+esc(String(d.attempt))):''));
+    case 'esc_delivery_failed': return esc(CH_LAB[d.channel]||d.channel||'');
+    case 'esc_nessun_destinatario': return d.motivo?esc(d.motivo):'';
+    case 'esc_rete_ultima_istanza': return [FB_REASON[d.motivo]?esc(FB_REASON[d.motivo]):'', d.contatti!=null?(esc(String(d.contatti))+' contatti'+(d.ripiego?' (amministratori e centrale: rete non configurata)':'')):''].filter(Boolean).join(' · ');
+    case 'esc_ack_inbound': return (d.action==='close'?'chiuso':'preso in carico')+(d.via?(' · '+esc(CH_LAB[d.via]||d.via)):'');
+    case 'attribution_uncertain': return d.note?esc(d.note):'';
     default:
       if(d.body) return esc(d.body);
       if(d.outcome) return 'esito: '+esc(d.outcome);

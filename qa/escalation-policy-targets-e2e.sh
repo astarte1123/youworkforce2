@@ -29,7 +29,7 @@ api -H 'content-type: application/json' -X POST "$BASE/api/groups/$G2/members" -
 clean(){ sql "DELETE FROM app.esc_alert_state s USING app.tenants t WHERE t.id=s.tenant_id AND t.slug='$SLUG'" >/dev/null; sql "DELETE FROM app.esc_delivery_log el USING app.tenants t WHERE t.id=el.tenant_id AND t.slug='$SLUG'" >/dev/null; }
 mkinc(){ sql "INSERT INTO app.incidents(tenant_id,etype,state,priority,correlation,opened_at) SELECT $TID,'sos','nuovo',1,'$1',now()" >/dev/null; }
 run(){ api -H 'content-type: application/json' -X POST "$BASE/api/escalation/delivery/run" -d '{}' >/dev/null; }
-lastto(){ sql "SELECT channel||'|'||to_value FROM app.esc_delivery_log el JOIN app.tenants t ON t.id=el.tenant_id WHERE t.slug='$SLUG' ORDER BY el.id DESC LIMIT 1"; }
+lastto(){ sql "SELECT channel||'|'||to_value FROM app.esc_delivery_log el JOIN app.tenants t ON t.id=el.tenant_id WHERE t.slug='$SLUG' AND el.step>=0 ORDER BY el.id DESC LIMIT 1"; }  # step -1 = rete di ultima istanza di altri allarmi aperti del tenant condiviso
 
 # A) step target = persona (U2) -> consegna al telefono di U2, NON all'on-call del gruppo
 api -H 'content-type: application/json' -X POST "$BASE/api/groups/$GID/policy" -d "{\"steps\":[{\"channel\":\"sms\",\"delay_min\":0,\"target_kind\":\"user\",\"target_user_id\":\"$U2\"}],\"repeat\":0}" >/dev/null

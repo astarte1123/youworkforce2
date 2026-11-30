@@ -694,7 +694,7 @@ pub(crate) async fn ai_complete(st: &AppState, c: &AiConn, system: &str, turns: 
         }
         let tdefs: Vec<Value> = tools.iter().map(|(n,d,s)| json!({"name":n,"description":d,"input_schema":s})).collect();
         let body = json!({"model":c.model,"max_tokens":1024,"system":system,"messages":msgs,"tools":tdefs});
-        let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).header("x-api-key", &c.api_key)
+        let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key)
             .header("anthropic-version","2023-06-01").json(&body).send().await.map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
         if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
         let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -726,7 +726,7 @@ pub(crate) async fn ai_complete(st: &AppState, c: &AiConn, system: &str, turns: 
     }}
     let tdefs: Vec<Value> = tools.iter().map(|(n,d,s)| json!({"type":"function","function":{"name":n,"description":d,"parameters":s}})).collect();
     let body = json!({"model":c.model,"temperature":0.1,"max_tokens":1024,"messages":msgs,"tools":tdefs});
-    let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).bearer_auth(&c.api_key).json(&body).send().await
+    let resp = st.http.post(ai_url(&c.base_url, &c.chat_path)).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).json(&body).send().await
         .map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
     if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -997,7 +997,7 @@ pub async fn ai_chat(st: &AppState, c: &AiConn, system: &str, user: &str) -> Res
     if c.is_anthropic() {
         let body = json!({"model":c.model,"max_tokens":800,"system":system,
             "messages":[{"role":"user","content":user}]});
-        let resp = st.http.post(&url).header("x-api-key", &c.api_key).header("anthropic-version","2023-06-01")
+        let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).header("x-api-key", &c.api_key).header("anthropic-version","2023-06-01")
             .json(&body).send().await.map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
         if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
         let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -1005,7 +1005,7 @@ pub async fn ai_chat(st: &AppState, c: &AiConn, system: &str, user: &str) -> Res
     }
     let body = json!({"model":c.model,"temperature":0.1,"max_tokens":800,
         "messages":[{"role":"system","content":system},{"role":"user","content":user}]});
-    let resp = st.http.post(&url).bearer_auth(&c.api_key).json(&body).send().await
+    let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).json(&body).send().await
         .map_err(|e| format!("provider AI irraggiungibile: {e}"))?;
     if !resp.status().is_success() { return Err(format!("provider AI HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
@@ -1028,7 +1028,7 @@ pub async fn ai_stt(st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, m
     let part = reqwest::multipart::Part::bytes(audio).file_name(filename.to_string())
         .mime_str(mime).map_err(|e| format!("audio non valido: {e}"))?;
     let form = reqwest::multipart::Form::new().text("model", c.model.clone()).part("file", part);
-    let resp = st.http.post(&url).bearer_auth(&c.api_key).multipart(form).send().await
+    let resp = st.http.post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).multipart(form).send().await
         .map_err(|e| format!("youworker.ai irraggiungibile: {e}"))?;
     if !resp.status().is_success() { return Err(format!("youworker.ai STT HTTP {}", resp.status())); }
     let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;

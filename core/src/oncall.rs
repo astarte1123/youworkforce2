@@ -1438,7 +1438,22 @@ pub(crate) async fn esc_deliver_step_rungs(
     attempt: i32, default_channel: crate::delivery::Channel,
     oncall: &[(Uuid, Option<String>, String)], now: chrono::DateTime<chrono::Utc>, text: &str, tr: &EscTransport<'_>,
 ) -> i64 {
+    esc_deliver_step_rungs_ex(st, tid, iid, step_idx, step_fired_at, attempt, default_channel, oncall, now, text, tr).await.delivered
+}
+/// Esito della consegna di uno step (ES-01, audit 30/11/2026): oltre agli invii fatti, quanti
+/// recapiti sono davvero raggiungibili (non vuoti, non in opt-out), quanti invii di questo giro sono
+/// riusciti e quanti invii ritardati sono ancora da fare. Serve a far partire la rete di ultima
+/// istanza quando c'è un reperibile ma nessuno lo può raggiungere.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct StepDelivery { pub delivered: i64, pub reachable: i64, pub ok: i64, pub pending: i64 }
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn esc_deliver_step_rungs_ex(
+    st: &AppState, tid: Uuid, iid: Uuid, step_idx: i32, step_fired_at: chrono::DateTime<chrono::Utc>,
+    attempt: i32, default_channel: crate::delivery::Channel,
+    oncall: &[(Uuid, Option<String>, String)], now: chrono::DateTime<chrono::Utc>, text: &str, tr: &EscTransport<'_>,
+) -> StepDelivery {
     use crate::delivery::Channel;
+    let mut out = StepDelivery::default();
     let mut delivered = 0i64;
     for (uid, phone, email) in oncall {
         let rules = sqlx::query("SELECT cm.kind,cm.value,r.delay_min FROM app.user_notif_rules r JOIN app.user_contact_methods cm ON cm.id=r.cm_id WHERE r.tenant_id=$1 AND r.user_id=$2 AND cm.disabled_at IS NULL ORDER BY r.delay_min")
@@ -1459,7 +1474,8 @@ pub(crate) async fn esc_deliver_step_rungs(
         for (chn, to, dm) in rungs {
             if to.trim().is_empty() { continue; }
             if esc_is_opted_out(st, &to).await { continue; } // G1: recapito in opt-out (DNC) -> salta
-            if step_fired_at + chrono::Duration::minutes(dm) > now { continue; } // non ancora dovuto
+            out.reachable += 1;
+            if step_fired_at + chrono::Duration::minutes(dm) > now { out.pending += 1; continue; } // non ancora dovuto
             let claimed = sqlx::query("INSERT INTO app.esc_delivery_log(tenant_id,incident_id,step,channel,to_value,attempt,state) VALUES($1,$2,$3,$4,$5,$6,'queued') ON CONFLICT (tenant_id,incident_id,step,channel,to_value,attempt) DO NOTHING RETURNING id")
                 .bind(tid).bind(iid).bind(step_idx).bind(chn.as_str()).bind(&to).bind(attempt).fetch_optional(&st.owner_pool).await.ok().flatten();
             let Some(logrow) = claimed else { continue };
@@ -1469,10 +1485,12 @@ pub(crate) async fn esc_deliver_step_rungs(
             // lo stack del runner escalation shallow al picco di concorrenza.
             let res = Box::pin(esc_dispatch(st, chn, &to, text, &body, tr.live_on, tr.live_cfg, tr.slack_token, tr.relay, tr.sink, tr.public_base)).await;
             esc_persist_delivery(st, tid, iid, log_id, chn.as_str(), &res).await;
+            if res.state != "failed" { out.ok += 1; }
             delivered += 1;
         }
     }
-    delivered
+    out.delivered = delivered;
+    out
 }
 
 /// Regole di notifica personali degli step GIÀ sparati (come in GoAlert): chi è stato avvisato da uno
@@ -1485,6 +1503,13 @@ pub(crate) async fn esc_deliver_earlier_rungs(
     st: &AppState, tid: Uuid, iid: Uuid, gid: Uuid, specs: &[EscStepTarget], ga_opt: Option<(&str, &str)>,
     skip: Option<(i32, i32)>, now: chrono::DateTime<chrono::Utc>, text: &str, tr: &EscTransport<'_>,
 ) -> i64 {
+    esc_deliver_earlier_rungs_ex(st, tid, iid, gid, specs, ga_opt, skip, now, text, tr).await.delivered
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn esc_deliver_earlier_rungs_ex(
+    st: &AppState, tid: Uuid, iid: Uuid, gid: Uuid, specs: &[EscStepTarget], ga_opt: Option<(&str, &str)>,
+    skip: Option<(i32, i32)>, now: chrono::DateTime<chrono::Utc>, text: &str, tr: &EscTransport<'_>,
+) -> StepDelivery {
     // orario dello step secondo l'orologio del core (fired_at, come esc_alert_state); `at` della
     // cronologia è l'ora del DB e si usa solo per le righe scritte prima che fired_at esistesse
     let rows = sqlx::query("SELECT (detail->>'step')::int AS step, COALESCE((detail->>'attempt')::int,0) AS attempt,
@@ -1492,16 +1517,17 @@ pub(crate) async fn esc_deliver_earlier_rungs(
             FROM app.incident_timeline WHERE tenant_id=$1 AND incident_id=$2 AND kind='esc_delivery' AND detail ? 'step'
             GROUP BY 1,2 ORDER BY 3")
         .bind(tid).bind(iid).fetch_all(&st.owner_pool).await.unwrap_or_default();
-    let mut delivered = 0i64;
+    let mut tot = StepDelivery::default();
     for r in rows {
         let (step, attempt): (i32, i32) = (r.get("step"), r.get("attempt"));
         if Some((step, attempt)) == skip { continue; }
         let Some(spec) = specs.get(step.max(0) as usize).cloned() else { continue };
         let at: chrono::DateTime<chrono::Utc> = r.get("at");
         let (oncall, _) = esc_step_recipients(st, tid, gid, &spec, ga_opt, now).await;
-        delivered += esc_deliver_step_rungs(st, tid, iid, step, at, attempt, spec.channel, &oncall, now, text, tr).await;
+        let sd = esc_deliver_step_rungs_ex(st, tid, iid, step, at, attempt, spec.channel, &oncall, now, text, tr).await;
+        tot.delivered += sd.delivered; tot.reachable += sd.reachable; tot.ok += sd.ok; tot.pending += sd.pending;
     }
-    delivered
+    tot
 }
 
 /// Consegna idempotente di UNA rung Slack a un canale (target Slack di uno step, o canale del gruppo).
@@ -1593,7 +1619,19 @@ pub(crate) async fn esc_process_incident(
 
     match action {
         EscAction::Stop | EscAction::Exhausted => {
-            let new_status = if matches!(action, EscAction::Stop) { if istate=="chiuso" {"closed"} else {"ack"} } else { "exhausted" };
+            let mut new_status = if matches!(action, EscAction::Stop) { if istate=="chiuso" {"closed"} else {"ack"} } else { "exhausted" };
+            // ES-05 (audit 30/11): a sequenza finita restano dovuti gli avvisi personali ritardati e i
+            // ritentativi degli invii falliti dell'ultimo giro. Prima lo stato «esaurita» li escludeva
+            // per sempre (il manuale prometteva il ritentativo). Si consegnano e «esaurita» si scrive
+            // solo quando non resta nulla in attesa; i ritentativi durano al massimo 30 minuti.
+            if new_status == "exhausted" {
+                let sstr = iid.to_string(); let short = &sstr[..8];
+                let text = esc_alert_text(st, tid, iid, &etype, short, &tr.public_base).await;
+                let sd = esc_deliver_earlier_rungs_ex(st, tid, iid, gid, &specs, ga_opt, None, now, &text, tr).await;
+                delivered += sd.delivered;
+                let retrying = sd.delivered > sd.ok && now - fired_at < chrono::Duration::minutes(30);
+                if sd.pending > 0 || retrying { new_status = "unack"; }
+            }
             // SL-12: gradini finiti e nessuno ha preso in carico un allarme critico -> ultima rete
             if new_status == "exhausted" && CRITICAL.contains(&etype.as_str()) {
                 esc_fallback_start(st, tid, iid, "escalation_esaurita", now).await;
@@ -1609,7 +1647,10 @@ pub(crate) async fn esc_process_incident(
                 let (oncall, slack_ch) = esc_step_recipients(st, tid, gid, &spec, ga_opt, now).await;
                 let sstr = iid.to_string(); let short = &sstr[..8];
                 let text = esc_alert_text(st, tid, iid, &etype, short, &tr.public_base).await;
-                delivered += esc_deliver_step_rungs(st, tid, iid, cur_step, fired_at, rc, spec.channel, &oncall, now, &text, tr).await;
+                // ES-01: anche nei giri successivi (ritentativi falliti, recapiti tolti nel frattempo)
+                let sd = esc_deliver_step_rungs_ex(st, tid, iid, cur_step, fired_at, rc, spec.channel, &oncall, now, &text, tr).await;
+                delivered += sd.delivered;
+                esc_unreachable_check(st, tid, iid, &etype, cur_step, &oncall, slack_ch.is_some(), sd, now).await;
                 if let Some(sc) = slack_ch { delivered += esc_deliver_slack_rung(st, tid, iid, cur_step, rc, &sc, &text, tr).await; }
                 delivered += esc_deliver_earlier_rungs(st, tid, iid, gid, &specs, ga_opt, Some((cur_step, rc)), now, &text, tr).await;
             }
@@ -1632,7 +1673,9 @@ pub(crate) async fn esc_process_incident(
                 esc_fallback_start(st, tid, iid, "fuori_copertura", now).await;
             }
             // rung per-utente (regole di notifica o fallback al canale dello step), ritardi inclusi.
-            delivered += esc_deliver_step_rungs(st, tid, iid, idx as i32, now, attempt, spec.channel, &oncall, now, &text, tr).await;
+            let sd = esc_deliver_step_rungs_ex(st, tid, iid, idx as i32, now, attempt, spec.channel, &oncall, now, &text, tr).await;
+            delivered += sd.delivered;
+            esc_unreachable_check(st, tid, iid, &etype, idx as i32, &oncall, slack_ch.is_some(), sd, now).await;
             // step con target Slack: posta sul canale dello step.
             if let Some(sc) = slack_ch { delivered += esc_deliver_slack_rung(st, tid, iid, idx as i32, attempt, &sc, &text, tr).await; }
             // Slack per-gruppo (canale del gruppo) sul PRIMO step 'oncall' se configurato.
@@ -1815,10 +1858,28 @@ pub(crate) async fn esc_fallback_implicit_contacts(st: &AppState, tid: Uuid) -> 
 }
 
 /// Avvia la rete per un incidente (idempotente: la data di partenza resta quella della prima volta).
+/// ES-01: c'è un reperibile ma nessuno è raggiungibile (manca il telefono, opt-out) oppure ogni invio
+/// di questo giro è fallito e non restano invii ritardati: per un allarme critico parte subito la rete
+/// di ultima istanza (prima si aspettava l'esaurimento della sequenza, ~5 minuti senza alcun avviso).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn esc_unreachable_check(st: &AppState, tid: Uuid, iid: Uuid, etype: &str, step: i32,
+    oncall: &[(Uuid, Option<String>, String)], has_slack: bool, sd: StepDelivery, now: chrono::DateTime<chrono::Utc>) {
+    if oncall.is_empty() || has_slack || !CRITICAL.contains(&etype) { return; } // lista vuota: già gestita (SL-1)
+    let motivo = if sd.reachable == 0 { "nessun reperibile ha un recapito utilizzabile (telefono mancante o in opt-out)" }
+        else if sd.delivered > 0 && sd.ok == 0 && sd.pending == 0 { "tutti gli invii ai reperibili sono falliti" }
+        else { return };
+    let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'esc_nessun_destinatario',$3)")
+        .bind(tid).bind(iid).bind(json!({"step":step,"motivo":motivo,"reperibili":oncall.len()}))
+        .execute(&st.owner_pool).await;
+    esc_fallback_start(st, tid, iid, "irraggiungibili", now).await;
+}
+
 pub(crate) async fn esc_fallback_start(st: &AppState, tid: Uuid, iid: Uuid, reason: &str, now: chrono::DateTime<chrono::Utc>) {
     let started = sqlx::query("INSERT INTO app.esc_fallback_state(tenant_id,incident_id,started_at,reason) VALUES($1,$2,$3,$4)
                                ON CONFLICT (tenant_id,incident_id) DO NOTHING RETURNING incident_id")
-        .bind(tid).bind(iid).bind(now).bind(reason).fetch_optional(&st.owner_pool).await.ok().flatten();
+        .bind(tid).bind(iid).bind(now).bind(reason).fetch_optional(&st.owner_pool).await
+        // prima l'errore era scartato: un motivo non ammesso dal vincolo faceva NON partire la rete in silenzio
+        .unwrap_or_else(|e| { tracing::error!(tenant=%tid, incident=%iid, reason, "rete di ultima istanza NON avviata: {e}"); None });
     if started.is_some() {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.esc_fallback_contacts WHERE tenant_id=$1")
             .bind(tid).fetch_one(&st.owner_pool).await.unwrap_or(0);
@@ -2018,12 +2079,17 @@ pub async fn escalation_delivery_scan(st: &AppState) {
         .fetch_all(&st.owner_pool).await.unwrap_or_default();
     // Per-tenant su task DEDICATO: il future (profondo) del tenant viene pollato dal runtime dalla
     // cima dello stack del task, non annidato nel frame dello scan -> isolamento di profondità.
-    // Await sequenziale del JoinHandle: UN tenant alla volta, così non si reintroduce il picco di
-    // concorrenza che causava lo stack-overflow.
+    // ES-04 (audit 30/11): prima un tenant alla volta, così un carrier lento di un'azienda ritardava gli
+    // allarmi di tutte le altre. Ora task separati in parallelo (massimo 8): ogni task ha il proprio
+    // stack, la profondità per thread non cresce (lo stack overflow storico era l'annidamento dei
+    // future nello stesso task, che resta invariato). Dentro un tenant gli invii restano in ordine.
+    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
+    let mut set = tokio::task::JoinSet::new();
     for tid in tids {
-        let st2 = st.clone();
-        let _ = tokio::spawn(async move { escalation_delivery_run_tenant(&st2, tid).await }).await;
+        let st2 = st.clone(); let sem2 = sem.clone();
+        set.spawn(async move { let _p = sem2.acquire_owned().await; escalation_delivery_run_tenant(&st2, tid).await; });
     }
+    while set.join_next().await.is_some() {}
 }
 
 /// Riepilogo consegne in ombra (admin): conteggi per stato + ultime consegne.
@@ -2531,19 +2597,26 @@ pub async fn twilio_ingress_sms(State(st): State<AppState>, h: HeaderMap, axum::
 pub async fn twilio_ingress_voice(State(st): State<AppState>, h: HeaderMap, axum::extract::Form(params): axum::extract::Form<Vec<(String,String)>>) -> Response {
     if let Err(r) = esc_verify_inbound(&h, "/api/ingress/twilio/voice", &params) { return r; }
     let get = |k: &str| params.iter().find(|(n,_)| n==k).map(|(_,v)| v.clone()).unwrap_or_default();
-    let from = get("From"); let digits = get("Digits");
+    // ES-02 (audit 30/11): le chiamate d'allarme sono IN USCITA. Twilio mette il reperibile in `To` e il
+    // nostro numero in `From` (Direction=outbound-api). Prima si cercava il reperibile su `From`: il
+    // tasto 1 diceva «Preso in carico» senza prendere in carico nulla e il 9 metteva in opt-out il
+    // NOSTRO numero. Chiamata in entrata (o test senza Direction): il chiamante è `From`.
+    let callee = if get("Direction").starts_with("outbound") { get("To") } else { get("From") };
+    let digits = get("Digits");
     if digits.is_empty() {
         return twiml("<Response><Gather numDigits=\"1\" timeout=\"20\"><Say language=\"it-IT\">Allarme. Premi 1 per prendere in carico, oppure 9 per non ricevere piu' chiamate.</Say></Gather></Response>");
     }
     if digits == "1" {
-        if let Some((tid, iid)) = esc_incident_last_called(&st, &from).await {
-            esc_apply_ack(&st, tid, iid, "ack", "voice").await;
-        }
-        return twiml("<Response><Say language=\"it-IT\">Preso in carico. Grazie.</Say></Response>");
+        // si conferma SOLO se un allarme aperto chiamato a questo numero è stato davvero preso in carico
+        return match esc_incident_last_called(&st, &callee).await {
+            Some((tid, iid)) => { esc_apply_ack(&st, tid, iid, "ack", "voice").await;
+                twiml("<Response><Say language=\"it-IT\">Preso in carico. Grazie.</Say></Response>") }
+            None => twiml("<Response><Say language=\"it-IT\">Nessun allarme aperto da prendere in carico: potrebbe essere già stato gestito.</Say></Response>"),
+        };
     }
     if digits == "9" {
         // opt-out voce (mappatura YW: tasto 9; l'ack resta 1). Disattiva il recapito e il DNC.
-        esc_optout_mark(&st, &from, "voice", "carrier_stop").await;
+        esc_optout_mark(&st, &callee, "voice", "carrier_stop").await;
         return twiml("<Response><Say language=\"it-IT\">Recapito disattivato. Riattivalo da YouWorkforce.</Say></Response>");
     }
     twiml("<Response><Say language=\"it-IT\">Tasto non valido.</Say></Response>")

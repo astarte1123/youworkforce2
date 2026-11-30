@@ -136,7 +136,7 @@ pub async fn deliver_to_sink(http: &reqwest::Client, sink_url: &str, body: &Valu
     if sink_url.trim().is_empty() {
         return SinkResult { state: "dry", provider_ref: None, detail: json!({"note":"nessun YW_ESC_SINK_URL: dry-run"}) };
     }
-    match http.post(sink_url).json(body).send().await {
+    match http.post(sink_url).json(body).timeout(std::time::Duration::from_secs(8)).send().await {
         Ok(resp) => {
             let code = resp.status().as_u16();
             let txt = resp.text().await.unwrap_or_default();
@@ -209,7 +209,7 @@ pub async fn deliver_twilio_live(
         }
         _ => return SinkResult { state: "failed", provider_ref: None, detail: json!({"error":"canale non Twilio"}) },
     };
-    match http.post(&url).basic_auth(&cfg.sid, Some(&cfg.auth)).form(&form).send().await {
+    match http.post(&url).basic_auth(&cfg.sid, Some(&cfg.auth)).form(&form).timeout(std::time::Duration::from_secs(8)).send().await {
         Ok(resp) => {
             let code = resp.status().as_u16();
             let body: Value = resp.json().await.unwrap_or(json!({}));
@@ -227,7 +227,7 @@ pub async fn deliver_twilio_live(
 /// Consegna REALE su Slack (`chat.postMessage`). Token da env `YW_ESC_SLACK_TOKEN`.
 pub async fn deliver_slack_live(http: &reqwest::Client, token: &str, channel: &str, text: &str) -> SinkResult {
     match http.post("https://slack.com/api/chat.postMessage")
-        .bearer_auth(token).json(&json!({"channel":channel,"text":text})).send().await {
+        .bearer_auth(token).json(&json!({"channel":channel,"text":text})).timeout(std::time::Duration::from_secs(8)).send().await {
         Ok(resp) => {
             let body: Value = resp.json().await.unwrap_or(json!({}));
             if body.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
@@ -247,7 +247,7 @@ pub async fn deliver_email_relay(http: &reqwest::Client, relay_url: &str, body: 
     if relay_url.trim().is_empty() {
         return SinkResult { state: "dry", provider_ref: None, detail: json!({"note":"nessun YW_ESC_SMTP_RELAY_URL: email non consegnata (dry)"}) };
     }
-    match http.post(relay_url).json(body).send().await {
+    match http.post(relay_url).json(body).timeout(std::time::Duration::from_secs(8)).send().await {
         Ok(resp) => {
             let code = resp.status().as_u16();
             if (200..300).contains(&code) { SinkResult { state: "live", provider_ref: Some(format!("relay-{code}")), detail: json!({"http":code}) } }

@@ -249,8 +249,12 @@ async fn read_loop(st: &AppState, tid: uuid::Uuid, did: uuid::Uuid, imei: &str, 
                     let ev_val = r.io.iter().find(|(id, _)| *id == r.event_io).map(|x| x.1);
                     let alarm = if ev_val == Some(0) { None } else { alarm_for(&io_alarm_map, r.event_io) };
                     let io_attrs = io_attributes(&r.io);
-                    crate::api::teltonika_ingest_one(st, tid, imei, source, &ts_rfc,
-                        r.lat, r.lon, r.speed, r.course, r.battery, alarm, io_attrs).await;
+                    if let Err(e) = crate::api::teltonika_ingest_one(st, tid, imei, source, &ts_rfc,
+                        r.lat, r.lon, r.speed, r.course, r.battery, alarm, io_attrs).await {
+                        // GP-01: niente ACK se un record non è salvato: il badge ritrasmette il pacchetto
+                        tracing::error!("teltonika {imei}: record non salvato ({e}): connessione chiusa senza ACK, il badge ritrasmette");
+                        return Ok(());
+                    }
                 }
                 // ACK = numero record accettati, sul canale del PROPRIO writer (mai via registry:
                 // la voce potrebbe appartenere a una connessione più recente).

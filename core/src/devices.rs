@@ -1521,7 +1521,10 @@ pub async fn any_device_module(st: &AppState, tid: Uuid) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub async fn teltonika_ingest_one(st: &AppState, tid: Uuid, ext: &str, source: &str, ts_rfc: &str,
     lat: f64, lon: f64, speed: Option<f64>, course: Option<f64>, battery: Option<f64>, alarm: Option<String>,
-    io_attrs: Value) {
+    io_attrs: Value) -> Result<(), String> {
+    // GP-01 (audit 30/11): l'esito torna al lettore TCP, che conferma il pacchetto al badge SOLO se
+    // tutto è stato salvato; altrimenti chiude senza ACK e il badge ritrasmette (chiavi stabili = niente
+    // doppioni). Prima l'ACK partiva comunque: un SOS non salvato era perso per sempre.
     // SL-16: 0,0 = nessun fix GPS (il badge lo manda senza satelliti): non è una posizione
     let fix = !(lat == 0.0 && lon == 0.0);
     if source == "gps" && !fix {
@@ -1536,7 +1539,7 @@ pub async fn teltonika_ingest_one(st: &AppState, tid: Uuid, ext: &str, source: &
         let pos = json!({"latitude":lat,"longitude":lon,"speed":speed,"course":course,
             "attributes": Value::Object(attrs),
             "id": format!("telt-{}-{}", ext, ts_rfc), "fixTime": ts_rfc, "source": source});
-        let _ = process_gps_position(st, tid, &pos, ext).await;
+        process_gps_position(st, tid, &pos, ext).await.map_err(|e| format!("posizione: {e}"))?;
     }
     if let Some(al) = alarm {
         let amap = tool_config(st, tid, "gps", "alarm_map").await;
@@ -1546,13 +1549,20 @@ pub async fn teltonika_ingest_one(st: &AppState, tid: Uuid, ext: &str, source: &
         // dispositivo e tipo fa confluire le pressioni ripetute nell'incidente ancora aperto.
         let src_evt = format!("telt-evt-{ext}-{ts_rfc}-{al}");
         let corr = format!("telt-{ext}-{etype}");
-        let _ = persist_ingest(st, tid, Normalized{ device_id: None,
+        match persist_ingest(st, tid, Normalized{ device_id: None,
             source: source.into(), source_event: src_evt.clone(), idem: src_evt, etype,
             device_external_id: Some(ext.into()), site_name: None,
             lat: fix.then_some(lat), lon: fix.then_some(lon), accuracy_m: None, correlation: corr,
             payload: json!({"channel":"teltonika","alarm":al,"lat":fix.then_some(lat),"lon":fix.then_some(lon),"no_fix":!fix,"battery":battery,"occurred_at":ts_rfc}),
-            indoor: false, beacon_uid: None, zone: None }).await;
+            indoor: false, beacon_uid: None, zone: None }).await {
+            Ok(_) => {}
+            // errore temporaneo (DB, ecc.): niente ACK, il badge ritrasmette
+            Err((code, m)) if code.is_server_error() => return Err(format!("allarme {al}: {m}")),
+            // rifiuto permanente (es. tenant sospeso): ritrasmettere non servirebbe
+            Err((code, m)) => tracing::warn!("teltonika {ext}: allarme {al} rifiutato ({code}): {m}"),
+        }
     }
+    Ok(())
 }
 
 /// CA-17 (worker, ~1 min): ronde e presenze dimenticate aperte. Ronde sul wall-clock SQL (come

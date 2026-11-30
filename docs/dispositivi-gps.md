@@ -179,6 +179,15 @@ confronta le parole senza spazi e trattini: «GH5200», «gh 5200» e «GH-5200�
 (prima solo la scrittura esatta del catalogo; trovato provando il form). e2e
 `qa/life-safety-guards-e2e.sh` 15/15.
 
+**ACK solo dopo il salvataggio** (audit 30/11/2026, GP-01). Il lettore Teltonika confermava al badge
+tutti i record decodificati anche se il salvataggio dell'allarme o della posizione falliva: un SOS
+non salvato era perso per sempre. Ora `teltonika_ingest_one` restituisce l'esito: con un errore
+temporaneo (database) la connessione si chiude **senza ACK**, il badge ritrasmette e le chiavi
+stabili evitano i doppioni; un rifiuto permanente (es. azienda sospesa) si registra nel log e si
+conferma, per non far ritrasmettere all'infinito. Il percorso normale è provato da
+`teltonika-e2e` 8/8 e `telt-retransmit-e2e` 5/5; il ramo d'errore è verificato sul codice (un errore
+del database non si provoca in modo sicuro sul sistema in uso).
+
 ### Silenzio del dispositivo → Perdita di contatto
 
 Un badge **in servizio** che non trasmette da più della soglia apre un incidente
