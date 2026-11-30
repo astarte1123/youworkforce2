@@ -40,7 +40,7 @@ N=$(sapi "$BASE/api/superadmin/scenarios" | jv 'len(d)')
 sapi "$BASE/api/superadmin/scenarios" | grep -q 'scada_oil_gas' && ok "catalogo include SCADA Oil & Gas" || no "scenario mancante" "-"
 
 # 2) applica air_quality con demo
-R=$(sapi -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/scenarios" -d "{\"code\":\"$SCN\",\"with_demo\":true}")
+R=$(sapi -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/scenarios" -d "{\"code\":\"$SCN\",\"with_demo\":true,\"confirm_real\":true}")
 echo "$R" | grep -q '"ok":true' && ok "scenario applicato" || no "apply fallito" "$R"
 RA=$(echo "$R" | jv 'd["rules_added"]'); [ "$RA" -ge 1 ] && ok "regole inserite ($RA)" || no "nessuna regola" "$R"
 [ "$(echo "$R" | jv 'd["devices_added"]')" -ge 1 ] && ok "device demo creati" || no "nessun device demo" "$R"
@@ -57,7 +57,7 @@ RC=$(sql "SELECT count(*) FROM app.sensor_rules WHERE tenant_id=$TIDQ AND label 
 sapi "$BASE/api/superadmin/tenants/$TID/scenarios" | grep -q "$SCN" && ok "scenario in elenco tenant" || no "non in elenco" "-"
 
 # 5) idempotenza: riapplicare non duplica le regole
-R2=$(sapi -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/scenarios" -d "{\"code\":\"$SCN\",\"with_demo\":true}")
+R2=$(sapi -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/scenarios" -d "{\"code\":\"$SCN\",\"with_demo\":true,\"confirm_real\":true}")
 [ "$(echo "$R2" | jv 'd["rules_added"]')" = "0" ] && ok "riapplicazione idempotente (0 regole nuove)" || no "duplica regole" "$R2"
 
 # 5b) telemetria demo: inietta eventi normali + allarmi -> incidenti reali

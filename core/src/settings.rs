@@ -112,6 +112,11 @@ pub const PARAMS: &[Param] = &[
         label: "Scadenza dei comandi ai sensori",
         help: "Un comando inviato a un sensore spento o scollegato resta in coda al massimo per questi minuti. Dopo risulta «Scaduto» e non viene più consegnato: così un attuatore (es. un'aerazione o un'uscita) non scatta ore o giorni dopo, quando nessuno se lo aspetta. Se serve ancora, va inviato di nuovo.",
         unit: "minuti", kind: Kind::Int { min: 1, max: 10080, zero_off: false }, default_int: 60, default_text: "", env_fallback: None },
+    // IO-39 (decisione PO 30/11/2026): rientro automatico degli alert di soglia
+    Param { key: "iot.rientro_campioni", scope: Scope::Tenant, module: Some("iot"), section: "Sensori IoT",
+        label: "Alert di soglia rientrato: dopo quante misure nella norma",
+        help: "Quando un sensore che aveva superato una soglia manda questo numero di misure consecutive di nuovo nella norma, l'alert passa a «Rientrato»: lo chiude il sistema e lo scrive nella cronologia dell'alert. Se poi la soglia viene superata di nuovo si apre un alert NUOVO, con avviso in tempo reale. 0 = gli alert di soglia restano aperti finché qualcuno non li chiude.",
+        unit: "misure", kind: Kind::Int { min: 1, max: 1000, zero_off: true }, default_int: 3, default_text: "", env_fallback: None },
     // ---------------- azienda: pianificazione, analisi, meteo, integrazioni (audit 30/11/2026, PL-12 / PL-09 / PL-04;
     // prima valori fissi nel codice: i predefiniti sono quelli di allora) ----
     Param { key: "pianificazione.tempo_calcolo_s", scope: Scope::Tenant, module: Some("pianificazione"), section: "Pianificazione automatica",
@@ -311,6 +316,11 @@ pub const PARAMS: &[Param] = &[
         label: "Ricontrollo della credenziale dei sensori collegati",
         help: "Ogni quanti secondi il broker ricontrolla la credenziale di un sensore già collegato. Se è stata revocata o è scaduta, se l'azienda è sospesa o il modulo dispositivi è spento, il collegamento viene chiuso entro questo tempo.",
         unit: "secondi", kind: Kind::Int { min: 10, max: 600, zero_off: false }, default_int: 30, default_text: "", env_fallback: None },
+    // GP-20 (decisione PO 30/11/2026): in produzione il broker MQTT accetta solo collegamenti cifrati
+    Param { key: "mqtt.chiaro_attivo", scope: Scope::Platform, module: None, section: "Broker MQTT dei sensori",
+        label: "Porta MQTT in chiaro (senza cifratura)",
+        help: "1 = il broker accetta anche collegamenti NON cifrati sulla porta 1883: la credenziale del sensore viaggia leggibile sulla rete e chi la intercetta può mandare dati falsi. Usalo solo per installazioni di prova o su una rete privata. 0 = solo collegamenti cifrati (TLS, porta 8883), come chiedono le misure ACN. Il cambio vale entro pochi secondi; spegnendola, i sensori collegati in chiaro vengono scollegati.",
+        unit: "0 = spenta, 1 = accesa", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 0, default_text: "", env_fallback: Some("YW_MQTT_PLAIN") },
 ];
 
 pub fn param(key: &str) -> Option<&'static Param> { PARAMS.iter().find(|p| p.key == key) }
@@ -341,9 +351,15 @@ pub fn platform_text(key: &str) -> String {
 pub fn platform_int(key: &str) -> i64 {
     let p = match param(key) { Some(p) => p, None => return 0 };
     let v = platform().read().ok().and_then(|m| m.get(key).and_then(|v| v.as_i64()))
-        .or_else(|| p.env_fallback.and_then(|e| std::env::var(e).ok()).and_then(|v| v.trim().parse::<i64>().ok()))
+        .or_else(|| p.env_fallback.and_then(|e| std::env::var(e).ok()).and_then(|v| env_int(&v)))
         .unwrap_or(p.default_int);
     match p.kind { Kind::Int { min, max, .. } => v.clamp(min, max), _ => v }
+}
+/// Valore numerico di una variabile d'installazione: numero, oppure on/off (sì/no) per gli interruttori
+/// (GP-20: `YW_MQTT_PLAIN=on|off` resta valido come ripiego del parametro «mqtt.chiaro_attivo»).
+fn env_int(v: &str) -> Option<i64> {
+    let t = v.trim().to_lowercase();
+    match t.as_str() { "on" | "si" | "sì" | "true" | "yes" => Some(1), "off" | "no" | "false" => Some(0), _ => t.parse::<i64>().ok() }
 }
 /// Indirizzi IP di un parametro elenco (voci non valide ignorate).
 pub fn platform_ips(key: &str) -> Vec<std::net::IpAddr> {
@@ -562,6 +578,13 @@ mod tests {
         assert_eq!(validate(ips, &json!(" 10.0.0.5,10.0.0.6 ")).unwrap(), json!("10.0.0.5, 10.0.0.6"));
         assert!(validate(ips, &json!("10.0.0.5, proxy.local")).unwrap_err().contains("non è un indirizzo IP"));
         assert!(validate(ips, &json!("0.0.0.0")).is_err());
+        // GP-20: interruttore 0/1 e variabile d'installazione on/off
+        let pl = param("mqtt.chiaro_attivo").unwrap();
+        assert_eq!(pl.default_int, 0, "MQTT in chiaro spento di base");
+        assert_eq!(validate(pl, &json!(1)).unwrap(), json!(1));
+        assert!(validate(pl, &json!(2)).is_err());
+        assert_eq!(env_int("on"), Some(1)); assert_eq!(env_int("OFF"), Some(0)); assert_eq!(env_int("1"), Some(1)); assert_eq!(env_int("boh"), None);
+        assert_eq!(param("iot.rientro_campioni").unwrap().default_int, 3);
         // superadmin: mai sotto 12
         assert!(validate(param("sicurezza.password_superadmin_min").unwrap(), &json!(8)).is_err());
     }

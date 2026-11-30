@@ -217,7 +217,7 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(mut b)
     let mut scenario_applied: Option<String> = None;
     if let Some(sc) = b.scenario.as_deref().filter(|s| !s.is_empty()) {
         match scenario_apply_inner(&st, tid, sc, b.with_demo.unwrap_or(false)).await {
-            Ok((code,_,_,_)) => scenario_applied = Some(code),
+            Ok((code,_,_,_,_)) => scenario_applied = Some(code),
             Err(e) => tracing::warn!("create_tenant scenario {sc}: {}", e.1),
         }
     }

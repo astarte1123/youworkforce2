@@ -115,6 +115,13 @@ Ogni record, da qualsiasi canale, entra nella stessa pipeline:
   dall'orario del record. Precedenza della mappa IO→allarme: **override del tenant**
   (`teltonika.io_alarm_map`) **>** **mappa del modello** (`device_models.default_config.io_alarm_map`)
   **>** **default**: `1→sos` (DIN1/panico), `242→man_down`, `236→alarm`, `247→crash`, `246→tow`.
+  **GP-18 (decisione PO 30/11/2026 = B)**: il default resta, il modello è obbligatorio per i GPS
+  (GP-03). Senza una mappa che dica cosa fa l'ingresso 1, **DIN1 = SOS salva-vita**: sui tracker
+  veicolari (DIN1 spesso cablato al quadro) va impostata la mappa del modello
+  (`device_models.default_config.io_alarm_map`) prima della messa in uso. La readiness
+  (`GET /api/devices/:id/readiness`) espone `din1_default_sos` per i Teltonika senza la chiave `1`
+  nella mappa effettiva; la scheda mostra l'avviso (rosso per la categoria `veicolo`) e la guida
+  di collegamento Teltonika lo ripete.
 
 ### Tracker personali lone-worker (GH-5200, TMT250) — percorso salva-vita
 
@@ -260,6 +267,18 @@ lavoratore non è più protetto). Lo controlla il worker ogni ~10 s (`worker::gp
 Per gli eventi diversi da SOS / caduta / immobilità / perdita di contatto (eccesso di velocità,
 movimento non accompagnato, ingresso/uscita area, …) il tenant decide: **ignora**, **registra nel
 diario**, **allarme con escalation** (`GET/POST /api/gps/event-policy`).
+
+**GP-19 (decisione PO 30/11/2026)**: `deviceInactive` da `/api/ingress/gps` per un dispositivo di
+categoria **personale** o **smartphone** (categoria del modello, altrimenti quella salvata
+all'onboarding: `devices::device_category`) diventa **`perdita_contatto`** (salva-vita: priorità
+mai sotto «media», mai sospeso dalla manutenzione), qualunque sia la policy (`api::inactive_life_etype`).
+Per veicoli, attrezzature e dispositivi senza categoria resta l'evento configurabile
+(`dispositivo_inattivo[_critico]`).
+
+**GP-20 (decisione PO 30/11/2026)**: la guida del kit (`POST /api/devices/onboarding-kit`) dà
+`ingress_url` **senza** token e `ingress_header: "X-Ingest-Token"`; solo `osmand_url` contiene il
+token (OsmAnd non invia intestazioni), con `osmand_warning` mostrato in console. `?token=` resta
+accettato per i dispositivi già configurati.
 
 ## Report percorsi e soste
 

@@ -153,14 +153,19 @@ pub async fn persist_telemetry(st: &AppState, tid: Uuid, dev_id: Uuid,
     let mut incident = json!(null);
     let mut alert = json!(null);
     let payload = Value::Object(canon.clone());
+    let (rules, ctx) = sensor_rules_for(st, tid, Some(dev_id)).await.unwrap_or_default();
+    // IO-39: rientro degli alert di soglia aperti le cui metriche sono tornate nella norma
+    iot_soglia_recover(st, tid, dev_id, &rules, &ctx, &payload).await;
     // IO-1: «telemetria» = dato registrato, nessun allarme (come dice la UI)
-    if let Some(hit) = eval_sensor_rules_hit(st, tid, Some(dev_id), &payload).await.filter(|h| h.etype != "telemetria") {
+    if let Some(hit) = select_rule(&rules, &ctx, &payload).filter(|h| h.etype != "telemetria") {
         let etype = hit.etype.clone();
         // 1) alert IoT in VISTA SEPARATA (sempre): è il mestiere IoT, non la sicurezza del lavoratore.
         alert = raise_iot_soglia_alert(st, tid, dev_id, &hit).await;
         // 2) COESISTENZA: se il tenant ha anche Lone Worker, la soglia alza ANCHE l'incidente di
         //    sicurezza (centrale + escalation), come prima. Un tenant puramente IoT non lo fa.
-        if module_active(st, tid, "loneworker").await {
+        //    IO-22 (decisione PO 30/11/2026): un evento SALVA-VITA (uomo a terra) apre SEMPRE l'allarme
+        //    con escalation, anche senza Lone Worker: una persona a terra non resta in una lista.
+        if LIFE_SAFETY.contains(&etype.as_str()) || module_active(st, tid, "loneworker").await {
             let ext: String = sqlx::query_scalar("SELECT external_id FROM app.devices WHERE id=$1 AND tenant_id=$2").bind(dev_id).bind(tid)
                 .fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_default();
             let ev = format!("iot-telem-{}", Uuid::new_v4());
@@ -364,12 +369,15 @@ pub async fn iot_activate(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     }
     // soglie di default (idempotenti: non duplica una regola uguale già presente nel tenant)
     let mut rules_added = 0;
+    let mut rules_skipped: Vec<Value> = Vec::new();
     if let Some(arr) = default_rules.as_array() {
         for r in arr {
             let metric = r.get("metric").and_then(|x| x.as_str()).unwrap_or("");
             let op = r.get("op").and_then(|x| x.as_str()).unwrap_or("");
             let etype = r.get("etype").and_then(|x| x.as_str()).unwrap_or("");
             if metric.is_empty() || !RULE_OPS.contains(&op) || !RULE_ETYPES.contains(&etype) { continue; }
+            // IO-22: una soglia salva-vita senza catena di escalation non si crea (lo si dice nella risposta)
+            if !life_rule_chain_ok(&st, tid, etype).await? { rules_skipped.push(json!({"metric":metric,"etype":etype,"motivo":LIFE_RULE_NO_CHAIN})); continue; }
             let threshold = r.get("threshold").and_then(|x| x.as_f64());
             let label_r = r.get("label").and_then(|x| x.as_str());
             // IO-20 (audit 30/11/2026): la soglia del blueprint vale per QUESTO dispositivo. Prima era
@@ -428,7 +436,7 @@ pub async fn iot_activate(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
             "note":"Invia una POST JSON a questo indirizzo a ogni misura, con l'intestazione indicata."}),
     };
     Ok(Json(json!({"ok":true,"device_id":dev_id,"external_id":ext,"blueprint":bp_code,"model_code":model_code,
-        "token":secret,"rules_added":rules_added,"connect":connect,
+        "token":secret,"rules_added":rules_added,"rules_skipped":rules_skipped,"connect":connect,
         "note":"Copia il token adesso: non sarà più mostrato."})))
 }
 pub async fn iot_telemetry_series(State(st): State<AppState>, h: HeaderMap, Path(dev): Path<Uuid>,
@@ -675,7 +683,8 @@ pub async fn mqtt_commands_unsent(st: &AppState, tid: Uuid, ids: &[Uuid]) {
 // di vita PROPRIO e distinto dagli incidenti di sicurezza (SOS/man_down + escalation). Notifica
 // nativa = SSE 'iot_alert' + record persistente consultabile dalla vista "Alert IoT".
 pub(crate) fn iot_severity_for(etype: &str) -> &'static str {
-    if etype.ends_with("_critico") || matches!(etype, "sensore_critico"|"perdita_alimentazione") { "critical" }
+    // IO-22: un salva-vita (uomo a terra) e ogni allarme critico sono «Critico», mai «Attenzione»
+    if etype.ends_with("_critico") || LIFE_SAFETY.contains(&etype) || CRITICAL.contains(&etype) { "critical" }
     else if etype.contains("batteria") { "warning" }
     else if etype == "telemetria" { "info" }
     else { "warning" }
@@ -693,13 +702,14 @@ pub async fn raise_iot_alert(st: &AppState, tid: Uuid, device_id: Uuid, kind: &s
         "INSERT INTO app.iot_alerts(tenant_id,device_id,kind,severity,metric,last_value,threshold,rule_etype,message,label)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (tenant_id, device_id, kind, (COALESCE(metric,''))) WHERE state<>'chiuso'
-         DO UPDATE SET occurrences=app.iot_alerts.occurrences+1, last_value=COALESCE(EXCLUDED.last_value, app.iot_alerts.last_value), updated_at=now()
+         DO UPDATE SET occurrences=app.iot_alerts.occurrences+1, last_value=COALESCE(EXCLUDED.last_value, app.iot_alerts.last_value), normal_streak=0, updated_at=now()
          RETURNING id, (xmax = 0) AS inserted")
         .bind(tid).bind(device_id).bind(kind).bind(severity).bind(metric).bind(value).bind(threshold).bind(rule_etype).bind(message).bind(label)
         .fetch_optional(&st.owner_pool).await;
     let row = match row { Ok(r) => r?, Err(e) => { tracing::warn!("alert IoT non registrato ({e})"); return None; } };
     if !row.get::<bool,_>("inserted") { return None; }
     let id: Uuid = row.get("id");
+    iot_alert_event(st, tid, id, "aperto", Some("sistema"), json!({"value":value,"threshold":threshold})).await;
     let alert = json!({"id":id,"device_id":device_id,"kind":kind,"severity":severity,"metric":metric,"value":value,"threshold":threshold,"message":message,"label":label});
     publish_event(st, TenantEvent{tenant_id:tid, payload:json!({"type":"iot_alert","alert":alert})}).await;
     Some(alert)
@@ -722,6 +732,46 @@ pub(crate) async fn raise_iot_soglia_alert(st: &AppState, tid: Uuid, device_id: 
     let m_opt = (!metric.is_empty()).then_some(metric.as_str());
     match raise_iot_alert(st, tid, device_id, "soglia", severity, m_opt, value, threshold, Some(etype), &msg, label.as_deref()).await {
         Some(a) => a, None => json!({"deduplicated":true}),
+    }
+}
+/// IO-39: voce della cronologia di un alert IoT (owner_pool + tenant_id esplicito).
+pub(crate) async fn iot_alert_event(st: &AppState, tid: Uuid, alert_id: Uuid, kind: &str, actor: Option<&str>, detail: Value) {
+    if let Err(e) = sqlx::query("INSERT INTO app.iot_alert_events(tenant_id,alert_id,kind,actor,detail) VALUES($1,$2,$3,$4,$5)")
+        .bind(tid).bind(alert_id).bind(kind).bind(actor).bind(detail).execute(&st.owner_pool).await {
+        tracing::warn!("cronologia alert IoT non registrata ({e})");
+    }
+}
+/// IO-39 (decisione PO 30/11/2026): un alert di soglia aperto la cui metrica torna nella norma conta le
+/// misure consecutive nella norma; raggiunto il parametro «iot.rientro_campioni» passa a «rientrato»
+/// (chiuso dal sistema, voce in cronologia, avviso live). Il superamento successivo apre un alert NUOVO
+/// con la sua notifica. Una misura ancora fuori soglia azzera il conteggio. 0 = mai automatico.
+pub(crate) async fn iot_soglia_recover(st: &AppState, tid: Uuid, dev_id: Uuid, rules: &[RuleRow], ctx: &RuleCtx, payload: &Value) {
+    let Some(obj) = payload.as_object() else { return };
+    let breached = breached_metrics(rules, ctx, payload);
+    let normal: Vec<String> = obj.keys().filter(|k| !breached.contains(*k)).cloned().collect();
+    let still: Vec<String> = breached.into_iter().collect();
+    if !still.is_empty() {
+        let _ = sqlx::query("UPDATE app.iot_alerts SET normal_streak=0 WHERE tenant_id=$1 AND device_id=$2 AND kind='soglia' AND state<>'chiuso' AND metric=ANY($3) AND normal_streak>0")
+            .bind(tid).bind(dev_id).bind(&still).execute(&st.owner_pool).await;
+    }
+    if normal.is_empty() { return; }
+    let n = crate::settings::tenant_int(st, tid, "iot.rientro_campioni").await;
+    if n <= 0 { return; }
+    let rows = sqlx::query(
+        "UPDATE app.iot_alerts SET normal_streak=normal_streak+1, updated_at=now(),
+                state=CASE WHEN normal_streak+1 >= $4 THEN 'chiuso' ELSE state END,
+                closed_at=CASE WHEN normal_streak+1 >= $4 THEN now() ELSE closed_at END,
+                closed_by=CASE WHEN normal_streak+1 >= $4 THEN 'sistema:rientrato' ELSE closed_by END
+          WHERE tenant_id=$1 AND device_id=$2 AND kind='soglia' AND state<>'chiuso' AND metric=ANY($3)
+          RETURNING id, state, metric, normal_streak")
+        .bind(tid).bind(dev_id).bind(&normal).bind(n as i32).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    for r in rows {
+        if r.get::<String,_>("state") != "chiuso" { continue; }
+        let id: Uuid = r.get("id");
+        let metric: Option<String> = r.try_get("metric").ok().flatten();
+        let val = metric.as_deref().and_then(|m| obj.get(m)).cloned().unwrap_or(Value::Null);
+        iot_alert_event(st, tid, id, "rientrato", Some("sistema"), json!({"misure_nella_norma": r.get::<i32,_>("normal_streak"), "ultimo_valore": val})).await;
+        publish_event(st, TenantEvent{tenant_id:tid, payload:json!({"type":"iot_alert_update","id":id,"state":"chiuso","rientrato":true})}).await;
     }
 }
 /// Ripristino: il device ha ripreso a parlare -> chiude gli alert offline aperti e segnala il rientro.
@@ -802,7 +852,9 @@ pub async fn iot_alerts_list(State(st): State<AppState>, h: HeaderMap,
         "SELECT a.id,a.device_id,COALESCE(d.label,d.external_id) AS device_name,a.kind,a.severity,a.state,
                 a.metric,a.last_value,a.threshold,a.rule_etype,a.message,a.label,a.occurrences,a.opened_at,a.updated_at,
                 a.ack_at,a.ack_by,a.closed_at,a.closed_by,d.last_telemetry_at AS device_last_seen,
-                m.label AS metric_label, m.unit AS metric_unit
+                m.label AS metric_label, m.unit AS metric_unit,
+                (SELECT json_agg(json_build_object('at',e.at,'kind',e.kind,'actor',e.actor,'detail',e.detail) ORDER BY e.at, e.id)
+                   FROM app.iot_alert_events e WHERE e.alert_id=a.id) AS events
          FROM app.iot_alerts a LEFT JOIN app.devices d ON d.id=a.device_id
          LEFT JOIN app.iot_metrics m ON m.metric=a.metric
          WHERE ($1::text IS NULL OR a.state=$1) AND ($2::uuid IS NULL OR a.device_id=$2) AND ($3::text IS NULL OR a.severity=$3)
@@ -829,6 +881,7 @@ pub async fn iot_alerts_list(State(st): State<AppState>, h: HeaderMap,
         "ack_by": r.try_get::<Option<String>,_>("ack_by").ok().flatten(),
         "closed_at": r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("closed_at").ok().flatten(),
         "closed_by": r.try_get::<Option<String>,_>("closed_by").ok().flatten(),
+        "events": r.try_get::<Option<Value>,_>("events").ok().flatten().unwrap_or_else(|| json!([])),
     })).collect();
     Ok(Json(json!(out)))
 }
@@ -861,6 +914,7 @@ pub async fn iot_alert_ack(State(st): State<AppState>, h: HeaderMap, Path(id): P
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "alert inesistente o non più aperto")); }
     audit(&st, tid, &s.email, "iot_alert_ack", json!({"id":id})).await;
+    iot_alert_event(&st, tid, id, "preso_in_carico", Some(&s.email), json!({})).await;
     publish_event(&st, TenantEvent{tenant_id:tid, payload:json!({"type":"iot_alert_update","id":id,"state":"preso_in_carico"})}).await;
     Ok(Json(json!({"ok":true})))
 }
@@ -874,6 +928,7 @@ pub async fn iot_alert_close(State(st): State<AppState>, h: HeaderMap, Path(id):
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "alert inesistente o già chiuso")); }
     audit(&st, tid, &s.email, "iot_alert_close", json!({"id":id})).await;
+    iot_alert_event(&st, tid, id, "chiuso", Some(&s.email), json!({})).await;
     publish_event(&st, TenantEvent{tenant_id:tid, payload:json!({"type":"iot_alert_update","id":id,"state":"chiuso"})}).await;
     Ok(Json(json!({"ok":true})))
 }
@@ -1226,16 +1281,77 @@ pub async fn super_tenant_scenarios(State(st): State<AppState>, h: HeaderMap, Pa
 }
 
 #[derive(Deserialize)]
-pub struct ApplyScenario { pub code: String, pub with_demo: Option<bool> }
+pub struct ApplyScenario { pub code: String, pub with_demo: Option<bool>,
+    /// IO-40: il superadmin ha visto l'elenco dei sensori reali coinvolti e conferma
+    #[serde(default)] pub confirm_real: bool }
+/// IO-40 (decisione PO 30/11/2026): le regole di uno scenario valgono per TUTTI i dispositivi
+/// dell'azienda. Prima di applicarlo il superadmin vede i dispositivi REALI (non demo) che quelle regole
+/// possono far scattare: chi manda già una delle metriche dello scenario, e i sensori IoT che non hanno
+/// ancora mandato dati (le regole varranno anche per loro).
+pub(crate) async fn scenario_real_impact(st: &AppState, tid: Uuid, scn: &Scenario) -> Result<Vec<Value>, (StatusCode, String)> {
+    let mut metrics: Vec<String> = scn.rules.iter().filter(|r| r.etype != "telemetria").map(|r| r.metric.to_string()).collect();
+    metrics.sort(); metrics.dedup();
+    if metrics.is_empty() { return Ok(vec![]); }
+    let rows = sqlx::query(
+        "SELECT d.id, COALESCE(d.label,d.external_id) AS name, d.source, d.external_id,
+                ARRAY(SELECT DISTINCT COALESCE(t.metric,t.key) FROM app.device_telemetry t
+                       WHERE t.tenant_id=$1 AND t.device_id=d.id AND COALESCE(t.metric,t.key)=ANY($2)
+                       ORDER BY 1) AS hit
+           FROM app.devices d
+          WHERE d.tenant_id=$1 AND d.source<>'scenario'
+          ORDER BY 2")
+        .bind(tid).bind(&metrics).fetch_all(&st.owner_pool).await.map_err(ise)?;
+    Ok(rows.iter().filter_map(|r| {
+        let hit: Vec<String> = r.try_get("hit").unwrap_or_default();
+        let source: String = r.get("source");
+        if hit.is_empty() && source != "iot" { return None; }
+        let why = if hit.is_empty() { "sensore IoT che non manda ancora queste misure: le regole varranno anche per lui".to_string() }
+                  else { format!("manda già: {}", hit.iter().map(|m| metric_label(m)).collect::<Vec<_>>().join(", ")) };
+        Some(json!({"id": r.get::<Uuid,_>("id"), "name": r.try_get::<Option<String>,_>("name").ok().flatten(),
+            "external_id": r.get::<String,_>("external_id"), "metrics": hit, "why": why}))
+    }).collect())
+}
+/// IO-40: anteprima dei dispositivi reali coinvolti (prima della conferma).
+pub async fn super_scenario_impact(State(st): State<AppState>, h: HeaderMap, Path((tid,code)): Path<(Uuid,String)>) -> R {
+    require_super(&st, &h).await?;
+    let cat = scenario_catalog(&st).await;
+    let scn = cat.iter().find(|s| s.code==code).ok_or_else(|| err(StatusCode::BAD_REQUEST, "scenario sconosciuto"))?;
+    let real = scenario_real_impact(&st, tid, scn).await?;
+    let life: Vec<Value> = scenario_life_rules_without_chain(&st, tid, scn).await?;
+    Ok(Json(json!({"code":scn.code,"name":scn.name,"real_devices":real,"rules":scn.rules.len(),"life_rules_skipped":life})))
+}
+/// IO-22: regole salva-vita dello scenario che non verranno create (azienda senza catena di escalation).
+pub(crate) async fn scenario_life_rules_without_chain(st: &AppState, tid: Uuid, scn: &Scenario) -> Result<Vec<Value>, (StatusCode, String)> {
+    let mut out = vec![];
+    for ru in &scn.rules {
+        if !life_rule_chain_ok(st, tid, &ru.etype).await? { out.push(json!({"metric":ru.metric,"etype":ru.etype,"motivo":LIFE_RULE_NO_CHAIN})); }
+    }
+    Ok(out)
+}
+/// Messaggio (409) quando le regole dello scenario toccherebbero dispositivi reali senza conferma.
+/// L'elenco completo si legge con l'anteprima (…/scenarios/:code/impact).
+fn needs_confirm(real: Vec<Value>) -> (StatusCode, String) {
+    let names: Vec<String> = real.iter().filter_map(|d| d.get("name").and_then(|v| v.as_str()).map(String::from)).take(10).collect();
+    (StatusCode::CONFLICT, format!("Conferma richiesta: le regole dello scenario valgono per tutti i dispositivi dell'azienda, anche per {} dispositivi reali ({}{}). Controlla l'elenco e conferma.",
+        real.len(), names.join(", "), if real.len() > 10 { ", …" } else { "" }))
+}
 /// Applica uno scenario a un tenant: abilita moduli + inserisce regole + (opz.) demo.
 pub async fn super_apply_scenario(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>, Json(b): Json<ApplyScenario>) -> R {
     require_super(&st, &h).await?;
-    let (code, rules_added, devices_added, modules) = scenario_apply_inner(&st, tid, &b.code, b.with_demo.unwrap_or(false)).await?;
-    Ok(Json(json!({"ok":true,"code":code,"modules":modules,"rules_added":rules_added,"devices_added":devices_added})))
+    // IO-40: con dispositivi reali coinvolti serve la conferma esplicita (anche via API)
+    if !b.confirm_real {
+        let cat = scenario_catalog(&st).await;
+        if let Some(scn) = cat.iter().find(|s| s.code==b.code) {
+            let real = scenario_real_impact(&st, tid, scn).await?;
+            if !real.is_empty() { return Err(needs_confirm(real)); }
+        }
+    }
+    let (code, rules_added, devices_added, modules, skipped) = scenario_apply_inner(&st, tid, &b.code, b.with_demo.unwrap_or(false)).await?;
+    Ok(Json(json!({"ok":true,"code":code,"modules":modules,"rules_added":rules_added,"devices_added":devices_added,"rules_skipped":skipped})))
 }
 /// Logica pura di applicazione di uno scenario (riusata da apply singolo e bulk).
 /// Ritorna (code, rules_added, devices_added, modules).
-pub(crate) async fn scenario_apply_inner(st: &AppState, tid: Uuid, code: &str, with_demo: bool) -> Result<(String, i64, i64, Vec<String>), (StatusCode, String)> {
+pub(crate) async fn scenario_apply_inner(st: &AppState, tid: Uuid, code: &str, with_demo: bool) -> Result<(String, i64, i64, Vec<String>, Vec<Value>), (StatusCode, String)> {
     let cat = scenario_catalog(st).await;
     let scn = cat.iter().find(|s| s.code==code).ok_or_else(|| err(StatusCode::BAD_REQUEST, "scenario sconosciuto"))?;
     if !scn.enabled { return Err(err(StatusCode::CONFLICT, "scenario disattivato nel catalogo")); }
@@ -1244,7 +1360,13 @@ pub(crate) async fn scenario_apply_inner(st: &AppState, tid: Uuid, code: &str, w
     crate::superadmin::activate_modules(&st.owner_pool, tid, &scn.modules).await?;
     // 2) regole (idempotenti per label scn:<code>:<metric>:<op>)
     let mut rules_added = 0i64;
+    let mut rules_skipped: Vec<Value> = Vec::new();
     for ru in &scn.rules {
+        // IO-22: una regola salva-vita (uomo a terra) senza catena di escalation non si crea: lo
+        // scenario si applica senza di lei e la risposta lo dice (la UI lo mostra)
+        if !life_rule_chain_ok(st, tid, &ru.etype).await? {
+            rules_skipped.push(json!({"metric":ru.metric,"etype":ru.etype,"motivo":LIFE_RULE_NO_CHAIN})); continue;
+        }
         // IO-9: la soglia entra nell'etichetta (due regole sulla stessa metrica e operatore con soglie
         // diverse non si scartano più a vicenda); la prima forma resta per le regole già inserite
         let label = match ru.threshold { Some(t) => format!("scn:{}:{}:{}:{}", scn.code, ru.metric, ru.op, t), None => format!("scn:{}:{}:{}", scn.code, ru.metric, ru.op) };
@@ -1283,8 +1405,8 @@ pub(crate) async fn scenario_apply_inner(st: &AppState, tid: Uuid, code: &str, w
     sqlx::query("INSERT INTO app.tenant_scenarios(tenant_id,scenario_code,with_demo,applied_by) VALUES($1,$2,$3,'superadmin')
         ON CONFLICT (tenant_id,scenario_code) DO UPDATE SET with_demo=EXCLUDED.with_demo, applied_by='superadmin', applied_at=now()")
         .bind(tid).bind(&scn.code).bind(with_demo).execute(&st.owner_pool).await.map_err(ise)?;
-    audit(st, tid, "superadmin", "scenario_apply", json!({"code":scn.code,"with_demo":with_demo,"rules_added":rules_added,"devices_added":devices_added})).await;
-    Ok((scn.code.to_string(), rules_added, devices_added, scn.modules.clone()))
+    audit(st, tid, "superadmin", "scenario_apply", json!({"code":scn.code,"with_demo":with_demo,"rules_added":rules_added,"devices_added":devices_added,"rules_skipped":rules_skipped.len()})).await;
+    Ok((scn.code.to_string(), rules_added, devices_added, scn.modules.clone(), rules_skipped))
 }
 /// Rimuove uno scenario: regole del bundle + device demo (se non referenziati). I moduli
 /// restano abilitati (potrebbero servire ad altri scenari/uso del tenant).
@@ -1329,18 +1451,27 @@ pub(crate) async fn scenario_remove_inner(st: &AppState, tid: Uuid, code: &str) 
 
 /// Bulk: attiva TUTTI gli ambienti del catalogo, o li rimuove tutti. Chiude il buco "non si
 /// riesce ad attivarli/disattivarli tutti". `action`: apply|remove; `with_demo` solo per apply.
-#[derive(Deserialize)] pub struct BulkScenarios { pub action: String, pub with_demo: Option<bool> }
+#[derive(Deserialize)] pub struct BulkScenarios { pub action: String, pub with_demo: Option<bool>, #[serde(default)] pub confirm_real: bool }
 pub async fn super_bulk_scenarios(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>, Json(b): Json<BulkScenarios>) -> R {
     require_super(&st, &h).await?;
     match b.action.as_str() {
         "apply" => {
             let with_demo = b.with_demo.unwrap_or(false);
-            let (mut n, mut rules, mut devs) = (0i64, 0i64, 0i64);
-            for s in scenario_catalog(&st).await.into_iter().filter(|s| s.enabled) {
-                let (_c, r, d, _m) = scenario_apply_inner(&st, tid, &s.code, with_demo).await?;
-                n += 1; rules += r; devs += d;
+            let cat: Vec<Scenario> = scenario_catalog(&st).await.into_iter().filter(|s| s.enabled).collect();
+            // IO-40: conferma esplicita se le regole toccano dispositivi reali (elenco unico)
+            if !b.confirm_real {
+                let mut seen = std::collections::HashSet::new(); let mut real = vec![];
+                for s in &cat { for d in scenario_real_impact(&st, tid, s).await? {
+                    if seen.insert(d.get("id").cloned().unwrap_or(Value::Null).to_string()) { real.push(d); } } }
+                if !real.is_empty() { return Err(needs_confirm(real)); }
             }
-            Ok(Json(json!({"ok":true,"action":"apply","applied":n,"rules_added":rules,"devices_added":devs})))
+            let (mut n, mut rules, mut devs) = (0i64, 0i64, 0i64);
+            let mut skipped: Vec<Value> = Vec::new();
+            for s in &cat {
+                let (_c, r, d, _m, sk) = scenario_apply_inner(&st, tid, &s.code, with_demo).await?;
+                n += 1; rules += r; devs += d; skipped.extend(sk);
+            }
+            Ok(Json(json!({"ok":true,"action":"apply","applied":n,"rules_added":rules,"devices_added":devs,"rules_skipped":skipped})))
         }
         "remove" => {
             // rimuove solo quelli effettivamente applicati al tenant

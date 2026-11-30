@@ -23,6 +23,7 @@ services:
       YW_BIND: 0.0.0.0:8080
       TEST_CLOCK: "0"               # 1 solo per i test e2e: abilita gli hook /api/_test/*
       YW_SEED_DEMO: "1"             # tenant demo acme/globex
+      YW_MQTT_PLAIN: "on"           # GP-20: solo sviluppo/prova; in produzione MQTT solo cifrato (8883)
       RUST_LOG: info,sqlx=warn
     depends_on:
       db: { condition: service_healthy }

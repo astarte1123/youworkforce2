@@ -389,6 +389,12 @@ pub async fn ingest_gps_event(
     let battery = pos.and_then(|p| p.get("attributes")).and_then(|a| a.get("batteryLevel")).and_then(|v| v.as_f64())
         .or_else(|| ev.and_then(|e| e.get("attributes")).and_then(|a| a.get("batteryLevel")).and_then(|v| v.as_f64()));
     let etype = map_gps_etype(&amap, evt_type, alarm, battery);
+    // GP-19: «dispositivo inattivo» di un badge personale o di uno smartphone = perdita di contatto (salva-vita)
+    let etype = if evt_type == "deviceInactive" && alarm.is_none() {
+        let cat = match bound_ext.as_deref().or(unique_id.as_deref()) {
+            Some(ext) => device_category(&st, tid, &source, ext).await, None => None };
+        crate::api::inactive_life_etype(etype, evt_type, alarm, cat.as_deref())
+    } else { etype };
 
     // Indoor/beacon: se la posizione (o l'evento) porta un beacon, l'allarme e' indoor
     // e lo localizziamo per zona. L'ancora del beacon vince sul GPS (in fabbrica inaffidabile).
@@ -410,6 +416,16 @@ pub async fn ingest_gps_event(
         payload: b.clone(),
         indoor, beacon_uid, zone,
     }).await
+}
+
+/// GP-19: categoria d'uso del dispositivo (personale, smartphone, veicolo, asset, sensore…): quella del
+/// modello a catalogo, altrimenti quella salvata all'onboarding. None = dispositivo sconosciuto.
+pub(crate) async fn device_category(st: &AppState, tid: Uuid, source: &str, ext: &str) -> Option<String> {
+    sqlx::query_scalar::<_, Option<String>>(
+        "SELECT COALESCE(m.category, d.config->>'category') FROM app.devices d
+           LEFT JOIN app.device_models m ON m.model_code=d.model_code
+          WHERE d.tenant_id=$1 AND d.source=$2 AND d.external_id=$3")
+        .bind(tid).bind(source).bind(ext).fetch_optional(&st.owner_pool).await.ok().flatten().flatten()
 }
 
 // ----------------------------- Comandi al device (nativi, GPRS Teltonika codec12) -----------------------------
@@ -2590,8 +2606,13 @@ pub async fn dok_build(st: &AppState, tid: Uuid, actor: &str, b: DokReq) -> Resu
         "token": secret, "handle": handle,
         // Dati per la guida di collegamento (la console costruisce i passi per protocollo).
         "server_host": host, "teltonika_port": tport,
-        "ingress_url": format!("{base}/api/ingress/gps?token={secret}"),
+        // GP-20 (decisione PO 30/11/2026): per l'invio JSON HTTP la credenziale va nell'intestazione
+        // X-Ingest-Token, non nell'indirizzo (che finisce nei log di proxy e dispositivi). Il token
+        // nell'indirizzo resta SOLO per OsmAnd, che non sa inviare intestazioni, con l'avviso.
+        "ingress_url": format!("{base}/api/ingress/gps"),
+        "ingress_header": "X-Ingest-Token",
         "osmand_url": format!("{base}/api/ingress/osmand?token={secret}&id={}&lat={{lat}}&lon={{lon}}&timestamp={{unix}}", b.external_id.trim()),
+        "osmand_warning": "L'app OsmAnd non sa inviare intestazioni: la credenziale è dentro l'indirizzo e può finire nei registri dei server intermedi e nella cronologia del telefono. Non condividere l'indirizzo; se esce dal telefono, revoca la credenziale e generane una nuova.",
     }))
 }
 
@@ -2640,7 +2661,18 @@ pub async fn device_readiness_value(st: &AppState, tid: Uuid, id: Uuid) -> Resul
         }
     }
     let protection_ok = assigned.is_some() && online;
+    // GP-18 (decisione PO 30/11/2026): mappa ingressi→allarmi predefinita dei Teltonika. Senza una mappa
+    // del modello o dell'azienda che dica cosa fa l'ingresso 1, DIN1 vale SOS (salva-vita). Su un
+    // localizzatore di veicolo DIN1 è spesso collegato al quadro: lo si dice nella scheda.
+    let model_code: Option<String> = d.try_get("model_code").ok().flatten();
+    let proto: Option<String> = match &model_code {
+        Some(m) => sqlx::query_scalar("SELECT protocol FROM app.device_models WHERE model_code=$1").bind(m)
+            .fetch_optional(&st.owner_pool).await.map_err(ise)?,
+        None => cfg.get("protocol").and_then(|v| v.as_str()).map(String::from) };
+    let din1_default_sos = d.get::<String,_>("source") == "gps" && proto.as_deref() == Some("teltonika")
+        && !teltonika_io_alarm_map(st, tid, id).await.contains_key(&1);
     Ok(json!({
+        "din1_default_sos": din1_default_sos,
         "device_id": id, "category": category, "category_label": plan.label, "capabilities": caps,
         "states": {
             "registrazione": true,

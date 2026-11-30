@@ -9,7 +9,12 @@
 //
 // IO-11 (25/11/2026):
 // - TLS opzionale: YW_MQTT_TLS_CERT + YW_MQTT_TLS_KEY (PEM) aprono la porta YW_MQTTS_PORT
-//   (default 8883); con YW_MQTT_PLAIN=off la porta in chiaro non si apre;
+//   (default 8883);
+// - GP-20 (decisione PO 30/11/2026): la porta in chiaro (YW_MQTT_PORT, default 1883) è SPENTA di
+//   base. Si accende solo esplicitamente, con il parametro della piattaforma «mqtt.chiaro_attivo»
+//   (Parametri, superadmin) oppure, se il parametro non è salvato, con YW_MQTT_PLAIN=on
+//   (installazioni di prova, CI). Il cambio vale entro 5 secondi senza riavvio; spegnendola, i
+//   sensori collegati in chiaro vengono scollegati al giro successivo. YW_MQTT_PORT=off la vieta;
 // - limiti (audit 30/11/2026, IO-24/IO-35: ora in Parametri, sezione «Broker MQTT dei sensori»;
 //   YW_MQTT_MAX_CONN resta come valore d'installazione se il parametro non è impostato):
 //   collegamenti totali (mqtt.connessioni_max), per azienda dopo l'autenticazione
@@ -28,7 +33,7 @@
 use crate::state::AppState;
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -78,9 +83,21 @@ pub fn preauth_connections() -> usize { PREAUTH.load(Ordering::Relaxed) }
 
 // IO-25: porte effettivamente in ascolto (per le istruzioni di collegamento date all'attivazione)
 static TLS_PORT: OnceLock<u16> = OnceLock::new();
-static PLAIN_PORT: OnceLock<u16> = OnceLock::new();
+/// GP-20: la porta in chiaro si apre e si chiude a caldo (0 = chiusa)
+static PLAIN_PORT: AtomicU16 = AtomicU16::new(0);
+/// GP-20: chiaro ammesso adesso; i collegamenti in chiaro già aperti si chiudono quando diventa falso
+static PLAIN_ON: AtomicBool = AtomicBool::new(false);
 /// (porta TLS, porta in chiaro) su cui il broker è davvero in ascolto; None = non attiva.
-pub fn listen_ports() -> (Option<u16>, Option<u16>) { (TLS_PORT.get().copied(), PLAIN_PORT.get().copied()) }
+pub fn listen_ports() -> (Option<u16>, Option<u16>) {
+    let p = PLAIN_PORT.load(Ordering::Relaxed);
+    (TLS_PORT.get().copied(), (p != 0).then_some(p))
+}
+/// GP-20: la porta in chiaro deve essere aperta? Spenta di base; YW_MQTT_PORT=off la vieta sempre.
+pub fn plain_wanted() -> bool {
+    let port = std::env::var("YW_MQTT_PORT").unwrap_or_default();
+    if port == "off" || port == "0" { return false; }
+    crate::settings::platform_int("mqtt.chiaro_attivo") == 1
+}
 
 /// Avvia i listener configurati. `YW_MQTT_PORT` = "off"/"0" disabilita il chiaro; default 1883.
 pub async fn serve(st: AppState) {
@@ -97,15 +114,33 @@ pub async fn serve(st: AppState) {
             }
         });
     }
-    let plain_off = std::env::var("YW_MQTT_PLAIN").ok().as_deref() == Some("off");
-    let port = std::env::var("YW_MQTT_PORT").unwrap_or_else(|_| "1883".into());
-    if plain_off || port == "off" || port == "0" { tracing::info!("mqtt in chiaro disabilitato"); return; }
-    let addr = format!("0.0.0.0:{port}");
-    match TcpListener::bind(&addr).await {
-        Ok(l) => {
-            if let Ok(a) = l.local_addr() { let _ = PLAIN_PORT.set(a.port()); }
-            tracing::info!("mqtt broker nativo in ascolto su {addr}"); accept_loop(st, l, None).await; }
-        Err(e) => tracing::warn!("mqtt: bind {addr} fallito: {e}"),
+    // GP-20: porta in chiaro sorvegliata: si apre/chiude a caldo secondo il parametro della piattaforma
+    let port = std::env::var("YW_MQTT_PORT").ok().filter(|p| p != "off" && p != "0").unwrap_or_else(|| "1883".into());
+    let mut task: Option<tokio::task::JoinHandle<()>> = None;
+    let mut warned = false;
+    loop {
+        let want = plain_wanted();
+        PLAIN_ON.store(want, Ordering::Relaxed);
+        if want && task.is_none() {
+            let addr = format!("0.0.0.0:{port}");
+            match TcpListener::bind(&addr).await {
+                Ok(l) => {
+                    if let Ok(a) = l.local_addr() { PLAIN_PORT.store(a.port(), Ordering::Relaxed); }
+                    tracing::warn!("mqtt broker nativo IN CHIARO in ascolto su {addr} (parametro «mqtt.chiaro_attivo»): la credenziale viaggia leggibile");
+                    let st2 = st.clone();
+                    task = Some(tokio::spawn(async move { accept_loop(st2, l, None).await; }));
+                    warned = false;
+                }
+                Err(e) => { if !warned { tracing::warn!("mqtt: bind {addr} fallito: {e}"); warned = true; } }
+            }
+        } else if !want {
+            if let Some(t) = task.take() {
+                t.abort();
+                PLAIN_PORT.store(0, Ordering::Relaxed);
+                tracing::info!("mqtt in chiaro spento (parametro «mqtt.chiaro_attivo»)");
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
 
@@ -151,10 +186,10 @@ async fn accept_loop(st: AppState, listener: TcpListener, tls: Option<tokio_rust
                     let r = match tls {
                         Some(acc) => match timeout(wait, acc.accept(sock)).await {
                             // il tempo della cifratura conta nel tempo concesso per la CONNECT
-                            Ok(Ok(s)) => handle(st, s, pre, wait.saturating_sub(started.elapsed())).await,
+                            Ok(Ok(s)) => handle(st, s, pre, wait.saturating_sub(started.elapsed()), false).await,
                             _ => Ok(()),
                         },
-                        None => handle(st, sock, pre, wait).await,
+                        None => handle(st, sock, pre, wait, true).await,
                     };
                     ACTIVE.fetch_sub(1, Ordering::Relaxed);
                     if let Err(e) = r { tracing::debug!("mqtt[{peer}]: chiusa ({e})"); }
@@ -210,7 +245,7 @@ async fn send<W: AsyncWrite + Unpin>(wr: &mut W, type_flags: u8, body: &[u8]) ->
     }
 }
 
-async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState, sock: S, mut pre: PreAuth, wait: Duration) -> std::io::Result<()> {
+async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState, sock: S, mut pre: PreAuth, wait: Duration, plain: bool) -> std::io::Result<()> {
     let (mut rd, mut wr) = tokio::io::split(sock);
 
     // 1) deve arrivare una CONNECT per prima, entro il tempo concesso (Parametri)
@@ -317,6 +352,8 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(st: AppState
                     }
                 }
                 _ = tick.tick() => {
+                    // GP-20: chiaro spento dal gestore della piattaforma => i collegamenti in chiaro si chiudono
+                    if plain && !PLAIN_ON.load(Ordering::Relaxed) { tracing::info!("mqtt: chiaro spento, collegamento chiuso (tenant {tid})"); return Ok(()); }
                     if checked_at.elapsed() >= recheck {
                         checked_at = tokio::time::Instant::now();
                         match crate::api::mqtt_auth(&st, &token).await {

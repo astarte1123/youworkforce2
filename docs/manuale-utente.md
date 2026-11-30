@@ -353,6 +353,11 @@ Per gli altri eventi dei badge (eccesso di velocità, movimento non accompagnato
 uscita da un'area…) l'azienda decide cosa fare: **ignora**, **registra** oppure **allarme con
 escalation**. Si imposta in **Collegamento dispositivi → Come trattare gli eventi**.
 
+**Dispositivo inattivo** (evento inviato dai gateway JSON HTTP): per un **badge personale** o uno
+**smartphone** vale sempre come **Perdita di contatto**, cioè salva-vita (priorità mai sotto
+«media», mai sospeso dalla manutenzione), qualunque sia la scelta in «Come trattare gli eventi».
+La scelta vale per veicoli e attrezzature.
+
 <a id="cap3-dispositivi"></a>
 ### Dispositivi e app
 
@@ -401,6 +406,14 @@ server l'indirizzo di YouWorkforce e la porta TCP **5027**. Il badge si riconosc
 registrato: non c'è nessuna chiave da copiare. Ogni pacchetto viene controllato con il suo codice di
 integrità (CRC): se è rovinato il badge riceve «non ricevuto» e lo rimanda. Un record che il badge
 marca come **panico** apre un SOS anche se il suo ingresso non è nella mappa degli allarmi.
+
+**Ingresso 1 (DIN1) = SOS.** Senza una **mappa degli ingressi** del modello, l'ingresso digitale 1
+di un Teltonika vale come **SOS salva-vita**. Per i badge personali è il pulsante di emergenza.
+Sui **localizzatori di veicolo** (es. FMB920) DIN1 è spesso collegato al quadro: ogni accensione
+del mezzo diventerebbe un SOS. Per questo il modello va sempre scelto (senza modello il badge non
+riconosce SOS e uomo a terra) e, per un veicolo, va impostata la mappa degli ingressi del modello:
+chiedila al gestore della piattaforma prima di mettere il tracker in uso. La scheda del dispositivo
+(**Stato / readiness**) lo ricorda con l'avviso «Ingresso 1 (DIN1) = SOS», in rosso per i veicoli.
 Telefoni e altri tracker usano una **chiave di
 collegamento** (vedi [Collegamento dispositivi](#collegamento-dispositivi)).
 
@@ -450,6 +463,11 @@ quanti sono assegnati ma non in servizio e dopo quanto il silenzio diventa allar
 - **Chiavi di collegamento**: crea una chiave per telefoni, tracker HTTP o sensori, legata a un
   dispositivo (consigliato) o a tutta l'azienda, con scadenza facoltativa. La chiave si vede **una
   sola volta** alla creazione: copiala subito. Si può revocare o eliminare.
+- **Dove va la chiave**: per l'invio JSON HTTP la guida del kit indica l'indirizzo **senza** chiave
+  e la chiave nell'intestazione `X-Ingest-Token` (pulsante **copia intestazione**): un indirizzo
+  con dentro la chiave finisce nei registri dei server intermedi. Solo l'app **OsmAnd**, che non sa
+  inviare intestazioni, ha la chiave nell'indirizzo: la guida lo segnala con un avviso. Se
+  quell'indirizzo esce dal telefono, revoca la chiave e generane una nuova.
 
 <a id="cap3-silenzio"></a>
 ### Silenzio del dispositivo (perdita di contatto)
@@ -1023,6 +1041,11 @@ Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condiz
 - Le regole «uomo a terra» si creano solo a mano.
 - **Senza regole** i dati vengono solo registrati: nessun avviso. Gli eventi critici aprono un alert
   IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation.
+- **Uomo a terra è salva-vita**: una regola con questo evento apre **sempre** l'allarme in Centrale
+  con escalation, anche senza il modulo Sicurezza Lavoratore, e il suo alert IoT è «Critico». Per
+  questo si può creare solo se l'azienda ha una **catena di escalation**: un gruppo di escalation
+  predefinito (Escalation e reperibilità) oppure l'instradamento di «Uomo a terra» a un gruppo.
+  Altrimenti la regola viene rifiutata con un messaggio che dice cosa configurare.
 - Ogni creazione, modifica ed **eliminazione** di una regola resta nel registro attività, con chi
   l'ha fatta e cosa diceva la regola.
 
@@ -1038,6 +1061,12 @@ Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condiz
   (es. «Temperatura: 20 °C, limite 8 °C», «Nessun dato da 2 ore»). Se il problema continua mentre
   l'alert è aperto, ne aumentano le occorrenze senza nuovi avvisi; c'è sempre un solo alert aperto
   per sensore e grandezza, anche con molti dati in arrivo insieme.
+- **Rientro**: quando un sensore oltre soglia manda alcune misure di fila di nuovo nella norma
+  (**Parametri → Sensori IoT → Alert di soglia rientrato**, predefinito 3; 0 = mai automatico)
+  l'alert passa a **rientrato**: lo chiude il sistema. Se la soglia viene superata di nuovo si apre
+  un alert **nuovo**, con l'avviso in tempo reale. Una misura ancora fuori soglia azzera il
+  conteggio. Ogni alert ha la sua **Cronologia** (aperto, preso in carico e da chi, rientrato dopo
+  quante misure, chiuso).
 - Un dato arrivato in ritardo (es. dal buffer di un gateway) finisce nello storico ma non fa
   risultare il sensore «offline» né lo fa risultare tornato in linea.
 - **Chi li vede**: chi gestisce l'IoT, chi segue gli allarmi o chi consulta la configurazione. Il
@@ -1713,7 +1742,10 @@ vale solo se il parametro non è impostato) e per azienda (400); collegamenti no
 in totale (50) e dallo stesso indirizzo (10), così chi apre collegamenti a vuoto non blocca i
 sensori veri; tempo per presentare la credenziale (5 s); chiusura per inattività dei sensori senza
 keepalive (600 s); ogni quanto si ricontrolla la credenziale dei sensori collegati (30 s: un token
-revocato o un'azienda sospesa chiudono la connessione entro questo tempo).
+revocato o un'azienda sospesa chiudono la connessione entro questo tempo); **Porta MQTT in chiaro**
+(0 = spenta, iniziale; 1 = accesa: solo per installazioni di prova o reti private, perché la chiave
+del sensore viaggia leggibile; vale entro pochi secondi e spegnendola i sensori collegati in chiaro
+vengono scollegati).
 
 **Dettaglio di un'azienda**
 - **Moduli** raggruppati per area (Sicurezza lavoratore, Lavoro sul campo, IoT, Assistente AI):
@@ -1723,7 +1755,12 @@ revocato o un'azienda sospesa chiudono la connessione entro questo tempo).
 - **Impersona admin**: entri come un amministratore reale dell'azienda, per assistenza. Se non ne
   esiste uno, va creato o reinviato l'invito. Uscendo torni alla tua identità.
 - **Strumenti per modulo**: le impostazioni dei moduli dell'azienda.
-- **Scenari IoT (casi d'uso)**: attiva o rimuove gli ambienti IoT sull'azienda.
+- **Scenari IoT (casi d'uso)**: attiva o rimuove gli ambienti IoT sull'azienda. Le regole di uno
+  scenario valgono per **tutti** i dispositivi dell'azienda: premendo **Attiva** (o «Attiva tutti»)
+  compare prima l'elenco dei **sensori reali** che quelle regole possono far scattare (quelli che
+  mandano già le stesse misure e i sensori IoT senza quelle misure) e serve **Conferma e attiva**;
+  anche il server rifiuta l'attivazione senza conferma. Se l'azienda non ha una catena di
+  escalation, le regole «Uomo a terra» dello scenario non vengono create e il pannello lo dice.
 - **Visibilità mappe**: quali mappe (esterne, interne) l'azienda vede.
 - **Login con Autentika**: accesso con l'account YouCo, accanto a quello con password.
   - Si impostano issuer del tenant Autentika, client e segreto (cifrato) e indirizzo di ritorno, da
@@ -1842,9 +1879,15 @@ produzione, rilascio di un'azienda, collaudo, consegna) è nel [manuale tecnico]
 - **Teltonika TCP** `5027` (`YW_TELTONIKA_PORT`, `off` per disattivare); `YW_TELTONIKA_MAX_CONN`
   (predefinito 5000) collegamenti insieme. Un collegamento che non completa l'identificazione entro
   10 secondi o resta muto per 20 minuti viene chiuso (il badge si ricollega da solo).
-- **MQTT** `1883` (`YW_MQTT_PORT`), MQTT cifrato `8883` (`YW_MQTTS_PORT`) con certificato e chiave
-  `YW_MQTT_TLS_CERT`/`YW_MQTT_TLS_KEY`; `YW_MQTT_PLAIN=off` chiude la porta in chiaro;
-  `YW_MQTT_MAX_CONN` (predefinito 500).
+- **MQTT** cifrato `8883` (`YW_MQTTS_PORT`) con certificato e chiave `YW_MQTT_TLS_CERT`/
+  `YW_MQTT_TLS_KEY`. La porta **in chiaro** `1883` (`YW_MQTT_PORT`) è **spenta di base**: la chiave
+  del sensore (username MQTT) viaggerebbe leggibile. Si accende solo esplicitamente, con il
+  parametro della piattaforma **Porta MQTT in chiaro** (superadmin → Parametri → Broker MQTT dei
+  sensori, 1 = accesa) oppure, se il parametro non è salvato, con `YW_MQTT_PLAIN=on`; vale entro
+  pochi secondi, senza riavvio, e spegnendola i sensori collegati in chiaro vengono scollegati.
+  `YW_MQTT_PORT=off` la vieta sempre. Installazioni di sviluppo e prova: `docker-compose.yml` e la
+  CI hanno `YW_MQTT_PLAIN=on`; l'installazione di sviluppo locale ha il parametro a 1 (le suite
+  `iot-mqtt`, `iot-guards` usano la 1883). `YW_MQTT_MAX_CONN` (predefinito 500).
 
 Avvio rapido: `docker compose up -d --build` (console su `:8081`, core su `:8080`).
 
@@ -1862,7 +1905,9 @@ console, non da variabili d'ambiente.
     IoT chiusi e comandi ai dispositivi già conclusi; il registro attività resta almeno 365 giorni.
   - *Sensori IoT* (se il modulo IoT è attivo): **sensore silenzioso** (dopo quanti minuti un
     sensore senza una sua soglia risulta offline e apre l'alert; da 5 a 10080, predefinito 60,
-    0 = nessun avviso) e **scadenza dei comandi ai sensori** (da 1 a 10080 minuti, predefinito 60).
+    0 = nessun avviso), **scadenza dei comandi ai sensori** (da 1 a 10080 minuti, predefinito 60) e
+    **alert di soglia rientrato** (dopo quante misure di fila nella norma l'alert si chiude da solo
+    come «rientrato»; da 1 a 1000, predefinito 3, 0 = mai automatico).
   - *Ronde* (se il modulo è attivo): quando una ronda mai chiusa diventa **abbandonata** e apre
     l'allarme «Ronda abbandonata» in Centrale: minuti oltre la durata massima del percorso (da 5 a
     240, predefinito 60) e ore per i percorsi senza durata massima (da 1 a 24, predefinito 8);

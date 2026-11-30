@@ -19,7 +19,14 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
 - **Soglie → alert IoT** (Fase 3): le regole sensori (`sensor_rules`) valutate sulla telemetria
   alzano un **alert IoT** in **vista separata** (`iot_alerts`, non la Centrale sicurezza). In
   **coesistenza** col modulo Lone Worker la soglia alza **anche** un incidente di sicurezza
-  (centrale + escalation); un tenant puramente IoT resta nel solo mondo alert.
+  (centrale + escalation); un tenant puramente IoT resta nel solo mondo alert. **Eccezione
+  salva-vita (IO-22, decisione PO 30/11/2026)**: una regola con evento `man_down` apre **sempre**
+  l'incidente con escalation, anche senza Lone Worker (`persist_telemetry`: `LIFE_SAFETY` oppure
+  modulo `loneworker`). Per questo la regola si accetta solo se il tenant ha una **catena di
+  escalation** (`api::life_rule_chain_ok`: `tenant_oncall_cfg.default_group_id` oppure
+  `alarm_routing` per quell'etype): creazione/modifica rifiutate con 400 e messaggio chiaro;
+  blueprint e scenari saltano la regola e lo dicono in `rules_skipped`. L'agente AI non crea mai
+  regole `man_down` (IO-6).
 - **Ambito e gravità delle regole** (IO-1, mig `0138`): ogni regola vale per **tutti i dispositivi**
   del tenant (default, come prima) oppure per **un dispositivo**, **un modello**, **una sede** o
   **uno scenario** (`scope_kind` `tenant|device|model|site|scenario` + `scope_ref`, validato). Il
@@ -28,7 +35,11 @@ esterno** (coerente con la direzione self-contained; integrazioni esterne solo A
   ordinamento. Prima contava solo la prima regola che scattava: una «telemetria» poteva nascondere
   una «critica» sulla stessa metrica. L'alert riporta soglia ed etichetta della regola che ha
   deciso. Una regola **«telemetria» non apre alert** (registra solo il dato). Le regole degli
-  scenari restano di tenant. Prove: `api::sensor_rule_scope_tests` (4) e
+  scenari restano di tenant (decisione PO IO-40 = B): prima di applicare uno scenario il superadmin
+  vede i dispositivi **reali** coinvolti (`GET /api/superadmin/tenants/:id/scenarios/:code/impact`:
+  dispositivi non demo che hanno telemetria su una metrica delle regole dello scenario, più i
+  sensori IoT senza quella telemetria) e conferma; `POST …/scenarios` e `…/scenarios/bulk`
+  rispondono **409** se ci sono dispositivi reali e manca `confirm_real:true`. Prove: `api::sensor_rule_scope_tests` (4) e
   `qa/sensor-rule-scope-e2e.sh` **12/12**.
 - **Alert IoT in vista separata** (Fase 3, vedi sotto): soglia / offline / ripristino, con ciclo
   di vita proprio (aperto → preso in carico → chiuso) e **watchdog offline** nativo.
@@ -82,15 +93,23 @@ mondo sicurezza. In console: menu **IoT Dashboard → Alert IoT** (notifica nati
 
 - **Tipi** (`kind`): `soglia` (regola sensori superata), `offline` (device muto oltre la soglia),
   `ripristino` (device tornato online).
-- **Gravità** (`severity`): `critical` (`*_critico`, `perdita_alimentazione`), `warning` (batteria,
-  offline, generico), `info` (ripristino/telemetria). Una regola sensori con evento «uomo a terra»
-  oggi produce un alert `warning` e apre l'allarme con escalation **solo** se è attivo Lone Worker
-  (dubbio PO IO-22).
+- **Gravità** (`severity`): `critical` (`*_critico`, ogni etype salva-vita o critico — `man_down`,
+  `sensore_critico`, `batteria_critica`, `perdita_alimentazione`…), `warning` (batteria bassa,
+  offline, generico), `info` (ripristino/telemetria). IO-22: l'uomo a terra da regola sensori è
+  «Critico» e apre sempre l'allarme con escalation, anche senza Lone Worker.
 - **Ciclo di vita**: `aperto` → `preso_in_carico` (ack) → `chiuso`. Anti-spam: mentre un alert è
   aperto, nuove osservazioni ne incrementano le occorrenze senza duplicarlo né ri-notificare.
   Vale per l'**alert IoT**; l'allarme di sicurezza in coesistenza con Lone Worker ha una sua
-  correlazione per dispositivo, metrica e tipo (IO-21). Un alert di soglia non si chiude da solo
-  quando il valore rientra (dubbio PO IO-39).
+  correlazione per dispositivo, metrica e tipo (IO-21).
+- **Rientro** (IO-39, decisione PO 30/11/2026, mig `0187`): per ogni alert di soglia aperto la cui
+  metrica arriva nel campione e **nessuna** regola nel suo ambito scatta su quella metrica
+  (`api::breached_metrics`), `normal_streak` sale di 1; un campione ancora fuori soglia lo azzera.
+  Raggiunto il parametro del tenant `iot.rientro_campioni` (predefinito 3, 0 = mai) l'alert passa a
+  `chiuso` con `closed_by='sistema:rientrato'` (console: «rientrato»), voce `rientrato` in
+  cronologia ed evento SSE `iot_alert_update` con `rientrato:true`. Il superamento successivo apre
+  un alert **nuovo** (l'indice unico vale solo sugli alert non chiusi) con il suo evento SSE
+  `iot_alert`. **Cronologia**: `app.iot_alert_events` (aperto, preso_in_carico con l'autore,
+  rientrato, chiuso), restituita come `events` da `GET /api/iot/alerts`.
   **Un solo alert aperto per dispositivo, tipo e metrica** è garantito dal database (indice unico
   parziale `iot_alerts_open_uniq`, mig `0182`, IO-34): prima il controllo era una lettura seguita da
   una scrittura e due campioni insieme aprivano due alert con due notifiche. La migrazione ha unito
@@ -189,7 +208,7 @@ Il catalogo `device_models` è unico ma **segmentato per perimetro** via il para
   **solo** quando si digita una ricerca testuale, così il catalogo curato non viene annegato.
   `GET /api/catalog/facets?scope=…` restituisce produttori/scopi coerenti col perimetro.
 
-## Broker MQTT nativo (porta 1883)
+## Broker MQTT nativo (8883 cifrato; 1883 in chiaro solo se acceso)
 
 Broker MQTT 3.1.1 **integrato** (nessun broker esterno). Il sensore si connette con l'**ingest
 token come username** della CONNECT e:
@@ -209,7 +228,15 @@ l'ingest dei sensori e il downlink dei comandi. Disattivabile con `YW_MQTT_PORT=
 **Robustezza e cifratura (IO-11, 25/11/2026).**
 - **TLS**: con `YW_MQTT_TLS_CERT` e `YW_MQTT_TLS_KEY` (file PEM) si apre la porta cifrata
   `YW_MQTTS_PORT` (default **8883**). Così il token, che è lo username, non viaggia in chiaro.
-  `YW_MQTT_PLAIN=off` chiude la porta in chiaro 1883.
+- **Chiaro spento di base** (GP-20, decisione PO 30/11/2026): la porta 1883 (`YW_MQTT_PORT`) si
+  apre solo con il parametro della piattaforma `mqtt.chiaro_attivo` = 1 (Parametri → Broker MQTT
+  dei sensori) oppure, se il parametro non è salvato, con `YW_MQTT_PLAIN=on` (ripiego
+  d'installazione: CI e `docker-compose.yml` di sviluppo). Un ciclo ogni 5 s apre o chiude il
+  listener senza riavvio; i collegamenti in chiaro già aperti si chiudono al giro successivo.
+  `YW_MQTT_PORT=off` la vieta sempre. Installazione di sviluppo locale: parametro a 1 (impostato
+  dal superadmin), così `qa/iot-mqtt-e2e.sh` e `qa/iot-guards-e2e.sh` trovano la 1883. Le
+  istruzioni di attivazione indicano la porta davvero aperta (IO-25) e, senza TLS né chiaro,
+  dicono che il broker non è attivo.
 - **Limiti** (in **Parametri della piattaforma → Broker MQTT dei sensori**, IO-24/IO-35, audit
   30/11/2026; prima variabili d'ambiente e costanti):
   - `mqtt.connessioni_max` collegamenti in totale (predefinito 500; `YW_MQTT_MAX_CONN` resta come

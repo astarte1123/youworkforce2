@@ -131,6 +131,17 @@ pub fn map_gps_etype(amap: &Value, evt_type: &str, alarm: Option<&str>, battery:
     etype
 }
 
+/// GP-19 (decisione PO 30/11/2026): per un dispositivo personale o uno smartphone l'evento
+/// «Dispositivo inattivo» del gateway HTTP significa «il lavoratore non è più raggiungibile»: diventa
+/// `perdita_contatto` (salva-vita: priorità mai sotto «media», mai sospeso dalla manutenzione), qualunque
+/// sia la policy eventi. Per le altre categorie (veicolo, attrezzatura, sensore) resta l'evento
+/// configurabile della pagina Trigger.
+pub(crate) fn inactive_life_etype(etype: String, evt_type: &str, alarm: Option<&str>, category: Option<&str>) -> String {
+    if alarm.is_none() && evt_type == "deviceInactive" && matches!(category, Some("personale") | Some("smartphone")) {
+        "perdita_contatto".into()
+    } else { etype }
+}
+
 // ----------------------------- helpers -----------------------------
 pub(crate) fn get_cookie(h: &HeaderMap, name: &str) -> Option<String> {
     let raw = h.get(header::COOKIE)?.to_str().ok()?;
@@ -1649,6 +1660,16 @@ pub fn select_rule(rules: &[RuleRow], ctx: &RuleCtx, payload: &Value) -> Option<
     }
     best.map(|(_, h)| h)
 }
+/// IO-39: metriche del payload su cui almeno una regola nel suo ambito scatta adesso (le regole
+/// «telemetria» non contano: registrano soltanto). Serve a capire quali alert di soglia sono rientrati.
+pub fn breached_metrics(rules: &[RuleRow], ctx: &RuleCtx, payload: &Value) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for r in rules {
+        if r.etype == "telemetria" || !rule_in_scope(&r.scope_kind, r.scope_ref.as_deref(), ctx) { continue; }
+        if let Some(v) = payload.get(&r.metric) { if rule_matches(&r.op, r.threshold, v) { out.insert(r.metric.clone()); } }
+    }
+    out
+}
 /// Contesto di un dispositivo (modello, sede, scenario) per l'ambito delle regole.
 pub async fn rule_ctx(st: &AppState, tid: Uuid, dev: Option<Uuid>) -> RuleCtx {
     let Some(d) = dev else { return RuleCtx::default(); };
@@ -1667,6 +1688,11 @@ pub async fn device_id_by_ext(st: &AppState, tid: Uuid, source: &str, ext: &str)
 /// Valuta le regole sensori del tenant sul payload telemetria per il dispositivo `dev` (se noto).
 /// IO-1: tutte le regole abilitate nel loro ambito; vince la più grave. System scope.
 pub async fn eval_sensor_rules_hit(st: &AppState, tid: Uuid, dev: Option<Uuid>, payload: &Value) -> Option<RuleHit> {
+    let (rules, ctx) = sensor_rules_for(st, tid, dev).await?;
+    select_rule(&rules, &ctx, payload)
+}
+/// Regole abilitate dell'azienda + contesto del dispositivo (una lettura, riusata da IO-39).
+pub async fn sensor_rules_for(st: &AppState, tid: Uuid, dev: Option<Uuid>) -> Option<(Vec<RuleRow>, RuleCtx)> {
     let rows = sqlx::query("SELECT scope_kind,scope_ref,metric,op,threshold,etype,label FROM app.sensor_rules WHERE tenant_id=$1 AND enabled=true ORDER BY sort,created_at")
         .bind(tid).fetch_all(&st.owner_pool).await.ok()?;
     let rules: Vec<RuleRow> = rows.iter().map(|r| RuleRow{
@@ -1674,7 +1700,7 @@ pub async fn eval_sensor_rules_hit(st: &AppState, tid: Uuid, dev: Option<Uuid>, 
         metric: r.get("metric"), op: r.get("op"), threshold: r.try_get("threshold").ok().flatten(),
         etype: r.get("etype"), label: r.try_get("label").ok().flatten() }).collect();
     let ctx = rule_ctx(st, tid, dev).await;
-    select_rule(&rules, &ctx, payload)
+    Some((rules, ctx))
 }
 pub async fn eval_sensor_rules(st: &AppState, tid: Uuid, dev: Option<Uuid>, payload: &Value) -> Option<String> {
     eval_sensor_rules_hit(st, tid, dev, payload).await.map(|h| h.etype)
@@ -1706,6 +1732,20 @@ pub(crate) async fn validate_rule_scope(st: &AppState, tid: Uuid, kind: &str, sr
     }
 }
 pub(crate) const RULE_ETYPES: &[&str] = &["sensore_critico","batteria_critica","man_down","perdita_alimentazione","telemetria"];
+/// IO-22 (decisione PO 30/11/2026): una regola sensori con evento salva-vita (uomo a terra) apre SEMPRE
+/// l'allarme con escalation, anche senza Lone Worker. Per questo si accetta solo se l'azienda ha una
+/// catena: un gruppo di escalation predefinito oppure l'instradamento di quel tipo di allarme.
+pub(crate) async fn life_rule_chain_ok(st: &AppState, tid: Uuid, etype: &str) -> Result<bool, (StatusCode, String)> {
+    if !LIFE_SAFETY.contains(&etype) { return Ok(true); }
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.alarm_routing WHERE tenant_id=$1 AND etype=$2)
+                           OR EXISTS(SELECT 1 FROM app.tenant_oncall_cfg WHERE tenant_id=$1 AND default_group_id IS NOT NULL)")
+        .bind(tid).bind(etype).fetch_one(&st.owner_pool).await.map_err(ise)
+}
+pub(crate) const LIFE_RULE_NO_CHAIN: &str = "«Uomo a terra» è un allarme salva-vita: la regola apre sempre l'allarme con escalation, anche senza Lavoratore isolato, ma l'azienda non ha una catena di escalation. In «Escalation e reperibilità» indica un gruppo predefinito (o instrada «Uomo a terra»), poi crea la regola.";
+/// IO-22: rifiuta in creazione/modifica una regola salva-vita senza catena di escalation.
+pub(crate) async fn require_life_rule_chain(st: &AppState, tid: Uuid, etype: &str) -> Result<(), (StatusCode, String)> {
+    if life_rule_chain_ok(st, tid, etype).await? { Ok(()) } else { Err(err(StatusCode::BAD_REQUEST, LIFE_RULE_NO_CHAIN)) }
+}
 pub(crate) const RULE_OPS: &[&str] = &[">=","<=",">","<","==","is_true","is_false"];
 #[derive(Deserialize)]
 pub struct SensorRuleReq { pub metric: String, pub op: String, pub threshold: Option<f64>, pub etype: String, pub label: Option<String>, pub sort: Option<i32>,
@@ -1752,6 +1792,7 @@ pub async fn create_sensor_rule(State(st): State<AppState>, h: HeaderMap, Json(b
     if !RULE_ETYPES.contains(&b.etype.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "etype non ammesso")); }
     let numeric = !matches!(b.op.as_str(), "is_true"|"is_false");
     if numeric && b.threshold.is_none() { return Err(err(StatusCode::BAD_REQUEST, "soglia richiesta per questo operatore")); }
+    require_life_rule_chain(&st, tid, &b.etype).await?; // IO-22
     let kind = b.scope_kind.clone().unwrap_or_else(|| "tenant".into());
     let sref = validate_rule_scope(&st, tid, &kind, b.scope_ref.as_deref()).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
@@ -1771,6 +1812,7 @@ pub async fn update_sensor_rule(State(st): State<AppState>, h: HeaderMap, Path(i
     if !RULE_ETYPES.contains(&b.etype.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "etype non ammesso")); }
     let numeric = !matches!(b.op.as_str(), "is_true"|"is_false");
     if numeric && b.threshold.is_none() { return Err(err(StatusCode::BAD_REQUEST, "soglia richiesta per questo operatore")); }
+    require_life_rule_chain(&st, tid, &b.etype).await?; // IO-22
     let scope = match &b.scope_kind { Some(k) => Some((k.clone(), validate_rule_scope(&st, tid, k, b.scope_ref.as_deref()).await?)), None => None };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let n = sqlx::query("UPDATE app.sensor_rules SET metric=$2,op=$3,threshold=$4,etype=$5,label=$6,sort=COALESCE($7,sort),
@@ -3562,6 +3604,45 @@ mod sensor_rule_scope_tests {
     fn man_down_beats_sensor_critical() {
         let rules = vec![rule("tenant", None, "t", ">", 30.0, "sensore_critico"), rule("tenant", None, "fall", ">=", 1.0, "man_down")];
         assert_eq!(select_rule(&rules, &RuleCtx::default(), &json!({"t": 40, "fall": 1})).unwrap().etype, "man_down");
+    }
+}
+
+#[cfg(test)]
+mod po_d2_tests {
+    use super::*;
+    fn rule(metric: &str, op: &str, thr: f64, etype: &str) -> RuleRow {
+        RuleRow{ scope_kind: "tenant".into(), scope_ref: None, metric: metric.into(), op: op.into(), threshold: Some(thr), etype: etype.into(), label: None }
+    }
+    #[test]
+    fn io39_breached_metrics_per_metric_not_only_the_winner() {
+        let rules = vec![rule("gas", ">=", 50.0, "sensore_critico"), rule("t", ">", 30.0, "sensore_critico"), rule("h", ">", 1.0, "telemetria")];
+        let b = breached_metrics(&rules, &RuleCtx::default(), &json!({"gas": 80, "t": 35, "h": 5}));
+        assert!(b.contains("gas") && b.contains("t"), "entrambe le metriche oltre soglia");
+        assert!(!b.contains("h"), "una regola «telemetria» non tiene aperto un alert");
+        let n = breached_metrics(&rules, &RuleCtx::default(), &json!({"gas": 10, "t": 35}));
+        assert!(!n.contains("gas") && n.contains("t"));
+    }
+    #[test]
+    fn gp19_device_inactive_personal_is_loss_of_contact() {
+        let base = map_gps_etype(&json!({}), "deviceInactive", None, None);
+        assert_eq!(base, "dispositivo_inattivo_critico");
+        assert_eq!(inactive_life_etype(base.clone(), "deviceInactive", None, Some("personale")), "perdita_contatto");
+        assert_eq!(inactive_life_etype(base.clone(), "deviceInactive", None, Some("smartphone")), "perdita_contatto");
+        assert_eq!(inactive_life_etype(base.clone(), "deviceInactive", None, Some("veicolo")), "dispositivo_inattivo_critico");
+        assert_eq!(inactive_life_etype(base.clone(), "deviceInactive", None, None), "dispositivo_inattivo_critico");
+        // anche se l'azienda ha messo «ignora»: per una persona resta salva-vita
+        let ign = map_gps_etype(&json!({"events":{"deviceInactive":"ignora"}}), "deviceInactive", None, None);
+        assert_eq!(inactive_life_etype(ign, "deviceInactive", None, Some("personale")), "perdita_contatto");
+        assert!(LIFE_SAFETY.contains(&"perdita_contatto"));
+        // un allarme vero non viene toccato
+        assert_eq!(inactive_life_etype("sos".into(), "deviceInactive", Some("sos"), Some("personale")), "sos");
+    }
+    #[test]
+    fn io22_life_safety_rule_alert_is_critical() {
+        assert_eq!(crate::iot::iot_severity_for("man_down"), "critical");
+        assert_eq!(crate::iot::iot_severity_for("sensore_critico"), "critical");
+        assert_eq!(crate::iot::iot_severity_for("batteria_critica"), "critical");
+        assert_eq!(crate::iot::iot_severity_for("telemetria"), "info");
     }
 }
 

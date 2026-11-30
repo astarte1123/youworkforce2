@@ -1203,16 +1203,56 @@ async function scnRender(tid){
   h+=`<div id="scn_msg_${tid}" class="small mut mt-8" role="status" aria-live="polite"></div></div>`;
   box.innerHTML=h;
 }
-async function scnApply(tid,code){
-  const demo=document.getElementById('scn_demo_'+tid).checked; const msg=document.getElementById('scn_msg_'+tid); if(msg)msg.textContent='Attivo…';
-  try{ const r=await api('/superadmin/tenants/'+tid+'/scenarios',{method:'POST',body:JSON.stringify({code,with_demo:demo})});
-    toast('Scenario attivato ('+r.rules_added+' regole, '+r.devices_added+' device)','ok'); scnRender(tid);
+// IO-40 (decisione PO 30/11/2026): le regole di uno scenario valgono per TUTTI i dispositivi dell'azienda.
+// Prima di applicarlo si mostrano i dispositivi reali (non demo) che le regole possono far scattare e
+// serve una conferma esplicita (il server la richiede comunque). IO-22: si mostrano anche le regole
+// «uomo a terra» che non verranno create perché l'azienda non ha una catena di escalation.
+function scnImpactHtml(real,skipped){
+  let h='';
+  if(real.length){ h+=`<div class="t-bad"><b>Attenzione:</b> le regole valgono per tutti i dispositivi dell'azienda, anche per i dispositivi reali qui sotto (${real.length}):</div>
+    <ul class="small" id="scn_real_list">${real.map(d=>`<li><b>${esc(d.name||d.external_id||'')}</b> <span class="mut">(${esc(d.why||'')})</span></li>`).join('')}</ul>`; }
+  if(skipped.length){ h+=`<div class="small t-bad">Non verranno create ${skipped.length} regole «Uomo a terra»: ${esc(skipped[0].motivo||'')}</div>`; }
+  return h;
+}
+function scnSkippedNote(r){ const n=(r.rules_skipped||[]).length; return n?(' · '+n+' regole «Uomo a terra» non create: manca la catena di escalation'):''; }
+async function scnApply(tid,code,confirmed){
+  const demo=document.getElementById('scn_demo_'+tid).checked; const msg=document.getElementById('scn_msg_'+tid);
+  if(!confirmed){
+    if(msg)msg.textContent='Controllo i dispositivi coinvolti…';
+    let imp; try{ imp=await api('/superadmin/tenants/'+tid+'/scenarios/'+code+'/impact'); }catch(e){ toast(e,'bad'); if(msg)msg.textContent=friendlyError(e); return; }
+    const real=imp.real_devices||[], sk=imp.life_rules_skipped||[];
+    if(real.length||sk.length){
+      if(msg)msg.innerHTML=`<div class="card sa-panel tight">${scnImpactHtml(real,sk)}
+        <div class="row gap-6 mt-8"><button class="btn small" id="scn_confirm" onclick="scnApply('${tid}','${esc(code)}',true)">Conferma e attiva</button>
+        <button class="btn ghost small" onclick="document.getElementById('scn_msg_${tid}').textContent=''">Annulla</button></div></div>`;
+      return;
+    }
+  }
+  if(msg)msg.textContent='Attivo…';
+  try{ const r=await api('/superadmin/tenants/'+tid+'/scenarios',{method:'POST',body:JSON.stringify({code,with_demo:demo,confirm_real:!!confirmed})});
+    toast('Scenario attivato ('+r.rules_added+' regole, '+r.devices_added+' device)'+scnSkippedNote(r),'ok'); scnRender(tid);
   }catch(e){ toast(e,'bad'); if(msg)msg.textContent=friendlyError(e); }
 }
-async function scnApplyAll(tid){
-  const demo=document.getElementById('scn_demo_'+tid).checked; const msg=document.getElementById('scn_msg_'+tid); if(msg)msg.textContent='Attivo tutti gli ambienti…';
-  try{ const r=await api('/superadmin/tenants/'+tid+'/scenarios/bulk',{method:'POST',body:JSON.stringify({action:'apply',with_demo:demo})});
-    toast('Attivati '+r.applied+' ambienti ('+r.rules_added+' regole, '+r.devices_added+' device)','ok'); scnRender(tid);
+async function scnApplyAll(tid,confirmed){
+  const demo=document.getElementById('scn_demo_'+tid).checked; const msg=document.getElementById('scn_msg_'+tid);
+  if(!confirmed){
+    if(msg)msg.textContent='Controllo i dispositivi coinvolti…';
+    let cat=[], imps=[];
+    try{ cat=(await api('/superadmin/scenarios')).filter(s=>s.enabled!==false);
+      imps=await Promise.all(cat.map(s=>api('/superadmin/tenants/'+tid+'/scenarios/'+s.code+'/impact'))); }
+    catch(e){ toast(e,'bad'); if(msg)msg.textContent=friendlyError(e); return; }
+    const seen=new Set(), real=[], sk=[];
+    imps.forEach(i=>{ (i.real_devices||[]).forEach(d=>{ if(!seen.has(d.id)){ seen.add(d.id); real.push(d); } }); sk.push(...(i.life_rules_skipped||[])); });
+    if(real.length||sk.length){
+      if(msg)msg.innerHTML=`<div class="card sa-panel tight">${scnImpactHtml(real,sk)}
+        <div class="row gap-6 mt-8"><button class="btn small" id="scn_confirm_all" onclick="scnApplyAll('${tid}',true)">Conferma e attiva tutti</button>
+        <button class="btn ghost small" onclick="document.getElementById('scn_msg_${tid}').textContent=''">Annulla</button></div></div>`;
+      return;
+    }
+  }
+  if(msg)msg.textContent='Attivo tutti gli ambienti…';
+  try{ const r=await api('/superadmin/tenants/'+tid+'/scenarios/bulk',{method:'POST',body:JSON.stringify({action:'apply',with_demo:demo,confirm_real:!!confirmed})});
+    toast('Attivati '+r.applied+' ambienti ('+r.rules_added+' regole, '+r.devices_added+' device)'+scnSkippedNote(r),'ok'); scnRender(tid);
   }catch(e){ toast(e,'bad'); if(msg)msg.textContent=friendlyError(e); }
 }
 // Rimozione di massa in due passi (no confirm() in webview): primo click arma, secondo conferma.

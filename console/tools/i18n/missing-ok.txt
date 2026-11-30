@@ -56,3 +56,7 @@ mqtt: limite collegamenti dell'azienda {0} raggiunto
 mqtt: troppi collegamenti non autenticati da {0}, rifiuto
 mqtt: troppi collegamenti non autenticati, rifiuto {0}
 predefinito fuori limiti {0}
+Non verranno create
+regole «Uomo a terra»:
+regole «Uomo a terra» non create: manca la catena di escalation
+evento «Uomo a terra» è salva-vita: apre sempre l

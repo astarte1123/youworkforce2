@@ -154,6 +154,7 @@ fn superadmin_routes() -> Router<AppState> {
         .route("/api/superadmin/tenants/:id/map-visibility", get(api::super_map_visibility_get).post(api::super_map_visibility_set))
         .route("/api/superadmin/tenants/:id/scenarios/:code", axum::routing::delete(api::super_remove_scenario))
         .route("/api/superadmin/tenants/:id/scenarios/:code/demo", post(api::super_scenario_demo))
+        .route("/api/superadmin/tenants/:id/scenarios/:code/impact", get(api::super_scenario_impact)) // IO-40
         .route("/api/superadmin/tenants/:id/tools", get(api::super_list_tools).post(api::super_set_tool))
         .route("/api/superadmin/tenants/:id/admin", post(api::super_set_tenant_admin))
         .route("/api/superadmin/tenants/:id/logo", get(api::super_get_logo).post(api::super_set_logo).delete(api::super_del_logo))

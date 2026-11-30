@@ -1036,6 +1036,8 @@ function iotaText(a){
   return iotaMsg(a.message);
 }
 function iotaSevBadge(s){ const m=IOTA_SEV[s]||[s||'?','#64748b']; return `<span style="display:inline-block;padding:var(--s-2) var(--s-8);border-radius:10px;font-size:12px;color:#fff;background:${m[1]}">${m[0]}</span>`; }
+// IO-39: voci della cronologia di un alert IoT
+const IOTA_EV={aperto:'Aperto',preso_in_carico:'Preso in carico',rientrato:'Rientrato: chiuso dal sistema',chiuso:'Chiuso'};
 async function vIotAlerts(v){
   const state = IOTA.tab==='aperti' ? 'aperto' : (IOTA.tab==='presi' ? 'preso_in_carico' : '');
   let list=[], sum={open:0,critical:0,warning:0,info:0,unacked:0};
@@ -1046,16 +1048,20 @@ async function vIotAlerts(v){
     const kind=IOTA_KIND[a.kind]||humanizeCode(a.kind);
     const when=new Date(a.opened_at).toLocaleString(UI_LOCALE());
     const occ=(a.occurrences>1)?` · <span title="Quante volte è stato osservato mentre l'alert era aperto">${a.occurrences} volte</span>`:'';
-    const act = a.state==='chiuso' ? '<span class="mut">chiuso</span>'
+    const rientrato = a.state==='chiuso' && a.closed_by==='sistema:rientrato';
+    const act = a.state==='chiuso' ? (rientrato?'<span class="chip s-attivo" title="Chiuso dal sistema: le misure sono tornate nella norma">rientrato</span>':'<span class="mut">chiuso</span>')
       : `${a.state==='aperto'?`<button class="btn" onclick="iotAlertAck('${a.id}')">Prendi in carico</button> `:''}<button class="btn ghost" onclick="iotAlertClose('${a.id}')">Chiudi</button>`;
+    const ev=(a.events||[]);
+    const hist = ev.length ? `<details class="small" style="margin-top:var(--s-4)"><summary class="mut" style="cursor:pointer">Cronologia (${ev.length})</summary>${ev.map(e=>`<div class="mut">${new Date(e.at).toLocaleString(UI_LOCALE())} · ${esc(IOTA_EV[e.kind]||humanizeCode(e.kind))}${e.actor&&e.actor!=='sistema'?' · '+esc(e.actor):''}${e.kind==='rientrato'&&e.detail&&e.detail.misure_nella_norma?' · dopo '+e.detail.misure_nella_norma+' misure nella norma':''}</div>`).join('')}</details>` : '';
     return `<tr>
       <td>${iotaSevBadge(a.severity)}</td>
-      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${esc(iotaText(a))}</div></td>
+      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${esc(iotaText(a))}</div>${hist}</td>
       <td>${(a.device_name||'').replace(/</g,'&lt;')}</td>
       <td class="mut" style="font-size:12px">${when}</td>
       <td style="text-align:right">${act}</td></tr>`;
   }).join('') || `<tr><td colspan="5" class="mut" style="padding:var(--s-16)">Nessun alert in questa vista.</td></tr>`;
   v.innerHTML=`<div class="page-h"><div><h1>Alert IoT</h1>
+      <div class="mut small">Un alert di soglia che torna nella norma per alcune misure di fila passa a «rientrato»; un nuovo superamento apre un alert nuovo.</div>
       <div class="mut">Alert di processo dei dispositivi (soglia, offline, ripristino) — separati dalla Centrale sicurezza. ${sum.open} aperti · ${sum.critical} critici · ${sum.unacked} da prendere in carico · live</div></div>
       <div class="row" style="gap:var(--s-6)">${tab('aperti','Aperti')}${tab('presi','Presi in carico')}${tab('tutti','Tutti')}</div></div>
     <div class="card" style="overflow-x:auto"><table class="table" data-export="alert-iot"><thead><tr><th>Gravità</th><th>Alert</th><th>Dispositivo</th><th>Aperto</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -4535,7 +4541,7 @@ function iotSetupGuide(r){
         'Imposta il SERVER dati → Dominio/IP: '+host+'  ·  Porta: '+port+'  ·  Protocollo: TCP.',
         'Salva. L\'IMEI '+ext+' è già registrato: appena il tracker si collega i dati compaiono da soli (Mappa / Centrale).',
       ],
-      note:'Nessun token da copiare: il Teltonika si identifica con l\'IMEI.' };
+      note:'Nessun token da copiare: il Teltonika si identifica con l\'IMEI. Attenzione: senza una mappa degli ingressi del modello o dell\'azienda, l\'ingresso 1 (DIN1) vale come SOS. Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: chiedi al gestore della piattaforma di impostare la mappa degli ingressi prima di metterlo in uso.' };
   }
   if(r.protocol==='osmand'){
     return { title:'Configura l\'app sul telefono (1 minuto)', token_needed:true,
@@ -4545,7 +4551,7 @@ function iotSetupGuide(r){
         'Incolla l\'indirizzo server qui sopra e imposta l\'identificativo uguale a quello del dispositivo.',
         'Avvia il servizio nell\'app: la posizione inizia ad arrivare.',
       ],
-      note:'L\'indirizzo contiene già la credenziale: non condividerlo.' };
+      note:'⚠ L\'app OsmAnd non sa inviare intestazioni: la credenziale è dentro l\'indirizzo e può finire nei registri dei server intermedi e nella cronologia del telefono. Non condividere l\'indirizzo; se esce dal telefono revoca la credenziale e generane una nuova.' };
   }
   return { title:'Punta il dispositivo al server', token_needed:false,
     primary:{label:'Server dati', value:host},
@@ -4570,11 +4576,14 @@ function dokKitShow(r,keep){ // keep: resta sulla pagina (es. Agente AI)
       <div class="small mut">Credenziale di ingest (mostrata una sola volta)</div>
       <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.token)}</div>
       <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.token)});toast('Token copiato','ok')">copia token</button>
-      <div class="small mut" style="margin-top:var(--s-8)">Invio di eventi in formato JSON HTTP (gateway o tracker compatibili)</div>
+      <div class="small mut" style="margin-top:var(--s-8)">Invio di eventi in formato JSON HTTP (gateway o tracker compatibili): POST a questo indirizzo con la credenziale nell'intestazione <span class="mono">${esc(r.ingress_header||'X-Ingest-Token')}</span>, non nell'indirizzo.</div>
       <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.ingress_url)}</div>
+      <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc((r.ingress_header||'X-Ingest-Token')+': '+(r.token||''))}</div>
       <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.ingress_url)});toast('URL copiato','ok')">copia URL</button>
+      <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr((r.ingress_header||'X-Ingest-Token')+': '+(r.token||''))});toast('Intestazione copiata','ok')">copia intestazione</button>
       ${r.osmand_url?`<div class="small mut" style="margin-top:var(--s-8)">HTTP OsmAnd manuale (template)</div>
       <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.osmand_url)}</div>
+      <div class="small" style="color:var(--warn);margin:var(--s-4) 0">⚠ ${esc(r.osmand_warning||'')}</div>
       <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.osmand_url)});toast('URL OsmAnd copiato','ok')">copia URL OsmAnd</button>`:''}
     </div></details>`;
   drawer('✅ Dispositivo pronto · '+esc(r.manufacturer||'')+' '+esc(r.model_name||''), `<div class="col" style="gap:var(--s-10)">
@@ -4758,6 +4767,7 @@ async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
       <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → ✓ verificati):</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4)">${sig}</div>
       ${r.model_unknown?'<div class="small" style="color:var(--bad);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
+      ${r.din1_default_sos?`<div class="small" id="din1Hint" style="color:${r.category==='veicolo'?'var(--bad)':'var(--warn)'};margin-top:var(--s-6)"><span>⚠ Ingresso 1 (DIN1) = SOS: per questo dispositivo manca la mappa degli ingressi, quindi un segnale su DIN1 apre un SOS salva-vita.</span> <span>${r.category==='veicolo'?'Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: ogni accensione diventerebbe un SOS. Chiedi al gestore della piattaforma di impostare la mappa degli ingressi.':'Se DIN1 non è il pulsante di emergenza, chiedi al gestore della piattaforma di impostare la mappa degli ingressi.'}</span></div>`:''}
       <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
 async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (incidente + escalation).'))return;
@@ -5042,6 +5052,7 @@ async function renderSensorRules(){
     <button class="btn ghost small" onclick="aiSuggestRules(this)">✦ Suggerisci regole (AI)</button></div>
     <div id="srSuggest"></div>
     <div class="small mut" style="margin-bottom:var(--s-8)">Trasformano la telemetria in allarmi, in modo parametrico: <b>metrica</b> (chiave nel payload) + <b>operatore</b> + <b>soglia</b> → <b>evento</b>. Gli eventi critici aprono un alert IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation. Ogni regola vale per tutti i dispositivi o solo per uno, un modello, una sede o uno scenario. Si valutano <b>tutte</b> le regole: se più regole scattano insieme vale la più grave.</div>
+    <div class="small mut" id="srLifeNote" style="margin-bottom:var(--s-8)">⚠ L'evento «Uomo a terra» è salva-vita: apre sempre l'allarme in Centrale con escalation, anche senza Sicurezza Lavoratore, e si può scegliere solo se l'azienda ha una catena di escalation (un gruppo predefinito in Escalation e reperibilità).</div>
     <table class="table" data-export="regole-sensori"><thead><tr><th>Metrica</th><th>Condizione</th><th>Evento</th><th>Vale per</th><th>Etichetta</th><th></th></tr></thead>
     <tbody>${R.map(r=>`<tr class="clk" onclick='ruleEdit(${jattr(r)})'><td class="mono small">${esc(r.metric)}</td>
       <td class="small">${opLab(r.op)}${numeric(r.op)?' '+(r.threshold??''):''}</td>
@@ -5497,7 +5508,7 @@ async function gpsPolicy(btn){
   try{
     const pol=await api('/gps/event-policy'); const ev=pol.events||{};
     const rows=Object.keys(GPS_EVENT_LABELS).map(k=>{ const cur=ev[k]||''; return `<div class="row small" style="justify-content:space-between;gap:var(--s-8);padding:var(--s-3) 0">
-      <span>${GPS_EVENT_LABELS[k]}</span>
+      <span>${GPS_EVENT_LABELS[k]}${k==='deviceInactive'?'<div class="mut">Per badge personali e smartphone vale sempre come «Perdita di contatto» (salva-vita): questa scelta vale per veicoli e attrezzature.</div>':''}</span>
       <select id="tep_${k}" class="small">${[['ignora','ignora'],['registra','registra nel diario'],['critico','allarme con escalation']].map(([x,l])=>`<option value="${x}" ${cur===x?'selected':''}>${l}</option>`).join('')}</select></div>`; }).join('');
     out.innerHTML=`<div class="card pad" style="margin-top:var(--s-10);background:var(--bg2)">
       <div class="small mut" style="margin-bottom:var(--s-6)">SOS, caduta, immobilità e perdita di contatto sono sempre allarmi. Qui decidi per gli altri eventi.</div>

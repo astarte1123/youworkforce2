@@ -20,6 +20,8 @@ jobs:
       YW_SECRET_KEY: yw-ci-secret-key
       TEST_CLOCK: "1"
       YW_SEED_DEMO: "1"
+      # GP-20: MQTT in chiaro spento di base; acceso esplicitamente per le suite MQTT (iot-mqtt, iot-guards…)
+      YW_MQTT_PLAIN: "on"
       # motore di escalation YWAlert (nativo): sink webhook per la prova di recapito reale
       # (ywalert-delivery-e2e). Il receiver è avviato dallo script stesso su :18099.
       YW_ESC_SINK_URL: http://127.0.0.1:18099/

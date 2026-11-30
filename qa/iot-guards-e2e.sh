@@ -164,9 +164,9 @@ FE=$(call A GET /api/ai/features | py "('scenario_analysis' in d['features'], d[
 
 # ---------------- IO-35 parametri nel registro ----------------
 PK=$(sa GET /api/superadmin/params | py "sorted(p['key'] for p in d['params'] if p['key'].startswith(('mqtt.','teltonika.','dispositivi.orologio')))")
-[ "$PK" = "['dispositivi.orologio_anticipo_s', 'mqtt.attesa_credenziale_s', 'mqtt.attesa_max', 'mqtt.attesa_per_indirizzo', 'mqtt.connessioni_max', 'mqtt.connessioni_per_azienda', 'mqtt.inattivita_s', 'mqtt.ricontrollo_credenziale_s', 'teltonika.connessioni_max']" ] && ok "IO-35 limiti MQTT/Teltonika e tolleranza dell'orologio in Parametri della piattaforma" || no "parametri piattaforma" "$PK"
+[ "$PK" = "['dispositivi.orologio_anticipo_s', 'mqtt.attesa_credenziale_s', 'mqtt.attesa_max', 'mqtt.attesa_per_indirizzo', 'mqtt.chiaro_attivo', 'mqtt.connessioni_max', 'mqtt.connessioni_per_azienda', 'mqtt.inattivita_s', 'mqtt.ricontrollo_credenziale_s', 'teltonika.connessioni_max']" ] && ok "IO-35 limiti MQTT/Teltonika e tolleranza dell'orologio in Parametri della piattaforma" || no "parametri piattaforma" "$PK"
 TK=$(call A GET /api/settings/params | py "sorted(p['key'] for p in d['params'] if p['key'].startswith('iot.'))")
-[ "$TK" = "['iot.comandi_scadenza_min', 'iot.silenzio_predefinito_min']" ] && ok "IO-35 parametri IoT dell'azienda in Parametri" || no "parametri azienda" "$TK"
+[ "$TK" = "['iot.comandi_scadenza_min', 'iot.rientro_campioni', 'iot.silenzio_predefinito_min']" ] && ok "IO-35 parametri IoT dell'azienda in Parametri" || no "parametri azienda" "$TK"
 
 # ---------------- IO-24 MQTT: limiti pre-autenticazione ----------------
 if python "$HERE/mqtt_client.py" connrc "$MQTT_HOST" "$MQTT_PORT" "$TOKM" | grep -q "CONNACK 0"; then
