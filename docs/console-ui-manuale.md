@@ -259,6 +259,9 @@ in vista.
 
 ## 10-bis. Menu riordinato (FE-6..10, FE-17 — decisione PO 25/11/2026)
 
+> **Superato dalla §15 (UX fase 2, 01/12/2026):** il menu è stato riorganizzato per lavoro (4 gruppi +
+> Impostazioni). Questa sezione resta come storia delle decisioni.
+
 Da 41 a **27 voci** (con tutti i moduli attivi): niente più doppioni. Le pagine che facevano la
 stessa cosa sono diventate **schede** di una sola voce (barra sotto il titolo, `#subnav`).
 
@@ -409,6 +412,33 @@ Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchi
   `qa/ui-drift-baseline.json`. Quando una migrazione li fa scendere: `bash qa/ui-drift-check.sh --update`.
 - **Font**: Inter è nella pila ma non è servito localmente (nessun file in `vendor/`): finché non lo
   si aggiunge si vede il carattere di sistema (Segoe UI / Roboto / San Francisco).
+
+## 15. UX fase 2: menu per lavoro, pagina d'arrivo per ruolo, glossario (01/12/2026)
+
+- **Menu** (`NAV` in app.html): 4 gruppi — Operatività, Lavoro sul campo, Sicurezza, Analisi — e
+  **Impostazioni** in fondo, dopo una riga (`NAV_GROUPS` con etichetta vuota → `.nav-sep`). Per
+  l'amministratore con i moduli della demo: 13 voci + Impostazioni (prima 34 + cruscotti).
+  Nuove voci-contenitore (`hub`): `regole-allarme` (Profili · Eventi · Sensori), `apparati`
+  (Dispositivi: Inventario · Collegamento · Monitoraggio IoT), `ronde-vigilanza`, `ore-spese`
+  (Consuntivi · Ore lavorate), `clienti-contratti` (Clienti · Contratti · Cantieri · Listino),
+  `impostazioni` (9 schede). Centrale con la scheda **Allarmi IoT**; Mappa con la scheda **Piantine**;
+  Pianificazione con la scheda **Meteo**. Le pagine non cambiano: quelle diventate schede sono
+  `hidden` e restano raggiungibili.
+- **Vecchi indirizzi**: `hubOf()` porta le pagine diventate schede alla loro voce; `NAV_ALIAS` copre le
+  voci tolte (`piantine`, `regole-sicurezza`, `moduli`). Esempi: `#/iot-alerts` → `#/centrale/iot`,
+  `#/consuntivi` → `#/ore-spese/consuntivi`, `#/setup` → `#/impostazioni/guida`.
+- **Pagina d'arrivo** (`roleHome()`, solo con indirizzo vuoto): operatore → Centrale, reperibile →
+  Assegnati a me, responsabile → Consuntivi, pianificatore → Agenda tecnici, auditor → Report
+  sicurezza, amministratore → Panoramica. Il lavoratore su schermo ≤820 px va a `/worker/`; con
+  `?console=1` resta in console (ricordato in `localStorage.yw_console_ok`).
+- **Titoli = voci**: Panoramica, Allarmi IoT, Report sicurezza, Analisi campo, Cantieri, Reperibilità,
+  Eventi che generano allarmi. In alto non c'è più lo slug del tenant.
+- **Glossario applicato** (`docs/glossario.md` § Interfaccia): allarme (non incidente), intervento
+  (non ordine di lavoro), eventi che generano allarmi (non trigger), allarme IoT (non alert),
+  dispositivo (non device), gruppo di riserva (non catch-all). `qa/glossary-check.py` ora blocca
+  «incidente», «ordine di lavoro» e «catch-all» nei testi; restano tollerati i codici.
+- **Due «reperibilità» e due «assenze»** (Turni e Reperibilità) sono dati diversi: rimandi reciproci
+  nelle due pagine; scelta di prodotto aperta in `docs/dubbi-po.md` (UX-F2-1).
 
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.

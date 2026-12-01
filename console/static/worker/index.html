@@ -684,7 +684,7 @@ function tickCI(){ clearInterval(CITimer); CITimer=setInterval(()=>{ if(!CI)retu
   let s=Math.max(0,Math.round((CI.due-Date.now())/1000)); const cd=$('#cd'); if(!cd)return clearInterval(CITimer);
   cd.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
   cd.style.color = s<=30 ? 'var(--bad)' : (s<=60?'var(--warn)':'var(--fg)');
-  if(s<=0){ clearInterval(CITimer); cd.textContent='SCADUTO'; cd.style.color='var(--bad)'; toast('Check-in scaduto: incidente aperto','bad'); } },1000); }
+  if(s<=0){ clearInterval(CITimer); cd.textContent='SCADUTO'; cd.style.color='var(--bad)'; toast('Check-in scaduto: allarme aperto','bad'); } },1000); }
 // SL-10: dopo un ricaricamento il check-in attivo viene ripreso dal server (il conto alla rovescia non si perde)
 async function restoreCI(){
   try{ const r=await api('/checkins/mine'); CI_UNKNOWN=false;
@@ -1070,7 +1070,7 @@ function openNote(){
       <button class="btn ghost" id="micBtn" onclick="toggleDictation()"><span aria-hidden="true">${ICON.mic}</span> Detta</button>
       ${AIVOICE?`<button class="btn ghost" id="srvBtn" onclick="toggleServerRec()"><span aria-hidden="true">${ICON.mic}</span> Detta (AI)</button>`:''}
       <span class="small mut grow" id="micState" role="status" aria-live="polite"></span></div>
-    ${(ORDERS||[]).length?`<div class="field"><label for="noteOrder">Collega a ordine (opzionale)</label><select id="noteOrder"><option value="">—</option>${opts}</select></div>`:''}
+    ${(ORDERS||[]).length?`<div class="field"><label for="noteOrder">Collega a un intervento (facoltativo)</label><select id="noteOrder"><option value="">—</option>${opts}</select></div>`:''}
     <button class="btn block lg mt-10" onclick="saveNote()">Salva nota</button>
   </div>`;
   document.body.appendChild(m); wDialog(m,'Nota di lavoro',closeNote);
@@ -1083,7 +1083,7 @@ function openAgent(){
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>Assistente AI</b><button class="btn-ico btn ghost" onclick="document.getElementById('agModal').remove()" title="Chiudi" aria-label="Chiudi">✕</button></div>
     <div class="field mt-8"><label for="agGoal">Cosa ti serve?</label>
-      <textarea id="agGoal" rows="3" placeholder="es. «registra nota: impianto verificato, tutto ok», «quanti miei ordini sono aperti?»"></textarea></div>
+      <textarea id="agGoal" rows="3" placeholder="es. «registra nota: impianto verificato, tutto ok», «quanti miei interventi sono aperti?»"></textarea></div>
     <button class="btn block lg" onclick="agentGo(this)">✦ Esegui</button>
     <div id="agOut" class="mt-10" aria-live="polite"></div></div>`;
   document.body.appendChild(m); wDialog(m,'Assistente AI',()=>m.remove());

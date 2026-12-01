@@ -660,7 +660,7 @@ function sysGridHtml(){
       <div class="srow"><span class="k">Tenant</span><span class="v">${q.tenants??'—'}</span></div>
       <div class="srow"><span class="k">Utenti</span><span class="v">${q.users??'—'}</span></div>
       <div class="srow"><span class="k">Dispositivi</span><span class="v">${q.devices??'—'}</span></div>
-      <div class="srow"><span class="k">Incidenti aperti</span><span class="v">${q.incidents_open??'—'}</span></div>
+      <div class="srow"><span class="k">Allarmi aperti</span><span class="v">${q.incidents_open??'—'}</span></div>
       <div class="srow"><span class="k">Outbox in coda</span><span class="v">${q.outbox_pending??'—'}</span></div>
       <div class="srow"><span class="k">Outbox in errore</span><span class="v ${(q.outbox_error>0)?'t-bad':''}">${q.outbox_error??'—'}</span></div>
       <div class="srow"><span class="k">Sessioni</span><span class="v">${q.sessions??'—'}</span></div></div></div>`;
@@ -769,7 +769,7 @@ function renderKpis(ts){
   const tile=(v,k,cls='')=>`<div class="kpi ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
   const box=$('#kpis'); if(box) box.innerHTML=
     tile(n,'Tenant')+tile(ready,'Operativi','ok')+tile(tocfg,'Da configurare',tocfg?'warn':'')+tile(susp,'Sospesi',susp?'bad':'')
-    +tile(users,'Utenti')+tile(dev,'Dispositivi')+tile(inc,'Incidenti aperti',inc?'bad':'')+tile(pend,'Inviti in sospeso',pend?'warn':'');
+    +tile(users,'Utenti')+tile(dev,'Dispositivi')+tile(inc,'Allarmi aperti',inc?'bad':'')+tile(pend,'Inviti in sospeso',pend?'warn':'');
 }
 function catOf(t){ if(t.status==='sospeso')return 'sospeso'; return (t.mods_active>0&&t.users_tot>0&&t.sites_tot>0)?'operativo':'daconfig'; }
 function setFilter(f){ FILTER=f; document.querySelectorAll('.fchip').forEach(c=>{ const on=c.dataset.f===f; c.classList.toggle('on',on); c.setAttribute('aria-pressed',on?'true':'false'); }); applyFilters(); }
@@ -789,7 +789,7 @@ function rowHeadInner(t){
       <span class="tstat"><b>${t.mods_active}</b> moduli</span>
       <span class="tstat"><b>${t.users_tot}</b> utenti</span>
       <span class="tstat"><b>${t.iot_used}</b> device</span>
-      ${t.incidents_open?`<span class="tstat t-bad"><b>${t.incidents_open}</b> incidenti</span>`:''}
+      ${t.incidents_open?`<span class="tstat t-bad"><b>${t.incidents_open}</b> allarmi</span>`:''}
       ${licChip('App',t.mobile_used,t.mobile_app_licenses)} ${licChip('IoT',t.iot_used,t.iot_device_licenses)}
       <span class="tchev" aria-hidden="true">▸</span>
     </div>`;
@@ -1291,8 +1291,8 @@ async function scnRemoveAll(tid){
 async function scnDemo(tid,code){
   const msg=document.getElementById('scn_msg_'+tid); if(msg)msg.textContent='Genero telemetria demo…';
   try{ const r=await api('/superadmin/tenants/'+tid+'/scenarios/'+code+'/demo',{method:'POST'});
-    toast('Telemetria demo: '+r.events+' eventi, '+r.incidents+' incidenti','ok');
-    if(msg)msg.innerHTML=`<span class="s-attivo">✓ ${r.events} eventi · ${r.incidents} incidenti</span> (vedi Centrale allarmi del tenant)`;
+    toast('Telemetria demo: '+r.events+' eventi, '+r.incidents+' allarmi','ok');
+    if(msg)msg.innerHTML=`<span class="s-attivo">✓ ${r.events} eventi · ${r.incidents} allarmi</span> (vedi Centrale allarmi del tenant)`;
   }catch(e){ toast(e,'bad'); if(msg)msg.textContent=friendlyError(e); }
 }
 // Rimozione in due passi senza confirm() (bloccato in alcune webview): primo click arma (il

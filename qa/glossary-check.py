@@ -17,8 +17,12 @@ BANNED = [
     (r"\b[Oo]n-call\b", "si dice «reperibile» / «turno di reperibilità»"),
     (r"\b[Oo]verride\b", "si dice «sostituzione»"),
     (r"\bladder\b", "si dice «sequenza dei canali»"),
+    # UX fase 2 (01/12/2026): una parola per ogni cosa anche per allarmi e interventi
+    (r"\b[Ii]ncident[ei]\b", "si dice «allarme» (incidente è il nome della tabella, non va in interfaccia)"),
+    (r"\b[Oo]rdin[ei] di lavoro\b", "si dice «intervento»"),
+    (r"\bcatch-all\b", "si dice «gruppo di riserva»"),
 ]
-ALLOW_CTX = [r"'giri'", r'"giri"', r"giri di raccolta"]  # codice del modulo, significato comune
+ALLOW_CTX = [r"'giri'", r'"giri"', r"giri di raccolta", r"'incidenti'"]  # codici (modulo, tipo di report), significato comune
 
 def strip_code(line):
     # toglie commenti JS di riga e le traduzioni EN ("it":"en" -> conta solo la chiave italiana)

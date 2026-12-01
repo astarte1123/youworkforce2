@@ -332,6 +332,8 @@ tr.inc-live b{color:var(--bad)}
 .side nav a .ico{width:20px;display:flex;justify-content:center}
 .side nav .nav-grp{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);opacity:.7;padding:var(--s-12) var(--s-12) var(--s-4)}
 .side nav .nav-grp:first-child{padding-top:var(--s-4)}
+/* UX fase 2: Impostazioni separate dall'operatività da una riga, senza intestazione */
+.side nav .nav-sep{height:1px;background:var(--line);margin:var(--s-12) var(--s-8)}
 .side .foot{margin-top:auto;padding:var(--s-14);border-top:1px solid var(--line);font-size:13px}
 .topbar{height:60px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:var(--s-14);padding:0 var(--s-20);position:sticky;top:0;z-index:var(--z-sticky)}
 .content{padding:22px;max-width:1180px;margin:0 auto;width:100%}

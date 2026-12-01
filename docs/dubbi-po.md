@@ -278,3 +278,9 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Opzioni**: A) com'è ora: live solo per allarmi e alert (più stabile, default applicato). B) in più, un ricaricamento leggero del cruscotto ogni N secondi (N in Parametri) per i riquadri delle misure.
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: A) 30/11/2026: confermato.
+
+- **UX-F2-1** · Pianificazione e Reperibilità · Due «reperibilità» e due «assenze» — In Pianificazione → Turni ci sono le schede «Reperibilità» (finestre `oncall`) e «Assenze» (ferie e indisponibilità che bloccano i turni); in Sicurezza → Reperibilità ci sono rotazioni dei gruppi di escalation e «Assenze e sostituzioni» (chi sostituisce un reperibile nella rotazione). Sono dati diversi con lo stesso nome.
+  - **Contesto**: Studio UI/UX (01/12/2026, fase 2): ogni oggetto deve avere una sola casa. Oggi un'assenza registrata in Turni non toglie la persona dalla rotazione degli allarmi, e una sostituzione in Reperibilità non blocca i turni di lavoro: chi le compila deve farlo due volte.
+  - **Opzioni**: A) Una sola fonte: l'assenza registrata in Turni toglie la persona anche dalla rotazione e propone il sostituto; la scheda «Reperibilità» di Turni diventa una vista della rotazione dei gruppi di escalation (più coerente, richiede lavoro sul core). B) Restano separate, con nomi diversi («Finestre di reperibilità per i turni» / «Sostituzioni nella rotazione») e i rimandi reciproci.
+  - **Applicato nel frattempo**: B (rimandi reciproci in entrambe le pagine, ramo `feat/ux-fase0`).
+  - **Decisione PO**: —

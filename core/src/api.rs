@@ -1038,7 +1038,7 @@ pub const CAPABILITIES: &[(&str,&str)] = &[
     ("sites.manage",         "Sedi e asset: creazione, modifica, fuso orario, mezzi e attrezzature"),
     ("devices.admin",        "Amministrazione dispositivi: censimento, token/onboarding, geofence, provisioning"),
     ("iot.manage",           "Dispositivi e IoT: allarmi dei dispositivi, regole sensori, allarmi da email"),
-    ("escalation.manage",    "Escalation e reperibilità: gruppi di escalation, turni di reperibilità, sostituzioni, profili, trigger"),
+    ("escalation.manage",    "Reperibilità: gruppi di escalation, turni di reperibilità, sostituzioni, profili, eventi che generano allarmi"),
     ("settings.manage",      "Impostazioni tenant: funzionalità UI e configurazione generale"),
     ("gdpr.manage",          "Privacy GDPR: export e anonimizzazione dati personali"),
     ("audit.view",           "Audit: lettura del registro attività"),
@@ -1878,7 +1878,7 @@ pub(crate) async fn life_rule_chain_ok(st: &AppState, tid: Uuid, etype: &str) ->
                            OR EXISTS(SELECT 1 FROM app.tenant_oncall_cfg WHERE tenant_id=$1 AND default_group_id IS NOT NULL)")
         .bind(tid).bind(etype).fetch_one(&st.owner_pool).await.map_err(ise)
 }
-pub(crate) const LIFE_RULE_NO_CHAIN: &str = "«Uomo a terra» è un allarme salva-vita: la regola apre sempre l'allarme con escalation, anche senza Lavoratore isolato, ma l'azienda non ha una catena di escalation. In «Escalation e reperibilità» indica un gruppo predefinito (o instrada «Uomo a terra»), poi crea la regola.";
+pub(crate) const LIFE_RULE_NO_CHAIN: &str = "«Uomo a terra» è un allarme salva-vita: la regola apre sempre l'allarme con escalation, anche senza Lavoratore isolato, ma l'azienda non ha una catena di escalation. In «Sicurezza → Reperibilità» indica un gruppo predefinito (o instrada «Uomo a terra»), poi crea la regola.";
 /// IO-22: rifiuta in creazione/modifica una regola salva-vita senza catena di escalation.
 pub(crate) async fn require_life_rule_chain(st: &AppState, tid: Uuid, etype: &str) -> Result<(), (StatusCode, String)> {
     if life_rule_chain_ok(st, tid, etype).await? { Ok(()) } else { Err(err(StatusCode::BAD_REQUEST, LIFE_RULE_NO_CHAIN)) }
@@ -2268,6 +2268,10 @@ pub async fn worker_sos(State(st): State<AppState>, h: HeaderMap, Json(b): Json<
 pub async fn worker_sos_status(State(st): State<AppState>, h: HeaderMap, Path(iid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
+    // stesso perimetro dell'invio (SL-20): l'SOS dall'app esiste solo con un modulo che lo porta in Centrale
+    if !any_module_active(&st, tid, crate::modules::feature_modules("app_sos")).await {
+        return Err(err(StatusCode::FORBIDDEN, "SOS dall'app non attivo per la tua azienda"));
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = sqlx::query(
         "SELECT i.state, i.opened_at, i.closed_at, a.at AS ack_at,

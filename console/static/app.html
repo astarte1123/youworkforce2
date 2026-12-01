@@ -95,71 +95,89 @@ const DEVICE_MODS=['loneworker','gps','iot']; // moduli con dispositivi (tutti n
 // Moduli dell'area "Lavoro sul campo": la Mappa dispositivi appartiene a questi, non a Lone Worker.
 const FIELD_MODS=['interventi','cantieri','giri','workforce','consuntivi'];
 // grp: sezione nav (op=Operatività, work=Lavoro sul campo, cfg=Configurazione)
+// UX fase 2 (01/12/2026): menu per LAVORO, non per modulo. 4 gruppi + Impostazioni a parte; ogni oggetto
+// ha una sola casa; dentro una voce solo schede di primo livello. Le pagine restano le stesse: quelle
+// diventate schede sono `hidden` e i vecchi indirizzi (#/iot-alerts, #/consuntivi, #/piantine…)
+// portano alla scheda giusta (hubOf + NAV_ALIAS). Visibilità invariata: ruoli, permessi, moduli.
 const NAV = [
-  {k:'dashboard', t:'Dashboard', ico:'home', roles:null, grp:'op'},
-  // FE-8: una sola Centrale; «Assegnati a me» sostituisce «I miei allarmi» (reperibile e responsabile atterrano lì)
-  {k:'centrale', t:'Centrale allarmi', ico:'bell', grp:'op', hub:[['tutti','Tutti','centrale-tutti'],['assegnati','Assegnati a me','miei-allarmi']]},
-  // FE-7: una sola Mappa con livelli e una sola voce Piantine
-  {k:'mappa', t:'Mappa', ico:'map', grp:'op', hub:[['allarmi','Allarmi','mappa-allarmi'],['dispositivi','Dispositivi','mappa-dispositivi'],['cantieri','Cantieri','mappa-cantieri']]},
-  {k:'piantine', t:'Piantine indoor', ico:'floorplan', grp:'op', hub:[['indoor','Piantine','piantine-safety'],['indoor','Piantine','piantine-campo']]},
-  // --- Sicurezza Lavoratore (perimetro man-down/SOS): operatività allarmi + config del perimetro ---
-  {hidden:true, k:'centrale-tutti',  t:'Centrale allarmi', ico:'alert', roles:['operatore','tenant_admin','auditor'], mod:['loneworker','gps','iot','giri'], grp:'safety'},
-  {hidden:true, k:'miei-allarmi',t:'Assegnati a me', ico:'alert', roles:['reperibile','responsabile','operatore','tenant_admin'], mod:['loneworker','gps','iot','giri'], grp:'safety'},
-  {hidden:true, k:'mappa-allarmi',     t:'Mappa allarmi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, feat:'map_outdoor', grp:'safety'},
-  // Piantine (indoor): due voci separate, ciascuna legata al PROPRIO perimetro, così non si
-  // duplica. In Sicurezza solo se c'è un modulo dispositivi/allarmi; in Lavoro sul campo solo se
-  // c'è un modulo di campo (es. giri/vigilanza indoor: dispositivi da posizionare, geofence/aree).
-  {hidden:true, k:'piantine-safety', t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, feat:'map_indoor', grp:'safety'},
-  {hidden:true, k:'piantine-campo',  t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:FIELD_MODS, feat:'map_indoor', grp:'work'},
+  // ---------------- Operatività ----------------
+  {k:'dashboard', t:'Panoramica', ico:'home', roles:null, grp:'op'},
+  // Centrale unica: allarmi di sicurezza e allarmi IoT nello stesso posto (prima due voci in due gruppi)
+  {k:'centrale', t:'Centrale allarmi', ico:'bell', grp:'op', hub:[['tutti','Tutti gli allarmi','centrale-tutti'],['assegnati','Assegnati a me','miei-allarmi'],['iot','Allarmi IoT','iot-alerts']]},
+  // Mappa unica a livelli, piantine comprese (prima voce a parte)
+  {k:'mappa', t:'Mappa', ico:'map', grp:'op', hub:[['allarmi','Allarmi','mappa-allarmi'],['dispositivi','Dispositivi','mappa-dispositivi'],['cantieri','Cantieri','mappa-cantieri'],['piantine','Piantine','piantine-safety'],['piantine','Piantine','piantine-campo']]},
+  {hidden:true, k:'centrale-tutti',  t:'Centrale allarmi', ico:'bell', roles:['operatore','tenant_admin','auditor'], mod:['loneworker','gps','iot','giri'], grp:'op'},
+  {hidden:true, k:'miei-allarmi',t:'Assegnati a me', ico:'bell', roles:['reperibile','responsabile','operatore','tenant_admin'], mod:['loneworker','gps','iot','giri'], grp:'op'},
+  {hidden:true, k:'iot-alerts',t:'Allarmi IoT', ico:'alert', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'op'},
+  {hidden:true, k:'mappa-allarmi',     t:'Mappa allarmi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, feat:'map_outdoor', grp:'op'},
   // Mappa dispositivi: i device (es. Teltonika GH-5200) generano allarmi E sono asset di campo.
-  {hidden:true, k:'mappa-dispositivi', t:'Mappa dispositivi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, /* collaudo 27/11: dati e aree solo con moduli a dispositivi */ feat:'map_outdoor', grp:'work'},
-  {k:'report',    t:'Report', ico:'fileChart', roles:['operatore','tenant_admin','auditor','responsabile'], mod:['loneworker','gps'], grp:'safety'},
-  {k:'dispositivi',t:'Dispositivi e app', ico:'device', roles:['tenant_admin'], cap:'devices.admin', mod:DEVICE_MODS, grp:'safety'},
-  {hidden:true, k:'trigger',   t:'Trigger di sicurezza', ico:'alert', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
-  {hidden:true, k:'profili',   t:'Profili di protezione', ico:'shield', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
-  {k:'regole-sicurezza', t:'Regole di sicurezza', ico:'shield', grp:'safety', hub:[['trigger','Trigger','trigger'],['profili','Profili di protezione','profili']]},
-  {k:'gruppi',    t:'Escalation e reperibilità', ico:'phone', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker','gps','iot','giri'], grp:'safety'},
-  // --- IoT: monitoraggio flotta + alert di processo (soglia/offline/ripristino), VISTA SEPARATA ---
-  {k:'iot-monitor',t:'Monitoraggio IoT', ico:'activity', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'iot'},
-  {k:'iot-alerts',t:'Alert IoT', ico:'alert', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'iot'},
-  // FE-10: le regole dei sensori stanno con l'IoT (prima dentro «Collegamento dispositivi»)
-  {k:'regole-sensori', t:'Regole sensori', ico:'gauge', roles:['tenant_admin'], cap:['iot.manage','devices.admin'], mod:['iot'], grp:'iot'},
-  // --- Lavoro sul campo ---
-  {k:'ordini',    t:'Interventi', ico:'wrench', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'clienti',   t:'Clienti', ico:'building', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'analisi',   t:'Analisi', ico:'chart', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all','costs.view'], mod:['analisi'], grp:'work'},
-  {k:'meteo',     t:'Meteo', ico:'sun', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all'], mod:['meteo'], grp:'work'},
-  {k:'attivita',  t:'Tipi di attività', ico:'tag', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'listino',   t:'Listino', ico:'euro', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi','consuntivi'], grp:'work'},
-  {hidden:true, k:'autoplan',  t:'Pianificazione automatica', ico:'calendar', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all'], mod:['pianificazione'], grp:'work'},
-  {hidden:true, k:'dispatch',  t:'Agenda tecnici', ico:'calendar', roles:['pianificatore','tenant_admin'], cap:'plan', mod:['interventi'], grp:'work'},
+  {hidden:true, k:'mappa-dispositivi', t:'Mappa dispositivi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, /* collaudo 27/11: dati e aree solo con moduli a dispositivi */ feat:'map_outdoor', grp:'op'},
+  {hidden:true, k:'mappa-cantieri', t:'Mappa cantieri', ico:'map', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['cantieri'], feat:'map_outdoor', grp:'op'},
+  // Piantine (indoor): stessa pagina con due perimetri; nella Mappa compare una volta sola (hubTabs).
+  {hidden:true, k:'piantine-safety', t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, feat:'map_indoor', grp:'op'},
+  {hidden:true, k:'piantine-campo',  t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:FIELD_MODS, feat:'map_indoor', grp:'op'},
+
+  // ---------------- Lavoro sul campo (nell'ordine del flusso: richiesta → intervento → pianificazione → ore) ----------------
   {k:'richieste', t:'Richieste', ico:'inbox', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'contratti', t:'Contratti', ico:'doc', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'cantieri',  t:'Cantieri', ico:'hardhat', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['cantieri'], grp:'work'},
-  {hidden:true, k:'mappa-cantieri', t:'Mappa cantieri', ico:'map', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['cantieri'], feat:'map_outdoor', grp:'work'},
+  {k:'ordini',    t:'Interventi', ico:'wrench', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  // FE-9: pianificazione in un posto solo, con viste (il meteo serve a pianificare)
+  {k:'pianificazione', t:'Pianificazione', ico:'calendar', grp:'work', hub:[['calendario','Calendario','calendario'],['agenda','Agenda tecnici','dispatch'],['turni','Turni','turni'],['automatica','Automatica','autoplan'],['meteo','Meteo','meteo']]},
   {hidden:true, k:'calendario',t:'Calendario', ico:'calendar', roles:['pianificatore','tenant_admin','lavoratore','reperibile','responsabile','auditor'], mod:['workforce','interventi','giri','cantieri'], grp:'work'},
-  {k:'ronde',     t:'Ronde', ico:'route', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
-  {k:'vigilanza', t:'Cruscotto vigilanza', ico:'eye', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
-  {k:'consuntivi',t:'Consuntivi', ico:'receipt', roles:['lavoratore','responsabile','tenant_admin','auditor'], cap:['approve','timesheets.view_all'], mod:['consuntivi'], grp:'work'},
-  {k:'ore',       t:'Ore lavorate', ico:'clock', roles:['lavoratore','responsabile','pianificatore','tenant_admin','auditor'], cap:['approve','timesheets.view_all','plan'], mod:['consuntivi','workforce','cantieri','giri','interventi'], grp:'work'},
-  {hidden:true, k:'turni',     t:'Turni', ico:'clipboard', roles:['pianificatore','tenant_admin','lavoratore','reperibile','auditor'], cap:'plan', mod:['workforce'], grp:'work'},
-  // FE-9: pianificazione in un posto solo, con viste
-  {k:'pianificazione', t:'Pianificazione', ico:'calendar', grp:'work', hub:[['calendario','Calendario','calendario'],['agenda','Agenda tecnici','dispatch'],['automatica','Automatica','autoplan'],['turni','Turni','turni']]},
-  {k:'setup',     t:'Configurazione guidata', ico:'check', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
-  {k:'agente',    t:'Agente AI', ico:'sparkles', roles:['operatore','tenant_admin','pianificatore','responsabile','lavoratore'], mod:['assistant'], aiFeat:'agent', grp:'op'},
-  // --- Configurazione generale (non specifica del perimetro sicurezza) ---
-  {k:'connettori',t:'Collegamento dispositivi', ico:'link', roles:['tenant_admin'], cap:'devices.admin', mod:['gps','iot','loneworker'], grp:'cfg'},
-  {k:'utenti-ruoli',t:'Persone e permessi', ico:'userCog', roles:['tenant_admin'], cap:'users.manage', grp:'cfg'},
-  {k:'anagrafiche',t:'Sedi e asset', ico:'pin', roles:['tenant_admin','pianificatore'], cap:['sites.manage','users.manage'], grp:'cfg'},
-  {k:'integrazioni',t:'Integrazioni', ico:'plug', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
-  {k:'parametri', t:'Parametri', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
-  {k:'privacy-audit',t:'Privacy e audit', ico:'lock', roles:['tenant_admin'], cap:['gdpr.manage','audit.view'], grp:'cfg'},
-  {hidden:true, k:'ai',        t:'AI · youworker.ai', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', mod:['assistant'], grp:'cfg'},
-  {hidden:true, k:'moduli-base',    t:'Moduli', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
-  // FE-17: un solo accesso alle impostazioni AI, insieme ai moduli
-  {k:'moduli', t:'Moduli e AI', ico:'grid', grp:'cfg', hub:[['moduli','Moduli','moduli-base'],['ai','AI · youworker.ai','ai']]},
+  {hidden:true, k:'dispatch',  t:'Agenda tecnici', ico:'calendar', roles:['pianificatore','tenant_admin'], cap:'plan', mod:['interventi'], grp:'work'},
+  {hidden:true, k:'turni',     t:'Turni', ico:'calendar', roles:['pianificatore','tenant_admin','lavoratore','reperibile','auditor'], cap:'plan', mod:['workforce'], grp:'work'},
+  {hidden:true, k:'autoplan',  t:'Pianificazione automatica', ico:'calendar', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all'], mod:['pianificazione'], grp:'work'},
+  {hidden:true, k:'meteo',     t:'Meteo', ico:'sun', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all'], mod:['meteo'], grp:'work'},
+  {k:'ronde-vigilanza', t:'Ronde e vigilanza', ico:'route', grp:'work', hub:[['ronde','Ronde','ronde'],['vigilanza','Cruscotto vigilanza','vigilanza']]},
+  {hidden:true, k:'ronde',     t:'Ronde', ico:'route', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
+  {hidden:true, k:'vigilanza', t:'Cruscotto vigilanza', ico:'eye', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
+  // Ore e spese: consuntivi e ore lavorate nello stesso posto (prima due voci)
+  {k:'ore-spese', t:'Ore e spese', ico:'clock', grp:'work', hub:[['consuntivi','Consuntivi','consuntivi'],['ore','Ore lavorate','ore']]},
+  {hidden:true, k:'consuntivi',t:'Consuntivi', ico:'receipt', roles:['lavoratore','responsabile','tenant_admin','auditor'], cap:['approve','timesheets.view_all'], mod:['consuntivi'], grp:'work'},
+  {hidden:true, k:'ore',       t:'Ore lavorate', ico:'clock', roles:['lavoratore','responsabile','pianificatore','tenant_admin','auditor'], cap:['approve','timesheets.view_all','plan'], mod:['consuntivi','workforce','cantieri','giri','interventi'], grp:'work'},
+  // Anagrafiche commerciali del campo in un posto solo
+  {k:'clienti-contratti', t:'Clienti e contratti', ico:'building', grp:'work', hub:[['clienti','Clienti','clienti'],['contratti','Contratti','contratti'],['cantieri','Cantieri','cantieri'],['listino','Listino','listino']]},
+  {hidden:true, k:'clienti',   t:'Clienti', ico:'building', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {hidden:true, k:'contratti', t:'Contratti', ico:'doc', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {hidden:true, k:'cantieri',  t:'Cantieri', ico:'hardhat', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['cantieri'], grp:'work'},
+  {hidden:true, k:'listino',   t:'Listino', ico:'euro', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi','consuntivi'], grp:'work'},
+
+  // ---------------- Sicurezza (configurazione del perimetro man-down/SOS e dei dispositivi) ----------------
+  // Regole di allarme: tutto ciò che decide QUANDO nasce un allarme (prima in 3 voci di 2 gruppi)
+  {k:'regole-allarme', t:'Regole di allarme', ico:'shield', grp:'safety', hub:[['profili','Profili di protezione','profili'],['eventi','Eventi','trigger'],['sensori','Sensori','regole-sensori']]},
+  {hidden:true, k:'trigger',   t:'Eventi che generano allarmi', ico:'alert', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
+  {hidden:true, k:'profili',   t:'Profili di protezione', ico:'shield', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
+  // FE-10: le regole dei sensori stanno con le altre regole d'allarme
+  {hidden:true, k:'regole-sensori', t:'Regole sensori', ico:'gauge', roles:['tenant_admin'], cap:['iot.manage','devices.admin'], mod:['iot'], grp:'safety'},
+  // Reperibilità: chi viene avvisato, in che ordine e con quali canali (prima «Escalation e reperibilità»)
+  {k:'gruppi',    t:'Reperibilità', ico:'phone', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker','gps','iot','giri'], grp:'safety'},
+  // Dispositivi: inventario, collegamento e stato della flotta in un posto solo (prima 3 voci in 3 gruppi)
+  {k:'apparati', t:'Dispositivi', ico:'device', grp:'safety', hub:[['inventario','Inventario','dispositivi'],['collegamento','Collegamento','connettori'],['monitoraggio','Monitoraggio IoT','iot-monitor']]},
+  {hidden:true, k:'dispositivi',t:'Dispositivi', ico:'device', roles:['tenant_admin'], cap:'devices.admin', mod:DEVICE_MODS, grp:'safety'},
+  {hidden:true, k:'connettori',t:'Collegamento dispositivi', ico:'link', roles:['tenant_admin'], cap:'devices.admin', mod:['gps','iot','loneworker'], grp:'safety'},
+  {hidden:true, k:'iot-monitor',t:'Monitoraggio IoT', ico:'activity', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'safety'},
+
+  // ---------------- Analisi ----------------
+  {k:'report',    t:'Report sicurezza', ico:'fileChart', roles:['operatore','tenant_admin','auditor','responsabile'], mod:['loneworker','gps'], grp:'an'},
+  {k:'analisi',   t:'Analisi campo', ico:'chart', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all','costs.view'], mod:['analisi'], grp:'an'},
+  {k:'agente',    t:'Agente AI', ico:'sparkles', roles:['operatore','tenant_admin','pianificatore','responsabile','lavoratore'], mod:['assistant'], aiFeat:'agent', grp:'an'},
+
+  // ---------------- Impostazioni: area a parte in fondo al menu (non operatività) ----------------
+  {k:'impostazioni', t:'Impostazioni', ico:'sliders', grp:'cfg', hub:[['guida','Configurazione guidata','setup'],['persone','Persone e permessi','utenti-ruoli'],['sedi','Sedi e asset','anagrafiche'],
+    ['attivita','Tipi di attività','attivita'],['moduli','Moduli','moduli-base'],['ai','AI','ai'],['integrazioni','Integrazioni','integrazioni'],['parametri','Parametri','parametri'],['privacy','Privacy e audit','privacy-audit']]},
+  {hidden:true, k:'setup',     t:'Configurazione guidata', ico:'check', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
+  {hidden:true, k:'utenti-ruoli',t:'Persone e permessi', ico:'userCog', roles:['tenant_admin'], cap:'users.manage', grp:'cfg'},
+  {hidden:true, k:'anagrafiche',t:'Sedi e asset', ico:'pin', roles:['tenant_admin','pianificatore'], cap:['sites.manage','users.manage'], grp:'cfg'},
+  {hidden:true, k:'attivita',  t:'Tipi di attività', ico:'tag', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'cfg'},
+  {hidden:true, k:'moduli-base',    t:'Moduli', ico:'grid', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
+  {hidden:true, k:'ai',        t:'AI · youworker.ai', ico:'sparkles', roles:['tenant_admin'], cap:'settings.manage', mod:['assistant'], grp:'cfg'},
+  {hidden:true, k:'integrazioni',t:'Integrazioni', ico:'plug', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
+  {hidden:true, k:'parametri', t:'Parametri', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
+  {hidden:true, k:'privacy-audit',t:'Privacy e audit', ico:'lock', roles:['tenant_admin'], cap:['gdpr.manage','audit.view'], grp:'cfg'},
 ];
-const NAV_GROUPS=[['op','Operatività'],['safety','Sicurezza Lavoratore'],['iot','IoT Dashboard'],['work','Lavoro sul campo'],['cfg','Configurazione']];
+// UX fase 2: voci che non esistono più come voce o hub -> [hub, scheda] (vecchi link, segnalibri, home-tasks)
+const NAV_ALIAS={piantine:['mappa','piantine'],'regole-sicurezza':['regole-allarme','profili'],moduli:['impostazioni','moduli']};
+// Impostazioni ('cfg') non ha intestazione: in fondo al menu, separata da una riga
+const NAV_GROUPS=[['op','Operatività'],['work','Lavoro sul campo'],['safety','Sicurezza'],['an','Analisi'],['cfg','']];
 // Cruscotti IoT attivi (ambienti/casi d'uso applicati al tenant): voci di menu dinamiche sotto
 // "IoT Dashboard". Se vuoto, il gruppo (e quindi il menu) non compare affatto.
 let SCENARIOS=[];
@@ -167,7 +185,7 @@ let SCENARIOS=[];
 // Senza modulo IoT attivo non devono vedersi né incidere sull'ambiente del tenant.
 function scenarioNavItems(){ if(!ACTIVE_MODS.has('iot')) return [];
   return (SCENARIOS||[]).map(s=>({
-    k:'scn_'+s.code, t:s.name, ico:'layout', roles:['operatore','tenant_admin','auditor'], grp:'iot', scenario:s.code })); }
+    k:'scn_'+s.code, t:s.name, ico:'layout', roles:['operatore','tenant_admin','auditor'], grp:'an', scenario:s.code })); }
 function allNav(){ return NAV.concat(scenarioNavItems()); }
 // nav raggruppata: intestazioni di sezione, salta i gruppi vuoti dopo i filtri ruolo/modulo.
 // ---- i18n (chrome): IT sorgente, EN opzionale. Le viste restano IT finché migrate. ----
@@ -175,17 +193,19 @@ const I18N={ en:{
   app_subtitle:"Client console", lang:"Language", logout:"Sign out",
   login_tenant:"Tenant", login_tenant_host:"(from domain)", login_email:"Email",
   login_password:"Password", login_signin:"Sign in", login_autentika:"Sign in with Autentika", login_quick:"Quick demo access (password <b>demo</b>):",
-  grp_op:"Operations", grp_safety:"Worker Safety", grp_iot:"IoT Dashboard", grp_work:"Field work", grp_cfg:"Configuration",
-  "nav_dashboard":"Dashboard","nav_centrale":"Alarm center","nav_miei-allarmi":"My alarms",
-  "nav_mappa":"Alarm map","nav_mappa-dispositivi":"Device map","nav_piantine":"Floor plans","nav_cruscotti":"IoT dashboards","nav_report":"Reports","nav_iot-alerts":"IoT alerts","nav_iot-monitor":"IoT monitoring",
+  grp_op:"Operations", grp_safety:"Safety", grp_an:"Analysis", grp_work:"Field work",
+  "nav_regole-allarme":"Alarm rules","nav_apparati":"Devices","nav_ronde-vigilanza":"Patrols and security","nav_ore-spese":"Hours and expenses",
+  "nav_clienti-contratti":"Customers and contracts","nav_impostazioni":"Settings","nav_analisi":"Field analysis",
+  "nav_dashboard":"Overview","nav_centrale":"Alarm center","nav_miei-allarmi":"My alarms",
+  "nav_mappa":"Alarm map","nav_mappa-dispositivi":"Device map","nav_piantine":"Floor plans","nav_cruscotti":"IoT dashboards","nav_report":"Safety reports","nav_iot-alerts":"IoT alarms","nav_iot-monitor":"IoT monitoring",
   "nav_centrale":"Alarm center","nav_mappa":"Map","nav_piantine":"Indoor floor plans","nav_pianificazione":"Planning",
   "nav_regole-sicurezza":"Safety rules","nav_regole-sensori":"Sensor rules","nav_moduli":"Modules and AI","nav_setup":"Guided setup",
   "nav_utenti-ruoli":"People and permissions","nav_anagrafiche":"Sites and assets","nav_privacy-audit":"Privacy and audit",
-  "nav_dispositivi":"Devices and app","nav_gruppi":"Escalation and on-call","nav_connettori":"Device connection","nav_ore":"Hours worked",
+  "nav_dispositivi":"Devices","nav_gruppi":"On-call","nav_connettori":"Device connection","nav_ore":"Hours worked",
   "nav_clienti":"Customers","nav_listino":"Price list","nav_richieste":"Requests","nav_contratti":"Contracts","nav_cantieri":"Job sites",
-  "nav_ronde":"Patrols","nav_vigilanza":"Patrol dashboard","nav_report":"Reports",
+  "nav_ronde":"Patrols","nav_vigilanza":"Patrol dashboard",
   "nav_ordini":"Work orders","nav_consuntivi":"Timesheets","nav_turni":"Shifts","nav_agente":"AI agent",
-  "nav_dispositivi":"Devices and app","nav_trigger":"Safety triggers","nav_profili":"Protection profiles","nav_connettori":"Device connection","nav_gruppi":"Escalation & on-call",
+  "nav_trigger":"Alarm events","nav_profili":"Protection profiles","nav_connettori":"Device connection",
   "nav_anagrafiche":"Sites and assets","nav_ai":"AI · youworker.ai","nav_moduli":"Modules and AI",
   // Centrale allarmi
   cen_title:"Alarm center", cen_tab_open:"Open", cen_tab_closed:"Closed", cen_tab_all:"All",
@@ -213,8 +233,8 @@ const I18N={ en:{
   priv_title:"Privacy & audit",
   // titoli pagina (altre viste)
   ord_title:"Work orders", consun_title:"Timesheets", turni_title:"Shifts", moduli_title:"Modules",
-  report_title:"Reports", connettori_title:"Device connection", trigger_title:"Safety triggers",
-  profili_title:"Protection profiles", escal_title:"Escalation & on-call", anag_title:"Users & sites",
+  report_title:"Safety reports", connettori_title:"Device connection", trigger_title:"Alarm events",
+  profili_title:"Protection profiles", escal_title:"On-call", anag_title:"Sites and assets",
   ronde_title:"Patrols",
   // azioni comuni
   act_save:"Save", act_delete:"Delete", act_cancel:"Cancel", act_new:"New", act_add:"Add",
@@ -239,7 +259,7 @@ const I18N_PH = {
   // nav / gruppi
   "Operatività":"Operations","Sicurezza Lavoratore":"Worker Safety","IoT Dashboard":"IoT Dashboard","Lavoro sul campo":"Field work","Configurazione":"Configuration",
   "Dashboard":"Dashboard","Centrale allarmi":"Alarm center","Mappa allarmi":"Alarm map","Mappa dispositivi":"Device map","Piantine":"Floor plans","Report":"Reports",
-  "Ordini di lavoro":"Work orders","Consuntivi":"Timesheets","Turni":"Shifts","Ronde":"Patrols","Agente AI":"AI agent",
+  "Interventi":"Work orders","Panoramica":"Overview","Sicurezza":"Safety","Analisi":"Analysis","Impostazioni":"Settings","Reperibilità":"On-call","Consuntivi":"Timesheets","Turni":"Shifts","Ronde":"Patrols","Agente AI":"AI agent",
   "Dispositivi e app":"Devices & Apps","Dispositivi & app":"Devices & Apps","Trigger di sicurezza":"Safety triggers","Profili di protezione":"Protection profiles",
   "Collegamento dispositivi":"Device connection","Escalation e reperibilità":"Escalation & on-call","Utenti e sedi":"Users & sites","Moduli":"Modules","I miei allarmi":"My alarms","Privacy e audit":"Privacy & audit",
   // privacy / audit
@@ -305,7 +325,7 @@ try{ document.documentElement.lang=LANG; }catch(e){}
 function navLabel(n){ return t('nav_'+n.k, n.t); }
 function navHtml(){ const items=visibleNav(); let h='';
   for(const [g,label] of NAV_GROUPS){ const gi=items.filter(n=> n.grps ? n.grps.includes(g) : (n.grp||'op')===g); if(!gi.length)continue;
-    h+=`<div class="nav-grp">${t('grp_'+g,label)}</div>`+gi.map(n=>`<a data-k="${n.k}" href="#/${n.k}"><span class="ico" aria-hidden="true">${ICON[n.ico]}</span>${navLabel(n)}</a>`).join(''); }
+    h+=(label?`<div class="nav-grp">${t('grp_'+g,label)}</div>`:'<div class="nav-sep" role="separator"></div>')+gi.map(n=>`<a data-k="${n.k}" href="#/${n.k}"><span class="ico" aria-hidden="true">${icon(n.ico)}</span>${navLabel(n)}</a>`).join(''); }
   return h; }
 const modOk = n => !n.mod || n.mod.some(m=>ACTIVE_MODS.has(m));
 const featOk = n => !n.feat || UI_FEAT[n.feat]!==false;
@@ -476,8 +496,8 @@ function renderShell(){
     <div style="display:flex;flex-direction:column;min-width:0">
       <div class="topbar">
         <button class="btn-ico btn ghost navtoggle" title="Menu" aria-label="Menu" onclick="toggleNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-        <strong id="pageTitle">Dashboard</strong>
-        <span class="chip">${esc(store.slug)}</span>
+        <strong id="pageTitle">Panoramica</strong>
+        <!-- UX fase 2: niente codice dell'azienda (slug) in alto: il nome dell'azienda è già nel menu -->
         <div class="grow"></div>
         <span id="liveWrap"></span>
         ${langSelect()}
@@ -506,7 +526,7 @@ function renderShell(){
     <div class="card-h"><div class="row" style="gap:var(--s-8)"><b>Assistente</b><span class="tag sim">${AI_FEAT.assistant?'youworker.ai · sola lettura':'deterministico · sola lettura'}</span></div>
       <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente">✕</button></div>
     <div id="aiLog" class="card-b" style="overflow:auto;flex:1;display:flex;flex-direction:column;gap:var(--s-10)">
-      <div class="small mut">Chiedi in linguaggio naturale. Es: «check-in scaduti al sito Milano», «ricostruisci l'ultimo allarme», «ordini attivi».</div></div>
+      <div class="small mut">Chiedi in linguaggio naturale. Es: «check-in scaduti al sito Milano», «ricostruisci l'ultimo allarme», «interventi attivi».</div></div>
     <div class="card-h" style="border-top:1px solid var(--line);border-bottom:none">
       <input id="aiQ" aria-label="Domanda all’assistente" placeholder="Scrivi una domanda…" onkeydown="if(event.key==='Enter')askAI()">
       <button class="btn" onclick="askAI()">Invia</button></div>
@@ -553,9 +573,23 @@ async function deliveryBanner(k){
   const d=document.createElement('div');
   d.innerHTML=banner(bad?'bad':'warn',bad?'Gli allarmi non arrivano ai reperibili.':'Consegna degli allarmi di prova.',`${esc(DELIVERY.label)} Avvisa l'amministratore di sistema.`,{inPage:true,cls:'delivery-banner'});
   v.prepend(d.firstElementChild); }
+// UX fase 2 (01/12/2026): pagina d'arrivo secondo il LAVORO del ruolo (prima tutti sulla Dashboard; il
+// reperibile non ci trovava i suoi allarmi). Vale solo senza indirizzo: i link diretti restano.
+// Il lavoratore dal telefono va all'app (/worker/); «?console=1» lo riporta in console e lo ricorda.
+function roleHome(){ const r=ME&&ME.role;
+  if(r==='lavoratore'){ let force=false;
+    try{ if(/[?&]console=1/.test(location.search)) localStorage.setItem('yw_console_ok','1'); force=localStorage.getItem('yw_console_ok')==='1'; }catch(e){}
+    try{ if(!force && matchMedia('(max-width:820px)').matches){ location.replace('/worker/'); return null; } }catch(e){}
+    return 'ore-spese'; }
+  return {operatore:'centrale/tutti',reperibile:'centrale/assegnati',responsabile:'ore-spese/consuntivi',
+    pianificatore:'pianificazione/agenda',auditor:'report'}[r]||null; }
 function route(){
-  let [k,sub]=(location.hash.replace('#/','')||'dashboard').split('/');
-  // vecchi link (#/miei-allarmi, #/dispatch, #/mappa-dispositivi, ...) -> hub e scheda giusti
+  const raw=location.hash.replace('#/','');
+  // UX fase 2: senza indirizzo si parte dalla pagina del lavoro del ruolo (roleHome)
+  if(!raw){ const h=roleHome(); if(h){ location.replace('#/'+h); return; } }
+  let [k,sub]=(raw||'dashboard').split('/');
+  // vecchi link (#/miei-allarmi, #/consuntivi, #/iot-alerts, #/piantine, ...) -> hub e scheda giusti
+  if(NAV_ALIAS[k]){ location.replace('#/'+NAV_ALIAS[k][0]+'/'+NAV_ALIAS[k][1]); return; }
   const old=NAV.find(n=>n.k===k&&n.hidden); if(old){ const hs=hubOf(k); if(hs){ location.replace('#/'+hs[0]+'/'+hs[1]); return; } }
   if(!visibleNav().some(n=>n.k===k)) k=visibleNav()[0].k;
   const hub=NAV.find(n=>n.k===k&&n.hub); const sn=$('#subnav');
@@ -786,7 +820,7 @@ function connectSSE(){
     if(LIVE_TYPES.test(d.type||'') && (k==='centrale' || k==='dashboard')) liveRefresh(k, sub);
     // Alert IoT (vista separata): notifica nativa live + refresh della vista
     if(d.type==='iot_alert'){ const a=d.alert||{}; const sev=a.severity==='critical'?'bad':(a.severity==='info'?'':'warn');
-      toast('Alert IoT: '+(a.message||a.kind||''), sev==='bad'?'bad':'warn'); if(sev==='bad') alarmBeep(); }
+      toast('Allarmi IoT: '+(a.message||a.kind||''), sev==='bad'?'bad':'warn'); if(sev==='bad') alarmBeep(); }
     if((d.type==='iot_alert'||d.type==='iot_alert_update') && k==='iot-alerts') route();
     if(k==='iot-monitor' && (d.type==='telemetry'||d.type==='iot_alert'||d.type==='iot_alert_update')) route();
   };
@@ -846,9 +880,9 @@ function almClose(){ const m=document.getElementById('almModal'); if(m)m.remove(
 // attivo + ruolo) e in che ordine/stato/dimensione (layout salvato dal tenant_admin). Qui ogni
 // widget dichiara solo COME caricarsi e renderizzarsi. Pattern riusabile da ogni modulo.
 const DASH_WIDGETS={
-  incidents:{ title:'Incidenti', goto:'centrale', load:()=>api('/incidents').catch(()=>null),
+  incidents:{ title:'Allarmi', goto:'centrale', load:()=>api('/incidents').catch(()=>null),
     body:I=>{ if(!I)return dMut(); const open=I.filter(x=>x.state!=='chiuso').length;
-      return dKpi('alert','Aperti',open,open?'pri3':'')+dTbl(I.slice(0,6).map(incRow).join('')||emptyRow('Nessun incidente')); } },
+      return dKpi('alert','Aperti',open,open?'pri3':'')+dTbl(I.slice(0,6).map(incRow).join('')||emptyRow('Nessun allarme')); } },
   checkins:{ title:'Check-in attivi', goto:'centrale', load:()=>api('/checkins/list').catch(()=>null),
     body:C=>{ if(!C)return dMut(); const sc=C.filter(c=>c.state==='scaduto').length;
       return dKpi('shield','Attivi',C.length,sc?'pri3':'')+dTbl(C.slice(0,6).map(c=>`<tr><td><b>${esc(c.email)}</b><div class="small mut">${esc(c.site||'—')}</div></td><td>${chip(c.state)}</td></tr>`).join('')||emptyRow('Nessun check-in')); } },
@@ -910,7 +944,7 @@ async function vDashboard(v){
 }
 async function renderDash(v){
   const edit=DASH_EDIT;
-  const hdr=`<div class="page-h"><div><h1>Dashboard</h1><div class="mut">${edit?'Trascina ⠿ per riordinare · attiva/nascondi · dimensione':'Panoramica dei moduli attivi'}</div></div>
+  const hdr=`<div class="page-h"><div><h1>Panoramica</h1><div class="mut">${edit?'Trascina ⠿ per riordinare · attiva/nascondi · dimensione':'Panoramica dei moduli attivi'}</div></div>
     ${DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)">${edit
       ?`<button class="btn ghost" onclick="dashCancel()">Annulla</button><button class="btn" onclick="dashSave()">Salva layout</button>`
       :`<button class="btn ghost" onclick="dashOrganize()">⚙ Organizza</button>`}</div>`:''}</div>`;
@@ -1000,8 +1034,8 @@ async function vIotMonitor(v){
     </div>`;
   }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → ⚡ Attiva per un lavoro.</div>';
   v.innerHTML=`<div class="page-h"><div><h1>Monitoraggio IoT</h1><div class="mut">Stato dei dispositivi IoT, ultimi valori e tendenza · live</div></div>
-      <div class="row">${chip('Totali',sm.total||0,'var(--off)')}${chip('Online',sm.online||0,'var(--ok)')}${chip('Offline',sm.offline||0,'var(--bad)')}${chip('Alert aperti',sm.open_alerts||0,'var(--warn)')}</div></div>
-    <div class="small mut" style="margin-bottom:var(--s-10)">${sm.silence_default_s>0?`Un sensore senza una sua soglia di silenzio risulta offline, con un alert, dopo ${iotDur(sm.silence_default_s)} senza dati.`:'Per i sensori senza una loro soglia di silenzio l\'avviso predefinito è spento.'} Si cambia in Parametri → Sensori IoT.</div>
+      <div class="row">${chip('Totali',sm.total||0,'var(--off)')}${chip('Online',sm.online||0,'var(--ok)')}${chip('Offline',sm.offline||0,'var(--bad)')}${chip('Allarmi aperti',sm.open_alerts||0,'var(--warn)')}</div></div>
+    <div class="small mut" style="margin-bottom:var(--s-10)">${sm.silence_default_s>0?`Un sensore senza una sua soglia di silenzio risulta offline, con un allarme IoT, dopo ${iotDur(sm.silence_default_s)} senza dati.`:'Per i sensori senza una loro soglia di silenzio l\'avviso predefinito è spento.'} Si cambia in Parametri → Sensori IoT.</div>
     <div class="row" style="flex-wrap:wrap;gap:var(--s-12);align-items:stretch">${cards}</div>`;
 }
 
@@ -1046,12 +1080,12 @@ async function vIotAlerts(v){
   const state = IOTA.tab==='aperti' ? 'aperto' : (IOTA.tab==='presi' ? 'preso_in_carico' : '');
   let list=[], sum={open:0,critical:0,warning:0,info:0,unacked:0};
   try{ sum=await api('/iot/alerts/summary'); }catch(e){}
-  try{ list=await api('/iot/alerts'+(state?('?state='+state):'')); }catch(e){ return pageLoadError(v, 'Alert IoT', e); }
+  try{ list=await api('/iot/alerts'+(state?('?state='+state):'')); }catch(e){ return pageLoadError(v, 'Allarmi IoT', e); }
   const tab=(k,lab)=>`<button class="btn ${IOTA.tab===k?'':'ghost'}" onclick="IOTA.tab='${k}';route()">${lab}</button>`;
   const rows = list.map(a=>{
     const kind=IOTA_KIND[a.kind]||humanizeCode(a.kind);
     const when=new Date(a.opened_at).toLocaleString(UI_LOCALE());
-    const occ=(a.occurrences>1)?` · <span title="Quante volte è stato osservato mentre l'alert era aperto">${a.occurrences} volte</span>`:'';
+    const occ=(a.occurrences>1)?` · <span title="Quante volte è stato osservato mentre l'allarme era aperto">${a.occurrences} volte</span>`:'';
     const rientrato = a.state==='chiuso' && a.closed_by==='sistema:rientrato';
     const act = a.state==='chiuso' ? (rientrato?'<span class="chip s-attivo" title="Chiuso dal sistema: le misure sono tornate nella norma">rientrato</span>':'<span class="mut">chiuso</span>')
       : `${a.state==='aperto'?`<button class="btn" onclick="iotAlertAck('${a.id}')">Prendi in carico</button> `:''}<button class="btn ghost" onclick="iotAlertClose('${a.id}')">Chiudi</button>`;
@@ -1063,19 +1097,19 @@ async function vIotAlerts(v){
       <td>${(a.device_name||'').replace(/</g,'&lt;')}</td>
       <td class="mut" style="font-size:12px">${when}</td>
       <td style="text-align:right">${act}</td></tr>`;
-  }).join('') || `<tr><td colspan="5" class="mut" style="padding:var(--s-16)">Nessun alert in questa vista.</td></tr>`;
-  v.innerHTML=`<div class="page-h"><div><h1>Alert IoT</h1>
-      <div class="mut small">Un alert di soglia che torna nella norma per alcune misure di fila passa a «rientrato»; un nuovo superamento apre un alert nuovo.</div>
-      <div class="mut">Alert di processo dei dispositivi (soglia, offline, ripristino) — separati dalla Centrale sicurezza. ${sum.open} aperti · ${sum.critical} critici · ${sum.unacked} da prendere in carico · live</div></div>
+  }).join('') || `<tr><td colspan="5" class="mut" style="padding:var(--s-16)">Nessun allarme IoT in questa vista.</td></tr>`;
+  v.innerHTML=`<div class="page-h"><div><h1>Allarmi IoT</h1>
+      <div class="mut small">Un allarme di soglia che torna nella norma per alcune misure di fila passa a «rientrato»; un nuovo superamento apre un alert nuovo.</div>
+      <div class="mut">Allarmi di processo dei dispositivi (soglia, offline, ripristino) — separati dalla Centrale sicurezza. ${sum.open} aperti · ${sum.critical} critici · ${sum.unacked} da prendere in carico · live</div></div>
       <div class="row" style="gap:var(--s-6)">${tab('aperti','Aperti')}${tab('presi','Presi in carico')}${tab('tutti','Tutti')}</div></div>
-    <div class="card" style="overflow-x:auto"><table class="table" data-export="alert-iot"><thead><tr><th>Gravità</th><th>Alert</th><th>Dispositivo</th><th>Aperto</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="card" style="overflow-x:auto"><table class="table" data-export="alert-iot"><thead><tr><th>Gravità</th><th>Allarme</th><th>Dispositivo</th><th>Aperto</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 // IO-28: applica subito la conservazione (oltre al giro automatico), con conferma
 async function gdprRetentionRun(btn){
   if(!await askConfirm('Cancellare adesso i dati più vecchi del limite di conservazione? L\'operazione non si può annullare.')) return;
   btn.disabled=true;
   try{ const r=await api('/gdpr/retention/run',{method:'POST'}); const d=r.deleted||{};
-    $('#retRunOut').textContent=`Cancellati: ${d.incidents||0} allarmi chiusi, ${d.events||0} segnalazioni, ${d.telemetry||0} misure dei sensori, ${d.iot_alerts||0} alert IoT chiusi, ${d.iot_commands||0} comandi conclusi.`;
+    $('#retRunOut').textContent=`Cancellati: ${d.incidents||0} allarmi chiusi, ${d.events||0} segnalazioni, ${d.telemetry||0} misure dei sensori, ${d.iot_alerts||0} allarmi IoT chiusi, ${d.iot_commands||0} comandi conclusi.`;
     toast('Conservazione applicata','ok');
   }catch(e){ toast(e,'bad'); } finally{ btn.disabled=false; } }
 async function iotAlertAck(id){ try{ await api('/iot/alerts/'+id+'/ack',{method:'POST'}); route(); }catch(e){ toast(e,'bad'); } }
@@ -1109,7 +1143,7 @@ async function vCentrale(v){
     </div>
     <div style="overflow-x:auto;margin-top:var(--s-10)"><table class="table" data-export="centrale-allarmi" data-enhance="off" id="incTable"><thead><tr><th>${t('col_type','Tipo')}</th><th>${t('col_site','Sede')}</th><th>${t('col_assignee','Assegnato')}</th><th>${t('col_status','Stato')}</th><th>${t('col_priority','Priorità')}</th><th>${t('col_correlation','Riferimento')}</th></tr></thead>
     <tbody id="incBody"></tbody></table></div>
-    <div id="incEmpty" class="empty" hidden style="padding:var(--s-28) var(--s-8)">${ICON.check}<div>${t('cen_empty','Nessun incidente in questa vista')}</div></div>
+    <div id="incEmpty" class="empty" hidden style="padding:var(--s-28) var(--s-8)">${ICON.check}<div>${t('cen_empty','Nessun allarme in questa vista')}</div></div>
     <div id="incPager" class="row" style="justify-content:space-between;align-items:center;margin-top:var(--s-10);padding:0 var(--gutter);flex-wrap:wrap;gap:var(--s-8)"></div>
   </div>
   ${ckOn?`<div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>${t('cen_checkins','Check-in attivi')}</h2>
@@ -1120,7 +1154,7 @@ async function vCentrale(v){
   cenRender();
 }
 function cenHdr(I,CK,ckOn){ const scaduti=CK.filter(c=>c.state==='scaduto').length;
-  return `${I.length} ${t('cen_incidents','incidenti')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}`; }
+  return `${I.length} ${t('cen_incidents','allarmi')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}`; }
 function ckRows(CK){ return CK.map(c=>`<tr><td>${esc(c.email)}</td><td>${esc(c.site||'—')}</td>
       <td class="small mut">${new Date(c.due_at).toLocaleString(LANG==='en'?'en-GB':'it-IT')}</td><td>${chip(c.state)}</td></tr>`).join('')
       ||`<tr><td colspan="4" class="empty">${t('ck_none','nessun check-in attivo')}</td></tr>`; }
@@ -1266,7 +1300,7 @@ async function openIncident(id){
   const noteBox = canOp?`<div class="small mut" style="margin-top:var(--s-14)">Aggiungi nota</div>
     <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><input id="noteInp" class="grow" placeholder="es. chiamato, risponde">
       <button class="btn ghost" onclick="incNote('${id}')">Salva</button></div>`:'';
-  drawer(`Incidente · ${esc(etypeLabel(i.etype))}`, `
+  drawer(`Allarme · ${esc(etypeLabel(i.etype))}`, `
     <div class="row" style="margin-bottom:var(--s-10)">${chip(i.state)}<span class="chip">prio ${i.priority}</span><span class="chip">${esc(i.site||'—')}</span>${i.assignee?`<span class="chip" title="operatore assegnato">🧑‍💼 ${esc(i.assignee)}</span>`:''}</div>
     ${(i.worker||i.device)?`<div class="row" style="gap:var(--s-6);margin-bottom:var(--s-10)">${i.worker?`<span class="chip" title="lavoratore (all'orario dell'evento)">👤 ${esc(i.worker)}</span>`:''}${i.device?`<span class="chip" title="dispositivo">📟 ${esc(i.device)}</span>`:''}</div>`:''}
     <div class="card pad" style="margin-bottom:var(--s-12);border-left:4px solid ${i.priority>=3?'var(--bad)':'var(--warn)'};background:var(--bad-soft)">
@@ -1342,14 +1376,14 @@ async function incNote(id){ const b=$('#noteInp').value.trim(); if(!b)return;
   try{await api('/incidents/'+id+'/note',{method:'POST',body:JSON.stringify({body:b})}); toast('Nota aggiunta','ok'); openIncident(id);}catch(e){toast(e,'bad');} }
 async function incAck(id){ try{await api('/incidents/'+id+'/ack',{method:'POST'}); toast('Preso in carico','ok'); closeDrawer(); route(); }catch(e){toast(e,'bad');} }
 async function incClose(id){ const o=await askPrompt('Esito chiusura?','risolto sul posto'); if(o==null)return;
-  try{await api('/incidents/'+id+'/close',{method:'POST',body:JSON.stringify({outcome:o})}); toast('Incidente chiuso','ok'); closeDrawer(); route();}catch(e){toast(e,'bad');} }
+  try{await api('/incidents/'+id+'/close',{method:'POST',body:JSON.stringify({outcome:o})}); toast('Allarme chiuso','ok'); closeDrawer(); route();}catch(e){toast(e,'bad');} }
 
 // ---------------- Report (module-aware) ----------------
 // Il tipo di report dipende dai moduli attivi: col modulo allarmi il report
 // principale e' quello degli ALLARMI (DVR), non percorsi/soste/presenza.
 // Registry estensibile: moduli futuri aggiungono qui le loro estrazioni.
 const REPORT_KINDS=[
-  {key:'allarmi',   label:'Allarmi (incidenti · DVR)',               need:['loneworker','gps']},
+  {key:'allarmi',   label:'Allarmi (DVR)',               need:['loneworker','gps']},
   {key:'movimenti', label:'Movimenti (percorsi, soste, presenza)',  need:['gps']},
 ];
 const ALARM_ETYPES=['sos','man_down','immobilita','mancato_checkin','sensore_critico','manomissione_badge',
@@ -1397,8 +1431,8 @@ async function vReport(v){
   const KINDS=REPORT_KINDS.filter(k=>k.need.some(c=>active.has(c)));
   const today=new Date().toISOString().slice(0,10);
   const wago=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
-  if(!KINDS.length){ v.innerHTML=`<div class="page-h"><div><h1>${t('report_title','Report')}</h1></div></div><div class="card pad mut">Nessun modulo che produce report è attivo.</div>`; return; }
-  v.innerHTML=`<div class="page-h"><div><h1>${t('report_title','Report')}</h1><div class="mut">export CSV · TXT · PDF</div></div></div>
+  if(!KINDS.length){ v.innerHTML=`<div class="page-h"><div><h1>${t('report_title','Report sicurezza')}</h1></div></div><div class="card pad mut">Nessun modulo che produce report è attivo.</div>`; return; }
+  v.innerHTML=`<div class="page-h"><div><h1>${t('report_title','Report sicurezza')}</h1><div class="mut">export CSV · TXT · PDF</div></div></div>
     <div class="card pad"><div class="row" style="gap:var(--s-10);flex-wrap:wrap;align-items:flex-end">
       <div class="field"><label>Tipo di report</label><select id="rKind" onchange="reportKindChange()">${KINDS.map(k=>`<option value="${k.key}">${esc(k.label)}</option>`).join('')}</select></div>
       <div class="field"><label>Dal</label><input id="rFrom" type="date" value="${wago}"></div>
@@ -1719,8 +1753,8 @@ function alarmPopup(a){
     <span style="color:var(--mut)">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</span><br>
     ${where}<br>
     ${a.device?('📟 '+esc(a.device)+'<br>'):''}
-    ${a.person?('👤 '+esc(a.person)+'<br>'):'<span style="color:var(--mut)">persona non associata al device</span><br>'}
-    <a href="#" onclick="openIncident('${a.id}');return false">Apri incidente</a>`;
+    ${a.person?('👤 '+esc(a.person)+'<br>'):'<span style="color:var(--mut)">persona non associata al dispositivo</span><br>'}
+    <a href="#" onclick="openIncident('${a.id}');return false">Apri allarme</a>`;
 }
 // Riepilogo compatto mostrato come TOOLTIP sul pin (meno invasivo del popup) quando si seleziona
 // un allarme dall'elenco. Il popup completo resta disponibile cliccando direttamente il pin.
@@ -1808,7 +1842,7 @@ function _selAlarmRow(id){
 // Allarmi senza GPS: apre direttamente l'incidente.
 function focusAlarm(id,lat,lon){
   _selAlarmRow(id);
-  if(lat==null||lat==='null'||lat===''||isNaN(+lat)){ toast('Allarme senza posizione GPS — apro l\'incidente','mut'); openIncident(id); return; }
+  if(lat==null||lat==='null'||lat===''||isNaN(+lat)){ toast('Allarme senza posizione GPS — apro l\'allarme','mut'); openIncident(id); return; }
   lat=+lat; lon=+lon;
   const m=AMARK[id];
   if(_alarmTipM&&_alarmTipM!==m){ try{_alarmTipM.closeTooltip();}catch(e){} }
@@ -2219,7 +2253,7 @@ function gfNewForm(geom, kind, opts){ opts=opts||{};
         <option value="enter">🚫 Zona vietata — allarme all'INGRESSO</option>
         <option value="exit">🛡️ Area sicura — allarme all'USCITA</option>
       </select></label>
-    <div class="small mut">Con l'allarme attivo, l'attraversamento in quella direzione apre un incidente + escalation. Potrai cambiare tipo ed eventi anche dopo, da «Associa».</div>
+    <div class="small mut">Con l'allarme attivo, l'attraversamento in quella direzione apre un allarme con escalation. Potrai cambiare tipo ed eventi anche dopo, da «Associa».</div>
     <label class="row small" style="gap:var(--s-8);align-items:center">Colore
       <input type="color" id="gfnColor" value="${window._gfColor||'#16a34a'}" style="width:40px;height:30px;padding:2px"></label>
     <button class="btn" onclick='gfNewSave(${jattr(o)})'>Crea area</button>
@@ -2252,7 +2286,7 @@ function geofencePanel(GF,admin){ if(!admin)return'';
     <div class="small mut" style="margin-bottom:var(--s-8)">Rinomina, colore, modifica forma, associa dispositivi/eventi o elimina. Disegna nuove aree con gli strumenti ⬡.</div>
     ${GF.length?GF.map(g=>`<div data-gf="${g.id}" style="border:1px solid var(--line);border-radius:10px;padding:var(--s-8);margin-bottom:var(--s-6);transition:background .12s,border-color .12s">
       <div class="spread"><b class="small" style="cursor:pointer" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')">📍 ${esc(g.name)}</b><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
-      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} device · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
+      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
       <div class="row" style="gap:var(--s-6);flex-wrap:wrap;align-items:center">
         <button class="btn ghost small" onclick="gfEditShape('${g.id}')">✥ Forma</button>
         <button class="btn ghost small" onclick="gfRename('${g.id}')">✎ Rinomina</button>
@@ -2291,7 +2325,7 @@ async function gfAssoc(id,name){
   drawer('Associazioni · '+esc(name),`
     <div class="small mut" style="margin-bottom:var(--s-10)">Collega a questa area i dispositivi IoT che vi appartengono e i tipi di evento rilevanti/monitorati nella zona.</div>
     <h3 style="margin:var(--s-8) 0">🚨 Allarme su attraversamento</h3>
-    <label class="small mut">Quando genera un allarme (incidente + escalation)
+    <label class="small mut">Quando genera un allarme (allarme con escalation)
       <select id="gfAlertOn">
         <option value="" ${!g.alert_on?'selected':''}>— nessuno (solo presenza/log) —</option>
         <option value="enter" ${g.alert_on==='enter'?'selected':''}>All'INGRESSO (zona vietata)</option>
@@ -2309,7 +2343,7 @@ async function gfSaveAssoc(id){
   try{ await api('/geofences/'+id+'/devices',{method:'PUT',body:JSON.stringify({device_ids:devs})});
     await api('/geofences/'+id+'/events',{method:'PUT',body:JSON.stringify({etypes:evs})});
     await api('/geofences/'+id+'/alert',{method:'PUT',body:JSON.stringify({alert_on:alertOn})});
-    toast('Associazioni salvate ('+devs.length+' device, '+evs.length+' eventi)','ok'); closeDrawer(); gfRefresh(id);
+    toast('Associazioni salvate ('+devs.length+' dispositivi, '+evs.length+' eventi)','ok'); closeDrawer(); gfRefresh(id);
   }catch(e){ toast(e,'bad'); } }
 async function gfColor(id,color){ try{ await api('/geofences/'+id,{method:'PUT',body:JSON.stringify({color})}); toast('Colore aggiornato','ok'); gfRefresh(id); }catch(e){ toast(e,'bad'); } }
 async function gfDel(id){ if(!await askConfirm('Eliminare la geofence? (rimuove area e associazioni)'))return;
@@ -2546,7 +2580,7 @@ async function vAnalisi(v){
       <rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" rx="4" fill="var(--series-1)"></rect>
       <text x="${x+bw/2}" y="${y-4}" text-anchor="middle" font-size="11" fill="var(--fg)">${m.extra}</text>
       <text x="${x+bw/2}" y="${H-6}" text-anchor="middle" font-size="10" fill="var(--mut)">${m.month.slice(5)}/${m.month.slice(2,4)}</text></g>`; }).join('');
-  v.innerHTML=`<div class="page-h"><div><h1>Analisi</h1><div class="mut">durate reali, stime dallo storico, extra, ricorrenze e piano contro realtà · calcolate dai vostri interventi chiusi</div></div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>Analisi campo</h1><div class="mut">durate reali, stime dallo storico, extra, ricorrenze e piano contro realtà · calcolate dai vostri interventi chiusi</div></div></div>
   <div class="card pad"><h2>Quanto è precisa la stima</h2>
     <div style="font-size:1.05rem;margin:var(--s-6) 0"><b>${esc(AC.verdict)}</b></div>
     <div class="small mut">Ultimi ${AC.days} giorni, ${AC.count} interventi chiusi: ognuno stimato con i soli dati precedenti. Entro ±20% del tempo reale: <b>${AC.history_within_20pct}%</b> con lo storico, ${AC.standard_within_20pct}% con la durata standard.</div>
@@ -3099,7 +3133,7 @@ async function vCantieri(v){
     <td class="small">${esc(c.client_name||'—')}</td><td class="small">${esc(c.site||'—')}</td>
     <td><span class="chip">${esc(COMM_STATI[c.status]||humanizeCode(c.status))}</span></td>
     <td><div class="row" style="gap:var(--s-6);align-items:center">${progBar(c.progress)}<span class="small">${c.progress}%</span></div><div class="small mut">${c.lav_count} lavorazioni · ${c.shift_count} turni</div></td></tr>`;
-  v.innerHTML=`<div class="page-h"><div><h1>Cantieri e commesse</h1><div class="mut">${C.length} commesse · progetti di cantiere con lavorazioni e avanzamento</div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>Cantieri</h1><div class="mut">${C.length} commesse · progetti di cantiere con lavorazioni e avanzamento</div></div>
     <span>${planner?`<button class="btn" onclick="comNew()">+ Nuova commessa</button>`:''}</span></div>
   <div class="small mut" style="margin:-4px 0 var(--s-12)">🏗️ Cantiere = progetto su un sito, scomposto in <b>lavorazioni</b> con avanzamento; lo stato complessivo è la media pesata. I <b>SAL</b> fotografano l'avanzamento nel tempo. I turni possono essere legati alla commessa.</div>
   <div class="card"><table class="table" data-export="cantieri"><thead><tr><th>Commessa</th><th>Committente</th><th>Sede</th><th>Stato</th><th>Avanzamento</th></tr></thead>
@@ -3571,7 +3605,7 @@ async function vClienti(v){
   v.innerHTML=`<div class="page-h"><div><h1>Clienti</h1><div class="mut">${C.length} clienti · committenti dell'assistenza</div></div>
     ${canEdit?`<button class="btn" onclick="cliNew()">+ Nuovo cliente</button>`:''}</div>
   <div class="card"><table class="table" data-export="clienti"><thead><tr><th>Cliente</th><th>Contatto</th><th>Indirizzo</th><th></th></tr></thead>
-    <tbody>${C.map(row).join('')||emptyRow(4, ICON.building, 'Nessun cliente', 'I clienti sono i committenti di commesse e ordini. Aggiungine uno per poterlo collegare.', canEdit?{fn:'cliNew()',label:'+ Nuovo cliente'}:null)}</tbody></table></div>`;
+    <tbody>${C.map(row).join('')||emptyRow(4, ICON.building, 'Nessun cliente', 'I clienti sono i committenti di commesse e interventi. Aggiungine uno per poterlo collegare.', canEdit?{fn:'cliNew()',label:'+ Nuovo cliente'}:null)}</tbody></table></div>`;
   v.querySelectorAll('tr[data-cli]').forEach(tr=>tr.onclick=()=>openClient(tr.dataset.cli));
 }
 function cliForm(c){ c=c||{}; return `<div class="col" style="gap:var(--s-10)">
@@ -3942,7 +3976,7 @@ function orderFormFields(o,sites,workers,groups,clients,atypes,assets){ o=o||{};
   ${clients.length?`<div class="field"><label>Cliente</label><select id="o_client"><option value="">—</option>${clients.map(c=>`<option value="${c.id}" ${c.id===o.client_id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>`:''}
   <div class="field"><label>Sede</label><select id="o_site"><option value="">—</option>${sites.map(s=>`<option value="${s.id}" ${s.id===o.site_id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
   <div class="field"><label>Assegna a (persona)</label><select id="o_asg"><option value="">—</option>${workers.map(w=>`<option value="${w.id}" ${w.id===o.assigned_user?'selected':''}>${esc(w.email)}</option>`).join('')}</select></div>
-  <div class="field"><label>Assegna a (gruppo di persone)</label><select id="o_grp"><option value="">—</option>${groups.map(g=>`<option value="${g.id}" ${g.id===o.assigned_group?'selected':''}>${esc(g.name)}</option>`).join('')}</select><div class="small mut">i membri del gruppo vedono ed eseguono l'ordine</div></div>
+  <div class="field"><label>Assegna a (gruppo di persone)</label><select id="o_grp"><option value="">—</option>${groups.map(g=>`<option value="${g.id}" ${g.id===o.assigned_group?'selected':''}>${esc(g.name)}</option>`).join('')}</select><div class="small mut">i membri del gruppo vedono ed eseguono l'intervento</div></div>
   <div class="row"><div class="field grow"><label>Inizio</label><input id="o_ss" type="datetime-local" value="${localDT(o.scheduled_start)}"></div>
     <div class="field grow"><label>Fine</label><input id="o_se" type="datetime-local" value="${localDT(o.scheduled_end)}"><div class="small mut">vuota = dalla durata del tipo di attività</div></div></div>
   ${asSel}
@@ -3987,7 +4021,7 @@ async function openOrder(id){
   const editBtn = (planner && o.state!=='completato' && o.state!=='annullato')
     ? `<button class="btn ghost block" onclick='editOrder(${jattr(o)})'>✎ Modifica / ripianifica</button>`
       +(ACTIVE_MODS.has('pianificazione')?`<button class="btn ghost block" onclick="ordLock('${id}',${!o.plan_locked})">${o.plan_locked?'📌 Fissato: la pianificazione automatica non lo sposta · sblocca':'📌 Fissa (la pianificazione automatica non lo sposta)'}</button>`:'') : '';
-  drawer('Ordine · '+esc(o.title), `
+  drawer('Intervento · '+esc(o.title), `
     <div class="row" style="margin-bottom:var(--s-14)">${chip(o.state)}${o.is_extra?'<span class="chip" style="color:var(--warn,#b8860b)">extra</span>':''}${o.origin&&o.origin!=='manuale'?`<span class="chip">${esc(ORIGIN_LAB[o.origin]||o.origin)}</span>`:''}${o.client_name?`<span class="chip">👤 ${esc(o.client_name)}</span>`:''}<span class="chip">${esc(o.site||'—')}</span>${priBadge(o.priority)}<span class="chip">v${o.version}</span></div>
     <div class="small mut">Assegnatario</div><div style="margin-bottom:var(--s-12)">${o.assignee?esc(o.assignee):o.group_name?'👥 '+esc(o.group_name):'non assegnato'}</div>
     <div class="small mut">Quando</div><div style="margin-bottom:var(--s-12)">${schedLabel(o)}</div>
@@ -4110,7 +4144,7 @@ async function vConsuntivi(v){
   const canCreate=can(['lavoratore','tenant_admin']);
   v.innerHTML=`<div class="page-h"><div><h1>${t('consun_title','Consuntivi')}</h1><div class="mut">${T.length} consuntivi</div></div>
     ${canCreate?`<button class="btn" onclick="newTS()">+ Nuovo consuntivo</button>`:''}</div>
-  <div class="card"><table class="table" data-export="consuntivi"><thead><tr><th>Addetto</th><th>Ordine</th><th>Stato</th></tr></thead>
+  <div class="card"><table class="table" data-export="consuntivi"><thead><tr><th>Addetto</th><th>Intervento</th><th>Stato</th></tr></thead>
   <tbody>${T.map(t=>`<tr class="clk" data-ts="${t.id}"><td><b>${esc(t.owner.split('@')[0])}</b></td>
     <td>${esc(t.order_title||'—')}</td><td>${chip(t.state)}</td></tr>`).join('')
     ||emptyRow(3, ICON.receipt, 'Nessun consuntivo', 'I consuntivi riepilogano ore e spese di interventi e turni. Compaiono qui una volta registrati dal campo.', null)}</tbody></table></div>`;
@@ -4343,12 +4377,12 @@ async function wizardStep2(m){
         <input id="wzAsset" list="wzAssetList" placeholder="nome o matricola…" autocomplete="off">
         <datalist id="wzAssetList">${assets.map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></label>
       <div class="divider" style="margin:var(--s-6) 0"></div>
-      <div class="small mut"><b>⚙ Onboarding Kit</b> — oltre al device genera credenziale di ingest, routing degli allarmi del modello e (per i device personali) un profilo di protezione. I segnali vengono dedotti dalla <b>tipologia d'uso</b> (${esc(m.category)}).</div>
+      <div class="small mut"><b>⚙ Onboarding Kit</b> — oltre al dispositivo genera credenziale di ingest, routing degli allarmi del modello e (per i device personali) un profilo di protezione. I segnali vengono dedotti dalla <b>tipologia d'uso</b> (${esc(m.category)}).</div>
       <label class="small mut">Gruppo di escalation per gli allarmi
         <select id="wzGrp"><option value="">(routing globale / default)</option>${groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label>
-      <label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="wzProf" checked> Crea/attacca un profilo di protezione (device personali)</label>
+      <label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="wzProf" checked> Crea/attacca un profilo di protezione (dispositivi personali)</label>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)">
-        <button class="btn ghost" onclick='wizardSave("${esc(m.model_code)}")'>Solo attiva device</button>
+        <button class="btn ghost" onclick='wizardSave("${esc(m.model_code)}")'>Attiva solo il dispositivo</button>
         <button class="btn" onclick='wizardKit("${esc(m.model_code)}")'>⚙ Genera Onboarding Kit</button></div>
       <div class="cfg-msg small"></div></div>`);
   const sync=()=>{ const k=$('#wzKind').value; $('#wzUserWrap').classList.toggle('hide',k!=='user'); $('#wzAssetWrap').classList.toggle('hide',k!=='asset'); };
@@ -4556,8 +4590,8 @@ async function dokBulkStart(){
     <div id="bkModels" class="col" style="gap:var(--s-4);max-height:180px;overflow:auto"></div>
     <div class="small">Modello scelto: <b id="bkModelLbl" class="mut">— nessuno —</b></div>
     <label class="small mut">Gruppo di escalation<select id="bkGrp"><option value="">(routing globale/default)</option>${groups.map(g=>`<option value="${esc(g.name)}">${esc(g.name)}</option>`).join('')}</select></label>
-    <label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="bkProf" checked> Crea profilo di protezione (device personali)</label>
-    <label class="small mut">Lista device (un IMEI per riga, opz. ,email)<textarea id="bkRows" style="width:100%;height:120px;font-family:monospace" placeholder="862205051234567,mario@acme.loneworker.eu&#10;862205051234568&#10;862205051234569,luca@acme.loneworker.eu"></textarea></label>
+    <label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="bkProf" checked> Crea profilo di protezione (dispositivi personali)</label>
+    <label class="small mut">Elenco dispositivi (un IMEI per riga, opz. ,email)<textarea id="bkRows" style="width:100%;height:120px;font-family:monospace" placeholder="862205051234567,mario@acme.loneworker.eu&#10;862205051234568&#10;862205051234569,luca@acme.loneworker.eu"></textarea></label>
     <button class="btn" onclick="dokBulkRun()">Censisci tutti</button>
     <div id="bkOut" class="small" style="margin-top:var(--s-4)"></div></div>`);
   const run=async()=>{ const q=$('#bkQ').value.trim(); const box=$('#bkModels'); if(!q){box.innerHTML='';return;}
@@ -4573,13 +4607,13 @@ async function dokBulkRun(){
   if(!DOKB.model){ out.innerHTML='<span style="color:var(--bad)">Scegli prima un modello.</span>'; return; }
   const rows=$('#bkRows').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{ const [ext,em]=l.split(',').map(x=>(x||'').trim()); return em?{external_id:ext,worker_email:em}:{external_id:ext}; });
   if(!rows.length){ out.innerHTML='<span style="color:var(--bad)">Nessuna riga.</span>'; return; }
-  out.innerHTML='<span class="mut">Censimento di '+rows.length+' device…</span>';
+  out.innerHTML='<span class="mut">Censimento di '+rows.length+' dispositivi…</span>';
   try{ const r=await api('/devices/onboarding-kit/bulk',{method:'POST',body:JSON.stringify({default_model_code:DOKB.model.model_code,default_group:$('#bkGrp').value||null,make_profile:$('#bkProf').checked,rows})});
     const csv=r.results.filter(x=>x.ok).map(x=>x.external_id+','+(x.token||'')+','+(x.ingress_url||'')).join('\n');
     out.innerHTML=`<div class="card pad"><b>${r.created}</b> creati · <b>${r.failed}</b> falliti (su ${r.total})
       ${csv?`<div style="margin-top:var(--s-6)"><button class="btn ghost small" onclick="navigator.clipboard.writeText('external_id,token,ingress_url\\n'+${JSON.stringify(csv)});toast('CSV token copiato','ok')">📋 Copia CSV (external_id,token,ingress)</button></div>`:''}
       <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line);padding:var(--s-3) 0">${x.ok?'✓':'<span style="color:var(--bad)">✗</span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
-    toast(r.created+' device censiti','ok'); route();
+    toast(r.created+' dispositivi censiti','ok'); route();
   }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
 // Guida di collegamento GUIDATA per protocollo: l'utente deve capire in pochi secondi cosa fare,
 // senza gergo. Per i device NATIVI (Teltonika TCP, identità = IMEI già registrato) niente token.
@@ -4693,7 +4727,7 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
       <div id="trail" class="small mut" style="margin-top:var(--s-8)"></div>
     </div>` : '';
   const telemBlock = (!isNew && d.id) ? `<div class="card pad" style="margin-bottom:var(--s-12)"><div class="spread"><b class="small">Telemetria</b><button class="btn ghost small" onclick="devTelem('${d.id}')">aggiorna</button></div><div id="telemBox" class="small mut" style="margin-top:var(--s-6)">—</div></div>` : '';
-  const mapBlock = (!isNew && d.id) ? `<div class="card pad" style="margin-bottom:var(--s-12)"><div class="spread"><b class="small">Mappa dati (normalizzazione)</b><button class="btn ghost small" onclick="devMap('${d.id}')">modifica</button></div><div class="small mut" style="margin:var(--s-4) 0 0">Collega le chiavi grezze del dispositivo alle <b>metriche standard</b> (con unità): i dati arrivano uniformi e le soglie funzionano a prescindere da come il device nomina i valori.</div><div id="mapBox" class="small" style="margin-top:var(--s-6)">—</div></div>` : '';
+  const mapBlock = (!isNew && d.id) ? `<div class="card pad" style="margin-bottom:var(--s-12)"><div class="spread"><b class="small">Mappa dati (normalizzazione)</b><button class="btn ghost small" onclick="devMap('${d.id}')">modifica</button></div><div class="small mut" style="margin:var(--s-4) 0 0">Collega le chiavi grezze del dispositivo alle <b>metriche standard</b> (con unità): i dati arrivano uniformi e le soglie funzionano a prescindere da come il dispositivo nomina i valori.</div><div id="mapBox" class="small" style="margin-top:var(--s-6)">—</div></div>` : '';
   const iotBlock = (!isNew && d.id) ? `<div class="card pad" style="margin-bottom:var(--s-12)"><b class="small">Attributi & comandi (IoT)</b><div id="iotBox" class="small mut" style="margin-top:var(--s-6)">carico…</div></div>` : '';
   drawer(isNew?'Nuovo dispositivo':'Modifica dispositivo', posBlock+telemBlock+mapBlock+iotBlock+`
     ${!isNew && d.id?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="spread"><b class="small">Stato / readiness</b>
@@ -4741,7 +4775,7 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
        <div style="margin-top:var(--s-10)"><b class="small">Comando GPRS diretto (Teltonika)</b>
          <div class="row" style="gap:var(--s-4);margin-top:var(--s-4);flex-wrap:wrap">${['getinfo','getver','getstatus','getgps','cpureset'].map(c=>`<button class="btn ghost small" onclick="devGprsPreset('${d.id}','${c}')">${c}</button>`).join('')}</div>
          <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><input id="gprsCmd" class="grow small" placeholder="comando libero"><button class="btn ghost small" onclick="devGprs('${d.id}')">invia</button></div>
-         <div class="small mut" style="margin-top:var(--s-2)">Richiede il device connesso via edge TCP nativo. Attende la risposta (max 5s).</div>
+         <div class="small mut" style="margin-top:var(--s-2)">Richiede il dispositivo collegato via edge TCP nativo. Attende la risposta (max 5s).</div>
          <div id="gprsOut" class="small" style="margin-top:var(--s-4)"></div></div></div>`:''}
     <div class="cfg-msg small"></div></div>`);
   if(!isNew && d.last_lat!=null && d.last_lon!=null) addrButton(d.last_lat,d.last_lon);
@@ -4758,9 +4792,9 @@ async function devIot(id){ const el=$('#iotBox'); if(!el)return; el.textContent=
     const chips=o=>Object.keys(o||{}).length?Object.entries(o).map(([k,v])=>`<span class="tag"><b>${esc(k)}</b>: ${esc(typeof v==='object'?JSON.stringify(v):String(v))}</span>`).join(' '):'<span class="mut">—</span>';
     const sharedStr=JSON.stringify(a.shared||{},null,0);
     const cmdRows=(cmds||[]).map(c=>`<div class="small"><span class="chip ${c.status==='done'?'s-attivo':(c.status==='error'?'s-critico':'')}" title="${esc(CMD_ST_HINT[c.status]||'')}">${esc(CMD_ST_LAB[c.status]||stateLabel(c.status))}</span> <b>${esc(c.method)}</b>${c.status==='pending'&&c.expires_at?` · <span class="mut">scade alle ${esc(new Date(c.expires_at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}))}</span>`:''}${c.result&&c.status!=='scaduto'?' · '+esc(c.result):''}</div>`).join('')||'<div class="small mut">nessun comando</div>';
-    el.innerHTML=`<div class="small mut" style="margin-top:var(--s-4)">Riportati dal device (client)</div>${chips(a.client)}
+    el.innerHTML=`<div class="small mut" style="margin-top:var(--s-4)">Riportati dal dispositivo</div>${chips(a.client)}
       <div class="small mut" style="margin-top:var(--s-8)">Interni (server)</div>${chips(a.server)}
-      <div class="small mut" style="margin-top:var(--s-8)">Config verso il device (shared) — JSON</div>
+      <div class="small mut" style="margin-top:var(--s-8)">Impostazioni inviate al dispositivo (JSON)</div>
       <textarea id="iotShared" style="width:100%;height:54px">${esc(sharedStr)}</textarea>
       <button class="btn ghost small" onclick="devSharedSave('${id}')">Salva config shared</button>
       <div class="small mut" style="margin-top:var(--s-10)">Comando / RPC</div>
@@ -4823,7 +4857,7 @@ async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
       ${r.din1_default_sos?`<div class="small" id="din1Hint" style="color:${r.category==='veicolo'?'var(--bad)':'var(--warn)'};margin-top:var(--s-6)"><span>⚠ Ingresso 1 (DIN1) = SOS: per questo dispositivo manca la mappa degli ingressi, quindi un segnale su DIN1 apre un SOS salva-vita.</span> <span>${r.category==='veicolo'?'Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: ogni accensione diventerebbe un SOS. Chiedi al gestore della piattaforma di impostare la mappa degli ingressi.':'Se DIN1 non è il pulsante di emergenza, chiedi al gestore della piattaforma di impostare la mappa degli ingressi.'}</span></div>`:''}
       <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
-async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (incidente + escalation).'))return;
+async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (allarme con escalation).'))return;
   try{ const r=await api('/devices/'+id+'/test-sos',{method:'POST'}); toast('SOS di prova inviato: controlla che l’allarme compaia in Centrale','ok'); setTimeout(()=>devReadiness(id),800); }
   catch(e){ toast(e,'bad'); } }
 // Stato collegamento leggibile: in linea se l'ultimo contatto è recente (< 15 min).
@@ -5035,7 +5069,7 @@ async function vConnettori(v){
     <div class="card-b" style="padding-top:var(--s-12)"><div id="newTokBox"></div>
     <div class="row" style="gap:var(--s-6);flex-wrap:wrap;margin:var(--s-8) 0">
       <select id="tkSrc" class="small" title="tipo di dispositivo">${[['gps','Dispositivi GPS / badge'],['iot','Sensori IoT']].map(([x,l])=>`<option value="${x}">${l}</option>`).join('')}</select>
-      <select id="tkDev" class="small" title="lega a un dispositivo (opzionale)"><option value="">— tutti i device (tenant) —</option>${(DV||[]).map(d=>`<option value="${d.id}">${esc(d.name||d.external_id||'Dispositivo senza nome')}</option>`).join('')}</select>
+      <select id="tkDev" class="small" title="lega a un dispositivo (opzionale)"><option value="">— tutti i dispositivi dell'azienda —</option>${(DV||[]).map(d=>`<option value="${d.id}">${esc(d.name||d.external_id||'Dispositivo senza nome')}</option>`).join('')}</select>
       <input id="tkLabel" class="small" placeholder="etichetta (opz.)" style="width:min(150px,100%)">
       <input id="tkExp" type="number" min="0" max="3650" class="small" placeholder="scad. giorni (0=mai)" style="width:min(140px,100%)">
       <button class="btn ghost small" onclick="tokNew()">+ genera token</button></div>
@@ -5052,8 +5086,8 @@ async function vConnettori(v){
       <td>${st}</td>
       <td style="text-align:right;white-space:nowrap">${t.revoked?'':`<button class="btn ghost small" onclick="tokRevoke(${jattr(t.token)})">revoca</button> `}<button class="btn-ico btn ghost" onclick="tokDel(${jattr(t.token)})">${ICON.x}</button></td></tr>`}).join('')
       ||`<tr><td colspan="7" class="empty">nessun token</td></tr>`}</tbody></table>
-    <div class="small mut" style="margin-top:var(--s-8)">Il tenant deriva sempre dalla credenziale. <b>Lega un token a un dispositivo</b> per attribuire i dati a quel device e impedire che un payload si spacci per un altro. Il segreto dei token nuovi è salvato <b>solo come hash</b>: copialo alla creazione. Revoca = blocco immediato; scadenza = blocco automatico.</div></div></div>
-  ${ACTIVE_MODS.has('iot')?`<div class="card pad" style="margin-top:var(--s-16)"><div class="small">⚙️ Le <b>regole dei sensori</b> (soglie che aprono un allarme o un alert) sono in <a onclick="location.hash='#/regole-sensori'">IoT → Regole sensori</a>.</div></div>`:''}`;
+    <div class="small mut" style="margin-top:var(--s-8)">Il tenant deriva sempre dalla credenziale. <b>Lega un token a un dispositivo</b> per attribuire i dati a quel dispositivo e impedire che un payload si spacci per un altro. Il segreto dei token nuovi è salvato <b>solo come hash</b>: copialo alla creazione. Revoca = blocco immediato; scadenza = blocco automatico.</div></div></div>
+  ${ACTIVE_MODS.has('iot')?`<div class="card pad" style="margin-top:var(--s-16)"><div class="small">⚙️ Le <b>regole dei sensori</b> (soglie che aprono un allarme di sicurezza o un allarme IoT) sono in <a onclick="location.hash='#/regole-sensori'">IoT → Regole sensori</a>.</div></div>`:''}`;
   // segreto mostrato UNA sola volta subito dopo la creazione (poi solo hash a riposo)
   if(window._newToken){ const box=$('#newTokBox'); const tk=window._newToken; window._newToken=null;
     if(box){ box.innerHTML=`<div class="card pad" style="background:var(--ok-soft);border:1px solid var(--ok)">
@@ -5089,7 +5123,7 @@ function ruleLabelText(label){ if(!label) return '';
 function scopeBody(pfx){ const k=$('#'+pfx+'ScopeKind').value; return {scope_kind:k, scope_ref:k==='tenant'?null:($('#'+pfx+'ScopeRef').value||null)}; }
 // FE-10: pagina «Regole sensori» nel gruppo IoT
 async function vRegoleSensori(v){
-  v.innerHTML=`<div class="page-h"><div><h1>Regole sensori</h1><div class="mut">quando un valore dei sensori apre un alert IoT o un allarme di sicurezza</div></div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>Regole sensori</h1><div class="mut">quando un valore dei sensori apre un allarme IoT o un allarme di sicurezza</div></div></div>
   <div id="sensorRulesCard"></div>`;
   renderSensorRules();
 }
@@ -5104,7 +5138,7 @@ async function renderSensorRules(){
   box.innerHTML=`<div class="card pad"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Regole sensori (IoT)</h2>
     <button class="btn ghost small" onclick="aiSuggestRules(this)">✦ Suggerisci regole (AI)</button></div>
     <div id="srSuggest"></div>
-    <div class="small mut" style="margin-bottom:var(--s-8)">Trasformano la telemetria in allarmi, in modo parametrico: <b>metrica</b> (chiave nel payload) + <b>operatore</b> + <b>soglia</b> → <b>evento</b>. Gli eventi critici aprono un alert IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation. Ogni regola vale per tutti i dispositivi o solo per uno, un modello, una sede o uno scenario. Si valutano <b>tutte</b> le regole: se più regole scattano insieme vale la più grave.</div>
+    <div class="small mut" style="margin-bottom:var(--s-8)">Trasformano la telemetria in allarmi, in modo parametrico: <b>metrica</b> (chiave nel payload) + <b>operatore</b> + <b>soglia</b> → <b>evento</b>. Gli eventi critici aprono un allarme IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation. Ogni regola vale per tutti i dispositivi o solo per uno, un modello, una sede o uno scenario. Si valutano <b>tutte</b> le regole: se più regole scattano insieme vale la più grave.</div>
     <div class="small mut" id="srLifeNote" style="margin-bottom:var(--s-8)">⚠ L'evento «Uomo a terra» è salva-vita: apre sempre l'allarme in Centrale con escalation, anche senza Sicurezza Lavoratore, e si può scegliere solo se l'azienda ha una catena di escalation (un gruppo predefinito in Escalation e reperibilità).</div>
     <table class="table" data-export="regole-sensori"><thead><tr><th>Metrica</th><th>Condizione</th><th>Evento</th><th>Vale per</th><th>Etichetta</th><th></th></tr></thead>
     <tbody>${R.map(r=>`<tr class="clk" onclick='ruleEdit(${jattr(r)})'><td class="mono small">${esc(r.metric)}</td>
@@ -5113,7 +5147,7 @@ async function renderSensorRules(){
       <td class="small">${esc(r.scope_label||'Tutti i dispositivi')}</td>
       <td class="small mut">${esc(ruleLabelText(r.label))}</td>
       <td style="text-align:right"><button class="btn-ico btn ghost" onclick="event.stopPropagation();ruleDel('${r.id}')">${ICON.x}</button></td></tr>`).join('')
-      ||emptyRow(6, null, 'Nessuna regola sensore', 'Le regole decidono quando un dato di un sensore diventa un alert (es. temperatura oltre soglia). Senza regole i dati vengono solo registrati: nessun avviso.', null)}</tbody></table>
+      ||emptyRow(6, null, 'Nessuna regola sensore', 'Le regole decidono quando un dato di un sensore diventa un allarme IoT (es. temperatura oltre soglia). Senza regole i dati vengono solo registrati: nessun avviso.', null)}</tbody></table>
     <div class="card pad" style="margin-top:var(--s-8);background:var(--bg2)"><b class="small">Nuova regola</b>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-8);flex-wrap:wrap;align-items:flex-end">
         <label class="small mut">Metrica<input id="srMetric" placeholder="es. gas, co, smoke, temperature, water" style="width:min(200px,100%)"></label>
@@ -5156,11 +5190,11 @@ async function ruleDel(id){ if(!await askConfirm('Eliminare la regola?'))return;
 // ---------------- AI · youworker.ai (impostazioni per-processo) ----------------
 const AI_FEAT_LAB={
   assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (fab ✦). Senza AI resta il piano deterministico.'],
-  agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota incidente, report). Scritture sensibili con conferma; catena sicurezza vietata.'],
-  incident_summary:['Sintesi incidenti','Riassunto e prossime verifiche su un incidente (in Centrale allarmi).'],
+  agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata.'],
+  incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (in Centrale allarmi).'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
   checkin_anomaly:['Anomalie check-in','Pattern e anomalie sui mancati check-in (in Centrale).'],
-  interventi_assist:['Assistenza interventi','Brief operativo su un ordine di lavoro.'],
+  interventi_assist:['Assistenza interventi','Brief operativo su un intervento.'],
   consuntivi_summary:['Sintesi consuntivi','Riepilogo leggibile di ore/spese per l\'approvatore.'],
   voice_diary:['Diario vocale (trascrizione)','Trascrizione dell\'audio delle note di diario fatta dal fornitore AI.'],
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
@@ -5208,13 +5242,13 @@ async function aiFeatSet(feature,el){
 }
 // ---------------- Agente AI (tool-calling che agisce su DB) ----------------
 // IO-19: strumenti dell'agente (catalogo ag_catalog del core) con etichetta leggibile
-const AG_ACT_LAB={query_incidents:'Letto: incidenti',query_checkins:'Letto: check-in',query_events:'Letto: eventi dei dispositivi',query_work_orders:'Letto: interventi',get_consuntivo:'Letto: consuntivo',
-  query_iot_alerts:'Letto: alert IoT',iot_device_telemetry:'Letto: valori di un sensore IoT',suggest_device_model:'Cercato: modello di dispositivo a catalogo',device_readiness:'Verificato: prontezza di un dispositivo',
-  add_diary_entry:'Scritto: nota di diario',add_incident_note:'Scritto: nota su un incidente',add_timesheet_line:'Scritto: riga di consuntivo',add_expense:'Scritto: spesa',save_report:'Scritto: report',
+const AG_ACT_LAB={query_incidents:'Letto: allarmi',query_checkins:'Letto: check-in',query_events:'Letto: eventi dei dispositivi',query_work_orders:'Letto: interventi',get_consuntivo:'Letto: consuntivo',
+  query_iot_alerts:'Letto: allarmi IoT',iot_device_telemetry:'Letto: valori di un sensore IoT',suggest_device_model:'Cercato: modello di dispositivo a catalogo',device_readiness:'Verificato: prontezza di un dispositivo',
+  add_diary_entry:'Scritto: nota di diario',add_incident_note:'Scritto: nota su un allarme',add_timesheet_line:'Scritto: riga di consuntivo',add_expense:'Scritto: spesa',save_report:'Scritto: report',
   create_work_order:'Crea intervento (bozza)',create_sensor_rule:'Crea regola sensori',onboard_device:'Attiva un nuovo dispositivo (kit di attivazione)'};
 function agLab(n){ return AG_ACT_LAB[n]||humanizeCode(n)||'Azione'; }
 // Argomenti in chiaro (mai JSON grezzo né ID): «Stato: aperto · Ultime 24 ore»
-const AG_ARG_LAB={state:'Stato',limit:'Massimo',hours:'Ultime ore',timesheet_id:'Consuntivo',body:'Testo',work_order_id:'Intervento',incident_id:'Incidente',text:'Testo',
+const AG_ARG_LAB={state:'Stato',limit:'Massimo',hours:'Ultime ore',timesheet_id:'Consuntivo',body:'Testo',work_order_id:'Intervento',incident_id:'Allarme',text:'Testo',
   activity:'Attività',work_date:'Data',minutes:'Minuti',rate_eur:'Tariffa €',description:'Descrizione',amount_eur:'Importo €',title:'Titolo',kind:'Tipo',instructions:'Istruzioni',
   priority:'Priorità',metric:'Metrica',op:'Condizione',threshold:'Soglia',etype:'Evento',label:'Etichetta',device_external_id:'Dispositivo',query:'Ricerca',category:'Categoria',
   model_code:'Modello',external_id:'Identificativo / IMEI',worker_email:'Lavoratore',group_name:'Gruppo',make_profile:'Crea profilo di protezione'};
@@ -5231,18 +5265,18 @@ function agArgs(a){ if(!a||typeof a!=='object') return '';
   return Object.entries(a).map(([k,v])=>{ const x=val(k,v); return x==null?null:(AG_ARG_LAB[k]||humanizeCode(k))+': '+x; }).filter(Boolean).slice(0,5).join(' · '); }
 const AI_PROV_LAB={youworker:'youworker.ai','youworker.ai':'youworker.ai',SIMULATO:'risposta simulata (senza AI)',openai:'OpenAI',deepseek:'DeepSeek',anthropic:'Anthropic (Claude)',deterministico:'senza AI (regole fisse)',none:'senza AI (regole fisse)'};
 function aiProvLab(p){ return AI_PROV_LAB[p]||humanizeCode(p)||'AI'; }
-const REP_KIND_LAB={generico:'Generico',incidenti:'Incidenti',consuntivi:'Consuntivi',sensori:'Sensori',turni:'Turni'};
+const REP_KIND_LAB={generico:'Generico',incidenti:'Allarmi',consuntivi:'Consuntivi',sensori:'Sensori',turni:'Turni'};
 function repKindLab(k){ return REP_KIND_LAB[k]||humanizeCode(k)||'Generico'; }
 async function vAgente(v){
   v.innerHTML=`<div class="page-h"><div><h1>Agente AI</h1><div class="mut">l'AI analizza i dati e registra informazioni; le azioni sensibili le confermi tu. La catena di sicurezza resta manuale.</div></div></div>
   <div class="card pad">
     <div class="field"><label>Cosa deve fare l'agente?</label>
-      <textarea id="agGoal" rows="3" placeholder="es. «controlla i check-in scaduti e registra una nota di diario», «riepiloga gli incidenti aperti del sito Milano in un report»"></textarea></div>
+      <textarea id="agGoal" rows="3" placeholder="es. «controlla i check-in scaduti e registra una nota di diario», «riepiloga gli allarmi aperti del sito Milano in un report»"></textarea></div>
     <button class="btn" onclick="agentRun(this)">✦ Esegui</button>
     <div id="agOut" style="margin-top:var(--s-12)"></div></div>
   <div class="card pad" style="margin-top:var(--s-16)"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Report AI</h2></div>
     <div class="row" style="gap:var(--s-6);align-items:flex-end;flex-wrap:wrap">
-      <label class="small mut grow">Richiesta report<input id="repPrompt" placeholder="es. report incidenti ultimi 30 giorni"></label>
+      <label class="small mut grow">Richiesta report<input id="repPrompt" placeholder="es. report allarmi ultimi 30 giorni"></label>
       <label class="small mut">Tipo<select id="repKind">${['generico','incidenti','consuntivi','sensori','turni'].map(k=>`<option value="${k}">${REP_KIND_LAB[k]}</option>`).join('')}</select></label>
       <button class="btn" onclick="reportGen(this)">Genera e salva</button></div>
     <div id="repOut" style="margin-top:var(--s-10)"></div>
@@ -5462,10 +5496,10 @@ async function renderScenarioDash(code){
   if(d.grouped && (d.silos||[]).length){ return renderGroupedDash(code,d); }
   const cards=(d.widgets||[]).map(dashWidget).join('')||'<div class="small mut">Nessun widget.</div>';
   const geo=(d.devices||[]).filter(x=>x.lat!=null&&x.lon!=null);
-  const mapCard=geo.length?`<div class="card" style="padding:0;overflow:hidden;margin-top:var(--s-14)"><div class="card-h"><h2 style="margin:0">Mappa device</h2></div><div id="dashMap" style="height:300px"></div></div>`:'';
+  const mapCard=geo.length?`<div class="card" style="padding:0;overflow:hidden;margin-top:var(--s-14)"><div class="card-h"><h2 style="margin:0">Mappa dei dispositivi</h2></div><div id="dashMap" style="height:300px"></div></div>`:'';
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
-  box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${d.device_count} device demo${d.generated?' · <span class="chip s-attivo">generato da descrizione+immagini</span>':''}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
+  box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${d.device_count} dispositivi demo${d.generated?' · <span class="chip s-attivo">generato da descrizione+immagini</span>':''}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
       ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button>`:''}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
     <div id="scnAiOut"></div>
@@ -5600,9 +5634,9 @@ async function tokDel(t){ if(!await askConfirm('Eliminare definitivamente la cre
 // Trigger di sicurezza (Worker Safety): catalogo trigger critici + config aggregata del perimetro.
 async function vTrigger(v){
   const d=await api('/safety/triggers').catch(e=>({error:friendlyError(e)}));
-  if(d.error){ v.innerHTML=`<div class="page-h"><h1>${t('trigger_title','Trigger di sicurezza')}</h1></div><div class="card pad">${esc(d.error)}</div>`; return; }
+  if(d.error){ v.innerHTML=`<div class="page-h"><h1>${t('trigger_title','Eventi che generano allarmi')}</h1></div><div class="card pad">${esc(d.error)}</div>`; return; }
   const c=d.config||{};
-  const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">critico → incidente</span>':'<span class="tag mut">solo registrato</span>';
+  const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">critico → allarme</span>':'<span class="tag mut">solo registrato</span>';
   const PRI_W={3:'Alta',2:'Media',1:'Bassa'};
   // Priorità per tipo: i salva-vita si scelgono qui (alta/media, mai sotto media); l'SOS ha il suo campo sotto.
   const priCell=x=>{ if(!x.critical) return '<span class="mut">—</span>';
@@ -5615,15 +5649,15 @@ async function vTrigger(v){
      <td><b>${esc(x.label)}</b>${x.life_safety?' <span class="tag" title="Allarme salva-vita: non si sospende con la manutenzione e la priorità non scende sotto «media»">salva-vita</span>':''}<div class="small mut">${esc(x.desc||'')}</div></td>
      <td class="small">${(x.sources||[]).map(s=>`<span class="tag">${esc(s)}</span>`).join(' ')}</td>
      <td>${badge(x.critical)}</td><td>${priCell(x)}</td></tr>`).join('');
-  v.innerHTML=`<div class="page-h"><div><h1>${t('trigger_title','Trigger di sicurezza')}</h1>
+  v.innerHTML=`<div class="page-h"><div><h1>${t('trigger_title','Eventi che generano allarmi')}</h1>
       <div class="mut">quali eventi del lavoratore generano un allarme, e come sono configurati</div></div></div>
     <div class="card pad" style="margin-bottom:var(--s-12);background:var(--info-soft)"><div class="small">
-      Questo è il <b>perimetro di sicurezza del lavoratore</b>: ogni trigger critico apre un incidente in <b>Centrale allarmi</b>
+      Questo è il <b>perimetro di sicurezza del lavoratore</b>: ogni evento critico apre un allarme in <b>Centrale allarmi</b>
       e avvia l'<b>escalation</b> verso i reperibili. Quali eventi arrivano dipende dai dispositivi collegati (GPS/badge, app lavoratore, sensori IoT).</div></div>
     <div class="card pad" style="margin-bottom:var(--s-12)">
-      <table class="table" data-export="trigger-sicurezza"><thead><tr><th>Trigger</th><th>Sorgenti</th><th>Esito</th><th>Priorità</th></tr></thead><tbody>${rows}</tbody></table>
+      <table class="table" data-export="trigger-sicurezza"><thead><tr><th>Evento</th><th>Sorgenti</th><th>Esito</th><th>Priorità</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="small mut" style="margin-top:var(--s-8)">La priorità ordina gli allarmi in Centrale (prima i più gravi) e li conta fra i critici. Gli allarmi salva-vita partono da «alta» e non possono scendere sotto «media». Le modifiche valgono dal salvataggio.</div></div>
-    <div class="card pad"><h2 style="margin-bottom:var(--s-10)">Configurazione trigger</h2>
+    <div class="card pad"><h2 style="margin-bottom:var(--s-10)">Configurazione degli eventi</h2>
       <div class="grid g2">
         <label class="col small" style="gap:var(--s-4)">SOS instradato come
           <select id="tg_sos_as" class="small">
@@ -5659,7 +5693,7 @@ async function safetyTriggersSave(btn){
     // solo i <select> veri: il menu ricercabile li avvolge in uno <span class="combo … tg-pri"> senza data-etype
     priorities:Object.fromEntries([...document.querySelectorAll('select.tg-pri')].map(el=>[el.dataset.etype,el.value]))
   };
-  try{ await api('/safety/triggers',{method:'POST',body:JSON.stringify(body)}); toast('Trigger aggiornati','ok'); if(m){m.textContent='Salvato';m.style.color='var(--ok)';} }
+  try{ await api('/safety/triggers',{method:'POST',body:JSON.stringify(body)}); toast('Eventi aggiornati','ok'); if(m){m.textContent='Salvato';m.style.color='var(--ok)';} }
   catch(e){ toast(e,'bad'); if(m){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }
 }
 
@@ -5679,7 +5713,7 @@ async function vProfili(v){
       :`<span class="tag" style="display:inline-flex;gap:var(--s-4);align-items:center" title="Allarme salva-vita: sempre attivo, non si spegne da un profilo">🔒 ${esc(lab)}</span>`).join(' ')
       +`<div class="small mut" style="margin-top:var(--s-4)">SOS, uomo a terra, immobilità e check-in mancato sono sempre attivi per tutti: un profilo può spegnere solo gli allarmi di area.</div>`;
     const mem=(p.members||[]).map(m=>`<div class="row small" style="justify-content:space-between;margin-top:var(--s-4)">
-        <span>${esc(m.email)} <span class="mut">· ${m.devices} device</span></span>
+        <span>${esc(m.email)} <span class="mut">· ${m.devices} dispositivi</span></span>
         ${m.via_name?`<span class="small mut" title="Si toglie dal gruppo di persone o scollegando il gruppo">da «${esc(m.via_name)}»</span>`:`<button class="btn-ico btn ghost" onclick="profRm('${p.id}','${m.id}')">${ICON.x}</button>`}</div>`).join('')||'<div class="small mut">nessun lavoratore assegnato</div>';
     return `<div class="card pad" style="margin-bottom:var(--s-12)" data-prof="${p.id}">
       <div class="spread"><div class="row" style="gap:var(--s-8);align-items:center">
@@ -5693,7 +5727,7 @@ async function vProfili(v){
         <label class="col small" style="gap:var(--s-4)">Check-in atteso (minuti, vuoto=default tenant)
           <input data-f="checkin" type="number" min="1" max="1440" value="${p.checkin_minutes||''}" class="small"></label>
       </div>
-      <div class="small mut" style="margin:var(--s-8) 0 var(--s-4)">Trigger abilitati</div><div>${trg}</div>
+      <div class="small mut" style="margin:var(--s-8) 0 var(--s-4)">Eventi attivi</div><div>${trg}</div>
       ${(()=>{ const im=p.immobility||{enabled:false,after_s:300,prewarn_s:60,min_move_m:15,shift_only:true}; return `
       <div style="border-top:1px solid var(--line);margin-top:var(--s-10);padding-top:var(--s-8)">
         <label class="row small" style="gap:var(--s-6);align-items:center"><input type="checkbox" data-im="enabled" ${im.enabled?'checked':''}> <b>Rileva l'immobilità</b></label>
@@ -5710,7 +5744,7 @@ async function vProfili(v){
         </div>
         ${!ACTIVE_MODS.has('workforce')?`<div class="small" style="margin-top:var(--s-6);color:var(--bad)">Il modulo <b>Forza lavoro e turni</b> non è attivo: con «Solo durante il turno» l'immobilità non scatterà mai. Togli la spunta o chiedi di attivare il modulo.</div>`:''}</div>`; })()}
       <div style="border-top:1px solid var(--line);margin-top:var(--s-10);padding-top:var(--s-8)">
-        <div class="spread"><b class="small">Lavoratori (${(p.members||[]).length}) · ${p.devices_covered} device coperti</b></div>
+        <div class="spread"><b class="small">Lavoratori (${(p.members||[]).length}) · ${p.devices_covered} dispositivi coperti</b></div>
         ${mem}
         <div class="row" style="gap:var(--s-6);margin-top:var(--s-8)"><select id="pSel_${p.id}" class="grow small">${users.map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select>
           <button class="btn ghost small" onclick="profAdd('${p.id}')">+ lavoratore</button></div>
@@ -5719,11 +5753,11 @@ async function vProfili(v){
         <span class="prof-msg small" style="margin-left:var(--s-10)"></span></div></div>`;
   };
   v.innerHTML=`<div class="page-h"><div><h1>${t('profili_title','Profili di protezione')}</h1>
-      <div class="mut">il punto unico di configurazione del perimetro: lavoratori + trigger + policy di escalation</div></div>
+      <div class="mut">il punto unico di configurazione del perimetro: lavoratori + eventi + policy di escalation</div></div>
     <button class="btn" onclick="profNew()">+ Nuovo profilo</button></div>
     <div class="card pad" style="margin-bottom:var(--s-12);background:var(--info-soft)"><div class="small">
       Un <b>profilo di protezione</b> lega un gruppo di <b>lavoratori</b> a una <b>policy di escalation</b>, ai <b>trigger</b> attivi e al <b>check-in</b>.
-      I <b>device coperti</b> sono quelli assegnati ai lavoratori del profilo. Se è impostato un gruppo, gli incidenti di quei lavoratori
+      I <b>dispositivi coperti</b> sono quelli assegnati ai lavoratori del profilo. Se è impostato un gruppo, gli incidenti di quei lavoratori
       vengono instradati a <b>quel gruppo</b> con precedenza sul routing globale per-evento.</div></div>
     ${(D.profiles||[]).map(card).join('')||'<div class="card pad mut">Nessun profilo. Creane uno per iniziare.</div>'}`;
 }
@@ -5809,7 +5843,7 @@ async function vGruppi(v){
   const ETYPES=(G.routable||[]).map(x=>x.etype);
   (G.routable||[]).forEach(x=>{ if(!ETYPE_LAB[x.etype]) ETYPE_LAB[x.etype]=x.label; });
   const routeOf=e=>(G.routing.find(r=>r.etype===e)||{}).group_id||'';
-  v.innerHTML=`<div class="page-h"><div><h1>${t('escal_title','Escalation e reperibilità')}</h1><div class="mut">destinatari, canali e rotazione per tipo di evento</div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>${t('escal_title','Reperibilità')}</h1><div class="mut">chi viene avvisato degli allarmi, in che ordine e con quali canali (gruppi di escalation)</div></div>
     <div class="row" style="gap:var(--s-8)"><button class="btn" onclick="grpNew()">+ Nuovo gruppo</button></div></div>
   <div class="seg" id="escTabs" style="margin-bottom:var(--s-14);flex-wrap:wrap">
     <button class="seg-btn on" data-et="gruppi" onclick="escTab('gruppi')">Gruppi</button>
@@ -5824,9 +5858,9 @@ async function vGruppi(v){
     <b>I gruppi pilotano l'escalation.</b> Definisci gruppi, membri, rotazione di reperibilità e routing (evento→gruppo):
     <b>YouWorkforce</b> calcola chi è di turno e consegna direttamente le notifiche (SMS/voce/e-mail/Slack) con i passi e le ripetizioni della policy di ogni gruppo.</div></div>
   <div class="card pad" style="margin-bottom:var(--s-12)">
-    <div class="spread"><h2 style="margin-bottom:var(--s-4)">Gruppo di default (catch-all)</h2>
+    <div class="spread"><h2 style="margin-bottom:var(--s-4)">Gruppo di riserva (riceve ciò che non ha altri destinatari)</h2>
       <span class="tag" title="Escalation e reperibilità sono gestite direttamente da YouWorkforce">gestita da YouWorkforce</span></div>
-    <div class="small mut" style="margin-bottom:var(--s-8)">Destinatari di un incidente critico che non ha né un <b>profilo di protezione</b> né una <b>regola di routing</b> per il suo tipo. Garantisce che nessun allarme resti senza reperibili.</div>
+    <div class="small mut" style="margin-bottom:var(--s-8)">Destinatari di un allarme critico che non ha né un <b>profilo di protezione</b> né una <b>regola di routing</b> per il suo tipo. Garantisce che nessun allarme resti senza reperibili.</div>
     <div class="row" style="gap:var(--s-8);align-items:center">
       <select id="defGrp" class="grow small">
         <option value="">— nessuno (solo profilo/routing) —</option>
@@ -5958,6 +5992,7 @@ async function vGruppi(v){
   <div class="esc-tab card pad" data-et="assenze" hidden>
     <div style="margin-top:0">
       <h3 style="margin:0 0 var(--s-8)">Assenze e sostituzioni</h3>
+      <p class="small mut">Qui si decide chi sostituisce un reperibile assente nella rotazione degli allarmi. Ferie e malattie che bloccano i turni di lavoro si registrano in <a href="#/pianificazione/turni">Pianificazione → Turni</a>, scheda «Assenze».</p>
       <div class="row small" style="gap:var(--s-6);align-items:center">Gruppo
         <select id="ocAbsGrp" class="small">${G.groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')||'<option value="">—</option>'}</select>
         <button class="btn ghost small" onclick="ocAbsences(this)">Gestisci</button></div>
@@ -6420,7 +6455,7 @@ async function vAnagrafiche(v){
         <td style="text-align:right"><button class="btn-ico btn ghost" onclick="event.stopPropagation();siteDel('${s.id}')">${ICON.x}</button></td></tr>`).join('')
         ||emptyRow(3, ICON.building, 'Nessuna sede', 'Le sedi sono i luoghi di lavoro: a loro colleghi dispositivi, turni e allarmi. Aggiungine una.', {fn:'siteForm()',label:'+ Aggiungi sede'})}</tbody></table></div>
   </div>
-  <div class="card pad" style="margin-top:var(--s-16)"><div class="small">👥 <b>Squadre</b>: sono i <b>gruppi di persone</b> (tipo «squadra»), uguali per turni, cantieri, ordini, ronde e permessi. Si gestiscono in <a onclick="location.hash='#/utenti-ruoli'">Utenti e ruoli → Gruppi</a>.</div></div>
+  <div class="card pad" style="margin-top:var(--s-16)"><div class="small">👥 <b>Squadre</b>: sono i <b>gruppi di persone</b> (tipo «squadra»), uguali per turni, cantieri, interventi, ronde e permessi. Si gestiscono in <a onclick="location.hash='#/utenti-ruoli'">Utenti e ruoli → Gruppi</a>.</div></div>
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Mezzi e attrezzature (${assets.length})</h2><span>${ACTIVE_MODS.has('mezzi')?'<button class="btn ghost small" onclick="bookingsView()">📅 prenotazioni</button> ':''}<button class="btn ghost small" onclick="assetNew()">+ nuovo mezzo</button></span></div>
     <table class="table" data-export="asset-mezzi"><thead><tr><th>Nome</th><th>Tipo</th><th>Matricola/targa</th><th>${ACTIVE_MODS.has('mezzi')?'Stato':'Sede'}</th><th></th></tr></thead>
     <tbody>${assets.map(a=>`<tr class="clk" data-asset='${jattr(a)}'><td><b>${esc(a.name)}</b></td><td><span class="chip">${esc(ASSET_KIND_LABELS[a.kind]||humanizeCode(a.kind)||'—')}</span></td><td class="small mut">${esc(a.identifier||'—')}</td><td class="small">${ACTIVE_MODS.has('mezzi')?assetStatusHtml(a):`<span class="mut">${esc(a.site||'—')}</span>`}</td>
@@ -6611,8 +6646,8 @@ function renderAuPager(a){
 const AUDIT_LABELS={
   ai_agent_confirm:'Agente AI · azione confermata',ai_agent_create_order:'Agente AI · intervento creato',ai_agent_create_rule:'Agente AI · regola sensore creata',
   ai_agent_diary:'Agente AI · nota di diario',ai_agent_expense:'Agente AI · spesa registrata',ai_agent_goal:'Agente AI · richiesta all’agente',
-  ai_agent_incident_note:'Agente AI · nota su incidente',ai_agent_ts_line:'Agente AI · riga consuntivo',ai_checkin_anomaly:'AI · anomalia check-in',
-  ai_consuntivo_summary:'AI · riepilogo consuntivo',ai_diary_transcribe:'AI · trascrizione diario',ai_incident_summary:'AI · riepilogo incidente',
+  ai_agent_incident_note:'Agente AI · nota su un allarme',ai_agent_ts_line:'Agente AI · riga consuntivo',ai_checkin_anomaly:'AI · anomalia check-in',
+  ai_consuntivo_summary:'AI · riepilogo consuntivo',ai_diary_transcribe:'AI · trascrizione diario',ai_incident_summary:'AI · riepilogo allarme',
   ai_report_save:'AI · report salvato',ai_sensor_suggest:'AI · regole sensori suggerite',ai_verify:'AI · verifica connessione',ai_work_order_assist:'AI · assistenza intervento',
   alarm_group_import_members:'Gruppo allarmi · membri importati',assign_device:'Dispositivo assegnato',assistant_query:'Domanda all’assistente',audit_export:'Registro attività esportato',
   beacon_delete:'Beacon eliminato',beacon_save:'Beacon salvato',client_create:'Cliente creato',client_delete:'Cliente eliminato',close_round:'Ronda chiusa',
@@ -6631,16 +6666,16 @@ const AUDIT_LABELS={
   floorplan_create:'Piantina caricata',floorplan_delete:'Piantina eliminata',gdpr_anonymize:'GDPR · persona anonimizzata',gdpr_export:'GDPR · dati di una persona esportati',
   gdpr_users_export:'GDPR · elenco persone esportato',geofence_alarms_set:'Allarmi delle aree impostati',gprs_command:'Comando GPRS inviato',gps_event_policy:'Regole eventi GPS',
   group_labels_set:'Etichette del gruppo impostate',group_policy_set:'Regole del gruppo impostate',heartbeat_create:'Controllo di presenza (heartbeat) creato',immobility_ok:'Immobilità confermata ok',
-  impersonate_start:'Accesso assistito avviato',impersonate_stop:'Accesso assistito terminato',incident_auto_close:'Incidente chiuso automaticamente',
-  incidents_ack_all:'Tutti gli incidenti presi in carico',incidents_close_all:'Tutti gli incidenti chiusi',iot_activate:'Dispositivo IoT attivato',iot_alert_ack:'Alert IoT preso in carico',
-  iot_alert_close:'Alert IoT chiuso',iot_attributes_set:'Attributi IoT impostati',iot_command:'Comando IoT inviato',map_visibility_set:'Visibilità sulla mappa impostata',
+  impersonate_start:'Accesso assistito avviato',impersonate_stop:'Accesso assistito terminato',incident_auto_close:'Allarme chiuso automaticamente',
+  incidents_ack_all:'Tutti gli allarmi presi in carico',incidents_close_all:'Tutti gli allarmi chiusi',iot_activate:'Dispositivo IoT attivato',iot_alert_ack:'Allarme IoT preso in carico',
+  iot_alert_close:'Allarme IoT chiuso',iot_attributes_set:'Attributi IoT impostati',iot_command:'Comando IoT inviato',map_visibility_set:'Visibilità sulla mappa impostata',
   oncall_contact_code:'Codice di verifica recapito inviato',oncall_contact_verify:'Recapito verificato',oncall_maintenance:'Manutenzione reperibilità',oncall_override_add:'Sostituzione di reperibilità',
   order_arrive:'Arrivo sul posto',order_attachment_add:'Allegato aggiunto all’intervento',order_attachment_del:'Allegato rimosso dall’intervento',order_complete:'Intervento completato',
   order_report_set:'Rapportino dell’intervento',presenza_auto_close:'Presenza chiusa automaticamente',
   protection_profile_create:'Profilo di protezione creato',protection_profile_delete:'Profilo di protezione eliminato',protection_profile_member_add:'Persona aggiunta al profilo di protezione',
   protection_profile_member_del:'Persona tolta dal profilo di protezione',protection_profile_update:'Profilo di protezione modificato',provision_device:'Dispositivo registrato',
   request_convert:'Richiesta trasformata in intervento',reset_capabilities:'Permessi riportati ai valori di base',revoke_ingest_token:'Token di ingest revocato',
-  rotation_set_active:'Turnazione di reperibilità attivata',round_auto_close:'Ronda chiusa automaticamente',safety_triggers_set:'Trigger di sicurezza impostati',
+  rotation_set_active:'Turnazione di reperibilità attivata',round_auto_close:'Ronda chiusa automaticamente',safety_triggers_set:'Eventi che generano allarmi impostati',
   scenario_aeration:'Scenario · aerazione',scenario_ai_analysis:'Scenario · analisi AI',scenario_apply:'Scenario attivato',scenario_catalog_create:'Scenario di catalogo creato',
   scenario_catalog_delete:'Scenario di catalogo eliminato',scenario_catalog_update:'Scenario di catalogo modificato',scenario_demo:'Scenario · dati dimostrativi',scenario_remove:'Scenario rimosso',
   secrets_recovery_set:'Passphrase di recupero dei segreti impostata',secrets_reset:'Chiave dei segreti azzerata',secrets_rotate:'Chiave dei segreti ruotata',secrets_unlock:'Chiave dei segreti sbloccata',
@@ -6663,7 +6698,7 @@ function auditLabel(a){ return AUDIT_LABELS[a]||humanizeCode(a)||'Azione'; }
 const AUDIT_KEY_LABELS={id:'Elemento',user:'Utente',user_id:'Utente',email:'Email',name:'Nome',device:'Dispositivo',device_id:'Dispositivo',group:'Gruppo',role:'Ruolo',
   n:'Quantità',count:'Quantità',total:'Totale',kind:'Tipo',type:'Tipo',etype:'Evento',etypes:'Eventi',code:'Codice',status:'Stato',stato:'Stato',state:'Stato',order:'Intervento',order_id:'Intervento',
   model:'Modello',model_code:'Modello',bytes:'Dimensione (byte)',timesheet_id:'Consuntivo',profile:'Profilo',op:'Operatore',metric:'Metrica',external_id:'Identificativo dispositivo',
-  correlation:'Correlazione',source:'Origine',rows:'Righe',numero:'Numero',number:'Numero',incident_id:'Incidente',incidents:'Incidenti',from:'Da',da:'Da',to:'A',a:'A',
+  correlation:'Correlazione',source:'Origine',rows:'Righe',numero:'Numero',number:'Numero',incident_id:'Allarme',incidents:'Allarmi',from:'Da',da:'Da',to:'A',a:'A',
   fattura:'Fattura',commessa:'Commessa',caps:'Permessi',capability:'Permesso',zone:'Zona',with_demo:'Con dati dimostrativi',warnings:'Avvisi',value:'Valore',timezone:'Fuso orario',
   timeout_s:'Attesa (s)',steps:'Passi',status_code:'Esito',sos_priority:'Priorità SOS',sos_as:'SOS come',signed:'Firmato',scope:'Ambito',scenario:'Scenario',saved:'Salvato',
   samples:'Campioni',rules_removed:'Regole rimosse',rules_added:'Regole aggiunte',round_id:'Ronda',round:'Ronda',request_id:'Richiesta',repeat:'Ripetizioni',renamed:'Rinominati',
@@ -6779,7 +6814,7 @@ async function gdprExport(uid,email){
   }catch(e){ toast(e,'bad'); }
 }
 async function gdprAnon(uid,email){
-  if(!await askConfirm('Anonimizzare '+email+'?\nRimuove PII (email, telefono, diario), blocca il login. Irreversibile. Lo storico incidenti resta integro.'))return;
+  if(!await askConfirm('Anonimizzare '+email+'?\nRimuove PII (email, telefono, diario), blocca il login. Irreversibile. Lo storico degli allarmi resta integro.'))return;
   try{ await api('/gdpr/anonymize/'+uid,{method:'POST'}); toast('Utente anonimizzato','ok'); gdReload(false); }catch(e){ toast(e,'bad'); }
 }
 async function assetDel(id){ if(!await askConfirm('Eliminare asset?'))return; try{await api('/assets/'+id,{method:'DELETE'}); toast('Eliminato','ok'); closeDrawer&&closeDrawer(); route();}catch(e){toast(e,'bad');} }
@@ -6790,7 +6825,7 @@ const CAP_LABELS={
   'incidents.view':     ['Sicurezza · Vedere allarmi','Leggere la centrale allarmi, le mappe, i dispositivi e i report.'],
   'incidents.handle':   ['Sicurezza · Gestire allarmi','Prendere in carico, chiudere, annotare e testare gli allarmi.'],
   'devices.manage':     ['Dispositivi · Inviare comandi','Controllare i dispositivi (invio comandi).'],
-  'plan':               ['Lavoro sul campo · Pianificare','Creare e assegnare ordini, interventi, ronde e turni.'],
+  'plan':               ['Lavoro sul campo · Pianificare','Creare e assegnare interventi, ronde e turni.'],
   'approve':            ['Consuntivi · Approvare','Approvare o rifiutare i consuntivi.'],
   'timesheets.view_all':['Consuntivi · Vedere tutti','Leggere i consuntivi di tutte le persone, non solo i propri.'],
   'orders.view_all':    ['Interventi · Vedere tutti','Leggere tutti gli interventi delle proprie sedi, non solo quelli assegnati a sé o al proprio gruppo.'],
@@ -6801,7 +6836,7 @@ const CAP_LABELS={
   'sites.manage':       ['Sedi e asset','Creare e modificare sedi (indirizzo, posizione, fuso orario) e mezzi/attrezzature.'],
   'devices.admin':      ['Amministrazione · Dispositivi','Censire dispositivi, gestire token/onboarding, geofence e provisioning.'],
   'iot.manage':         ['IoT · Regole e sensori','Gestire regole sensori e le integrazioni IoT.'],
-  'escalation.manage':  ['Escalation e reperibilità','Gestire gruppi di escalation, turni di reperibilità, sostituzioni e trigger.'],
+  'escalation.manage':  ['Escalation e reperibilità','Gestire gruppi di escalation, turni di reperibilità, sostituzioni ed eventi che generano allarmi.'],
   'settings.manage':    ['Impostazioni del tenant','Attivare funzionalità e modificare la configurazione generale.'],
   'gdpr.manage':        ['Privacy (GDPR)','Esportare e anonimizzare i dati personali.'],
   'audit.view':         ['Audit · Registro attività','Leggere il registro delle attività del tenant.'],
@@ -7109,6 +7144,7 @@ function renderTurni(v){
     <tbody>${planRows}</tbody></table></div>`;
   const oncallCard=`<div class="card"><div class="card-h"><div><h2>Reperibilità</h2><div class="small mut">${OC.length} finestre di reperibilità</div></div>
     ${planner?`<button class="btn ghost small" onclick="ocNew()">+ aggiungi</button>`:''}</div>
+    <div class="card-note">Finestre di reperibilità per organizzare i turni del personale. Chi riceve gli allarmi, in che ordine e con quali canali si decide in <a href="#/gruppi">Sicurezza → Reperibilità</a>.</div>
     <table class="table" data-export="reperibilita"><thead><tr><th>Utente</th><th>Dalle</th><th>Alle</th><th>Nota</th><th></th></tr></thead>
     <tbody>${OC.map(o=>`<tr class="${planner?'clk':''}" ${planner?`onclick='ocForm(${jattr(o)})'`:''}><td>${esc(o.email)}</td><td class="small">${dtLocal(o.starts_at)}</td><td class="small">${dtLocal(o.ends_at)}</td>
       <td class="small mut">${esc(o.note||'—')}</td><td style="text-align:right">${planner?`<button class="btn-ico btn ghost" onclick="event.stopPropagation();ocDel('${o.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')
@@ -7116,7 +7152,7 @@ function renderTurni(v){
   const absKind=k=>`<span class="chip">${esc(k)}</span>`;
   const absCard=`<div class="card"><div class="card-h"><div><h2>Assenze e indisponibilità</h2><div class="small mut">${(A||[]).length} registrate</div></div>
     ${planner?`<button class="btn ghost small" onclick="absNew()">+ aggiungi</button>`:''}</div>
-    <div class="card-note">Un'assenza impedisce di pianificare turni sulla persona in quel periodo.</div>
+    <div class="card-note">Un'assenza impedisce di pianificare turni sulla persona in quel periodo. Per togliere una persona dalla rotazione degli allarmi (sostituzione) usa <a href="#/gruppi">Sicurezza → Reperibilità</a>, scheda «Assenze & turni».</div>
     <table class="table" data-export="assenze"><thead><tr><th>Lavoratore</th><th>Tipo</th><th>Dal</th><th>Al</th><th>Nota</th><th></th></tr></thead>
     <tbody>${(A||[]).map(a=>`<tr class="${planner?'clk':''}" ${planner?`onclick='absForm(${jattr(a)})'`:''}><td>${esc(a.email)}</td><td>${absKind(a.kind)}</td><td class="small">${dtLocal(a.starts_at)}</td><td class="small">${dtLocal(a.ends_at)}</td>
       <td class="small mut">${esc(a.note||'—')}</td><td style="text-align:right">${planner?`<button class="btn-ico btn ghost" onclick="event.stopPropagation();absDel('${a.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')

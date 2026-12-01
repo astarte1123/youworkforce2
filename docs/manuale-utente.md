@@ -26,14 +26,14 @@ Aggiornato al 26/11/2026. I nomi di pagine e menu sono quelli del menu attuale.
 3. [Sicurezza lavoratore](#cap3)
    - [Come funziona la catena di un allarme](#cap3-catena)
    - [Tipi di allarme](#cap3-tipi)
-   - [Dispositivi e app](#cap3-dispositivi)
+   - [Dispositivi](#cap3-dispositivi)
    - [Badge GPS: collegamento, messa in servizio, comandi](#cap3-badge)
    - [Silenzio del dispositivo (perdita di contatto)](#cap3-silenzio)
    - [Immobilità prolungata](#cap3-immobilita)
    - [Check-in](#cap3-checkin)
    - [Aree (geofence) e piantine indoor](#cap3-geofence)
    - [Regole di sicurezza: trigger e profili di protezione](#cap3-regole)
-   - [Escalation e reperibilità](#cap3-escalation)
+   - [Reperibilità](#cap3-escalation)
    - [Rete di ultima istanza](#cap3-ultima)
    - [Centrale allarmi](#cap3-centrale)
    - [Cosa succede quando scatta un allarme](#cap3-scatta)
@@ -102,8 +102,8 @@ insieme.
 |---|---|---|
 | Sicurezza lavoratore | **Lone Worker e centrale allarmi** | Centrale allarmi, SOS e check-in dall'app, profili di protezione, escalation |
 | | **Localizzazione GPS e badge** | badge e tracker GPS (per esempio Teltonika GH-5200), telefoni come tracker; SOS, caduta, immobilità, silenzio del dispositivo |
-| IoT | **Dispositivi e IoT industriale** | sensori, telemetria, regole e soglie, monitoraggio, alert IoT, cruscotti degli scenari |
-| Lavoro sul campo | **Interventi** | ordini di lavoro, clienti, listino, richieste, contratti, agenda tecnici |
+| IoT | **Dispositivi e IoT industriale** | sensori, telemetria, regole e soglie, monitoraggio, allarmi IoT, cruscotti degli scenari |
+| Lavoro sul campo | **Interventi** | richieste, interventi, pianificazione, ore e spese, clienti e contratti |
 | | **Cantieri** | commesse di cantiere, avanzamento, presenze, costi, SAL e fatture |
 | | **Ronde e punzonature** | percorsi di ronda con punti QR, NFC, beacon o GPS; ronda mancata |
 | | **Forza lavoro e turni** (gestione turni) | turni pianificati e svolti, reperibilità, assenze, copertura minima |
@@ -152,19 +152,33 @@ l'amministratore. Gli allarmi senza sede sono visibili a tutti gli operatori.
 <a id="cap1-menu"></a>
 ### Il menu
 
-Il menu è diviso in cinque gruppi. Alcune voci hanno **schede** (una barra sotto il titolo della
-pagina). Vedi solo le voci e le schede che il tuo ruolo e i moduli attivi permettono.
+Il menu è organizzato per **lavoro**, non per modulo: quattro gruppi e, in fondo, separata da una
+riga, la voce **Impostazioni**. Alcune voci hanno **schede** (una barra sotto il titolo della
+pagina). Vedi solo le voci e le schede che il tuo ruolo e i moduli attivi permettono: un gruppo
+senza voci per te non compare.
 
 | Gruppo | Voci (tra parentesi le schede) |
 |---|---|
-| **Operatività** | Dashboard · Centrale allarmi (Tutti · Assegnati a me) · Mappa (Allarmi · Dispositivi · Cantieri) · Piantine indoor · Agente AI |
-| **Sicurezza Lavoratore** | Dispositivi e app · Regole di sicurezza (Trigger · Profili di protezione) · Escalation e reperibilità · Report |
-| **IoT Dashboard** | Monitoraggio IoT · Alert IoT · Regole sensori · i cruscotti degli scenari attivi |
-| **Lavoro sul campo** | Interventi · Clienti · Listino · Richieste · Contratti · Cantieri · Ronde · Cruscotto vigilanza · Consuntivi · Ore lavorate · Pianificazione (Calendario · Agenda tecnici · Turni) |
-| **Configurazione** | Configurazione guidata · Collegamento dispositivi · Persone e permessi · Sedi e asset · Privacy e audit · Moduli e AI (Moduli · AI) |
+| **Operatività** | Panoramica · Centrale allarmi (Tutti gli allarmi · Assegnati a me · Allarmi IoT) · Mappa (Allarmi · Dispositivi · Cantieri · Piantine) |
+| **Lavoro sul campo** | Richieste · Interventi · Pianificazione (Calendario · Agenda tecnici · Turni · Automatica · Meteo) · Ronde e vigilanza (Ronde · Cruscotto vigilanza) · Ore e spese (Consuntivi · Ore lavorate) · Clienti e contratti (Clienti · Contratti · Cantieri · Listino) |
+| **Sicurezza** | Regole di allarme (Profili di protezione · Eventi · Sensori) · Reperibilità · Dispositivi (Inventario · Collegamento · Monitoraggio IoT) |
+| **Analisi** | Report sicurezza · Analisi campo · Agente AI · i cruscotti degli scenari IoT attivi |
+| *(in fondo)* | **Impostazioni** (Configurazione guidata · Persone e permessi · Sedi e asset · Tipi di attività · Moduli · AI · Integrazioni · Parametri · Privacy e audit) |
 
-I vecchi link salvati (per esempio a «I miei allarmi», «Mappa dispositivi», «Calendario», «Trigger
-di sicurezza») portano da soli alla voce e alla scheda nuove.
+**Dove arrivi dopo l'accesso.** Ognuno parte dalla pagina del suo lavoro:
+
+| Ruolo | Pagina d'arrivo |
+|---|---|
+| Operatore centrale | Centrale allarmi → Tutti gli allarmi |
+| Reperibile | Centrale allarmi → Assegnati a me |
+| Responsabile | Ore e spese → Consuntivi |
+| Pianificatore | Pianificazione → Agenda tecnici |
+| Auditor | Report sicurezza |
+| Amministratore | Panoramica |
+| Lavoratore | dal telefono si apre l'**app del lavoratore**; dal computer Ore e spese. Per usare la console anche dal telefono apri l'indirizzo della console con `?console=1` (resta ricordato) |
+
+I vecchi link salvati (per esempio a «I miei allarmi», «Alert IoT», «Consuntivi», «Piantine indoor»,
+«Trigger di sicurezza», «Moduli e AI») portano da soli alla voce e alla scheda nuove.
 
 **Cose utili in tutta la console**
 - Ogni menu a tendina ha una **ricerca**: scrivi una o più parole per filtrare le voci; frecce e
@@ -197,7 +211,7 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
   di escalation.
 - **Percorso di ronda**: la sequenza di punti di controllo da punzonare; una **ronda** è un
   passaggio di una guardia sul percorso.
-- **Evento** e **allarme**: un evento viene registrato; un allarme apre un incidente in Centrale e
+- **Evento** e **allarme**: un evento viene registrato; un allarme compare in Centrale e
   avvia l'escalation. Gli allarmi **salva-vita** (SOS, uomo a terra, immobilità, check-in mancato,
   perdita contatto) non si perdono mai.
 
@@ -207,8 +221,8 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
 **Amministratore dell'azienda**
 1. Apri **Configurazione guidata** e completa i passi indicati ([capitolo 2](#cap2)).
 2. Crea sedi, invita le persone, configura reperibilità e recapiti.
-3. Collega i dispositivi da **Dispositivi e app** e mettili in servizio.
-4. Imposta la **rete di ultima istanza** in Escalation e reperibilità.
+3. Collega i dispositivi da **Dispositivi** e mettili in servizio.
+4. Imposta la **rete di ultima istanza** in Sicurezza → Reperibilità.
 5. Controlla in Centrale che non ci sia l'avviso «Gli allarmi non arrivano ai reperibili».
 
 **Operatore centrale**
@@ -223,7 +237,7 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
    terra, immobilità, check-in mancato e perdita di contatto vale come presa in carico e la chiusura
    si fa con l'esito dalla console o dall'app.
 2. In console la Centrale si apre sulla scheda **Assegnati a me**.
-3. Verifica il tuo telefono in Escalation e reperibilità (lo fa l'amministratore con te).
+3. Verifica il tuo telefono in Sicurezza → Reperibilità (lo fa l'amministratore con te).
 
 **Responsabile**
 1. In Centrale, scheda **Assegnati a me**: gli allarmi presi in carico da te o notificati a te.
@@ -294,7 +308,7 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
   prova, mai in produzione.
 
 ### Configurazione guidata
-Menu **Configurazione → Configurazione guidata**. Mostra i passi da completare, con la percentuale
+Menu **Impostazioni → Configurazione guidata**. Mostra i passi da completare, con la percentuale
 fatta. I passi si spuntano da soli man mano che configuri. **Configurazione guidata** apre il
 prossimo passo mancante con la spiegazione e il pulsante che porta alla pagina giusta; **Salta
 per ora** passa al successivo.
@@ -305,11 +319,11 @@ I passi dipendono dai moduli attivi:
 |---|---|---|
 | Crea le sedi | i luoghi di lavoro a cui colleghi dispositivi, turni e allarmi | Sedi e asset |
 | Invita utenti e assegna i ruoli | le persone accedono secondo il ruolo | Persone e permessi |
-| Configura la reperibilità | senza un gruppo di default, gli allarmi non raggiungono nessuno | Escalation e reperibilità |
-| Verifica i recapiti | SMS e chiamate partono solo verso telefoni verificati | Escalation e reperibilità → Recapiti |
-| Instrada gli allarmi | a quale gruppo va ogni tipo di allarme | Escalation e reperibilità → Routing |
+| Configura la reperibilità | senza un gruppo di default, gli allarmi non raggiungono nessuno | Sicurezza → Reperibilità |
+| Verifica i recapiti | SMS e chiamate partono solo verso telefoni verificati | Sicurezza → Reperibilità → Recapiti |
+| Instrada gli allarmi | a quale gruppo va ogni tipo di allarme | Sicurezza → Reperibilità → Routing |
 | Imposta le regole dei sensori | le soglie decidono quando un dato diventa un allarme | Regole sensori |
-| Collega i dispositivi | badge, tracker o sensori, con procedura guidata | Dispositivi e app |
+| Collega i dispositivi | badge, tracker o sensori, con procedura guidata | Sicurezza → Dispositivi |
 | Aggiungi i clienti | i committenti di interventi e commesse | Clienti |
 
 ### La dashboard
@@ -334,7 +348,7 @@ dimensionare i riquadri per tutta l'azienda con **Organizza**.
 
 1. Un **dispositivo** (badge, telefono, sensore) segnala qualcosa: pulsante SOS, caduta, silenzio,
    check-in scaduto, ingresso in una zona vietata.
-2. YW crea un **allarme** (in console anche «incidente») e lo mostra in **Centrale allarmi**, con
+2. YW crea un **allarme** e lo mostra in **Centrale allarmi**, con
    il lavoratore coinvolto e dove si trova.
 3. Parte l'**escalation**: YW avvisa i reperibili del gruppo giusto (SMS, chiamata, email, Slack)
    e insiste, passo dopo passo, finché qualcuno non **prende in carico**.
@@ -380,9 +394,9 @@ escalation**. Si imposta in **Collegamento dispositivi → Come trattare gli eve
 La scelta vale per veicoli e attrezzature.
 
 <a id="cap3-dispositivi"></a>
-### Dispositivi e app
+### Dispositivi
 
-Menu **Sicurezza Lavoratore → Dispositivi e app** (amministratore o chi ha il permesso
+Menu **Sicurezza → Dispositivi → Inventario** (amministratore o chi ha il permesso
 «Amministrazione · Dispositivi»).
 
 La tabella elenca tutti i dispositivi con identificativo, modello, etichetta, a chi è assegnato,
@@ -604,7 +618,7 @@ corrispondente e viceversa.
 <a id="cap3-regole"></a>
 ### Regole di sicurezza: trigger e profili di protezione
 
-Menu **Sicurezza Lavoratore → Regole di sicurezza** (amministratore o permesso «Escalation e
+Menu **Sicurezza → Regole di allarme** (amministratore o permesso «Escalation e
 reperibilità»).
 
 **Scheda Trigger.** Elenca gli eventi del lavoratore, da dove arrivano, se sono critici (aprono un
@@ -641,9 +655,9 @@ da aree e siti). Il gruppo del profilo vale anche quando il lavoratore usa un ba
 un collega.
 
 <a id="cap3-escalation"></a>
-### Escalation e reperibilità
+### Reperibilità (escalation)
 
-Menu **Sicurezza Lavoratore → Escalation e reperibilità** (amministratore o permesso «Escalation e
+Menu **Sicurezza → Reperibilità** (amministratore o permesso «Escalation e
 reperibilità»). La voce c'è con qualunque modulo che produce allarmi: Lone Worker, Localizzazione
 GPS e badge, IoT o Ronde. Le modifiche valgono subito. La pagina ha sei schede.
 
@@ -725,7 +739,7 @@ internazionale, es. `+393331234567`).
 <a id="cap3-ultima"></a>
 ### Rete di ultima istanza
 
-In **Escalation e reperibilità** c'è il riquadro **Rete di ultima istanza**: un elenco di contatti
+In **Reperibilità** c'è il riquadro **Rete di ultima istanza**: un elenco di contatti
 email e/o SMS dell'azienda (fino a 50). Interviene per un allarme **critico** quando:
 - il passo di escalation non ha destinatari (fuori copertura, gruppo senza recapiti);
 - l'allarme non ha alcun gruppo (né profilo, né routing, né default);
@@ -852,7 +866,7 @@ Centrale in console continua comunque a mostrare gli allarmi.
 - **Dispositivi**: posizioni in tempo reale, aree, presenza nelle aree.
 - **Cantieri**: i cantieri sulla mappa (modulo Cantieri).
 
-**Report** (Sicurezza Lavoratore): **Allarmi** (totale, critici, aperti, presi in carico, tempo
+**Report sicurezza** (Analisi): **Allarmi** (totale, critici, aperti, presi in carico, tempo
 medio di risposta) e **Movimenti** (percorsi, soste, presenza nelle aree), con export CSV, TXT e
 PDF. Distanza e soste dei Movimenti si calcolano come nella scheda del dispositivo: i salti di
 posizione impossibili (errori del GPS) non contano e ogni report copre al massimo 31 giorni.
@@ -1071,7 +1085,7 @@ lavoratore. Se è attivo anche Lone Worker, una soglia critica apre anche un all
 escalation.
 
 ### Attivare un sensore «per un lavoro»
-In **Dispositivi e app → Attiva per un lavoro (IoT)**:
+In **Sicurezza → Dispositivi → Inventario → Attiva per un lavoro (IoT)**:
 1. scegli il lavoro che deve fare il sensore: catena del freddo, livello serbatoio, energia,
    qualità dell'aria, varchi, conteggio persone, ambiente LoRaWAN; oppure il modello di sensore
    (il catalogo propone l'hardware consigliato per ogni lavoro);
@@ -1094,7 +1108,7 @@ così un'uscita o un'aerazione non scatta ore dopo, quando nessuno se lo aspetta
 va inviato di nuovo. Lo storico dei comandi lo vede chi gestisce i dispositivi.
 
 ### Regole sensori
-Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condizione** + **soglia** →
+Menu **Sicurezza → Regole di allarme → Sensori**. Una regola è: **metrica** + **condizione** + **soglia** →
 **evento**. Esempio: *temperatura maggiore di 8* → *Sensore critico*.
 - Ogni regola vale per **tutti i dispositivi** oppure solo per un dispositivo, un modello, una sede
   o uno scenario.
@@ -1105,20 +1119,20 @@ Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condiz
 - **Senza regole** i dati vengono solo registrati: nessun avviso. Gli eventi critici aprono un alert
   IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation.
 - **Uomo a terra è salva-vita**: una regola con questo evento apre **sempre** l'allarme in Centrale
-  con escalation, anche senza il modulo Sicurezza Lavoratore, e il suo alert IoT è «Critico». Per
+  con escalation, anche senza il modulo Sicurezza Lavoratore, e il suo allarme IoT è «Critico». Per
   questo si può creare solo se l'azienda ha una **catena di escalation**: un gruppo di escalation
-  predefinito (Escalation e reperibilità) oppure l'instradamento di «Uomo a terra» a un gruppo.
+  predefinito (Sicurezza → Reperibilità) oppure l'instradamento di «Uomo a terra» a un gruppo.
   Altrimenti la regola viene rifiutata con un messaggio che dice cosa configurare.
 - Ogni creazione, modifica ed **eliminazione** di una regola resta nel registro attività, con chi
   l'ha fatta e cosa diceva la regola.
 
-### Monitoraggio IoT e Alert IoT
+### Monitoraggio IoT e allarmi IoT
 - **Monitoraggio IoT**: per ogni sensore stato online/offline, ultimi valori con unità, tendenza
   e alert aperti; riepilogo della flotta. Si aggiorna da solo. Un sensore senza una sua soglia di
   silenzio usa quella **predefinita dell'azienda** (**Parametri → Sensori IoT**, predefinita 60
   minuti): la stessa vale per l'avviso «offline», così pagina e avvisi dicono la stessa cosa. Con
   0 l'avviso è spento e il sensore mostra «nessun controllo di silenzio impostato».
-- **Alert IoT**: alert di **soglia**, **offline** (sensore muto oltre il tempo previsto, anche un
+- **Allarmi IoT**: alert di **soglia**, **offline** (sensore muto oltre il tempo previsto, anche un
   sensore attivato e **mai collegato**) e **ripristino**. Gravità critica, avviso o informazione.
   Stati aperto → preso in carico → chiuso. Il testo è in chiaro, con nome e unità della grandezza
   (es. «Temperatura: 20 °C, limite 8 °C», «Nessun dato da 2 ore»). Se il problema continua mentre
@@ -1139,7 +1153,7 @@ Menu **IoT Dashboard → Regole sensori**. Una regola è: **metrica** + **condiz
 
 ### Cruscotti degli scenari
 Gli **scenari IoT** (16 ambienti predefiniti, come energia, catena del freddo, SCADA) li attiva il
-superadmin. Ogni scenario attivo aggiunge un cruscotto nel gruppo **IoT Dashboard**, con i
+superadmin. Ogni scenario attivo aggiunge un cruscotto nel gruppo **Analisi**, con i
 dispositivi dimostrativi e i sensori reali collegati allo scenario.
 
 I **dati demo** arrivano come la telemetria di un sensore vero: finiscono nello storico, fanno
@@ -1166,7 +1180,7 @@ un'azienda può avere solo Interventi, solo Ronde, solo Cantieri, o tutti.
 <a id="cap6-interventi"></a>
 ### Interventi
 
-Menu **Lavoro sul campo → Interventi**. Ordini di lavoro per assistenza e manutenzione a visite.
+Menu **Lavoro sul campo → Interventi**. Lavori di assistenza e manutenzione a visite presso i clienti.
 
 **Creare un intervento** (pianificatore): **+ Nuovo intervento**, poi sede, cliente, titolo,
 istruzioni, **checklist** (una voce per riga), persona assegnata oppure **gruppo** (i membri del
@@ -1229,7 +1243,7 @@ Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro 
 <a id="cap6-attivita"></a>
 ### Tipi di attività
 
-Menu **Lavoro sul campo → Tipi di attività** (pianificatore). Per ogni lavoro che fate spesso:
+Menu **Impostazioni → Tipi di attività** (pianificatore). Per ogni lavoro che fate spesso:
 
 - **Si misura in**: a intervento, m², metri lineari, numero (es. piante), ore;
 - **durata**: base + minuti per unità (es. 40 min + 0,05 min/m²: 2.500 m² = 2 h 45 min); accanto
@@ -1258,7 +1272,7 @@ hanno tipo e quantità, e l'intervento generato li eredita.
 <a id="cap6-analisi"></a>
 ### Analisi
 
-Menu **Lavoro sul campo → Analisi** (modulo «Analisi e stime»; pianificatore, responsabile).
+Menu **Analisi → Analisi campo** (modulo «Analisi e stime»; pianificatore, responsabile).
 
 - **Quanto è precisa la stima**: sugli interventi chiusi degli ultimi 90 giorni, quanto sbaglia in
   media la stima dallo storico e quanto la durata standard del tipo di attività, per tipo.
@@ -1278,7 +1292,7 @@ lavori fuori contratto o programma; gli interventi nati da una richiesta lo sono
 <a id="cap6-meteo"></a>
 ### Meteo
 
-Menu **Lavoro sul campo → Meteo** (modulo «Meteo operativo»; pianificatore, responsabile). Le
+Menu **Lavoro sul campo → Pianificazione → Meteo** (modulo «Meteo operativo»; pianificatore, responsabile). Le
 previsioni arrivano dalla fonte scelta: il sistema collegato (es. l'agente Youco, con una chiave di
 integrazione) o MET Norway, scaricato da YouWorkforce. In alto l'ora dell'ultimo aggiornamento.
 
@@ -1308,7 +1322,7 @@ motivo, che resta nel registro attività. Il temporale si valuta sempre, anche c
 <a id="cap6-listino"></a>
 ### Listino
 
-Menu **Lavoro sul campo → Listino** (con il modulo Interventi o con il modulo Consuntivi). È
+Menu **Lavoro sul campo → Clienti e contratti → Listino** (con il modulo Interventi o con il modulo Consuntivi). È
 l'**unico catalogo dei prezzi** (manodopera, materiali, trasferta). Interventi, consuntivi e costi dei cantieri leggono il prezzo da qui e lo copiano sulla
 riga: se poi il listino cambia, il prezzo storico resta.
 
@@ -1327,7 +1341,7 @@ Le qualifiche delle persone si gestiscono in **Pianificazione → Turni → Qual
 <a id="cap6-cantieri"></a>
 ### Cantieri e presenze
 
-Menu **Lavoro sul campo → Cantieri**: le commesse di cantiere. Ogni commessa ha codice, nome,
+Menu **Lavoro sul campo → Clienti e contratti → Cantieri**: le commesse di cantiere. Ogni commessa ha codice, nome,
 stato (Pianificato, In corso, Sospeso, Chiuso), indirizzo e posizione (con **Trova sulla mappa
 dall'indirizzo** e segnaposto da trascinare), committente.
 
@@ -1370,7 +1384,7 @@ caratteri), che resta nel registro attività con chi l'ha riaperta. Lo stesso va
 <a id="cap6-ronde"></a>
 ### Ronde e cruscotto vigilanza
 
-Menu **Lavoro sul campo → Ronde** (modulo Ronde e punzonature). Un **percorso di ronda** è una
+Menu **Lavoro sul campo → Ronde e vigilanza → Ronde** (modulo Ronde e punzonature). Un **percorso di ronda** è una
 sequenza ordinata di **punti di controllo**; la guardia esegue una **ronda** (un passaggio sul
 percorso) e **punzona** ogni punto.
 
@@ -1511,7 +1525,7 @@ Menu **Lavoro sul campo → Pianificazione**, con quattro schede.
 <a id="cap6-consuntivi"></a>
 ### Consuntivi
 
-Menu **Lavoro sul campo → Consuntivi** (modulo Ore, spese e consuntivi).
+Menu **Lavoro sul campo → Ore e spese → Consuntivi** (modulo Ore, spese e consuntivi).
 
 **Il percorso di un consuntivo**: Bozza → In revisione → Da correggere (se rimandato) → Approvato.
 
@@ -1541,7 +1555,7 @@ Menu **Lavoro sul campo → Consuntivi** (modulo Ore, spese e consuntivi).
 <a id="cap6-ore"></a>
 ### Ore lavorate
 
-Menu **Lavoro sul campo → Ore lavorate**. È il **registro unico** del tempo lavorato, preso da
+Menu **Lavoro sul campo → Ore e spese → Ore lavorate**. È il **registro unico** del tempo lavorato, preso da
 quattro fonti, sempre aggiornato:
 
 | Fonte | Cosa conta | Fatturabile |
@@ -1569,7 +1583,7 @@ ore di ronda e i turni non entrano nel consuntivo: il consuntivo resta generato 
 ## 7. Persone e permessi, sedi e asset, privacy e audit
 
 ### Persone e permessi
-Menu **Configurazione → Persone e permessi** (amministratore o permesso «Amministrazione · Utenti e
+Menu **Impostazioni → Persone e permessi** (amministratore o permesso «Amministrazione · Utenti e
 ruoli»).
 
 **Utenti**
@@ -1633,7 +1647,7 @@ all'origine.
 | Amministrazione · Utenti e ruoli | persone, gruppi, permessi, ruoli, sedi, asset |
 | Amministrazione · Dispositivi | censimento, chiavi, onboarding, aree, piantine |
 | IoT · Regole e sensori | regole sensori, monitoraggio e alert IoT |
-| Escalation e reperibilità | gruppi, turni di reperibilità, trigger, profili, recapiti |
+| Reperibilità | gruppi, turni di reperibilità, trigger, profili, recapiti |
 | Impostazioni del tenant | configurazione guidata, moduli, funzioni AI |
 | Privacy (GDPR) | export e anonimizzazione dei dati personali |
 | Audit · Registro attività | lettura del registro attività |
@@ -1650,7 +1664,7 @@ allarmi, consuntivi, ordini, costi e configurazione; il **lavoratore** accede ai
 - Non si può retrocedere o eliminare l'ultimo amministratore attivo.
 
 ### Sedi e asset
-Menu **Configurazione → Sedi e asset**.
+Menu **Impostazioni → Sedi e asset**.
 - **Sedi**: nome, indirizzo, posizione, fuso orario (vuoto = quello dell'azienda) e **indicazioni
   d'accesso** (visibili solo a pianificatore, amministratore e tecnico assegnato). **Trova sulla
   mappa dall'indirizzo** compila la posizione; trascina il segnaposto per il punto esatto
@@ -1669,7 +1683,7 @@ Sedi, persone e asset collegati ad altri dati (allarmi, ordini…) non si posson
 sono in uso. Un dispositivo invece si può eliminare del tutto.
 
 ### Integrazioni
-Menu **Configurazione → Integrazioni** (permesso «Impostazioni»; di default l'amministratore).
+Menu **Impostazioni → Integrazioni** (permesso «Impostazioni»; di default l'amministratore).
 
 - **Chiavi di integrazione**: servono a collegare il gestionale (ERP), il software turni o un agente.
   **+ Nuova chiave**: nome, permessi (solo quelli che hai anche tu), **scadenza obbligatoria** (al
@@ -1690,7 +1704,7 @@ Menu **Configurazione → Integrazioni** (permesso «Impostazioni»; di default 
   Il rapporto indica le righe nuove, aggiornate e quelle con errori (con il motivo).
 
 ### Privacy e audit
-Menu **Configurazione → Privacy e audit** (permessi «Privacy (GDPR)» o «Audit · Registro
+Menu **Impostazioni → Privacy e audit** (permessi «Privacy (GDPR)» o «Audit · Registro
 attività»; di default l'amministratore).
 
 - **Dati personali**: elenco delle persone filtrabile per email, ruolo, stato, con export CSV.
@@ -1739,7 +1753,7 @@ solo:
 |---|---|
 | Assistente operativo | risposte in linguaggio naturale sui dati dell'azienda |
 | Agente AI | analizza e scrive: note di diario, righe di consuntivo, note sugli allarmi, report, bozze di intervento |
-| Sintesi incidenti | riassunto e prossime verifiche su un allarme, in Centrale |
+| Sintesi allarmi | riassunto e prossime verifiche su un allarme, in Centrale |
 | Suggerimento regole sensori | proposte di regole dai dati dei sensori |
 | Anomalie check-in | schemi ricorrenti nei check-in mancati |
 | Assistenza interventi | promemoria operativo su un intervento |
@@ -1759,7 +1773,7 @@ fornitore di prima. Restano spenti finché l'amministratore non li riaccende con
 il nome del nuovo fornitore. I processi senza dati personali restano accesi. Il cambio resta nel
 registro attività dell'azienda.
 
-**Usare l'agente** — **Operatività → Agente AI** in console, o **Assistente AI sul campo**
+**Usare l'agente** — **Analisi → Agente AI** in console, o **Assistente AI sul campo**
 nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone le azioni.
 - Le azioni sensibili compaiono come **proposte da confermare**, descritte in chiaro (per
   l'attivazione di un dispositivo: modello, identificativo, lavoratore, gruppo di escalation e profilo;
@@ -2064,7 +2078,7 @@ Avvio rapido: `docker compose up -d --build` (console su `:8081`, core su `:8080
 Tutto quello che un'azienda o il gestore della piattaforma può voler cambiare si imposta dalla
 console, non da variabili d'ambiente.
 
-- **Console → Configurazione → Parametri** (amministratore, permesso «Impostazioni tenant»):
+- **Console → Impostazioni → Parametri** (amministratore, permesso «Impostazioni tenant»):
   - *Cantieri* (se il modulo è attivo): **distanza massima dalla sede per la timbratura** (da 50 a
     5000 m, predefinito 500; oltre, la presenza vale ma è «fuori area») e **chiusura d'ufficio delle
     presenze dimenticate** (da 4 a 48 ore, predefinito 16);
@@ -2164,7 +2178,7 @@ prodotto. Ogni modifica finisce nel registro attività.
 | App dell'operaio | [app-operaio.md](app-operaio.md) |
 | Integrazioni e Autentika | [integrazioni.md](integrazioni.md) · [autentika-integrazione.md](autentika-integrazione.md) |
 | Interfaccia della console | [console-ui-manuale.md](console-ui-manuale.md) |
-| Escalation e reperibilità | [escalation-manuale.md](escalation-manuale.md) |
+| Reperibilità (escalation) | [escalation-manuale.md](escalation-manuale.md) |
 | Dispositivi GPS e badge | [dispositivi-gps.md](dispositivi-gps.md) |
 | IoT nativo | [iot-nativo.md](iot-nativo.md) |
 | Ronde e punzonature | [ronde-manuale.md](ronde-manuale.md) |
