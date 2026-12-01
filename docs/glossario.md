@@ -48,3 +48,19 @@ un nome e una famiglia per ogni codice, uguali ovunque. Vedi `docs/manuale.md` �
 | **Allarme** | evento che apre un incidente in Centrale e avvia l'escalation |
 | **Allarme salva-vita** | SOS, uomo a terra, immobilità, check-in mancato, perdita contatto: non si perde mai e non si declassa |
 | **Presa in carico** | un operatore o un reperibile conferma di occuparsene (ferma l'escalation) |
+
+## Interfaccia (UX fase 2, 01/12/2026)
+
+Nei testi della console, del superadmin e dell'app si usa la colonna «Si dice». Il controllo
+`qa/glossary-check.py` blocca le parole della colonna «Non dire».
+
+| Si dice | Cos'è | Nel codice | Non dire |
+|---|---|---|---|
+| **Allarme** | ciò che compare in Centrale allarmi e va gestito (preso in carico, chiuso con esito) | tabella `incidents`, `/api/incidents` | incidente |
+| **Allarme IoT** | allarme di un sensore o di una macchina, nella scheda «Allarmi IoT» della Centrale | `iot_alerts` | alert IoT |
+| **Intervento** | lavoro presso un cliente, con rapporto, materiali e ore | `work_orders`, `/api/orders`, pagina `ordini` | ordine di lavoro |
+| **Eventi che generano allarmi** | quali eventi (SOS, uomo a terra, check-in mancato…) aprono un allarme e con che priorità | `safety/triggers`, pagina `trigger` | trigger (in interfaccia) |
+| **Reperibilità** | la pagina dei gruppi di escalation: chi viene avvisato, in che ordine, con quali canali | pagina `gruppi` | Escalation e reperibilità (vecchio titolo) |
+| **Gruppo di riserva** | il gruppo di escalation che riceve gli allarmi senza altri destinatari | `default_group` | catch-all |
+| **Dispositivo** | app, tracker, badge, sensore o beacon che invia dati | `devices` | device (in interfaccia) |
+| **Priorità** | Bassa · Media · Alta · Critica (scala 1 · 2 · 3 · 4-5), sempre a parole | `priority` | pallini ●●● |

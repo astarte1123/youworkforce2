@@ -1058,7 +1058,7 @@ pub const CAPABILITIES: &[(&str,&str)] = &[
     ("sites.manage",         "Sedi e asset: creazione, modifica, fuso orario, mezzi e attrezzature"),
     ("devices.admin",        "Amministrazione dispositivi: censimento, token/onboarding, geofence, provisioning"),
     ("iot.manage",           "Dispositivi e IoT: allarmi dei dispositivi, regole sensori, allarmi da email"),
-    ("escalation.manage",    "Escalation e reperibilità: gruppi di escalation, turni di reperibilità, sostituzioni, profili, trigger"),
+    ("escalation.manage",    "Reperibilità: gruppi di escalation, turni di reperibilità, sostituzioni, profili, eventi che generano allarmi"),
     ("settings.manage",      "Impostazioni tenant: funzionalità UI e configurazione generale"),
     ("gdpr.manage",          "Privacy GDPR: export e anonimizzazione dati personali"),
     ("audit.view",           "Audit: lettura del registro attività"),
@@ -1898,7 +1898,7 @@ pub(crate) async fn life_rule_chain_ok(st: &AppState, tid: Uuid, etype: &str) ->
                            OR EXISTS(SELECT 1 FROM app.tenant_oncall_cfg WHERE tenant_id=$1 AND default_group_id IS NOT NULL)")
         .bind(tid).bind(etype).fetch_one(&st.owner_pool).await.map_err(ise)
 }
-pub(crate) const LIFE_RULE_NO_CHAIN: &str = "«Uomo a terra» è un allarme salva-vita: la regola apre sempre l'allarme con escalation, anche senza Lavoratore isolato, ma l'azienda non ha una catena di escalation. In «Escalation e reperibilità» indica un gruppo predefinito (o instrada «Uomo a terra»), poi crea la regola.";
+pub(crate) const LIFE_RULE_NO_CHAIN: &str = "«Uomo a terra» è un allarme salva-vita: la regola apre sempre l'allarme con escalation, anche senza Lavoratore isolato, ma l'azienda non ha una catena di escalation. In «Sicurezza → Reperibilità» indica un gruppo predefinito (o instrada «Uomo a terra»), poi crea la regola.";
 /// IO-22: rifiuta in creazione/modifica una regola salva-vita senza catena di escalation.
 pub(crate) async fn require_life_rule_chain(st: &AppState, tid: Uuid, etype: &str) -> Result<(), (StatusCode, String)> {
     if life_rule_chain_ok(st, tid, etype).await? { Ok(()) } else { Err(err(StatusCode::BAD_REQUEST, LIFE_RULE_NO_CHAIN)) }
@@ -2012,6 +2012,9 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
                 s.name AS site, s.address AS site_address, u.email AS assignee,
                 i.attribution_uncertain, i.attribution_note,
                 COALESCE(w.full_name, w.email, du.full_name, du.email) AS worker,
+                -- UX fase 3: la Centrale chiama il lavoratore e mostra dove è arrivata la catena di avviso
+                COALESCE(NULLIF(btrim(w.phone),''), NULLIF(btrim(du.phone),'')) AS worker_phone,
+                es.step AS esc_step, es.step_fired_at AS esc_fired_at, es.status AS esc_status, es.repeat_count AS esc_repeats,
                 COALESCE(d.label, d.external_id) AS device,
                 e.indoor, e.beacon_uid, e.zone AS ev_zone, e.accuracy_m,
                 COALESCE(e.lat, b.lat) AS lat, COALESCE(e.lon, b.lon) AS lon,
@@ -2032,6 +2035,7 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
            LEFT JOIN app.users du ON du.id=d.assigned_user
            LEFT JOIN app.beacons b ON b.beacon_uid=e.beacon_uid AND b.tenant_id=i.tenant_id
            LEFT JOIN app.floorplans fp ON fp.id=b.floorplan_id
+           LEFT JOIN app.esc_alert_state es ON es.tenant_id=i.tenant_id AND es.incident_id=i.id
          -- SL-22: gli APERTI sempre tutti (un allarme non si nasconde mai); i chiusi solo i 300 più
          -- recenti (lo storico completo è nei report): l'elenco non cresce più senza limite
          WHERE i.state<>'chiuso'
@@ -2053,6 +2057,13 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
         "assigned_user": r.try_get::<Uuid,_>("assigned_user").ok(),
         "assignee": r.try_get::<String,_>("assignee").ok(),
         "worker": r.try_get::<String,_>("worker").ok(),
+        "worker_phone": r.try_get::<String,_>("worker_phone").ok(),
+        "opened_at": r.try_get::<chrono::DateTime<chrono::Utc>,_>("opened_at").ok(),
+        // passo della catena di avviso: -1 = nessun passo ancora partito; stato unack|ack|closed|exhausted
+        "esc_step": r.try_get::<i32,_>("esc_step").ok(),
+        "esc_fired_at": r.try_get::<chrono::DateTime<chrono::Utc>,_>("esc_fired_at").ok(),
+        "esc_status": r.try_get::<String,_>("esc_status").ok(),
+        "esc_repeats": r.try_get::<i32,_>("esc_repeats").ok(),
         "device": r.try_get::<String,_>("device").ok(),
         // posizione: indoor (piantina/zona/beacon + x,y sul piano) e/o outdoor (lat/lon)
         "indoor": r.try_get::<bool,_>("indoor").unwrap_or(false),
@@ -2279,6 +2290,44 @@ pub async fn worker_sos(State(st): State<AppState>, h: HeaderMap, Json(b): Json<
     tx.commit().await.map_err(ise)?;
     publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"incident_opened","incident_id":iid,"etype":"sos","correlation":correlation})}).await;
     Ok(Json(json!({"incident_id":iid,"correlation":correlation})))
+}
+
+/// UX fase 0 (01/12/2026): dopo l'SOS il lavoratore deve sapere se qualcuno l'ha preso in carico e chi.
+/// Solo il SUO allarme (worker_user_id = sessione) e solo nel suo tenant: mai stato o nomi di altri allarmi.
+/// Presa in carico = prima riga `human_ack` (console/app) o `esc_ack_inbound` (risposta SMS/voce); se lo
+/// stato è cambiato senza riga (presa in carico in blocco) si dice solo «la centrale».
+pub async fn worker_sos_status(State(st): State<AppState>, h: HeaderMap, Path(iid): Path<Uuid>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let tid = s.tenant_id.unwrap();
+    // stesso perimetro dell'invio (SL-20): l'SOS dall'app esiste solo con un modulo che lo porta in Centrale
+    if !any_module_active(&st, tid, crate::modules::feature_modules("app_sos")).await {
+        return Err(err(StatusCode::FORBIDDEN, "SOS dall'app non attivo per la tua azienda"));
+    }
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let row = sqlx::query(
+        "SELECT i.state, i.opened_at, i.closed_at, a.at AS ack_at,
+                COALESCE(NULLIF(btrim(u.full_name),''),
+                         CASE WHEN a.by_label LIKE '%@%' THEN initcap(translate(split_part(a.by_label,'@',1),'._-','   ')) ELSE a.by_label END) AS ack_by
+           FROM app.incidents i
+           LEFT JOIN LATERAL (
+                SELECT t.at, t.detail->>'by' AS by_label FROM app.incident_timeline t
+                 WHERE t.tenant_id=i.tenant_id AND t.incident_id=i.id AND t.kind IN ('human_ack','esc_ack_inbound')
+                 ORDER BY t.at ASC LIMIT 1) a ON true
+           LEFT JOIN app.users u ON u.tenant_id=i.tenant_id AND lower(u.email)=lower(a.by_label)
+          WHERE i.id=$1 AND i.tenant_id=$2 AND i.worker_user_id=$3")
+        .bind(iid).bind(tid).bind(s.user_id).fetch_optional(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
+    let Some(r) = row else { return Err(err(StatusCode::NOT_FOUND, "SOS non trovato")); };
+    let state: String = r.get("state");
+    Ok(Json(json!({
+        "state": state,
+        "taken": state != "aperto",
+        "closed": state == "chiuso",
+        "opened_at": r.get::<chrono::DateTime<chrono::Utc>,_>("opened_at"),
+        "ack_at": r.get::<Option<chrono::DateTime<chrono::Utc>>,_>("ack_at"),
+        "ack_by": r.get::<Option<String>,_>("ack_by"),
+        "closed_at": r.get::<Option<chrono::DateTime<chrono::Utc>>,_>("closed_at"),
+    })))
 }
 
 // ----------------------------- check-ins -----------------------------
@@ -2736,9 +2785,21 @@ pub async fn home_tasks(State(st): State<AppState>, h: HeaderMap) -> R {
     // Allarmi da prendere in carico — ruoli di centrale/sicurezza
     if matches!(role, "operatore"|"responsabile"|"tenant_admin"|"reperibile") {
         let n = c1("SELECT count(*) FROM app.incidents WHERE tenant_id=$1 AND state='aperto'").await;
+        let link = if role == "reperibile" { "miei-allarmi" } else { "centrale" };
         if n > 0 {
-            let link = if role == "reperibile" { "miei-allarmi" } else { "centrale" };
-            items.push(json!({"title":"Allarmi da prendere in carico","detail":format!("{n} aperti"),"link":link,"tone":"bad"}));
+            items.push(json!({"title":"Allarmi da prendere in carico","detail":format!("{n} aperti"),"link":link,"tone":"bad","n":n}));
+        }
+        // UX fase 3: i critici (priorità 4-5) a parte, perché sono quelli da guardare per primi
+        let c = c1("SELECT count(*) FROM app.incidents WHERE tenant_id=$1 AND state='aperto' AND priority>=4").await;
+        if c > 0 {
+            items.push(json!({"title":"Allarmi critici","detail":format!("{c} senza presa in carico"),"link":link,"tone":"bad","n":c}));
+        }
+    }
+    // UX fase 3: coda di approvazione di ore e spese per chi approva
+    if has_cap(&s, "approve") && module_active(&st, tid, "consuntivi").await {
+        let a = c1("SELECT count(*) FROM app.timesheets WHERE tenant_id=$1 AND state='in_revisione'").await;
+        if a > 0 {
+            items.push(json!({"title":"Consuntivi da approvare","detail":format!("{a} in revisione"),"link":"ore-spese/consuntivi","tone":"warn","n":a}));
         }
     }
     // Pianificazione — interventi attivi + turni da confermare
@@ -2746,10 +2807,10 @@ pub async fn home_tasks(State(st): State<AppState>, h: HeaderMap) -> R {
         let o = c1("SELECT count(*) FROM app.work_orders WHERE tenant_id=$1 AND state IN ('bozza','assegnato','in_corso')").await;
         // TA-12: solo voci di moduli attivi (la pagina di destinazione deve esistere nel menu)
         if module_active(&st, tid, "interventi").await {
-            if o > 0 { items.push(json!({"title":"Interventi attivi","detail":format!("{o} da gestire"),"link":"ordini","tone":"info"})); } }
+            if o > 0 { items.push(json!({"title":"Interventi attivi","detail":format!("{o} da gestire"),"link":"ordini","tone":"info","n":o})); } }
         let tt = c1("SELECT count(*) FROM app.shift_plans WHERE tenant_id=$1 AND state='pianificato'").await;
         if module_active(&st, tid, "workforce").await {
-            if tt > 0 { items.push(json!({"title":"Turni da confermare","detail":format!("{tt} pianificati"),"link":"turni","tone":"info"})); } }
+            if tt > 0 { items.push(json!({"title":"Turni da confermare","detail":format!("{tt} pianificati"),"link":"turni","tone":"info","n":tt})); } }
     }
     // PL-18: chiavi di integrazione da rinnovare (scadenza vicina) — a chi gestisce le impostazioni
     if has_cap(&s, "settings.manage") && s.via_key.is_none() {
@@ -2757,13 +2818,13 @@ pub async fn home_tasks(State(st): State<AppState>, h: HeaderMap) -> R {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.api_keys WHERE tenant_id=$1 AND revoked_at IS NULL
                 AND expires_at > now() AND expires_at <= now() + make_interval(days => $2::int)")
             .bind(tid).bind(remind as i32).fetch_one(&pool).await.unwrap_or(0);
-        if n > 0 { items.push(json!({"title":"Chiavi di integrazione da rinnovare","detail":format!("{n} in scadenza entro {remind} giorni"),"link":"integrazioni","tone":"warn"})); }
+        if n > 0 { items.push(json!({"title":"Chiavi di integrazione da rinnovare","detail":format!("{n} in scadenza entro {remind} giorni"),"link":"integrazioni","tone":"warn","n":n})); }
     }
     // Lavoratore — i propri interventi assegnati
     if role == "lavoratore" {
         let mine = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM app.work_orders WHERE tenant_id=$1 AND assigned_user=$2 AND state IN ('assegnato','in_corso')")
             .bind(tid).bind(uid).fetch_one(&pool).await.unwrap_or(0);
-        if mine > 0 && module_active(&st, tid, "interventi").await { items.push(json!({"title":"I tuoi interventi","detail":format!("{mine} assegnati"),"link":"ordini","tone":"info"})); }
+        if mine > 0 && module_active(&st, tid, "interventi").await { items.push(json!({"title":"I tuoi interventi","detail":format!("{mine} assegnati"),"link":"ordini","tone":"info","n":mine})); }
     }
     Ok(Json(json!({"items":items})))
 }

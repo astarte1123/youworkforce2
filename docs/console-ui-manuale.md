@@ -259,6 +259,9 @@ in vista.
 
 ## 10-bis. Menu riordinato (FE-6..10, FE-17 — decisione PO 25/11/2026)
 
+> **Superato dalla §15 (UX fase 2, 01/12/2026):** il menu è stato riorganizzato per lavoro (4 gruppi +
+> Impostazioni). Questa sezione resta come storia delle decisioni.
+
 Da 41 a **27 voci** (con tutti i moduli attivi): niente più doppioni. Le pagine che facevano la
 stessa cosa sono diventate **schede** di una sola voce (barra sotto il titolo, `#subnav`).
 
@@ -300,7 +303,11 @@ stessa cosa sono diventate **schede** di una sola voce (barra sotto il titolo, `
   mai mostrato così com'è. Fonti uniche:
   - tipi di allarme: `ETYPE_LAB` + `etypeLabel()` (app.html; prima erano 4 mappe diverse);
   - stati (ordini, allarmi, consuntivi, turni, check-in, moduli, comandi): `STATE_LABELS` +
-    `stateLabel()` usati da `chip()` (app.js, condiviso con superadmin e app del lavoratore);
+    `stateLabel()` usati da `chip()` (app.js, condiviso con superadmin e app del lavoratore).
+    **UX fase 0 (01/12/2026):** ogni stato ha un **tono** `.s-<stato>` in app.css (critico pieno,
+    negativo, attenzione, informazione, positivo, spento: tokens `--bad/--warn/--info/--ok/--off`).
+    Prima 22 stati su 39 e le classi `s-critico`, `s-ok`, `s-bad`, `chip.ok`, `chip.bad` non
+    esistevano e uscivano grigi. `qa/state-tones-check.sh` fallisce se si aggiunge uno stato senza tono;
   - audit: `AUDIT_LABELS` (tutte le azioni) e dettaglio come «Campo: valore», gli ID solo nel
     tooltip; azioni dell'agente AI: `AG_ACT_LAB` + riepilogo leggibile degli argomenti.
   - Gli identificativi (UUID) non si mostrano: la correlazione di un allarme appare come
@@ -347,6 +354,117 @@ stessa cosa sono diventate **schede** di una sola voce (barra sotto il titolo, `
   pagina di accesso.
 - **Stile (FE-13).** I colori scritti a mano negli stili delle pagine sono diventati i colori del tema
   (`--bad`, `--ok`, `--warn`, `--info`, `--mut`, `--surface`, …): seguono anche il tema scuro.
+
+## 13. UX fase 0: urgenze di sicurezza e leggibilità (01/12/2026)
+
+Prima fase dello studio UI/UX (ramo `feat/ux-fase0`). Cambia poco l'aspetto, molto la sicurezza.
+- **Livelli con nome** in app.css (`--z-sticky` … `--z-critical`): pannello < menu mobile <
+  conferme < **toast** < popup allarme < schermo intero (scanner) < **avvisi salva-vita**. Prima i
+  toast erano a z-index 100 (sotto pannelli e barre) e nell'app «SOS non consegnato · Chiama 112» e
+  «Stai bene?» erano a 50/60, sotto la barra in basso (1100): il pulsante Chiama 112 era coperto.
+- **Contrasto AA**: `--faint`, `--ok`, `--warn`, `--info` scuriti (intestazioni di tabella da 2,9:1 a
+  4,8:1; chip da 2,8-3,4:1 a 4,7-4,9:1). Nuovi token `--off/--off-soft` per gli stati spenti.
+- **Toni di stato** completi (vedi §11) e **hover neutro** delle righe cliccabili (`--bg2` invece del
+  rosa del marchio, che si confondeva con il lampeggio di un allarme aperto).
+- **Filigrane di sezione tolte**: stavano sopra i contenuti e su telefono coprivano metà Centrale.
+- **Centrale sul telefono** (`body[data-page="centrale"]`, ≤640 px): allarmi subito sotto il titolo;
+  avviso di consegna dopo l'elenco; niente avviso licenze, esportazione, operazioni in blocco,
+  pulsante assistente; tabella senza Sede e Riferimento. `setActive()` scrive `data-page`.
+- **App del lavoratore**: SOS con conto alla rovescia di 3 s (Annulla / Invia subito, posizione letta
+  in parallelo); stato dell'SOS persistente da `GET /api/worker/sos/:id` (solo il proprio SOS, solo
+  nel proprio tenant: ricevuto → preso in carico da *nome* → chiuso); stato reale della posizione
+  (permesso negato = «non funziona»); avviso «Senza rete» anche a metà giornata; SOS piccolo in
+  testata quando il grande esce dallo schermo; toast in alto.
+- Controlli: `qa/state-tones-check.sh` (statico), `qa/sos-status-e2e.sh` (core).
+
+## 14. UX fase 1: fondamenta del design system (01/12/2026)
+
+Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchio resta al logo.
+- **Token v2** (app.css, chiaro e scuro): `--ink/--ink-hover/--ink-fg/--ink-soft` (azioni),
+  `--focus` e `--link` in blu (fuoco da tastiera e link: il rosso sembrava un errore), scala
+  tipografica `--fs-xs` 12 · `--fs-sm` 13 · `--fs-md` 14 (testo) · `--fs-lg` 16 · `--fs-xl` 18 ·
+  `--fs-2xl` 24 · `--fs-num` 30; pesi 400/500/600/700. `--brand` resta per logo, accesso e il
+  segno a sinistra della voce di menu attiva (unico uso in app.css, controllato da `ui-drift-check`).
+- **Bottoni**: `.btn` inchiostro (principale) · `.ghost` (secondaria) · `.danger` = `.bad` (distruttiva,
+  bordo rosso) · `.ok` (conferma di sicurezza) · `.sm` = `.small` · `.lg`. Nell'app del lavoratore
+  `.bigbtn.pri` è in inchiostro: il rosso pieno resta solo al pulsante SOS.
+- **Componenti in app.js** (usati da console, superadmin e app):
+  - `sevBadge(priorità|parola, etichetta?)` — gravità a parole con icona: Critica (piena), Alta,
+    Media, Bassa. Scala numerica del prodotto: 1 bassa · 2 media · 3 alta · 4-5 critica. Sostituisce
+    i pallini `●●●` della Centrale, `priBadge` (interventi: mai «Critica») e `iotaSevBadge`.
+  - `kpiTile({n,label,ico,sub,alert,href})` — KPI unico; `.kpi` con `.n/.l` o `.v/.k` (superadmin)
+    sta solo in app.css. `kpi()`, `dKpi()` (`.kpi-inline`) e `dashKpis()` lo usano.
+  - `banner(kind,title,body,{id,cls,action,inPage})` — avviso unico (info/warn/bad) con icona; usato
+    dai 4 avvisi della shell e dall'avviso di consegna di prova. L'avviso **licenze superate** si vede
+    solo all'amministratore (chi può agire).
+  - `icon(k)` — icona SVG decorativa con `aria-hidden`. **Un'icona diversa per voce di menu**
+    (nuove: bell, fileChart, device, phone, activity, gauge, wrench, tag, euro, inbox, eye, sparkles,
+    link, pin, plug, lock, layout, userCog).
+  - `isDangerMsg(msg)` — `askConfirm(msg,{danger,ok})` in console e superadmin: se il messaggio parla
+    di eliminare, revocare, rimuovere, disattivare, chiudere tutti… il pulsante è `.danger` e il
+    fuoco parte da «Annulla».
+- **Schede**: `.tabs/.tab` (con `role=tablist`) spostate dal superadmin in app.css; `.subnav` della
+  console ha lo stesso aspetto; `.seg` resta per i filtri della stessa lista.
+- Riquadri d'aiuto e risultati AI: tinta informazione (`--info-soft`) invece del rosa del marchio.
+  Grafici e widget: palette dati `--series-*` invece del rosso del marchio.
+- **Controllo**: `qa/ui-drift-check.sh` conta stili inline, colori esadecimali, emoji e font-size in
+  px nelle pagine, e `var(--brand)` in app.css; fallisce se un numero cresce oltre
+  `qa/ui-drift-baseline.json`. Quando una migrazione li fa scendere: `bash qa/ui-drift-check.sh --update`.
+- **Font**: Inter è nella pila ma non è servito localmente (nessun file in `vendor/`): finché non lo
+  si aggiunge si vede il carattere di sistema (Segoe UI / Roboto / San Francisco).
+
+## 15. UX fase 2: menu per lavoro, pagina d'arrivo per ruolo, glossario (01/12/2026)
+
+- **Menu** (`NAV` in app.html): 4 gruppi — Operatività, Lavoro sul campo, Sicurezza, Analisi — e
+  **Impostazioni** in fondo, dopo una riga (`NAV_GROUPS` con etichetta vuota → `.nav-sep`). Per
+  l'amministratore con i moduli della demo: 13 voci + Impostazioni (prima 34 + cruscotti).
+  Nuove voci-contenitore (`hub`): `regole-allarme` (Profili · Eventi · Sensori), `apparati`
+  (Dispositivi: Inventario · Collegamento · Monitoraggio IoT), `ronde-vigilanza`, `ore-spese`
+  (Consuntivi · Ore lavorate), `clienti-contratti` (Clienti · Contratti · Cantieri · Listino),
+  `impostazioni` (9 schede). Centrale con la scheda **Allarmi IoT**; Mappa con la scheda **Piantine**;
+  Pianificazione con la scheda **Meteo**. Le pagine non cambiano: quelle diventate schede sono
+  `hidden` e restano raggiungibili.
+- **Vecchi indirizzi**: `hubOf()` porta le pagine diventate schede alla loro voce; `NAV_ALIAS` copre le
+  voci tolte (`piantine`, `regole-sicurezza`, `moduli`). Esempi: `#/iot-alerts` → `#/centrale/iot`,
+  `#/consuntivi` → `#/ore-spese/consuntivi`, `#/setup` → `#/impostazioni/guida`.
+- **Pagina d'arrivo** (`roleHome()`, solo con indirizzo vuoto): operatore → Centrale, reperibile →
+  Assegnati a me, responsabile → Consuntivi, pianificatore → Agenda tecnici, auditor → Report
+  sicurezza, amministratore → Panoramica. Il lavoratore su schermo ≤820 px va a `/worker/`; con
+  `?console=1` resta in console (ricordato in `localStorage.yw_console_ok`).
+- **Titoli = voci**: Panoramica, Allarmi IoT, Report sicurezza, Analisi campo, Cantieri, Reperibilità,
+  Eventi che generano allarmi. In alto non c'è più lo slug del tenant.
+- **Glossario applicato** (`docs/glossario.md` § Interfaccia): allarme (non incidente), intervento
+  (non ordine di lavoro), eventi che generano allarmi (non trigger), allarme IoT (non alert),
+  dispositivo (non device), gruppo di riserva (non catch-all). `qa/glossary-check.py` ora blocca
+  «incidente», «ordine di lavoro» e «catch-all» nei testi; restano tollerati i codici.
+- **Due «reperibilità» e due «assenze»** (Turni e Reperibilità) sono dati diversi: rimandi reciproci
+  nelle due pagine; scelta di prodotto aperta in `docs/dubbi-po.md` (UX-F2-1).
+
+## 16. UX fase 3: schermate chiave (01/12/2026)
+
+- **Centrale: lista e dettaglio affiancati.** Su schermi ≥1200 px (`cenWide()`) l'allarme scelto si
+  apre nel pannello fisso `#cenDetail` accanto alla coda (`incPanel()`); sotto i 1200 px resta il
+  pannello laterale. L'allarme selezionato (`CEN.sel`) resta aperto dopo presa in carico, nota e
+  aggiornamenti live. Il dettaglio mette in alto, nell'ordine: gravità e stato, **da quanto aspetta**
+  (timer, rosso se non preso in carico), **dove è arrivata la catena di avviso**, le azioni
+  (**Prendi in carico** / Chiudi con esito, **Chiama** il lavoratore con `tel:`, **Indicazioni**
+  su OpenStreetMap), poi dove si trova, lavoratore e telefono, reperibili adesso, assegnazione, note,
+  cronologia.
+- **Coda**: prima i non presi in carico, poi la gravità, poi chi aspetta da più tempo. Nuova colonna
+  **Da quanto** (`data-since`, aggiornata ogni secondo da un solo timer globale).
+- **Core** (`list_incidents`): in più `opened_at`, `worker_phone` (telefono del lavoratore o
+  dell'assegnatario del dispositivo), `esc_step`, `esc_fired_at`, `esc_status`, `esc_repeats`
+  (da `esc_alert_state`). `list_timesheets`: `created_at`. `home_tasks`: campo `n` per ogni voce,
+  voci nuove «Allarmi critici» (priorità 4-5) e «Consuntivi da approvare» (chi ha `approve`).
+- **Reperibile** («Assegnati a me»): l'allarme più urgente in una scheda grande (`.alarm-hero`) con
+  **Prendo io**, **Chiama**, **Indicazioni**, Dettagli e il tempo d'attesa; gli altri sotto, con la
+  stessa coda della Centrale.
+- **Ore e spese → Consuntivi**: chi approva parte da **Da approvare** (in revisione, il più vecchio
+  per primo, pulsante «Rivedi e approva»); chi compila da **Da completare**; «Tutti» a un clic.
+- **Panoramica**: «Cosa fare adesso» diventa una riga di KPI (`kpiTile`) che portano alla lista;
+  rosso solo per gli allarmi da gestire.
+- **Notifiche push della console al reperibile: non fatte.** La regola del prodotto ammette la push
+  solo per il «Stai bene?» del lavoratore: serve una decisione (`docs/dubbi-po.md`, UX-F3-1).
 
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.

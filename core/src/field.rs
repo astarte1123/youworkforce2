@@ -1031,7 +1031,9 @@ pub async fn list_timesheets(State(st): State<AppState>, h: HeaderMap) -> R {
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<Uuid,_>("id"), "state": r.get::<String,_>("state"), "version": r.get::<i32,_>("version"),
-        "owner": r.get::<String,_>("owner"), "order_title": r.try_get::<String,_>("order_title").ok() })).collect();
+        "owner": r.get::<String,_>("owner"), "order_title": r.try_get::<String,_>("order_title").ok(),
+        // UX fase 3: la coda «Da approvare» mette prima i più vecchi
+        "created_at": r.try_get::<chrono::DateTime<chrono::Utc>,_>("created_at").ok() })).collect();
     Ok(Json(json!(out)))
 }
 
