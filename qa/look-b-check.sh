@@ -65,6 +65,34 @@ for (const [, sel, body] of rules) {
   chk(/side nav a\.active|\.logo|\.brand|login|nav-mini/.test(s), `var(--brand) usato fuori da logo/voce attiva: «${s.slice(0, 80)}»`);
 }
 
+// --- componenti (solo regole di primo livello, fuori dalle @media) ---
+const top = []; { let d = 0, buf = '', sel = '';
+  for (const ch of css.replace(/\/\*[\s\S]*?\*\//g, '')) {
+    if (ch === '{') { if (d === 0) { sel = buf.trim(); buf = ''; } else buf += ch; d++; }
+    else if (ch === '}') { d--; if (d === 0) { if (!sel.startsWith('@')) top.push([sel, buf]); buf = ''; } else buf += ch; }
+    else buf += ch; } }
+const rule = s => top.filter(([sel]) => sel.split(',').map(x => x.trim()).includes(s)).map(r => r[1]).join(';');
+const has = (s, re, msg) => chk(re.test(rule(s)), `${s}: ${msg} (trovato «${rule(s).slice(0, 120)}»)`);
+has('.btn', /border-radius:12px/, 'raggio 12px');
+has('.btn', /min-height:40px/, 'altezza minima 40px');
+has('.btn.lg', /min-height:48px/, 'altezza minima 48px');
+has('.seg', /border-radius:var\(--r-pill\)/, 'filtri a pillola');
+has('.seg-btn', /border-radius:var\(--r-pill\)/, 'filtro a pillola');
+has('.seg-btn.on', /background:var\(--ink\)/, 'filtro attivo inchiostro');
+has('.seg-btn.on', /color:var\(--ink-fg\)/, 'testo del filtro attivo');
+has('.chip', /border-radius:var\(--r-pill\)/, 'chip a pillola');
+has('.card', /border-radius:var\(--r\)/, 'raggio var(--r)');
+has('.card', /box-shadow:var\(--sh\)/, 'ombra var(--sh)');
+chk(!/border:1px solid var\(--line\)/.test(rule('.card')), '.card: niente bordo grigio pieno (l\'anello è nell\'ombra)');
+has('.table th', /color:var\(--mut\)/, 'intestazioni grigie');
+has('.table th', /text-transform:uppercase/, 'intestazioni maiuscole');
+has('.table td', /padding:(var\(--s-1[2-9]\)|1[2-9]px)/, 'righe alte (padding verticale >= 12px)');
+has('input', /border-radius:var\(--r-sm\)/, 'campi raggio var(--r-sm)');
+has('input', /min-height:40px/, 'campi alti almeno 40px');
+has('.shell', /grid-template-columns:232px/, 'menu largo 232px');
+has('body.nav-mini .shell', /grid-template-columns:72px/, 'menu ridotto largo 72px');
+has('body.nav-mini .side nav a .lbl', /display:none/, 'menu ridotto: solo icone');
+
 console.log(`${bad ? 'FAIL' : 'OK'}  look-b: ${ok} controlli ok, ${bad} problemi`);
 process.exit(bad ? 1 : 0);
 JS
