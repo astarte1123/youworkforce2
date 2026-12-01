@@ -754,3 +754,38 @@ button.chip{font:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer}
 .ai-err{margin-top:var(--s-6);color:var(--bad-ink)}
 .ai-note{margin-top:var(--s-6)}
 .ai-off{margin-top:var(--s-4);color:var(--warn)}
+
+/* Lotto 2 AI «Centrale» (01/12/2026): aiuto dell'AI nella scheda dell'allarme (sintesi, suggerimento di smistamento
+   con le fonti cliccabili, «Aggiungi come nota») e passaggio di consegne (conteggi del sistema, elenchi, bozza) */
+.ai-inc .ai-acts{display:flex;flex-wrap:wrap;gap:var(--s-6);margin:var(--s-6) 0}
+.ai-hint{margin-top:var(--s-4)}
+.ai-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4)}
+.ai-head svg{width:14px;height:14px;flex:none}
+.ai-warn{margin-top:var(--s-4);color:var(--warn)}
+.ai-steps{margin:var(--s-8) 0 0;padding-left:var(--s-20)}
+.ai-steps li{margin-bottom:var(--s-8);overflow-wrap:anywhere}
+.ai-cites{display:inline-flex;flex-wrap:wrap;gap:var(--s-4);vertical-align:middle}
+.ai-src{appearance:none;display:inline-flex;align-items:center;border:1px solid var(--line);background:var(--surface);color:var(--fg);font:inherit;
+  font-size:var(--fs-xs);font-weight:600;border-radius:var(--r-pill);padding:var(--s-2) var(--s-8);margin:var(--s-2) 0;cursor:pointer;text-align:left}
+.ai-src:hover{border-color:var(--mut)}
+.ai-nosrc{color:var(--warn)}
+.ai-srcs{margin-top:var(--s-10)} .ai-srcs ul{margin:var(--s-4) 0 0;padding-left:var(--s-18)} .ai-srcs li{margin-bottom:var(--s-4);overflow-wrap:anywhere}
+.ai-card-acts{margin-top:var(--s-10);display:flex;gap:var(--s-6);flex-wrap:wrap}
+.src-hit{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-sm);background:var(--info-soft)}
+.timeline .t svg{width:14px;height:14px;vertical-align:-2px;margin-right:var(--s-2)} .timeline li>.small{white-space:pre-line}
+.ho-period{display:flex;align-items:center;gap:var(--s-8);flex-wrap:wrap;margin-bottom:var(--s-6)}
+.ho-hours{width:6em}
+.ho-counts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--s-8);margin:var(--s-12) 0}
+.ho-n{background:var(--surface2);border-radius:var(--r-sm);padding:var(--s-8) var(--s-10);display:flex;flex-direction:column;gap:var(--s-2)}
+.ho-n b{font-size:var(--fs-xl);font-variant-numeric:tabular-nums;line-height:1.1} .ho-n span{font-size:var(--fs-xs);color:var(--mut)}
+.ho-n.alert b{color:var(--bad-ink)}
+.ho-sec{margin-top:var(--s-16)} .ho-sec h3{font-size:var(--fs-sm);margin:0 0 var(--s-6);display:flex;align-items:center;gap:var(--s-6)}
+.ho-item{appearance:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:var(--s-2);width:100%;min-height:var(--tap);
+  text-align:left;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:var(--s-8) var(--s-10);margin-bottom:var(--s-6);cursor:pointer}
+.ho-item:hover{border-color:var(--mut)} .ho-item.static{cursor:default} .ho-item.static:hover{border-color:var(--line)}
+.ho-t{font-weight:600;font-size:var(--fs-sm);overflow-wrap:anywhere}
+.ho-line{font-size:var(--fs-sm);margin-bottom:var(--s-6);overflow-wrap:anywhere}
+.ho-acts{display:flex;gap:var(--s-8);flex-wrap:wrap;margin-top:var(--s-14)}
+.ho-copy{width:100%;margin-top:var(--s-8)}
+@media(max-width:820px),(pointer:coarse){ .ai-src{min-height:var(--tap);padding:var(--s-4) var(--s-12)} }

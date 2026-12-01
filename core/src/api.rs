@@ -312,8 +312,9 @@ pub(crate) fn life_safety_path(m: &axum::http::Method, p: &str) -> bool {
     if EXACT.contains(&p) { return true; }
     if p == "/api/events" { return m == Method::POST; }
     if let Some(rest) = p.strip_prefix("/api/incidents/") {
-        // azioni sul singolo allarme; mai le operazioni in blocco né l'AI (funzione commerciale)
-        return !rest.starts_with("ack-all") && !rest.starts_with("close-all") && !rest.ends_with("/ai-summary");
+        // azioni sul singolo allarme; mai le operazioni in blocco né l'AI (funzione commerciale: sintesi e,
+        // dal lotto 2, suggerimento di smistamento «/ai-triage»)
+        return !rest.starts_with("ack-all") && !rest.starts_with("close-all") && !rest.contains("/ai-");
     }
     ["/api/worker/", "/api/checkins/", "/api/push/", "/api/ingress/twilio/"].iter().any(|x| p.starts_with(x))
 }
@@ -1647,7 +1648,11 @@ pub async fn assign_incident(State(st): State<AppState>, h: HeaderMap, Path(iid)
     Ok(Json(json!({"ok":true})))
 }
 #[derive(Deserialize)]
-pub struct NoteReq { pub body: String }
+pub struct NoteReq { pub body: String,
+    /// Lotto 2 AI (01/12/2026): «Aggiungi come nota» di un testo dell'AI («sintesi» | «smistamento»). La nota
+    /// la scrive la persona (autore = chi è collegato); il core la marca come testo generato dall'AI con il
+    /// nome del fornitore. L'AI da sola non scrive mai.
+    #[serde(default)] pub ai: Option<String> }
 pub async fn add_incident_note(State(st): State<AppState>, h: HeaderMap, Path(iid): Path<Uuid>, Json(b): Json<NoteReq>) -> R {
     let s = require_tenant(&st, &h).await?;
     if !has_cap(&s,"incidents.handle") { return Err(err(StatusCode::FORBIDDEN, "ruolo non abilitato")); }
@@ -1655,12 +1660,30 @@ pub async fn add_incident_note(State(st): State<AppState>, h: HeaderMap, Path(ii
     let tid = s.tenant_id.unwrap();
     let body = b.body.trim();
     if body.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "nota vuota")); }
+    let mut detail = json!({"body":body,"by":s.email});
+    let ai_kind = match b.ai.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(k @ ("sintesi" | "smistamento")) => Some(k),
+        Some(_) => return Err(err(StatusCode::BAD_REQUEST, "tipo di testo dell'AI sconosciuto: «sintesi» o «smistamento»")),
+    };
+    let mut ai_prov: Option<String> = None;
+    if let Some(k) = ai_kind {
+        if body.chars().count() > 8000 { return Err(err(StatusCode::BAD_REQUEST, "testo troppo lungo per una nota: al massimo 8000 caratteri")); }
+        let prov = crate::ai::ai_conn(&st, tid).await.map(|c| crate::ai::ai_provider_name(&c)).unwrap_or_else(|| "fornitore AI".into());
+        let what = if k == "smistamento" { "Suggerimento di smistamento" } else { "Sintesi" };
+        detail = json!({"body":format!("[{what} · testo generato dall'AI ({prov}), da verificare]\n{body}"),"by":s.email,
+            "ai":{"kind":k,"provider":prov}});
+        ai_prov = Some(prov);
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let n = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail)
         SELECT $1,$2,'nota',$3 WHERE EXISTS(SELECT 1 FROM app.incidents WHERE id=$2)")
-        .bind(tid).bind(iid).bind(json!({"body":body,"by":s.email})).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+        .bind(tid).bind(iid).bind(&detail).execute(&mut *tx).await.map_err(ise)?.rows_affected();
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "incidente inesistente")); }
+    if let (Some(k), Some(p)) = (ai_kind, ai_prov) {
+        audit(&st, tid, &s.email, "incident_note_ai", json!({"id":iid,"tipo":k,"fornitore":p})).await;
+    }
     Ok(Json(json!({"ok":true})))
 }
 
@@ -2090,10 +2113,12 @@ pub async fn incident_timeline(State(st): State<AppState>, h: HeaderMap, Path(ii
     let s = require_tenant(&st, &h).await?;
     guard_incident_site(&st, &s, iid).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT kind,detail,at FROM app.incident_timeline WHERE incident_id=$1 ORDER BY at")
+    let rows = sqlx::query("SELECT id,kind,detail,at FROM app.incident_timeline WHERE incident_id=$1 ORDER BY at, id")
         .bind(iid).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({
+        // lotto 2 AI: le fonti del suggerimento di smistamento puntano alla singola voce
+        "id": r.get::<Uuid,_>("id"),
         "kind": r.get::<String,_>("kind"),
         // UI-07 (audit 30/11/2026): l'ora di ogni passo (avviso, risposta, presa in carico) per
         // giudicare i ritardi dell'escalation e ricostruire i tempi d'intervento

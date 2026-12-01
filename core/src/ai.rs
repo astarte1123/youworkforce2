@@ -512,14 +512,18 @@ pub(crate) async fn incident_is_art9(st: &AppState, tid: Uuid, iid: Uuid) -> boo
             LEFT JOIN app.events e ON e.id=i.event_id AND e.tenant_id=i.tenant_id WHERE i.id=$1 AND i.tenant_id=$2")
         .bind(iid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
     let Some(r) = r else { return false };
-    let etype: String = r.get("etype");
-    if is_art9_etype(&etype) { return true; }
-    let corr: String = r.try_get("correlation").unwrap_or_default();
+    art9_of(&r.get::<String,_>("etype"), &r.try_get::<String,_>("correlation").unwrap_or_default(),
+        r.try_get::<Option<Value>,_>("payload_ref").ok().flatten().as_ref())
+}
+/// Lotto 2: la stessa regola senza leggere il DB (tipo, correlazione e misura dell'evento già letti),
+/// per gli elenchi di allarmi (allarmi precedenti dello stesso lavoratore nella sintesi e nello smistamento).
+pub(crate) fn art9_of(etype: &str, corr: &str, payload: Option<&Value>) -> bool {
+    if is_art9_etype(etype) { return true; }
     if let Some(rest) = corr.strip_prefix("iot-") {
         // dopo l'id del dispositivo (36 caratteri) viene la grandezza
-        if rest.len() > 37 { if let Some(m) = rest[37..].strip_suffix(&format!("-{etype}")) { if is_health_metric(m) { return true; } } }
+        if rest.len() > 37 && rest.is_char_boundary(37) { if let Some(m) = rest[37..].strip_suffix(&format!("-{etype}")) { if is_health_metric(m) { return true; } } }
     }
-    match r.try_get::<Option<Value>,_>("payload_ref").ok().flatten() {
+    match payload {
         Some(Value::Object(m)) => m.keys().any(|k| is_health_metric(k))
             || ["values", "telemetry"].iter().any(|sub| m.get(*sub).and_then(|x| x.as_object()).is_some_and(|o| o.keys().any(|k| is_health_metric(k)))),
         _ => false,
@@ -530,7 +534,9 @@ pub(crate) fn art9_health_reason(c: &AiConn, what: &str) -> String {
     format!("{what}: contiene dati sulla salute (art. 9 GDPR: battito, ossigenazione, cadute, temperatura corporea…) e il fornitore AI configurato ({}) è esterno. Serve un server AI interno all'azienda.", ai_provider_name(c))
 }
 /// Processi AI che trattano soprattutto quegli allarmi: si accendono solo con un server AI interno.
-pub(crate) const AI_ART9_FEATURES: &[&str] = &["dispatch_hint"];
+/// Lotto 2 (01/12/2026): anche la bozza del passaggio di consegne (`handover_summary`), che elenca tutti gli
+/// allarmi del turno, uomo a terra e immobilità compresi: scelta più prudente, coerente con lo smistamento.
+pub(crate) const AI_ART9_FEATURES: &[&str] = &["dispatch_hint", "handover_summary"];
 /// Motivo mostrato quando un processo art. 9 è spento perché il fornitore è esterno.
 pub(crate) fn art9_reason(c: &AiConn) -> String {
     format!("Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si usa solo con un server AI interno all'azienda. Il fornitore AI attuale ({}) è esterno.", ai_provider_name(c))
@@ -556,7 +562,11 @@ pub(crate) fn ai_host_bare(host: &str) -> String {
 pub(crate) enum AiFail { Net(String), Answer(String) }
 impl AiFail { pub(crate) fn msg(self) -> String { match self { AiFail::Net(m) | AiFail::Answer(m) => m } } }
 fn ai_send_err(e: reqwest::Error, secs: u64) -> AiFail {
-    if e.is_timeout() {
+    // lotto 2 (01/12/2026): un collegamento che non si apre entro 5 secondi (`connect_timeout`) è un server
+    // irraggiungibile, non un'attesa della risposta scaduta (prima diceva «non ha risposto entro 60 secondi»)
+    if e.is_connect() && e.is_timeout() {
+        AiFail::Net("fornitore AI irraggiungibile: il server AI non accetta il collegamento entro 5 secondi (spento, rete interrotta o indirizzo nella connessione AI sbagliato)".into())
+    } else if e.is_timeout() {
         AiFail::Net(format!("il fornitore AI non ha risposto entro {secs} secondi: riprova più tardi (il tempo massimo si cambia nei Parametri della piattaforma)"))
     } else if e.is_connect() {
         AiFail::Net("fornitore AI irraggiungibile: il server AI non accetta collegamenti (spento, o indirizzo nella connessione AI sbagliato)".into())
@@ -660,25 +670,19 @@ pub async fn incident_ai_summary(State(st): State<AppState>, h: HeaderMap, Path(
         return Err(err(StatusCode::FORBIDDEN, &format!("Sintesi AI non disponibile per questo allarme: {why} (art. 9 GDPR) e il fornitore AI configurato ({}) è esterno. Serve un server AI interno all'azienda.",
             ai_provider_name(&c))));
     }
-    ai_admit(&st, &s, "incident_summary", "").await?; // AI-10
-    let tl = sqlx::query("SELECT kind,detail,at FROM app.incident_timeline WHERE incident_id=$1 ORDER BY at")
-        .bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    // Lotto 1: voci della cronologia, tipo, stato e priorità in parole; orari locali; niente email
+    // Lotto 2 (P1-6 → P1-1, 01/12/2026): contesto arricchito, lo stesso del «Suggerimento di smistamento»:
+    // lavoratore (nome), dispositivo con batteria e ultimo contatto, posizione in parole (mai coordinate),
+    // da quanto è aperto, catena di avviso, reperibili adesso, cronologia recente e allarmi precedenti
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
-    let timeline: Vec<Value> = tl.iter().map(|r| json!({"evento_cronologia":r.get::<String,_>("kind"),
-        "dettaglio":r.try_get::<Value,_>("detail").ok(),"quando":r.get::<Dt,_>("at").to_rfc3339()})).collect();
-    let facts = json!({"tipo_allarme":etype,"stato":head.get::<String,_>("state"),
-        "priorita":head.get::<i32,_>("priority"),"sito":head.try_get::<String,_>("site").ok(),
-        "esito":head.try_get::<String,_>("outcome").ok(),
-        "aperto_il":head.get::<Dt,_>("opened_at").to_rfc3339(),"sequenza":timeline});
-    let sys = cx.sys(&format!("Sei l'analista operativo di YouWorkforce. Produci una sintesi chiara e breve (max 6 righe) \
-        dell'incidente: cosa e' successo, sequenza, stato/esito, e le prossime verifiche suggerite per la centrale. {AI_SAFE}"));
-    let out = match ai_chat(&st, &c, AiClass::Button, &sys, &cx.facts(&facts)).await {
+    let ctx = crate::ai_centrale::incident_context(&st, &s, tid, id, &cx, c.onprem).await?;
+    ai_admit(&st, &s, "incident_summary", "").await?; // AI-10
+    let sys = cx.sys(&format!("Sei l'analista operativo di YouWorkforce. Produci una sintesi chiara e breve (max 6 righe) dell'incidente: cosa e' successo, chi e' coinvolto e dove si trova, sequenza, stato della catena di avviso ed esito, e le prossime verifiche suggerite per la centrale. Usa i nomi e gli orari come sono nei dati. {AI_SAFE}"));
+    let out = match ai_chat(&st, &c, AiClass::Button, &sys, &cx.facts(&ctx.facts)).await {
         Ok(a) => a, Err(e) => return Err(err(StatusCode::BAD_GATEWAY, &e)),
     };
     audit(&st, tid, &s.email, "ai_incident_summary", json!({"id":id})).await;
-    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"summary":out,"facts":facts})))
+    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"summary":out,"facts":ctx.facts,"period":ctx.period})))
 }
 
 /// Solo le misure numeriche di un payload di sensore (anche dentro «values»/«attributes»); mai
@@ -1615,9 +1619,11 @@ pub async fn ai_report_get(State(st): State<AppState>, h: HeaderMap, Path(id): P
 // connessione manca o fallisce, si degrada al piano deterministico locale senza mai
 // togliere l'inserimento manuale, il check-in o l'SOS.
 
-/// Lotto 1 (P1-6): `dispatch_hint` (smistamento degli allarmi per la Centrale, lotto 2) è dichiarato da ora:
-/// dati personali e possibilmente sanitari (art. 9), quindi spento di base e solo con un server AI interno.
-pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint"];
+/// Lotto 1 (P1-6): `dispatch_hint` (suggerimento di smistamento degli allarmi in Centrale) dichiarato; attivo
+/// dal lotto 2 (01/12/2026, ai_centrale.rs). Lotto 2: `handover_summary` (bozza in parole del passaggio di
+/// consegne della Centrale). Entrambi: dati personali e possibilmente sanitari (art. 9), quindi spenti di
+/// base e solo con un server AI interno.
+pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary"];
 /// IO-15 (decisione PO 25/11/2026): processi che mandano al provider AI dati personali (nomi,
 /// email, posizioni, note, audio). Partono SPENTI e si accendono solo con conferma dell'avviso
 /// privacy da parte dell'admin del tenant (registrata nell'audit). `sensor_suggest` lavora sui
@@ -1625,7 +1631,7 @@ pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","senso
 /// IO-27 (audit 30/11/2026): `scenario_analysis` (analisi AI del cruscotto di uno scenario) manda al
 /// provider valori, posizioni dei dispositivi e allarmi, che in scenari come health_care riguardano
 /// persone: per prudenza parte SPENTA e si accende con la conferma privacy (dubbio PO aperto).
-pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint"];
+pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary"];
 pub(crate) fn ai_feature_default(feature: &str, configured: bool) -> bool { configured && !AI_PERSONAL_FEATURES.contains(&feature) }
 
 #[derive(Clone)]

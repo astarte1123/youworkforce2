@@ -280,6 +280,36 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
 - **AI-L1-3** · Assistente AI · «Smistamento degli allarmi» visibile prima del lotto 2 — Il processo `dispatch_hint` è dichiarato ma non fa ancora nulla
   - **Contesto**: Il lotto 1 dichiara il processo (dati inviati, art. 9, spento di base) per preparare il lotto 2. La pagina AI lo mostra come «Smistamento degli allarmi (in preparazione)»: con un server interno l'amministratore può già accenderlo, ma nessuna pagina lo usa.
   - **Opzioni**: A) Lasciarlo visibile «in preparazione» (l'amministratore può decidere prima; applicato). B) Nasconderlo in console finché il lotto 2 non è pronto.
+  - **Applicato nel frattempo**: A. Superato dal lotto 2 (01/12/2026): il processo è attivo come «Suggerimento di smistamento».
+  - **Decisione PO**: —
+
+- **AI-L2-1** · Assistente AI · Suggerimento di smistamento con un fornitore esterno — Spento per tutti gli allarmi, anche SOS e check-in mancati, non solo per quelli sanitari
+  - **Contesto**: Lotto 2 (01/12/2026). Il lotto 1 ha dichiarato `dispatch_hint` come processo art. 9 (riguarda anche uomo a terra, cadute e immobilità): con un fornitore esterno è spento e non attivabile. Il lotto 2 tiene questa regola, quindi con OpenAI/Anthropic/DeepSeek il pulsante è disattivato con il motivo per ogni allarme. Il controllo per singolo allarme (`incident_is_art9`) c'è comunque, come seconda difesa.
+  - **Opzioni**: A) Tenere la regola del lotto 1: smistamento solo con un server AI interno (più prudente; applicato). B) Con un fornitore esterno accenderlo per gli allarmi non sanitari (SOS, check-in mancato, geofence, perdita di contatto) e disattivarlo, con il motivo, solo per uomo a terra, cadute, immobilità e allarmi nati da misure sanitarie, come la «Sintesi AI». Al fornitore esterno andrebbero comunque nome del lavoratore, posizione in parole e nomi dei reperibili.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L2-2** · Assistente AI · Bozza del passaggio di consegne e art. 9 — Tutto il processo segue la regola art. 9, invece di mandare gli allarmi sanitari solo come tipo, ora e sede
+  - **Contesto**: Lotto 2. La bozza in parole elenca tutti gli allarmi del turno, uomo a terra e immobilità compresi, con il nome del lavoratore: l'associazione «persona + uomo a terra» è un dato possibilmente sanitario. Scelta la strada più prudente e coerente con lo smistamento: `handover_summary` è in `AI_ART9_FEATURES`, con un fornitore esterno il pulsante «Scrivi la bozza con l'AI» è disattivato con il motivo. Conteggi, elenchi, note, copia e salvataggio funzionano sempre, anche senza AI.
+  - **Opzioni**: A) Tutto il processo solo con server interno (applicato). B) Con un fornitore esterno mandare gli allarmi sanitari solo come «allarme salva-vita» con ora e sede, senza tipo né nome del lavoratore. C) Come B ma mandando il tipo.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L2-3** · Assistente AI · «Sintesi allarmi» arricchita senza nuova conferma dell'avviso privacy — Dal lotto 2 la sintesi manda più dati personali di prima
+  - **Contesto**: Lotto 2. La sintesi ora manda anche il nome e il ruolo del lavoratore, il dispositivo con batteria e ultimo contatto, la posizione in parole, i nomi dei reperibili e quanti allarmi ha avuto la stessa persona negli ultimi 30 giorni (con un fornitore esterno mai quelli sanitari). La descrizione nella pagina AI è aggiornata con l'elenco dei dati, ma chi aveva già acceso il processo non deve riconfermare l'avviso (la conferma dell'AI-07 vale per fornitore e server, non per l'elenco dei dati). Oggi nessuna azienda demo ha il processo acceso (vedi lotto 0).
+  - **Opzioni**: A) Lasciare così (applicato). B) Spegnere «Sintesi allarmi» dove è acceso e chiedere una nuova conferma con l'avviso aggiornato. C) Introdurre una versione dell'avviso per processo: quando cambiano i dati inviati, il processo si spegne finché l'amministratore non riconferma.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L2-4** · Centrale · Consegne salvate e sedi — Chi è limitato ad alcune sedi non legge le consegne di chi vede tutte le sedi
+  - **Contesto**: Lotto 2. Le consegne salvate contengono gli allarmi delle sedi di chi le ha scritte. Per non mostrare allarmi di altre sedi, una persona limitata ad alcune sedi legge solo le consegne di autori con sedi comprese nelle sue; quelle scritte da un amministratore o da un operatore senza limiti di sede non le vede.
+  - **Opzioni**: A) Così (applicato, più prudente). B) Mostrare anche quelle consegne, togliendo dagli elenchi e dai conteggi gli allarmi delle sedi che la persona non vede e nascondendo la bozza dell'AI e le note (che possono citarli).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L2-5** · Centrale · Passaggio di consegne per i reperibili — Il pulsante c'è solo per chi ha visione e gestione degli allarmi (operatore, amministratore, responsabile)
+  - **Contesto**: Lotto 2. Il piano parla di consegne «della Centrale e della reperibilità». Il pulsante sta in testata della Centrale e compare con i permessi «Sicurezza: lettura centrale» e «gestione allarmi»; il reperibile ha solo la gestione e lavora da «Assegnati a me», quindi non lo vede (il core gli consentirebbe di prepararlo).
+  - **Opzioni**: A) Così (applicato). B) Aggiungere il pulsante anche in «Assegnati a me» per il reperibile, con gli stessi conteggi.
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
 

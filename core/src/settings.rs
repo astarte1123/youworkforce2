@@ -91,6 +91,11 @@ pub const PARAMS: &[Param] = &[
         label: "Suono dell'allarme salva-vita in console: ripetizione",
         help: "Quando arriva un SOS, un uomo a terra, un'immobilità, un check-in mancato o una perdita di contatto, la console suona di nuovo ogni tot secondi finché qualcuno (da qualsiasi postazione, dall'app o rispondendo all'avviso) non prende in carico l'allarme. Gli altri allarmi suonano una volta sola. Il suono non si può spegnere: si ferma solo con la presa in carico.",
         unit: "secondi", kind: Kind::Int { min: 3, max: 60, zero_off: false }, default_int: 10, default_text: "", env_fallback: None },
+    // Lotto 2 AI «Centrale» (P1-3, 01/12/2026): periodo proposto dal «Passaggio di consegne»
+    Param { key: "centrale.consegne_ore", scope: Scope::Tenant, module: None, section: "Sicurezza del lavoratore",
+        label: "Passaggio di consegne: periodo proposto",
+        help: "Il «Passaggio di consegne» della Centrale riassume gli allarmi chiusi, i check-in scaduti e le anomalie della catena di avviso di queste ultime ore (gli allarmi ancora aperti ci sono sempre tutti). Chi lo prepara può cambiare il periodo ogni volta, da 1 a 72 ore.",
+        unit: "ore", kind: Kind::Int { min: 1, max: 72, zero_off: false }, default_int: 8, default_text: "", env_fallback: None },
     Param { key: "privacy.retention_days", scope: Scope::Tenant, module: None, section: "Privacy",
         label: "Conservazione dei dati",
         help: "Dopo quanti giorni si cancellano automaticamente allarmi chiusi, segnalazioni dei dispositivi non collegate ad allarmi, misure dei sensori IoT, alert IoT chiusi, comandi ai dispositivi già conclusi e report generati con l'AI. 0 = non cancellare mai. Il registro attività si conserva comunque almeno 365 giorni.",
@@ -247,6 +252,11 @@ pub const PARAMS: &[Param] = &[
     Param { key: "ai.report_giorni", scope: Scope::Tenant, module: Some("assistant"), section: "Assistente AI",
         label: "Report AI: periodo degli allarmi considerati",
         help: "Un report generato dall'AI usa gli allarmi aperti in questi ultimi giorni.",
+        unit: "giorni", kind: Kind::Int { min: 1, max: 365, zero_off: false }, default_int: 30, default_text: "", env_fallback: None },
+    // Lotto 2 AI «Centrale» (01/12/2026): storico usato da sintesi e suggerimento di smistamento
+    Param { key: "ai.smistamento_storico_giorni", scope: Scope::Tenant, module: Some("assistant"), section: "Assistente AI",
+        label: "Sintesi e smistamento AI: allarmi precedenti considerati",
+        help: "La «Sintesi AI» e il «Suggerimento di smistamento» di un allarme guardano anche gli allarmi dello stesso lavoratore o dello stesso dispositivo in questi ultimi giorni (quanti e di che tipo). La pagina mostra il periodo usato.",
         unit: "giorni", kind: Kind::Int { min: 1, max: 365, zero_off: false }, default_int: 30, default_text: "", env_fallback: None },
     Param { key: "ai.audio_max_mb", scope: Scope::Tenant, module: Some("assistant"), section: "Assistente AI",
         label: "Nota vocale: dimensione massima",

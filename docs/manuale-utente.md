@@ -869,9 +869,65 @@ destra. In alto trovi, nell'ordine:
 - **Chiudi** con l'esito (es. «risolto sul posto»);
 - cronologia completa con l'ora di ogni passo (e la data, se non è di oggi): avvisi inviati,
   risposte, presa in carico, note, rete di ultima istanza;
-- sintesi AI dell'allarme, se attiva ([capitolo 8](#cap8)).
+- **Aiuto dell'AI**, se attivo ([capitolo 8](#cap8)): **Sintesi AI** e **Suggerimento di smistamento**
+  (vedi sotto).
 
 Ogni allarme ha un riferimento breve (es. `#AB12CD34`), lo stesso che arriva nei messaggi.
+
+**Suggerimento di smistamento** (lotto 2 AI, 01/12/2026). Nella sezione **Aiuto dell'AI** del dettaglio,
+per chi gestisce gli allarmi. Parte **solo quando premi il pulsante**: la scheda, la finestra
+dell'allarme, il suono, la mappa e **Prendi in carico** non lo aspettano mai, e puoi prendere in carico
+mentre l'AI sta scrivendo. Il risultato è un elenco numerato di cosa fare adesso, per esempio:
+1. chiama il lavoratore;
+2. se non risponde, chiama il collega in servizio nella stessa sede o il reperibile (per nome);
+3. cosa controllare (batteria scarica, contatto perso);
+4. quando chiamare i soccorsi, secondo le indicazioni del gruppo di reperibilità e del tipo di allarme.
+
+Ogni passo ha accanto le sue **fonti** come pulsanti: «Cronologia · 10:25» evidenzia la voce della
+cronologia, il nome del dispositivo evidenzia la riga *Dispositivo*, un allarme precedente si apre;
+reperibili, colleghi e indicazioni del gruppo sono descritti nell'elenco **Fonti** sotto i passi. In
+testa compaiono il fornitore AI e il **periodo dei dati** (dall'apertura dell'allarme ad adesso; gli
+allarmi precedenti dello stesso lavoratore o dispositivo degli ultimi 30 giorni, Parametri dell'azienda →
+*Sintesi e smistamento AI: allarmi precedenti considerati*). È **solo un suggerimento**: non prende in
+carico, non chiude e non avvisa nessuno. Se l'AI cita un dato che non esiste, il riferimento viene tolto
+e la pagina lo dice; un passo senza fonte è segnato «senza fonte: da verificare». Se l'AI non risponde,
+risponde vuoto o senza elenco, compare un messaggio in parole e il dettaglio resta tutto utilizzabile.
+
+**Aggiungi come nota.** Sotto la sintesi o il suggerimento: chiede conferma e salva il testo come
+**nota dell'allarme a tuo nome**, con in testa «[Suggerimento di smistamento · testo generato dall'AI
+(fornitore), da verificare]». In cronologia compare come **Nota con testo dell'AI**. L'AI da sola non
+scrive mai nulla sull'allarme.
+
+**Dati sulla salute.** Con un fornitore AI esterno, per uomo a terra, cadute, immobilità e allarmi nati
+da misure sanitarie i pulsanti sono **disattivati con il motivo** (art. 9 GDPR) e nulla parte verso il
+fornitore. Il suggerimento di smistamento, che riguarda anche questi allarmi, si usa solo con un server
+AI interno all'azienda: con un fornitore esterno il pulsante è disattivato per tutti gli allarmi, con il
+motivo.
+
+**Passaggio di consegne** (lotto 2 AI). Pulsante in testata della Centrale per operatore, amministratore
+e responsabile. Si apre un pannello con il periodo (**Ultime ore**, predefinito 8: Parametri dell'azienda
+→ *Passaggio di consegne: periodo proposto*; si cambia ogni volta da 1 a 72) e:
+- i **conteggi** calcolati dal sistema: allarmi aperti, presi in carico e non chiusi, chiusi nel periodo,
+  check-in scaduti, catene di avviso esaurite, avvisi non riusciti, allarmi senza reperibili
+  raggiungibili, numeri in STOP;
+- gli elenchi: allarmi **ancora aperti** (tutti, dal più vecchio, con il passo della catena di avviso),
+  **presi in carico** con chi li ha, **chiusi** nel periodo con l'esito, **check-in scaduti**, **anomalie
+  della catena di avviso**, persone del gruppo di reperibilità con il **numero in STOP** (non ricevono gli
+  SMS), **reperibili** adesso e al prossimo cambio, **note di passaggio turno** dei gruppi. Ogni voce apre
+  il suo allarme;
+- **Scrivi la bozza con l'AI** (se il processo *Bozza del passaggio di consegne* è acceso): un testo in
+  parole marcato «Bozza scritta dall'AI · fornitore · da rileggere», con gli allarmi citati cliccabili. I
+  numeri esatti restano quelli dei riquadri: se la bozza ne riporta altri, valgono i riquadri. Con un
+  fornitore esterno il pulsante è disattivato con il motivo (la bozza elenca anche uomo a terra e
+  immobilità), ma conteggi ed elenchi restano;
+- **Note per il turno successivo**, scritte da te;
+- **Copia il testo** (conteggi, elenchi, bozza e note, da incollare in un messaggio) e **Salva le
+  consegne**: con conferma; i conteggi li ricalcola il sistema per lo stesso periodo.
+
+Chi entra in turno trova in testata **Ultime consegne: data · autore**: un clic apre le consegne salvate
+com'erano (gli elenchi aprono gli allarmi come sono adesso). Le consegne salvate sono anche in fondo al
+pannello. Chi è limitato ad alcune sedi vede solo gli allarmi delle sue sedi (e quelli senza sede) e
+legge solo le consegne di chi aveva le stesse sedi o meno.
 
 **Sul telefono** (schermo stretto, es. il reperibile fuori sede) la Centrale mette **gli allarmi
 subito sotto il titolo**: l'avviso di consegna di prova scende sotto l'elenco, l'avviso licenze,
@@ -1934,14 +1990,15 @@ solo:
 |---|---|
 | Assistente operativo | risposte in linguaggio naturale sui dati dell'azienda |
 | Agente AI | analizza e scrive: note di diario, righe di consuntivo, note sugli allarmi, report, bozze di intervento |
-| Sintesi allarmi | riassunto e prossime verifiche su un allarme, in Centrale |
+| Sintesi allarmi | riassunto e prossime verifiche su un allarme, in Centrale (lavoratore per nome, dispositivo con batteria, posizione a parole, passo della catena di avviso, reperibili, cronologia, allarmi precedenti) |
 | Suggerimento regole sensori | proposte di regole dai dati dei sensori |
 | Anomalie check-in | schemi ricorrenti nei check-in mancati |
 | Assistenza interventi | promemoria operativo su un intervento |
 | Sintesi consuntivi | riepilogo di ore e spese per chi approva |
 | Diario vocale | trascrizione dell'audio delle note di lavoro (non disponibile con Anthropic, che non trascrive l'audio: il processo risulta spento con il motivo) |
 | Analisi dei cruscotti IoT | lettura AI dei valori e degli allarmi di un cruscotto IoT |
-| Smistamento degli allarmi (in preparazione) | suggerirà all'operatore della Centrale cosa verificare per primo; riguarda anche uomo a terra, cadute e immobilità, quindi si accende solo con un server AI interno all'azienda |
+| Suggerimento di smistamento | nel dettaglio di un allarme in Centrale: passi numerati di cosa fare adesso, ognuno con le sue fonti; riguarda anche uomo a terra, cadute e immobilità, quindi si accende solo con un server AI interno all'azienda |
+| Bozza del passaggio di consegne | nel «Passaggio di consegne» della Centrale: testo in parole per chi entra in turno (conteggi ed elenchi li calcola sempre il sistema); stessa regola art. 9: solo con un server AI interno |
 
 I processi che inviano al fornitore AI **dati personali** (segnati «dati personali») partono
 **spenti**. Per accenderli l'amministratore legge e conferma un **avviso privacy**: va fatto solo
@@ -1959,9 +2016,10 @@ il nome del nuovo fornitore. I processi senza dati personali restano accesi. Il 
 registro attività dell'azienda.
 
 **Dati sulla salute (art. 9 GDPR)** — uomo a terra, cadute e immobilità possono rivelare dati sulla
-salute. Con un fornitore AI **esterno** l'AI non li tratta (decisione PO 01/12/2026): lo «Smistamento
-degli allarmi» è spento e non si accende, e in Centrale il pulsante **Sintesi AI** di quegli allarmi è
-disattivato con il motivo. Lo stesso vale per i dati dei sensori sulla salute (battito, ossigenazione,
+salute. Con un fornitore AI **esterno** l'AI non li tratta (decisione PO 01/12/2026): il «Suggerimento
+di smistamento» e la «Bozza del passaggio di consegne» sono spenti e non si accendono (riguardano anche
+quegli allarmi), e in Centrale il pulsante **Sintesi AI** di quegli allarmi è disattivato con il motivo;
+nella sintesi degli altri allarmi gli allarmi precedenti di quei tipi non sono mai inclusi. Lo stesso vale per i dati dei sensori sulla salute (battito, ossigenazione,
 cadute…): l'«Analisi AI» di un cruscotto come Health Care è disattivata con il motivo, la sintesi di un
 allarme nato dal battito è rifiutata e l'agente non legge quei valori. Con un server AI interno
 all'azienda (dichiarato dal superadmin) funzionano.

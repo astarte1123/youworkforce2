@@ -278,7 +278,8 @@ F=console/static/app.html
 ! grep -q "14gg" "$F" && grep -q "negli ultimi \${r.days} giorni" "$F" && ok "console: niente «14gg» fisso, il periodo viene dalla risposta" || no "14gg" "-"
 ! grep -q "youworker.ai…\|✦ youworker.ai\|Connessione youworker.ai" "$F" && grep -q "provider_label" console/static/app.js && ok "console: nome del fornitore dalla risposta, mai «youworker.ai» fisso" || no "nome fisso" "-"
 grep -q "function scnAiOff" "$F" && ok "console: «Analisi AI» di un cruscotto con dati sulla salute disattivata con il motivo" || no "scenario ui" "-"
-grep -q "dispatch_hint:\['Smistamento" "$F" && ok "console: «Smistamento degli allarmi» descritto con i dati inviati" || no "descrizione dispatch" "-"
+# lotto 2 (01/12/2026): attivo con il nome «Suggerimento di smistamento» (prima «Smistamento degli allarmi (in preparazione)»)
+grep -q "dispatch_hint:\['Suggerimento di smistamento','Pulsante" "$F" && ok "console: «Suggerimento di smistamento» descritto con i dati inviati" || no "descrizione dispatch" "-"
 grep -q "x-yw-lang" console/static/app.js && ok "console: manda la lingua dell'interfaccia al core" || no "header lingua" "-"
 
 echo "== $PASS passed, $FAIL failed =="
