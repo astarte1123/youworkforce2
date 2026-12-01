@@ -620,7 +620,24 @@ contorno `--line` (in scuro il grigio si confondeva con la scheda).
 **Superadmin.** Stesse regole: righe tenant, schede di stato e riquadri con `--sh` invece dei bordi,
 raggi dai token, niente alone rosa dietro l'accesso.
 
-**Controlli.** `qa/look-b-check.sh` (token chiaro/scuro, contrasti AA, regole dei componenti in `app.css`)
+**Tutte le pagine (02/12/2026).** Dopo le schermate chiave la grafica B è stata portata su ogni pagina della console
+(Lavoro sul campo, Sicurezza, Impostazioni, Analisi, IoT), con un inventario automatico di tutte le viste e un controllo
+dell'utente per area. Regole per chi scrive pagine nuove:
+- **Icone, mai emoji.** Nei template `${icon('nome')}` (pulsanti) e `ii('nome')` (icona piccola nel testo); dentro stringhe
+  JavaScript o mappe di etichette `<i class=ic-nome></i>` (classe senza virgolette, l'icona la disegna il CSS: classi
+  `.ic-*` generate dalle icone di `ICON` in `app.js`; `ic-dot-ok` / `ic-dot-bad` sono pallini di stato). Mai dentro `esc()`,
+  attributi, `<option>` o `textContent`: lì si scrive solo la parola. Meteo: `wxSvg(condizione, px)`.
+- **Riquadri interni**: `.b-box` (piastrella grigio chiaro, niente bordo). **Avvisi in pagina**: `.card.note bad|warn|info|ok`
+  (fondo tenue) oppure `banner()`. Niente `border:1px solid var(--line)` né bordi colorati scritti a mano.
+- **Numeri in evidenza**: `kpiTile()` dentro `.kpi-grid` (`.kpi-grid.fill` = riga a tutta larghezza).
+- **Filtri**: `.seg` / `.seg-btn` (scelta singola), `.chk-pill` (scelte multiple); **intervalli di date** `.b-range`;
+  **moduli in linea** `.b-form` con `label.fld` e `.chk`; **azioni di riga** `.row-acts` (su una riga sola).
+- Dentro `.row` un menu a tendina non prende tutta la larghezza (`.row>.combo`); con `grow` si allarga.
+- Calendario (FullCalendar) nei colori B tramite le variabili `--fc-*`; segnaposto delle mappe con icone bianche (`.mk`, `.mk-i`).
+- Monitoraggio IoT a schede (`.iot-grid`, `.iot-card`); widget dei cruscotti con `.w-num` e `.w-flag`.
+
+**Controlli.** `qa/look-b-check.sh` (token chiaro/scuro, contrasti AA, regole dei componenti in `app.css`; in `app.html`
+nessuna emoji usata come icona, nessun riquadro grigio o avviso a bordo colorato scritto a mano)
 e `qa/dash-hero-check.sh` (frasi della testata, niente dati inventati, troncamento del grafico) sono nel
 gruppo `core` di `qa/run-all.sh`.
 
