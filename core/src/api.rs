@@ -203,7 +203,7 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
     // turno lungo non riporta alla schermata di accesso. Se nel frattempo la persona ha ricevuto
     // permessi di amministrazione, il rinnovo si ferma e vale la scadenza già fissata.
     if r.try_get::<String,_>("client").ok().as_deref() == Some("app") && r.try_get::<bool,_>("renew").unwrap_or(false)
-        && role != "tenant_admin" && !caps.iter().any(|c| c.ends_with(".manage")) {
+        && role != "tenant_admin" && !caps.iter().any(|c| c.ends_with(".manage") || is_admin_cap(c)) {
         let _ = sqlx::query("UPDATE app.sessions SET expires_at = now() + make_interval(secs => ttl_s) WHERE token=$1")
             .bind(&tok_h).execute(&state.owner_pool).await;
     }
@@ -265,15 +265,30 @@ pub async fn audit_ctx_mw(req: axum::extract::Request, next: axum::middleware::N
     })))).await
 }
 pub(crate) const ADMIN_AUTENTIKA_MSG: &str = "accesso con password limitato alla gestione degli allarmi: per le funzioni di amministrazione esci ed entra con «Login con Autentika» (verifica in due passaggi)";
-/// AC-21/UI-12: chi amministra l'azienda (ruolo tenant_admin, permesso `admin` o un permesso *.manage).
+/// AC-21/UI-12 (revisione D4): permessi di AMMINISTRAZIONE. Sono `admin`, `devices.admin`
+/// (censimento, token di attivazione, geofence, provisioning) e ogni permesso *.manage, tranne
+/// quelli operativi elencati in `OPERATIONAL_MANAGE_CAPS`. Un nuovo *.manage è di amministrazione
+/// finché non viene dichiarato operativo qui.
+pub(crate) const ADMIN_CAPS: &[&str] = &["admin", "devices.admin", "users.manage", "sites.manage", "iot.manage",
+    "escalation.manage", "settings.manage", "gdpr.manage", "dashboard.manage"];
+/// Permessi *.manage OPERATIVI, non di amministrazione: `devices.manage` = comandi al dispositivo
+/// («Chiedi la posizione adesso», stato, riavvio) e messa in servizio dei badge. È della Centrale
+/// (ruolo operatore): chi gestisce un uomo a terra deve poter localizzare il lavoratore anche quando
+/// Autentika non funziona.
+pub(crate) const OPERATIONAL_MANAGE_CAPS: &[&str] = &["devices.manage"];
+pub(crate) fn is_admin_cap(c: &str) -> bool {
+    ADMIN_CAPS.contains(&c) || (c.ends_with(".manage") && !OPERATIONAL_MANAGE_CAPS.contains(&c))
+}
+/// AC-21/UI-12: chi amministra l'azienda (ruolo tenant_admin o un permesso di amministrazione).
 pub(crate) fn admin_privileged(role: &str, caps: &[String]) -> bool {
-    role == "tenant_admin" || caps.iter().any(|c| c == "admin" || c.ends_with(".manage"))
+    role == "tenant_admin" || caps.iter().any(|c| is_admin_cap(c))
 }
 /// AC-21/UI-12: permessi di una sessione da password di un amministratore con Autentika attivo: tolti
-/// `admin` e ogni *.manage; restano la visione e la gestione degli allarmi se la persona le aveva.
+/// tutti i permessi di amministrazione; restano la visione e la gestione degli allarmi se la persona
+/// le aveva (e gli altri permessi operativi, che però valgono solo sulle funzioni salva-vita).
 pub(crate) fn alarm_only_caps(caps: &[String]) -> Vec<String> {
     let full = caps.iter().any(|c| c == "admin");
-    let mut out: Vec<String> = caps.iter().filter(|c| *c != "admin" && !c.ends_with(".manage")).cloned().collect();
+    let mut out: Vec<String> = caps.iter().filter(|c| !is_admin_cap(c)).cloned().collect();
     if full { for c in ["incidents.view", "incidents.handle"] { if !out.iter().any(|x| x == c) { out.push(c.to_string()); } } }
     out
 }
@@ -337,7 +352,7 @@ pub(crate) async fn persist_session_as(state: &AppState, tok: &str, s: &Session,
 /// Accesso lungo dell'app solo per chi NON amministra (nessun permesso *.manage, non tenant_admin).
 pub(crate) fn app_session_allowed(s: &Session) -> bool {
     s.impersonator.is_none() && !s.is_super && s.tenant_id.is_some() && s.role != "tenant_admin"
-        && !s.caps.iter().any(|c| c.ends_with(".manage"))
+        && !s.caps.iter().any(|c| c.ends_with(".manage") || is_admin_cap(c))
 }
 
 /// Session cookie (HttpOnly) + CSRF cookie (readable by JS for the double-submit header).
@@ -443,18 +458,27 @@ pub async fn csrf_guard(req: axum::extract::Request, next: axum::middleware::Nex
 
 // --------------------- login rate limiting (anti brute-force, shared store) ---------------------
 // State lives in app.login_throttle so the limit is enforced across all core instances.
-// Due chiavi per tentativo (SA-4):
-//   - account+IP  `[slug|]email|ip`  N fallimenti / finestra -> blocco (rallenta il singolo client);
-//   - account     `acct|[slug|]email` M fallimenti / finestra -> blocco, INDIPENDENTE dall'IP:
-//     cambiare indirizzo (o falsificare X-Forwarded-For) non dà tentativi illimitati sulla stessa utenza.
+// Tre chiavi per tentativo (SA-4, AC-22):
+//   - account+IP  `[slug|]email|ip`  N fallimenti / finestra -> blocco di ogni tentativo di quella
+//     persona da quell'indirizzo (rallenta il singolo client);
+//   - account     `acct|[slug|]email` M fallimenti / finestra, da qualsiasi indirizzo. Per il
+//     superadmin blocca ogni tentativo. Per le aziende (AC-22, decisione PO 30/11/2026) SEGNALA e
+//     rallenta solo le password sbagliate: la password giusta entra sempre (un lavoratore deve poter
+//     entrare per un SOS anche se qualcuno sbaglia apposta la sua password). Da solo quindi NON limita
+//     chi cambia indirizzo a ogni tentativo;
+//   - indirizzo   `ip|<ip>` (IPv6 raggruppato per /64) K fallimenti / finestra su QUALSIASI persona e
+//     azienda -> blocco di ogni tentativo da quell'indirizzo. È il limite che ferma chi prova password
+//     su molte persone, o sulla stessa da molti indirizzi della stessa rete. Esclusa la macchina stessa
+//     (loopback), da cui arrivano solo la console YW (che inoltra l'indirizzo vero) e i processi locali.
 // L'IP non si legge MAI da intestazioni del client: lo calcola `client_ip_mw` dal peer TCP.
-// N, M e minuti di blocco (= finestra) sono parametri della piattaforma (Fase P, superadmin →
+// N, M, K e minuti di blocco (= finestra) sono parametri della piattaforma (Fase P, superadmin →
 // Parametri → Sicurezza dell'accesso); prima 5, 20 e 300 s fissi.
 fn rl_limits() -> (i32, i32, i64) {
     (crate::settings::platform_int("sicurezza.accesso_tentativi_indirizzo") as i32,
      crate::settings::platform_int("sicurezza.accesso_tentativi_utenza") as i32,
      crate::settings::platform_int("sicurezza.accesso_blocco_min") * 60)
 }
+fn rl_ip_limit() -> i32 { crate::settings::platform_int("sicurezza.accesso_tentativi_rete") as i32 }
 /// Intestazione INTERNA con l'IP del client; quella eventualmente inviata dal client è scartata.
 pub const CLIENT_IP_HDR: &str = "x-yw-client-ip";
 
@@ -479,30 +503,57 @@ pub async fn client_ip_mw(mut req: axum::extract::Request, next: axum::middlewar
     next.run(req).await
 }
 
-/// [chiave account+IP, chiave account]. `scope` = "" (superadmin) o "slug|" (tenant).
-pub(crate) fn rl_keys(h: &HeaderMap, scope: &str, email: &str) -> [String; 2] {
+/// [chiave account+IP, chiave account, chiave indirizzo]. `scope` = "" (superadmin) o "slug|" (tenant).
+/// La chiave indirizzo è vuota (nessun limite) per la macchina stessa o un indirizzo sconosciuto.
+pub(crate) fn rl_keys(h: &HeaderMap, scope: &str, email: &str) -> [String; 3] {
     let e = email.trim().to_lowercase();
     let ip = h.get(CLIENT_IP_HDR).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    [format!("{scope}{e}|{ip}"), format!("acct|{scope}{e}")]
+    [format!("{scope}{e}|{ip}"), format!("acct|{scope}{e}"), rl_net_key(ip)]
+}
+/// AC-22 (revisione D4): chiave del limite per indirizzo, uguale per tutte le persone e le aziende.
+/// IPv6 raggruppato per /64 (a ogni linea ne spetta almeno uno: cambiare indirizzo nel /64 non
+/// dà nuovi tentativi); IPv4 (anche dentro IPv6 ::ffff:) per indirizzo.
+pub(crate) fn rl_net_key(ip: &str) -> String {
+    use std::net::IpAddr;
+    match ip.parse::<IpAddr>() {
+        Ok(IpAddr::V6(v)) if v.to_ipv4_mapped().is_none() => {
+            if v.is_loopback() { return String::new(); }
+            let g = v.segments();
+            format!("ip|{:x}:{:x}:{:x}:{:x}::/64", g[0], g[1], g[2], g[3])
+        }
+        Ok(IpAddr::V6(v)) => { let m = v.to_ipv4_mapped().unwrap(); if m.is_loopback() { String::new() } else { format!("ip|{m}") } }
+        Ok(IpAddr::V4(v)) => if v.is_loopback() { String::new() } else { format!("ip|{v}") },
+        Err(_) => String::new(),
+    }
 }
 
-/// Some(retry_after_secs) se una delle chiavi è bloccata.
-pub(crate) async fn rl_check_all(st: &AppState, keys: &[String; 2]) -> Option<u64> {
+/// Chiavi che bloccano OGNI tentativo (account+IP e indirizzo): Some(retry_after_secs) se bloccate.
+pub(crate) async fn rl_check_hard(st: &AppState, keys: &[String; 3]) -> Option<u64> {
+    let mut out: Option<u64> = None;
+    for k in [&keys[0], &keys[2]] { if let Some(r) = rl_check(st, k).await { out = Some(out.map_or(r, |o| o.max(r))); } }
+    out
+}
+/// Superadmin: tutte e tre le chiavi bloccano ogni tentativo.
+pub(crate) async fn rl_check_all(st: &AppState, keys: &[String; 3]) -> Option<u64> {
     let mut out: Option<u64> = None;
     for k in keys { if let Some(r) = rl_check(st, k).await { out = Some(out.map_or(r, |o| o.max(r))); } }
     out
 }
-pub(crate) async fn rl_fail_all(st: &AppState, keys: &[String; 2]) {
+pub(crate) async fn rl_fail_all(st: &AppState, keys: &[String; 3]) {
     let (ip_max, acct_max, secs) = rl_limits();
     rl_fail(st, &keys[0], ip_max, secs).await;
     rl_fail(st, &keys[1], acct_max, secs).await;
+    rl_fail(st, &keys[2], rl_ip_limit(), secs).await;
 }
-pub(crate) async fn rl_clear_all(st: &AppState, keys: &[String; 2]) {
-    for k in keys { rl_clear(st, k).await; }
+/// Dopo un accesso riuscito: si azzerano account+IP e account. Il conteggio dell'indirizzo scade da
+/// sé (chi ha un'utenza valida non può azzerare i tentativi fatti su altre persone dallo stesso indirizzo).
+pub(crate) async fn rl_clear_all(st: &AppState, keys: &[String; 3]) {
+    for k in &keys[..2] { rl_clear(st, k).await; }
 }
 
 /// Some(retry_after_secs) if the key is currently blocked.
 pub(crate) async fn rl_check(st: &AppState, key: &str) -> Option<u64> {
+    if key.is_empty() { return None; }
     let b: Option<chrono::DateTime<chrono::Utc>> =
         sqlx::query_scalar("SELECT blocked_until FROM app.login_throttle WHERE key=$1")
             .bind(key).fetch_optional(&st.owner_pool).await.ok().flatten().flatten();
@@ -516,6 +567,7 @@ pub(crate) async fn rl_check(st: &AppState, key: &str) -> Option<u64> {
 }
 
 pub(crate) async fn rl_fail(st: &AppState, key: &str, max: i32, secs: i64) {
+    if key.is_empty() { return; }
     let _ = sqlx::query(
         "INSERT INTO app.login_throttle(key,count,reset_at,blocked_until)
          VALUES($1, 1, now() + $3 * interval '1 second', NULL)
@@ -732,7 +784,9 @@ pub async fn tenant_login(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     // ferma ogni tentativo; il blocco per utenza (da qualsiasi indirizzo) ferma SOLO i tentativi
     // sbagliati e li rallenta: con la password giusta il lavoratore entra sempre (anche per un SOS),
     // nessuno può tenerlo fuori sbagliando apposta la sua password da altri indirizzi.
-    if let Some(ra) = rl_check(&st, &key[0]).await {
+    // revisione D4: blocco anche per l'indirizzo, su qualsiasi persona (chi prova molte utenze o
+    // molte password cambiando persona)
+    if let Some(ra) = rl_check_hard(&st, &key).await {
         login_audit(&st, Some(tid), &b.email, "login_bloccato", Some("troppi tentativi sbagliati da questo indirizzo"), &h, b.client.as_deref()).await;
         return too_many_scope(ra, "ip");
     }
@@ -3558,6 +3612,18 @@ mod autentika_admin_tests {
         assert!(admin_privileged("tenant_admin", &[]));
         assert!(admin_privileged("responsabile", &v(&["incidents.view", "escalation.manage"])));
         assert!(!admin_privileged("operatore", &v(&["incidents.view", "incidents.handle"])));
+        // revisione D4: la Centrale (operatore, devices.manage = comandi) non è amministrazione;
+        // l'amministrazione dei dispositivi (devices.admin) sì
+        assert!(!admin_privileged("operatore", &v(&["incidents.view", "incidents.handle", "devices.manage"])));
+        assert!(admin_privileged("reperibile", &v(&["incidents.handle", "devices.admin"])));
+        let c = alarm_only_caps(&v(&["incidents.handle", "devices.admin", "devices.manage"]));
+        assert_eq!(c, v(&["incidents.handle", "devices.manage"]));
+        // ogni permesso del catalogo: *.manage e devices.admin di amministrazione, salvo gli operativi
+        for (cap, _) in CAPABILITIES {
+            let want = *cap == "admin" || *cap == "devices.admin" || (cap.ends_with(".manage") && *cap != "devices.manage");
+            assert_eq!(is_admin_cap(cap), want, "{cap}");
+        }
+        for c in ADMIN_CAPS { assert!(CAPABILITIES.iter().any(|(x, _)| x == c), "{c} non è nel catalogo"); }
         // tenant_admin (permesso admin): resta solo la gestione degli allarmi
         let c = alarm_only_caps(&v(&["admin"]));
         assert!(c.contains(&"incidents.view".to_string()) && c.contains(&"incidents.handle".to_string()) && !c.contains(&"admin".to_string()));
@@ -3648,6 +3714,14 @@ mod client_ip_tests {
         assert_ne!(ka[0], kb[0]);
         assert_eq!(ka[1], kb[1]);
         assert_eq!(ka[1], "acct|acme|mario@x.it");
+        // chiave indirizzo: uguale per ogni persona, IPv6 per /64, nessuna per la macchina stessa
+        assert_eq!(ka[2], "ip|1.1.1.1");
+        assert_eq!(rl_keys(&a, "altra|", "anna@y.it")[2], ka[2]);
+        assert_eq!(rl_net_key("2001:db8:1:2:aaaa::1"), rl_net_key("2001:db8:1:2:bbbb::9"));
+        assert_ne!(rl_net_key("2001:db8:1:2::1"), rl_net_key("2001:db8:1:3::1"));
+        assert_eq!(rl_net_key("2001:db8:1:2::1"), "ip|2001:db8:1:2::/64");
+        assert_eq!(rl_net_key("::ffff:5.6.7.8"), "ip|5.6.7.8");
+        assert_eq!(rl_net_key("127.0.0.1"), ""); assert_eq!(rl_net_key("::1"), ""); assert_eq!(rl_net_key(""), "");
     }
 }
 

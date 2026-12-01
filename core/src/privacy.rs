@@ -215,8 +215,16 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
     }
     sqlx::query("DELETE FROM app.sessions WHERE user_id=$1 AND tenant_id=$2").bind(uid).bind(tid).execute(&mut *tx).await.map_err(ise)?;
+    // AC-06 (revisione D4): impronte con chiave della vecchia email e del vecchio telefono (mai il
+    // valore in chiaro). Scritte nella riga gdpr_anonymize, che entra nella catena e non si modifica:
+    // la verifica ammette nelle righe anonimizzate SOLO la sostituzione impronta -> etichetta.
+    let mut fps: Vec<String> = vec![];
+    for ident in &idents {
+        let f: String = sqlx::query_scalar("SELECT app.yw_audit_fp($1)").bind(ident).fetch_one(&mut *tx).await.map_err(ise)?;
+        fps.push(f);
+    }
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "gdpr_anonymize", json!({"user":uid,"routing_rimosso":true})).await;
+    audit(&st, tid, &s.email, "gdpr_anonymize", json!({"user":uid,"routing_rimosso":true,"fp":fps})).await;
     Ok(Json(json!({"ok":true,"anonymized_email":anon_email})))
 }
 

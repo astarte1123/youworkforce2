@@ -5,7 +5,8 @@
 #                salva-vita (mai chiusi fuori); chi amministra senza gestire allarmi è rifiutato; con
 #                Autentika amministra; vie d'emergenza: impersonazione del superadmin e Autentika spento
 #  - AC-22      il blocco per utenza non ferma mai la password giusta (rallenta solo quelle sbagliate);
-#                il blocco per indirizzo resta
+#                il blocco per indirizzo resta; revisione D4: limite per indirizzo su QUALSIASI persona
+#                (IPv6 per /64) contro chi prova molte utenze o cambia indirizzo nella stessa rete
 #  - AC-06      catena di impronte del registro attività su autore/dettaglio pseudonimizzati: integra,
 #                l'anonimizzazione GDPR non la rompe, una modifica o una riga tolta sì; verifica superadmin
 #  - AC-23      registro di un'azienda eliminata: resta per il periodo dei Parametri, poi cancellato
@@ -65,6 +66,8 @@ cleanup(){ kill $MOCK 2>/dev/null; [ -n "$OIDC_PID" ] && kill $OIDC_PID 2>/dev/n
   sql "UPDATE app.audit_chain SET tenant_deleted_at=now()-interval '4000 days' WHERE chain IN ('$TID','${TID2:-x}')" >/dev/null
   SA POST /api/superadmin/audit-retention/deleted-tenants >/dev/null
   sql "DELETE FROM app.login_throttle WHERE key LIKE '%$SLUG%'" >/dev/null
+  # limiti per indirizzo (chiave senza azienda): solo gli indirizzi di documentazione usati qui
+  sql "DELETE FROM app.login_throttle WHERE key ~ '^ip[|](192[.]0[.]2[.]|198[.]51[.]100[.]|203[.]0[.]113[.]|2001:db8:)'" >/dev/null
   rm -rf "$J"; }
 trap cleanup EXIT
 [ -n "$TID" ] || { echo "FAIL crea tenant"; exit 1; }
@@ -79,6 +82,12 @@ mk(){ call A POST /api/users "{\"email\":\"$1\",\"role\":\"$2\",\"password\":\"W
 W=$(mk "w@$SLUG.test" lavoratore); O=$(mk "op@$SLUG.test" operatore); P=$(mk "plan@$SLUG.test" pianificatore)
 X=$(mk "mario.rossi@$SLUG.test" lavoratore "+393331234567"); Y=$(mk "anna.mario.rossi@$SLUG.test" lavoratore)
 [ -n "$W" ] && [ -n "$O" ] && [ -n "$P" ] && [ -n "$X" ] && [ -n "$Y" ] || no "utenti di prova" "$W $O $P $X $Y"
+# telefono della persona da anonimizzare (POST /api/users non lo prende): serve all'impronta del telefono
+sql "UPDATE app.users SET phone='+393331234567' WHERE id='$X' AND tenant_id='$TID'" >/dev/null
+# revisione D4: persona con la sola amministrazione dei dispositivi (ruolo personalizzato devices.admin)
+D=$(mk "dadm@$SLUG.test" lavoratore)
+RDA=$(call A POST /api/custom-roles "{\"name\":\"Dispositivi $R\",\"capabilities\":[\"devices.admin\"]}" | py "d.get('id','')")
+C=$(code A POST "/api/custom-roles/$RDA/users" "{\"user_id\":\"$D\"}"); [ "$C" = "200" ] || no "ruolo devices.admin" "$C $RDA"
 
 echo "== AC-22: il blocco per utenza non ferma la password giusta =="
 for i in $(seq 1 21); do login Z "w@$SLUG.test" sbagliata$i "203.0.113.$i" >/dev/null; done
@@ -96,6 +105,16 @@ ISOS=$(sql "SELECT id FROM app.incidents WHERE tenant_id='$TID' AND etype='sos' 
 for i in 1 2 3 4 5 6; do login Z "op@$SLUG.test" sbagliata "198.51.100.7" >/dev/null; done
 C=$(login Z "op@$SLUG.test" WorkPass9x "198.51.100.7"); [ "$C" = "429" ] && [ "$(py "d.get('scope')" < "$J/Z.body")" = "ip" ] \
   && ok "blocco per indirizzo invariato: dallo stesso indirizzo anche la password giusta aspetta" || no "blocco ip" "$C $(cat $J/Z.body)"
+# revisione D4: limite per indirizzo su qualsiasi persona; IPv6 contato per /64
+NETMAX=$(SA GET /api/superadmin/params | python -c "import sys,json;d=json.load(sys.stdin);a=d if isinstance(d,list) else d.get('params',d.get('items',[]));print([p['value'] for p in a if p.get('key')=='sicurezza.accesso_tentativi_rete'][0])")
+[ "${NETMAX:-0}" -ge 10 ] 2>/dev/null && ok "parametro «Tentativi sbagliati dallo stesso indirizzo, su qualsiasi persona» nei Parametri ($NETMAX)" || no "parametro rete" "$NETMAX"
+NET="2001:db8:$(printf '%x' $((R % 65000 + 1))):7"
+for i in $(seq 1 ${NETMAX:-50}); do login Z "nessuno$i@$SLUG.test" sbagliata "$NET::$(printf '%x' $i)" >/dev/null; done
+[ "$(sql "SELECT blocked_until > now() FROM app.login_throttle WHERE key='ip|$NET::/64'")" = "t" ] \
+  && ok "$NETMAX tentativi su $NETMAX persone diverse da indirizzi diversi della stessa rete IPv6 (/64): rete bloccata" || no "blocco rete" "$(sql "SELECT count FROM app.login_throttle WHERE key='ip|$NET::/64'")"
+C=$(login Z "w@$SLUG.test" WorkPass9x "$NET::beef"); [ "$C" = "429" ] && [ "$(py "d.get('scope')" < "$J/Z.body")" = "ip" ] \
+  && ok "da un altro indirizzo della stessa rete: ogni tentativo aspetta (niente tentativi illimitati cambiando indirizzo)" || no "rete bloccata" "$C $(cat $J/Z.body)"
+C=$(login Z "w@$SLUG.test" WorkPass9x "2001:db8:ffff:1::1"); [ "$C" = "200" ] && ok "da un'altra rete la persona entra (il limite tocca solo la rete che prova)" || no "altra rete" "$C"
 
 echo "== AC-06: catena di impronte del registro attività =="
 V=$(SA GET "/api/superadmin/audit-chain/verify?chain=$TID")
@@ -108,6 +127,18 @@ C=$(code A POST "/api/gdpr/anonymize/$X"); [ "$C" = "200" ] && ok "GDPR: persona
 [ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND detail::text LIKE '%mario.rossi@$SLUG.test%' AND detail::text NOT LIKE '%anna.mario%'")" = "0" ] && ok "email in chiaro tolta dal registro" || no "email rimasta" "-"
 V=$(SA GET "/api/superadmin/audit-chain/verify?chain=$TID")
 echo "$V" | py "d['ok'] and d['chains'][0]['anonymized_rows']>=1 and d['chains'][0]['altered_rows']==0" | grep -q True && ok "dopo l'anonimizzazione la catena resta integra (righe anonimizzate contate a parte)" || no "catena dopo gdpr" "$V"
+# revisione D4: la riga dell'anonimizzazione porta le impronte della vecchia identità (mai in chiaro), e
+# una riga anonimizzata cambiata in altro modo è «riga modificata»
+GA=$(sql "SELECT detail::text FROM app.audit_log WHERE tenant_id='$TID' AND action='gdpr_anonymize' AND detail->>'user'='$X'")
+echo "$GA" | py "len(d['fp'])==2 and all(f.startswith('fp:') for f in d['fp'])" | grep -q True && ! echo "$GA" | grep -q -e "mario.rossi@" -e "3331234567" \
+  && ok "riga dell'anonimizzazione: impronte di email e telefono, nessun valore in chiaro" || no "fp anonimizzazione" "$GA"
+AR=$(sql "SELECT id FROM app.audit_log WHERE tenant_id='$TID' AND action='create_user' AND detail::text LIKE '%anonimizzato-%' LIMIT 1")
+OLDD=$(sql "SELECT detail::text FROM app.audit_log WHERE id='$AR'")
+sql "BEGIN; SET LOCAL app.audit_maintenance='on'; UPDATE app.audit_log SET detail=jsonb_set(detail,'{role}','\"tenant_admin\"') WHERE id='$AR'; COMMIT;" >/dev/null
+V=$(SA GET "/api/superadmin/audit-chain/verify?chain=$TID")
+[ -n "$AR" ] && echo "$V" | py "(not d['ok']) and d['chains'][0]['altered_rows']==1" | grep -q True && ok "riga anonimizzata cambiata in altro modo (ruolo): la verifica la segnala, l'etichetta non la copre" || no "manomissione riga anonimizzata" "$AR $V"
+sql "BEGIN; SET LOCAL app.audit_maintenance='on'; UPDATE app.audit_log SET detail='$OLDD'::jsonb WHERE id='$AR'; COMMIT;" >/dev/null
+SA GET "/api/superadmin/audit-chain/verify?chain=$TID" | py "d['ok']" | grep -q True && ok "riga rimessa com'era: catena di nuovo integra" || no "ripristino anonimizzata" "-"
 E=$(MSYS_NO_PATHCONV=1 docker exec -i ywdb psql -U postgres -d youworkforce -c "UPDATE app.audit_log SET detail='{}' WHERE tenant_id='$TID' AND action='create_user'" 2>&1)
 echo "$E" | grep -q "YW_AUDIT_APPEND_ONLY" && ok "modifica diretta del registro rifiutata (sola aggiunta)" || no "append-only" "$E"
 E=$(MSYS_NO_PATHCONV=1 docker exec -i ywdb psql -U postgres -d youworkforce -c "BEGIN; SET LOCAL app.audit_maintenance='on'; UPDATE app.audit_log SET row_hash='x' WHERE tenant_id='$TID' AND action='create_user'; COMMIT;" 2>&1)
@@ -141,8 +172,11 @@ for ep in "GET /api/users" "GET /api/settings/params" "POST /api/users"; do set 
   C=$(code A2 $1 $2 '{"email":"x@x.test","role":"lavoratore","password":"WorkPass9x"}'); [ "$C" = "403" ] && ok "password, $1 $2: bloccato" || no "admin pw $2" "$C"; done
 call A2 GET /api/incidents | py "any(i['id']=='$ISOS' for i in d)" | grep -q True && ok "con la password la Centrale vede l'SOS (allarmi mai chiusi fuori)" || no "centrale" "-"
 C=$(code A2 POST "/api/incidents/$ISOS/ack"); [ "$C" = "200" ] && ok "con la password l'amministratore prende in carico l'SOS" || no "ack" "$C"
-C=$(login O2 "op@$SLUG.test" WorkPass9x "192.0.2.30"); [ "$C" = "200" ] && ok "operatore di Centrale (ha un permesso *.manage): entra con la password" || no "login operatore" "$C"
-C=$(code O2 GET /api/devices); [ "$C" = "403" ] && ok "operatore con la password: niente gestione dispositivi (*.manage)" || no "operatore manage" "$C"
+C=$(login O2 "op@$SLUG.test" WorkPass9x "192.0.2.30"); [ "$C" = "200" ] && py "d['admin_via_autentika']==False" < "$J/O2.body" | grep -q True \
+  && ok "operatore di Centrale (devices.manage = comandi, non amministrazione): entra con la password, senza limiti" || no "login operatore" "$C $(cat $J/O2.body)"
+C=$(code O2 GET /api/devices); [ "$C" = "200" ] && ok "operatore con la password: vede i dispositivi e può chiedere la posizione del lavoratore (Autentika guasto non lo ferma)" || no "operatore dispositivi" "$C"
+C=$(login D2 "dadm@$SLUG.test" WorkPass9x "192.0.2.31"); [ "$C" = "403" ] && py "d.get('autentika_required')" < "$J/D2.body" | grep -q True \
+  && ok "amministrazione dispositivi (devices.admin, ruolo personalizzato): password rifiutata, serve Autentika" || no "devices.admin" "$C $(cat $J/D2.body)"
 C=$(code O2 POST "/api/incidents/$ISOS/close" '{"outcome":"prova conclusa"}'); [ "$C" = "200" ] && ok "operatore con la password: chiude l'allarme con l'esito" || no "close" "$C"
 C=$(login P2 "plan@$SLUG.test" WorkPass9x "192.0.2.40"); [ "$C" = "403" ] && py "d.get('autentika_required')" < "$J/P2.body" | grep -q True \
   && ok "chi amministra senza gestire allarmi (pianificatore, sites.manage): password rifiutata" || no "pianificatore" "$C $(cat $J/P2.body)"
@@ -164,16 +198,17 @@ C=$(code IMP GET /api/users); [ "$C" = "200" ] && ok "emergenza: il superadmin i
 SA POST "/api/superadmin/tenants/$TID/autentika" "$(CFG false)" >/dev/null
 C=$(code A2 GET /api/users); [ "$C" = "200" ] && ok "emergenza: Autentika spento dal superadmin, la password torna ad amministrare subito" || no "autentika spento" "$C"
 SA POST "/api/superadmin/tenants/$TID/autentika" "$(CFG true)" >/dev/null
-[ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='login_ok' AND detail::text LIKE '%solo gestione degli allarmi%'")" -ge 2 ] && ok "registro: accessi con password limitati annotati" || no "audit limitato" "-"
+[ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='login_ok' AND detail::text LIKE '%solo gestione degli allarmi%'")" -ge 1 ] && ok "registro: accesso con password limitato annotato" || no "audit limitato" "-"
 [ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='login_rifiutato' AND detail::text LIKE '%solo con Autentika%'")" -ge 1 ] && ok "registro: accesso con password rifiutato annotato" || no "audit rifiutato" "-"
 SA POST "/api/superadmin/tenants/$TID/autentika" "$(CFG false)" >/dev/null
 
 echo "== AI-12: indirizzo del fornitore AI =="
 aiset(){ SAC POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"$1\",\"base_url\":\"$2\",\"api_key\":\"sk-mock\",\"chat_path\":\"/v1/chat/completions\"${3:+,\"onprem\":$3}}"; }
-for u in "ftp://127.0.0.1:$MPORT" "http://8.8.8.8" "http://169.254.169.254/latest" "https://[fe80::1]" "http://10.20.30.40:8080/v1" "https://192.168.1.10" "http://u:p@127.0.0.1:$MPORT"; do
+for u in "https://[64:ff9b::a9fe:a9fe]" "https://[2002:a9fe:a9fe::1]" "ftp://127.0.0.1:$MPORT" "http://8.8.8.8" "http://169.254.169.254/latest" "https://[fe80::1]" "http://10.20.30.40:8080/v1" "https://192.168.1.10" "http://u:p@127.0.0.1:$MPORT"; do
   C=$(aiset custom "$u"); [ "$C" = "400" ] && ok "rifiutato: $u" || no "accettato $u" "$C"; done
 C=$(aiset custom "http://169.254.169.254" true); [ "$C" = "400" ] && ok "metadati del cloud rifiutati anche dichiarando la rete interna" || no "metadati onprem" "$C"
 C=$(aiset custom "http://8.8.8.8" true); [ "$C" = "400" ] && ok "http verso Internet rifiutato anche dichiarando la rete interna" || no "http pubblico onprem" "$C"
+C=$(aiset custom "http://100.100.100.200" true); [ "$C" = "400" ] && ok "metadati del cloud dentro 100.64/10 (100.100.100.200) rifiutati anche dichiarando la rete interna" || no "metadati 100.100" "$C"
 B=$(SA POST "/api/superadmin/tenants/$TID/ai" '{"provider":"custom","base_url":"http://10.20.30.40:8080/v1","api_key":"sk-mock","onprem":true}')
 echo "$B" | py "d['ok']" | grep -q True && ok "server nella rete interna dichiarato: ammesso" || no "onprem" "$B"
 [ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='ai_onprem_declared'")" = "1" ] && ok "dichiarazione registrata nel registro dell'azienda" || no "audit onprem" "-"
@@ -187,6 +222,17 @@ sql "UPDATE app.ai_connections SET base_url='http://127.0.0.1:$MPORT', chat_path
 SA POST "/api/superadmin/tenants/$TID/ai/verify" >/dev/null
 grep -q "^/redir" "$J/req.log" && ! grep -q "^/target" "$J/req.log" && ok "reindirizzamento del fornitore NON seguito (niente SSRF via redirect)" || no "redirect" "$(cat $J/req.log)"
 C=$(aiset openai "http://127.0.0.1:$MPORT"); [ "$C" = "200" ] || no "ripristino connessione" "$C"
+# revisione D4, aggiornamento: connessione con nome di server salvata prima della regola (segno della
+# migrazione 0191): al primo uso il core la controlla; verso la macchina stessa nessuna dichiarazione
+sql "UPDATE app.ai_connections SET base_url='http://localhost:$MPORT', onprem_declared=false, onprem_legacy_check=true WHERE tenant_id='$TID'" >/dev/null
+: > "$J/req.log"; SA POST "/api/superadmin/tenants/$TID/ai/verify" >/dev/null
+grep -q "chat/completions" "$J/req.log" && [ "$(sql "SELECT onprem_legacy_check::text || onprem_declared::text FROM app.ai_connections WHERE tenant_id='$TID'")" = "falsefalse" ] \
+  && ok "connessione esistente (nome del server) controllata al primo uso: funziona, nessuna dichiarazione d'ufficio verso la macchina stessa" || no "legacy" "$(sql "SELECT onprem_legacy_check, onprem_declared FROM app.ai_connections WHERE tenant_id='$TID'")"
+sql "UPDATE app.ai_connections SET base_url='http://metadata.invalid', onprem_legacy_check=true WHERE tenant_id='$TID'" >/dev/null
+V=$(SA POST "/api/superadmin/tenants/$TID/ai/verify"); [ "$(sql "SELECT onprem_declared::text FROM app.ai_connections WHERE tenant_id='$TID'")" = "false" ] && echo "$V" | py "d['reachable']==False" | grep -q True \
+  && ok "connessione esistente con un nome che non si risolve: bloccata, mai dichiarata d'ufficio" || no "legacy non risolto" "$V"
+C=$(aiset openai "http://127.0.0.1:$MPORT"); [ "$C" = "200" ] && [ "$(sql "SELECT onprem_legacy_check::text FROM app.ai_connections WHERE tenant_id='$TID'")" = "false" ] \
+  && ok "salvata dal superadmin la connessione non è più «esistente prima della regola»" || no "legacy salvataggio" "$C"
 
 echo "== AI-07: cambio di fornitore = processi con dati personali spenti =="
 F=$(call A GET /api/ai/features)

@@ -151,7 +151,9 @@ buchi), `prev_hash`, `row_hash = sha256(v1 | catena | seq | azienda | orario UTC
 action | detail_fp | prev_hash)` con campi a lunghezza dichiarata. `actor_fp`/`detail_fp` sono autore e
 dettaglio **pseudonimizzati**: ogni email e ogni numero di 8–15 cifre (telefoni) è sostituito da
 `fp:` + 96 bit di `sha256(k ‖ sha256(k ‖ valore))`, con la chiave `k` generata dalla migrazione in
-`app.audit_chain_key` (leggibile solo dal proprietario del DB, mai dal ruolo applicativo). La catena
+`app.audit_chain_key`. La chiave non è leggibile dal ruolo applicativo `app_rt`, ma **lo è dal
+proprietario del database**, cioè dal ruolo con cui il core si collega con `owner_pool` (migrazioni,
+verifica, conservazione, anonimizzazione e gran parte delle query): vedi i limiti dichiarati sotto. La catena
 non contiene quindi email in chiaro e l'anonimizzazione, che riscrive solo `actor`/`detail`, non la
 tocca. Il trigger di sola aggiunta della mig 0184 resta: in manutenzione (anonimizzazione,
 conservazione) si possono cambiare solo `actor` e `detail`, mai le colonne della catena
@@ -160,8 +162,14 @@ conservazione) si possono cambiare solo `actor` e `detail`, mai le colonne della
 
 *Verifica* — `app.yw_audit_verify(chain|NULL)`: ricalcola ogni riga (sequenza, impronta precedente,
 impronta della riga), confronta la testa con `app.audit_chain` e controlla che `actor`/`detail` in
-chiaro diano ancora le stesse impronte; una differenza è ammessa solo se la riga contiene
-l'etichetta di un'anonimizzazione GDPR registrata (`gdpr_anonymize`), altrimenti è «riga cambiata».
+chiaro diano ancora le stesse impronte. Revisione D4 (mig 0191): una differenza è «riga anonimizzata»
+solo se è **esattamente** la sostituzione fatta dall'anonimizzazione GDPR. La riga `gdpr_anonymize`
+(dentro la catena, quindi immutabile) porta in `detail.fp` le impronte con chiave della vecchia email
+e del vecchio telefono (mai il valore in chiaro); la verifica porta su entrambi i lati ogni impronta
+registrata e la sua etichetta `anonimizzato-…` alla stessa forma e richiede che coincidano. Qualsiasi
+altra differenza, anche in una riga che contiene un'etichetta, è «riga cambiata». Per le
+anonimizzazioni fatte prima della regola la mig 0191 ha ricavato le impronte dalle righe con una sola
+etichetta e le ha registrate in una riga `gdpr_anonymize_fp` della stessa catena.
 Superadmin: `GET /api/superadmin/audit-chain/verify[?chain=<id azienda>|platform]` (Sistema →
 Integrità del registro attività; ogni verifica è registrata come `audit_chain_verify`). In QA:
 `qa/audit-chain-check.sh` (ultimo passo di `qa/run-all.sh`) fallisce se una catena non è integra.
@@ -172,7 +180,14 @@ id) sul contenuto di quel momento (anonimizzazioni già fatte comprese); `backfi
 dicono fin dove: la catena prova l'integrità **da quel momento in poi**, non che le righe precedenti
 non fossero state cambiate prima. Limiti dichiarati: il proprietario del database può disattivare
 i trigger e ricalcolare la catena (la protezione da lui richiederebbe un'ancora esterna, opzione B
-non scelta); `prev_hash` della testa va confrontato nel tempo (per esempio annotando la testa
+non scelta); il core stesso si collega come proprietario (`owner_pool`, `YW_DB_OWNER`), quindi chi
+prende il controllo del core o di una sua query (per esempio con una SQL injection) può leggere la
+chiave della pseudonimizzazione, ricalcolare la catena e **reidentificare** le impronte `fp:` di
+una persona anonimizzata provando email o telefoni candidati. La pseudonimizzazione protegge quindi
+da chi legge il registro (export, copie, ruolo `app_rt`, lettori del registro), non da chi controlla
+il proprietario del database; per toglierla anche a lui la chiave andrebbe tenuta fuori dal DB (per
+esempio nell'archivio dei segreti, passata al trigger solo per la transazione), evoluzione non
+ancora fatta; `prev_hash` della testa va confrontato nel tempo (per esempio annotando la testa
 restituita dalla verifica).
 
 `app.audit_log` (colonne `tenant_id, actor, action, detail jsonb, at`) è scritta in tutta

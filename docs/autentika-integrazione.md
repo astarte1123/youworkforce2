@@ -162,22 +162,32 @@ Autentika per gli account che amministrano.
 
 Con Autentika **attivo** per l'azienda (codice: `api::session_of`, `api::tenant_login`, colonna
 `sessions.login_method` della mig 0190, test `qa/access-compliance-e2e.sh`):
-- chi amministra (ruolo `tenant_admin`, permesso `admin` o qualunque `*.manage`) **non amministra con
-  la password**. Una sessione nata dalla password vale solo per le funzioni salva-vita (Centrale:
+- chi amministra (ruolo `tenant_admin` o un permesso di amministrazione: `admin`, `devices.admin` e
+  ogni `*.manage` tranne quelli operativi; elenco in `api::ADMIN_CAPS` / `api::OPERATIONAL_MANAGE_CAPS`)
+  **non amministra con la password**. Una sessione nata dalla password vale solo per le funzioni salva-vita (Centrale:
   elenco, presa in carico, chiusura con esito, note, eventi live; app di sicurezza), con i permessi
   ridotti alla gestione degli allarmi (`incidents.view`/`incidents.handle`); il resto risponde 403
   `autentika_required` («entra con Autentika»). Vale anche per le sessioni aperte prima
   dell'attivazione e per chi riceve un `*.manage` dopo l'accesso (si ricontrolla a ogni richiesta);
 - chi amministra **senza** gestire allarmi (per esempio un pianificatore, `sites.manage`) con la
   password è rifiutato in console;
-- chi non amministra (lavoratori, reperibili senza `*.manage`) entra con la password come prima;
+- chi non amministra (lavoratori, reperibili, operatori di Centrale) entra con la password come prima;
+- revisione D4 (01/12/2026): `devices.admin` (censimento, token di attivazione, geofence,
+  provisioning) è amministrazione anche se non finisce in `.manage`; `devices.manage` («invio comandi
+  e controllo»: «Chiedi la posizione adesso», stato, messa in servizio) è invece **operativo**: è il
+  permesso della Centrale (ruolo operatore) e non obbliga ad Autentika. Un nuovo `*.manage` è di
+  amministrazione finché non viene dichiarato operativo in `OPERATIONAL_MANAGE_CAPS` (test di unità
+  che controlla tutto il catalogo dei permessi);
 - con «Login con Autentika» la sessione (`login_method='autentika'`) ha tutti i permessi.
 
 **Perché la password resta per gli allarmi.** Un Autentika irraggiungibile o configurato male non
 deve mai lasciare l'azienda senza nessuno che prenda in carico un SOS o un uomo a terra: gli
-operatori di Centrale (che di base hanno anche `devices.manage`) e l'amministratore entrano comunque
-con la password e gestiscono gli allarmi; non possono cambiare configurazione, utenti, escalation o
-dati. Ogni accesso così è annotato nel registro (`login_ok` con il motivo, `login_rifiutato`).
+operatori di Centrale entrano con la password con il loro accesso completo (allarmi, dispositivi,
+«Chiedi la posizione adesso» del lavoratore in pericolo), e l'amministratore entra comunque con la
+password per gestire gli allarmi; con la password l'amministratore non può cambiare configurazione,
+utenti, escalation o dati. Limite dichiarato della sessione dell'amministratore da password: vede e
+gestisce gli allarmi (con la posizione registrata nell'allarme), ma non manda comandi ai dispositivi;
+per chiedere una posizione nuova serve un operatore di Centrale o una delle vie d'emergenza. Ogni accesso così è annotato nel registro (`login_ok` con il motivo, `login_rifiutato`).
 
 **Vie d'emergenza (break-glass)**, entrambe del superadmin (che ha la sua verifica in due passaggi):
 1. **Impersona admin**: l'accesso assistito non dipende da Autentika e ha i permessi completi;

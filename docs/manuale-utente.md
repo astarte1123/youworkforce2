@@ -262,8 +262,10 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
     Autentika l'ha verificata), oppure creato con il ruolo indicato da Autentika.
   - Uscendo dalla console si esce anche da Autentika; uscendo da Autentika si chiude anche la console.
   - **Amministratori con Autentika attivo** (decisione PO AC-21/UI-12, 30/11/2026): la verifica in
-    due passaggi delle aziende è quella di Autentika. Chi amministra (amministratore o chi ha un
-    permesso di gestione, «… · gestione») entra con **Login con Autentika**; la pagina di accesso lo
+    due passaggi delle aziende è quella di Autentika. Chi amministra (amministratore, chi ha un
+    permesso di gestione «… · gestione» o l'amministrazione dei dispositivi) entra con **Login con
+    Autentika**. Non conta come amministrazione l'invio di comandi ai dispositivi («Chiedi la
+    posizione adesso»): gli operatori di Centrale entrano con la password come sempre; la pagina di accesso lo
     ricorda. Con la password entra lo stesso, ma **solo per gli allarmi salva-vita**: in alto compare
     «Accesso con password: solo gestione degli allarmi», nel menu resta solo la Centrale (prendere in
     carico, chiudere con l'esito, note) e il pulsante **Entra con Autentika** porta all'accesso
@@ -283,7 +285,11 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
   rallentata («Troppi tentativi sbagliati su questa utenza»): **con la password giusta si entra
   sempre** (decisione PO AC-22, 30/11/2026). Così nessuno può tenere fuori un lavoratore sbagliando
   apposta la sua password da altri indirizzi, e chi è uscito dall'app rientra e manda l'SOS. Ogni
-  accesso riuscito durante il blocco resta nel registro attività.
+  accesso riuscito durante il blocco resta nel registro attività. Dopo 50 errori in 5 minuti da uno
+  stesso indirizzo su **qualsiasi** persona (gli indirizzi IPv6 contano per rete, /64), quell'indirizzo
+  è bloccato del tutto per 5 minuti: ferma chi prova password su molte persone o cambia indirizzo
+  nella stessa rete. Se molti lavoratori escono su Internet con lo stesso indirizzo (rete aziendale,
+  cantiere), il superadmin può alzare il valore in **Parametri → Sicurezza dell'accesso**.
 - Le pagine di accesso mostrano password precompilate e il bollino DEMO solo negli ambienti di
   prova, mai in produzione.
 
@@ -1669,7 +1675,8 @@ attività»; di default l'amministratore).
 - **Integrità del registro** (decisione PO AC-06, 30/11/2026): ogni riga è legata alla precedente da
   un'impronta crittografica calcolata su email e telefoni **pseudonimizzati** (un'impronta con
   chiave al posto del valore in chiaro). Una riga cambiata, tolta o inserita a mano rompe la catena e
-  la verifica del superadmin lo segnala; l'anonimizzazione GDPR invece non la rompe. Le righe di
+  la verifica del superadmin lo segnala; l'anonimizzazione GDPR invece non la rompe. Una riga di una
+  persona anonimizzata cambiata in qualsiasi altro modo è segnalata come cambiata. Le righe di
   prima del 30/11/2026 sono state incatenate in quel momento: la prova vale da allora.
 - Quando l'azienda viene **eliminata** dal superadmin, il suo registro attività resta come prova per
   il periodo scelto nei Parametri della piattaforma (iniziale 365 giorni), poi viene cancellato.
@@ -1868,9 +1875,15 @@ vengono scollegati).
     (http) è ammesso solo verso la macchina stessa o verso un server della rete interna che dichiari
     con la casella **Server AI nella rete interna (on-prem)**: dichiarazione e ritiro restano nel
     registro attività dell'azienda. Un server di rete interna non dichiarato è rifiutato anche in
-    https; gli indirizzi di collegamento locale e i metadati del cloud (169.254.0.0/16 e simili) sono
-    sempre rifiutati. Il controllo si ripete prima di ogni chiamata (anche per indirizzi salvati
-    prima della regola) e YW non segue i reindirizzamenti del fornitore.
+    https; gli indirizzi di collegamento locale e i metadati del cloud (169.254.0.0/16, 100.100.100.200
+    e simili, anche scritti come indirizzi IPv6 che li contengono) sono sempre rifiutati. Il controllo
+    si ripete prima di ogni chiamata (anche per indirizzi salvati prima della regola), la chiamata si
+    collega solo agli indirizzi appena controllati (un nome che cambia indirizzo subito dopo il
+    controllo non porta altrove) e YW non segue i reindirizzamenti del fornitore. Connessioni salvate
+    prima della regola verso un server della rete interna (indirizzo IP, anche in https) sono state
+    dichiarate on-prem dall'aggiornamento, con una riga nel registro; quelle con un nome di server
+    vengono controllate al primo uso e, se il nome porta alla rete interna, dichiarate allo stesso
+    modo (riga «dichiarato d'ufficio» nel registro).
   - Cambiando fornitore o server, i processi AI con dati personali dell'azienda si spengono finché il
     suo amministratore non conferma di nuovo l'avviso privacy (decisione PO AI-07): il pannello dice
     quanti ne sono stati spenti.
