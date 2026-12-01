@@ -422,6 +422,55 @@ Lotto 0 AI (01/12/2026):
 - **Prova di sicurezza del modello on-prem**: `qa/ai-onprem-safety-probe.sh` (fuori da run-all: chiama
   il server interno ed è lenta). Risultati in `docs/ai-copertura-2026-12-01.md`.
 
+Lotto 1 AI «Fondamenta» (P1-6, 01/12/2026), tutto in `core/src/ai.rs` (sezione «Lotto 1»):
+- **Contesto di ogni richiesta** (`AiCtx`, `ai_ctx`): fuso dell'azienda (`app.tenants.timezone`, come i
+  turni; predefinito Europe/Rome), «adesso» da `st.clock`, lingua di chi chiede, nomi delle persone.
+  `cx.sys(…)` aggiunge alle istruzioni il fuso, l'ora locale e la lingua della risposta; `cx.facts(…)`
+  prepara i fatti: codici in etichette (tipo di allarme dal catalogo, stati, priorità alta/media/bassa,
+  ruoli, gravità degli alert IoT, voci della cronologia), orari RFC 3339 in ora locale
+  (gg/mm/aaaa hh:mm), ogni email sostituita dal nome della persona o da «Persona N» (`scrub_emails`).
+  Vale per sintesi dell'allarme, anomalie check-in, brief, consuntivi, regole sensori, report, assistente,
+  analisi dei cruscotti IoT, frasi di pianificazione e risultati degli strumenti dell'agente.
+- **Lingua dell'utente** (`ai_lang`): intestazione `x-yw-lang` mandata da `api()` (console e app del
+  lavoratore, scelta IT/EN), altrimenti la prima lingua di `Accept-Language`; predefinito italiano. Le
+  istruzioni non dicono più «rispondi in italiano» fisso.
+- **Nome reale del fornitore** (`ai_provider_name`): «server interno 10.20.10.24» per un server dichiarato
+  nella rete interna, altrimenti il nome del fornitore («OpenAI», «youworker.ai (YouCo)», «fornitore
+  personalizzato (host)»). Le risposte hanno `provider` (codice) e `provider_label` (nome); la pagina AI,
+  l'avviso privacy («al server AI interno dell'azienda (host)»), i riquadri delle risposte e la «Verifica
+  collegamento» usano il nome. In console nessun «youworker.ai» fisso.
+- **Risposte vuote o troncate = errore** (`openai_answer`, `anthropic_answer`, `ai_answer_check`): testo
+  vuoto, `finish_reason` `length`/`max_tokens` (Anthropic `stop_reason` `max_tokens`), solo ragionamento
+  (`reasoning_content`/`reasoning`, blocchi `thinking`, `<think>` non chiuso) → 502 con un messaggio in
+  parole. `<think>…</think>` chiuso viene tolto dal testo. L'agente: senza strumenti da chiamare serve una
+  risposta vera; troncato è sempre errore; se si ferma dopo aver già fatto azioni restituisce le azioni con
+  `error` (tempo complessivo, passi finiti). La «Verifica collegamento» distingue server raggiunto con
+  risposta inutilizzabile (`AiFail::Answer`) da server non raggiunto (`AiFail::Net`). In console i
+  riquadri (`aiRun`/`aiCardHtml`/`aiErrHtml` in app.js, classi `.ai-*` in app.css) non sono mai vuoti e
+  gli errori 502/504 del core si mostrano come frase (`aiErrText`).
+- **Tempi e token per classe** (`AiClass`, Parametri della piattaforma, sezione «Assistente AI»):
+  `ai.attesa_pagina_s` 20 s / `ai.token_pagina` 2048 (frasi dentro le pagine: tecnico suggerito,
+  sostituti, proposta di turni, con ripiego sul consiglio calcolato e motivo in `ai_note`; prima potevano
+  bloccare la risposta fino a 120 s), `ai.attesa_pulsante_s` 60 s / `ai.token_pulsante` 4096 (pulsanti,
+  assistente, report, verifica), `ai.attesa_agente_s` 60 s per passo + `ai.attesa_agente_totale_s` 180 s
+  per l'intera esecuzione / `ai.token_agente` 4096. Prima: 120 s e 800/1024/4096 token fissi.
+- **`dispatch_hint`** (smistamento degli allarmi, lotto 2) dichiarato in `AI_FEATURES` e
+  `AI_PERSONAL_FEATURES`: spento di base, descritto in Processi AI con i dati che manderà.
+- **Art. 9** (decisione PO 01/12/2026, `ART9_ETYPES` = uomo a terra, immobilità, codici con «caduta»/«fall»):
+  con un fornitore non dichiarato in sede `dispatch_hint` è in `ai_unsupported` (spento, non attivabile,
+  motivo in pagina) e la sintesi AI di un allarme di quei tipi risponde 403 con il motivo PRIMA di contare
+  la richiesta e senza chiamare il fornitore; in Centrale il pulsante «Sintesi AI» è disattivato con il
+  motivo. `GET /api/ai/features` restituisce `onprem` e `art9`.
+- **Sedi**: gli strumenti dell'agente `query_iot_alerts` e `iot_device_telemetry` applicano le sedi
+  dell'utente come il Monitoraggio IoT (un sensore senza sede resta visibile); il «Brief AI»
+  (`interventi_assist`) usa `order_view_allowed`, la stessa regola della scheda dell'intervento.
+- **Niente email al fornitore**: `query_checkins` manda il nome (o «Persona N»), la cronologia degli
+  allarmi e ogni altro dato passano da `cx.facts`; le frasi di pianificazione mandano nomi, non email.
+- **Periodo vero**: le anomalie check-in restituiscono `days`/`period`; la console scrive «N mancati
+  check-in negli ultimi X giorni» (niente «14gg» fisso). I report restituiscono `period`.
+- e2e: `qa/ai-foundations-e2e.sh` (42 controlli, finto fornitore locale che registra le richieste);
+  unità `ai::lotto1_tests`.
+
 ---
 
 <a id="cap5"></a>

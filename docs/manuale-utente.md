@@ -1940,6 +1940,8 @@ solo:
 | Assistenza interventi | promemoria operativo su un intervento |
 | Sintesi consuntivi | riepilogo di ore e spese per chi approva |
 | Diario vocale | trascrizione dell'audio delle note di lavoro (non disponibile con Anthropic, che non trascrive l'audio: il processo risulta spento con il motivo) |
+| Analisi dei cruscotti IoT | lettura AI dei valori e degli allarmi di un cruscotto IoT |
+| Smistamento degli allarmi (in preparazione) | suggerirà all'operatore della Centrale cosa verificare per primo; riguarda anche uomo a terra, cadute e immobilità, quindi si accende solo con un server AI interno all'azienda |
 
 I processi che inviano al fornitore AI **dati personali** (segnati «dati personali») partono
 **spenti**. Per accenderli l'amministratore legge e conferma un **avviso privacy**: va fatto solo
@@ -1947,12 +1949,30 @@ se il trattamento è coperto dalle informative e dal contratto con il fornitore.
 nel registro attività. Il suggerimento delle regole sensori non usa dati personali.
 
 La pagina mostra **a quale fornitore e a quale server** vanno i dati («Fornitore AI: OpenAI · server
-api.openai.com»), e l'avviso privacy li nomina. La conferma vale **solo per quel fornitore e quel
+api.openai.com»; con un server nella rete interna dell'azienda «Fornitore AI: server interno 10.20.10.24 ·
+… · nella rete interna dell'azienda»), e l'avviso privacy li nomina. Lo stesso nome compare in testa a
+ogni risposta dell'AI. La conferma vale **solo per quel fornitore e quel
 server** (decisione PO AI-07, 30/11/2026): se il superadmin cambia fornitore o indirizzo, i processi
 con dati personali **si spengono da soli** e la pagina mostra «Il fornitore AI è cambiato», con il
 fornitore di prima. Restano spenti finché l'amministratore non li riaccende confermando l'avviso con
 il nome del nuovo fornitore. I processi senza dati personali restano accesi. Il cambio resta nel
 registro attività dell'azienda.
+
+**Dati sulla salute (art. 9 GDPR)** — uomo a terra, cadute e immobilità possono rivelare dati sulla
+salute. Con un fornitore AI **esterno** l'AI non li tratta (decisione PO 01/12/2026): lo «Smistamento
+degli allarmi» è spento e non si accende, e in Centrale il pulsante **Sintesi AI** di quegli allarmi è
+disattivato con il motivo. Con un server AI interno all'azienda (dichiarato dal superadmin) funzionano.
+
+**Come risponde l'AI** —
+- nella **lingua della console** (IT/EN) di chi chiede;
+- con gli orari nell'**ora locale dell'azienda** e i nomi leggibili (tipi di allarme, stati, priorità),
+  mai codici;
+- al fornitore vanno i **nomi** delle persone (o «Persona N» se il nome non è registrato), mai le email;
+- se l'AI non risponde in tempo, risponde vuoto o si interrompe a metà, compare un **messaggio in
+  parole** (es. «la risposta dell'AI si è interrotta a metà…»), mai un riquadro vuoto. Le frasi dell'AI
+  dentro le pagine (tecnico suggerito, sostituti, proposta di turni) aspettano poco: poi resta il consiglio
+  calcolato senza AI, con il motivo;
+- l'analisi dei check-in mancati dice il periodo davvero esaminato («negli ultimi 14 giorni»).
 
 **Usare l'agente** — **Analisi → Agente AI** in console, o **Assistente AI sul campo**
 nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone le azioni.
@@ -1968,7 +1988,9 @@ nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone l
 - L'agente rispetta gli stessi permessi e le stesse sedi della console: la prontezza di un
   dispositivo la vede solo chi amministra i dispositivi, una nota su un allarme la scrive solo chi
   gestisce la sua sede. Lo stesso vale per la sintesi AI di un allarme, l'analisi dei check-in
-  mancati e le risposte dell'assistente (check-in scaduti, ultimo allarme, ordini attivi).
+  mancati, le risposte dell'assistente (check-in scaduti, ultimo allarme, ordini attivi), gli alert e i
+  valori dei sensori IoT e il **Brief AI** di un intervento (solo chi vede quell'intervento in console,
+  nelle sue sedi).
 - Le azioni sulla catena di sicurezza restano sempre manuali. Spegnere l'AI non toglie mai
   l'inserimento manuale, il check-in o l'SOS.
 
@@ -1982,7 +2004,9 @@ prima):
 - **Passi massimi dell'agente** (1–12, iniziale 6), **validità di una proposta** (5–1 440 minuti,
   iniziale 30), **periodo dell'analisi dei check-in mancati** (iniziale 14 giorni), **periodo del
   report AI** (iniziale 30 giorni), **dimensione massima della nota vocale** (1–24 MB, iniziale 20).
-- Il superadmin fissa in **Parametri → Assistente AI** il limite di richieste **per azienda** nelle 24
+- Il superadmin fissa in **Parametri → Assistente AI** i **tempi massimi** e le **lunghezze massime
+  delle risposte** (frasi nelle pagine 20 s e 2 048 token; pulsanti 60 s e 4 096 token; agente 60 s per
+  passo, 180 s in tutto, 4 096 token) e il limite di richieste **per azienda** nelle 24
   ore (iniziale 5 000) e vede i consumi di ogni azienda (richieste e chiamate al fornitore, ultime 24
   ore e 30 giorni) nella sua **connessione AI**.
 

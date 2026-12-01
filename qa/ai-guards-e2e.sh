@@ -154,10 +154,11 @@ echo "== AI-14 / AI-15 periodo del report AI dall'orologio di dominio e da Param
 sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,correlation,opened_at) VALUES('$TID','$SAa','jamming','chiuso','ai-old-$R',now()-interval '10 days')" >/dev/null
 param ai.report_giorni 5
 : > "$J/req.log"; call A POST /api/ai/reports/generate '{"prompt":"report allarmi","kind":"incidenti"}' >/dev/null
-grep -q '\\"periodo_giorni\\":5' "$J/req.log" && ! grep -q "jamming" "$J/req.log" && ok "report su 5 giorni: l'allarme di 10 giorni fa non è nei fatti" || no "report 5 giorni" "$(head -c 300 "$J/req.log")"
+# Lotto 1 (P1-6): al fornitore il tipo di allarme va in parole («Disturbo del segnale»), non come codice
+grep -q '\\"periodo_giorni\\":5' "$J/req.log" && ! grep -q "jamming\|Disturbo del segnale" "$J/req.log" && ok "report su 5 giorni: l'allarme di 10 giorni fa non è nei fatti" || no "report 5 giorni" "$(head -c 300 "$J/req.log")"
 param ai.report_giorni 30
 : > "$J/req.log"; call A POST /api/ai/reports/generate '{"prompt":"report allarmi","kind":"incidenti"}' >/dev/null
-grep -q "jamming" "$J/req.log" && ok "report su 30 giorni: l'allarme di 10 giorni fa c'è" || no "report 30 giorni" "-"
+grep -q "Disturbo del segnale" "$J/req.log" && ! grep -q '\\"jamming' "$J/req.log" && ok "report su 30 giorni: l'allarme di 10 giorni fa c'è (in parole)" || no "report 30 giorni" "-"
 
 echo "== AI-10 lunghezza massima e limite di richieste =="
 param ai.testo_max_caratteri 200

@@ -74,3 +74,17 @@ ronde nel fermo: lettura non riuscita, si riprova: {0}
 gli altri vincoli duri restano duri
 il limite di sicurezza diventa avviso
 motivo valido e lungo
+# Lotto 1 AI (01/12/2026): istruzioni per il modello (mai mostrate) e testi dei test di unità
+LANGUAGE: write the whole answer in English, the user's interface language, even though these instructions and the data are in Italian. Keep names, places and quoted notes as they are.
+LINGUA: rispondi in italiano.
+Assistente pianificazione turni YouWorkforce. In UNA frase riassumi la proposta usando SOLO i fatti. Conciso.
+Inizio della sin
+Mario Bianchi
+Tutto regolare.
+art. 9 ammesso con server interno
+dati personali: spento di base
+devo pensare...
+la scelta della console vince sul browser
+per ragionare
+risposta vuota
+ora locale di Roma: {0}

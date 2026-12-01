@@ -1278,7 +1278,8 @@ async function agentGo(btn){
   const goal=($('#agGoal').value||'').trim(); if(!goal)return toast('Scrivi una richiesta','warn');
   const box=$('#agOut'); btn.disabled=true; box.innerHTML='<div class="small mut">L\'agente lavora…</div>';
   try{ const r=await api('/ai/agent',{method:'POST',body:JSON.stringify({goal})});
-    let h=''; if(r.answer) h+=`<div class="card pad mb-8">${esc(r.answer)}</div>`;
+    // Lotto 1 AI: se l'agente si ferma (tempo, passi, risposta vuota) si dice perché, mai un riquadro vuoto
+    let h=''; if(r.answer) h+=`<div class="card pad mb-8">${esc(r.answer)}</div>`; if(r.error) h+=`<div class="small t-bad mb-8" role="alert">${esc(r.error)}</div>`;
     (r.actions||[]).forEach(a=>{ h+=`<div class="small">${a.error?'⚠ ':'✓ '}${esc(wAgLab(a.name))}${a.wrote?' — salvato':''}${a.error?' ('+esc(a.error)+')':''}</div>`; });
     // AI-08 (audit 30/11/2026): la proposta si conferma col suo id (come in console) e si descrive in
     // parole; prima l'app mandava nome e argomenti, il server la rifiutava sempre e mostrava codici interni
@@ -1287,7 +1288,7 @@ async function agentGo(btn){
       ${p.summary?`<div class="small mut">${esc(p.summary)}</div>`:''}
       <button class="btn block mt-6" onclick="agentConf(this,${i})">Conferma</button></div>`; });
     box.innerHTML=h||'<div class="small mut">Nessuna azione.</div>'; loadDiary();
-  }catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(aiErrText(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 let W_AG_PENDING=[];
@@ -1313,7 +1314,7 @@ function toggleDictation(){
   catch(e){ st.textContent='Microfono non avviabile'; REC=null; }
 }
 function stopDictation(){ if(REC){ try{REC.stop();}catch(e){} REC=null; } const b=$('#micBtn'); if(b)b.classList.remove('on'); const s=$('#micState'); if(s&&s.textContent==='In ascolto…')s.textContent=''; }
-// Dettatura server-side: registra audio e trascrive via youworker.ai (STT). Fallback = scrivere a mano.
+// Dettatura server-side: registra audio e lo trascrive il fornitore AI dell'azienda (STT). Fallback = scrivere a mano.
 let MR=null, CHUNKS=[], MRStream=null;
 async function toggleServerRec(){
   const st=$('#micState'), b=$('#srvBtn');
@@ -1326,7 +1327,7 @@ async function toggleServerRec(){
   MR.onstop=async()=>{ if(b)b.classList.remove('on'); if(MRStream){MRStream.getTracks().forEach(t=>t.stop());MRStream=null;}
     const blob=new Blob(CHUNKS,{type:(MR&&MR.mimeType)||'audio/webm'}); MR=null;
     if(!blob.size){ st.textContent=''; return; }
-    st.textContent='Trascrivo (youworker.ai)…';
+    st.textContent='Trascrivo la nota…';
     try{ const r=await fetch('/api/diary/transcribe',{method:'POST',headers:{'content-type':blob.type,'x-tenant-slug':store.slug||'','x-csrf-token':csrfToken()},body:blob});
       if(!r.ok){ throw new Error((await r.json().catch(()=>({}))).error||('HTTP '+r.status)); }
       const j=await r.json(); const ta=$('#noteBody'); ta.value=(ta.value?ta.value+' ':'')+(j.text||''); dictationUsed=true; st.textContent='Trascritta — rivedi e salva'; }
