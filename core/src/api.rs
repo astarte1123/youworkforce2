@@ -672,6 +672,7 @@ pub async fn super_mfa_status(State(st): State<AppState>, h: HeaderMap) -> R {
 pub async fn super_mfa_setup(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_super_or_setup(&st, &h).await?;
     let secret = auth::totp_new_secret();
+    // segreto: app.superadmins.totp_pending (inventario crypto::SECRET_COLUMNS)
     let enc = st.secrets.encrypt(&secret).map_err(|_| err(StatusCode::CONFLICT, "chiave dei segreti bloccata: sbloccala prima di attivare l'MFA"))?;
     sqlx::query("UPDATE app.superadmins SET totp_pending=$2 WHERE id=$1").bind(s.user_id).bind(&enc).execute(&st.owner_pool).await.map_err(ise)?;
     let issuer = "YouWorkforce";

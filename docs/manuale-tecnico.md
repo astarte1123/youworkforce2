@@ -673,6 +673,57 @@ solo ciò che riguarda i moduli attivi.
 
 Le migrazioni non si modificano mai dopo il rilascio: si aggiunge sempre una migrazione nuova.
 
+<a id="chiave-segreti"></a>
+### Chiave dei segreti: rotazione, pulizia, azzeramento
+
+I segreti salvati nel database sono cifrati con la chiave dei segreti (`enc:v3:<n>:…`, dove `<n>`
+è il numero della chiave in `app.secret_keys`). Le colonne cifrate sono elencate in **un solo
+posto**, `crypto::SECRET_COLUMNS` in `core/src/crypto.rs`:
+
+| Colonna | Cosa contiene | Se la chiave è persa (azzeramento) |
+|---|---|---|
+| `ai_connections.api_key` | chiave del fornitore AI di ogni azienda | svuotata: va reinserita |
+| `superadmins.totp_secret`, `totp_pending` | MFA dei superadmin | tolto: si riattiva al prossimo accesso |
+| `delivery_channels.value` | segreti dei canali di consegna (Twilio, Slack, relay) | riga eliminata: va reinserita |
+| `webpush_vapid.private_enc` | chiave VAPID della notifica «Stai bene?» | coppia eliminata e rigenerata al primo uso; iscrizioni push dei telefoni eliminate (le app si riscrivono da sole) |
+| `auth_providers.client_secret` | segreto del client Autentika di ogni azienda | svuotato: il login con Autentika non parte e dice «da riconfigurare»; va reinserito |
+| `sessions.auth_id_token` | id_token di Autentika (serve solo a chiudere la sessione dell'IdP al logout) | messo a NULL |
+
+Lo stesso elenco lo usano tutti e tre i punti che toccano i segreti:
+
+- **Rotazione** (Sistema → Cifratura → Ruota): nuova chiave; `crypto_migrate` ricifra ogni colonna
+  dell'elenco, riga per riga, con confronto-e-scambio (un valore salvato nel frattempo non viene
+  sovrascritto).
+- **Pulizia** (`secrets_sync`, ogni minuto): una chiave vecchia si elimina solo se nessuna colonna
+  dell'elenco la usa più, e almeno 5 minuti dopo la rotazione (tempo per le altre istanze).
+- **Azzeramento** (chiave persa, solo con la chiave bloccata): ogni colonna ha il suo trattamento
+  (tabella sopra). Ogni tipo di segreto tolto va nel registro attività (`secrets_reset_cleared`).
+
+Sono query di manutenzione di sistema su tutte le righe di tutte le aziende; l'SQL si costruisce
+solo dai nomi costanti dell'elenco (un test controlla che siano identificatori semplici), mai da
+dati dell'utente.
+
+**Bug del 01/12/2026.** Prima l'elenco era ripetuto in tre punti e conosceva solo AI, MFA e
+canali. Dopo una rotazione la chiave VAPID, il segreto del client Autentika e l'id_token restavano
+con la chiave vecchia, che la pulizia eliminava dopo 5 minuti: la notifica push del «Stai bene?»
+smetteva di funzionare. Ora:
+
+- **Autoriparazione VAPID.** Se la chiave privata VAPID è cifrata con una chiave che non esiste
+  più in `app.secret_keys`, il core genera una coppia nuova, elimina le iscrizioni push fatte con
+  la vecchia chiave pubblica e lo scrive nel registro attività (`push_vapid_regenerated`) e nel
+  log. Lo fa al primo uso e alla sincronizzazione di ogni minuto. Se la chiave dei segreti è solo
+  **bloccata** (esiste, ma questo server non la apre) non rigenera nulla: basta sbloccarla.
+- **App del lavoratore.** Se l'iscrizione del telefono è stata fatta con un'altra chiave pubblica
+  e il permesso delle notifiche è già dato, l'app la rifà da sola, senza mostrare nulla.
+- **Controllo statico** `qa/secret-columns-check.sh` (in `qa/run-all.sh`): ogni
+  `secrets.encrypt(` nel core deve avere sopra il marcatore `// segreto: app.<tabella>.<colonna>`,
+  la colonna deve essere nell'elenco e l'SQL che segue deve scrivere proprio lì. **Chi aggiunge un
+  segreto nuovo** aggiunge la colonna a `SECRET_COLUMNS` (con il trattamento se persa) e il
+  marcatore; altrimenti il controllo fallisce.
+- **Prova** `qa/secret-key-e2e.sh`: ruota la chiave, fa partire la pulizia e verifica che chiave
+  VAPID (notifica di prova firmata, stessa chiave pubblica), segreto del client Autentika e
+  id_token restino leggibili; poi che con il segreto Autentika vuoto il login dica di reinserirlo.
+
 ### Problemi tecnici comuni
 
 | Sintomo | Causa probabile | Cosa fare |
@@ -685,6 +736,8 @@ Le migrazioni non si modificano mai dopo il rilascio: si aggiunge sempre una mig
 | La pianificazione non stima gli spostamenti | manca il deposito o le sedi non hanno posizione | Impostazioni della pianificazione; sedi |
 | Interventi «non pianificati: nessuna squadra con la qualifica» | qualifica mancante o scaduta in tutte le squadre | aggiornare le qualifiche delle persone |
 | «Login con Autentika non attivo» o «client non valido» | configurazione o segreto sbagliati | Superadmin → Login con Autentika → Verifica collegamento |
+| «Login con Autentika da riconfigurare» | segreto del client perso con la chiave dei segreti (azzeramento) | Superadmin → Login con Autentika → reinserire il segreto del client e salvare |
+| La notifica «Stai bene?» non arriva più ai telefoni | coppia VAPID persa | si ripara da sola (registro attività: `push_vapid_regenerated`); i telefoni si riscrivono all'apertura dell'app |
 | L'app dell'operaio non mostra la giornata | interventi senza data o non assegnati a lui o alla sua squadra | assegnare con data e ora; verificare che sia nella squadra |
 | Un utente è bloccato per qualche minuto | troppi tentativi di accesso sbagliati | attendere 5 minuti |
 

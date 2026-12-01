@@ -175,9 +175,124 @@ impl Secrets {
     }
 }
 
+// =============================================================================================
+// Inventario UNICO delle colonne cifrate (bug 01/12/2026: la rotazione conosceva solo alcune
+// colonne; la chiave VAPID, il segreto del client Autentika e l'id_token delle sessioni restavano
+// con la chiave vecchia, che la pulizia eliminava dopo 5 minuti: segreti persi per sempre).
+// Lo usano TUTTI e tre i punti che devono conoscere i segreti:
+//  - `crypto_migrate` (main.rs): ricifra con la chiave attiva;
+//  - `secrets_sync` (superadmin.rs): una chiave vecchia si elimina solo se nessuna colonna la usa;
+//  - `super_secrets_reset` (superadmin.rs): con la chiave persa svuota i segreti illeggibili.
+// Ogni nuova `secrets.encrypt(` che scrive in una colonna DEVE avere la colonna qui:
+// lo controlla qa/secret-columns-check.sh (marcatore `// segreto: app.<tabella>.<colonna>`).
+// L'SQL di manutenzione si costruisce SOLO da queste costanti (identificatori [a-z_], test sotto),
+// mai da dati dell'utente. Sono query di sistema su tutte le righe di tutte le aziende.
+// =============================================================================================
+
+/// Cosa fare di un segreto illeggibile quando la chiave è persa (azzeramento).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnLost {
+    /// colonna NOT NULL: si svuota ('') e va reinserita dal superadmin
+    Empty,
+    /// si mette a NULL
+    Null,
+    /// a NULL insieme ad altre colonne della stessa riga (assegnazioni costanti)
+    NullWith(&'static str),
+    /// si elimina la riga
+    DeleteRow,
+    /// coppia VAPID: si elimina (al prossimo uso se ne genera una nuova) e si eliminano le iscrizioni
+    /// push dei telefoni, fatte con la vecchia chiave pubblica (le app si riscrivono da sole)
+    VapidReset,
+}
+
+/// Una colonna che contiene segreti cifrati (`enc:v3:<key_id>:…`).
+#[derive(Clone, Copy, Debug)]
+pub struct SecretColumn {
+    pub table: &'static str,
+    /// chiave primaria (per il confronto-e-scambio riga per riga) e il suo tipo SQL
+    pub pk: &'static str,
+    pub pk_type: &'static str,
+    pub col: &'static str,
+    /// true: un valore NON `enc:` è un segreto in chiaro di una versione vecchia, da cifrare.
+    /// false: si toccano solo i valori `enc:` (es. i canali di consegna hanno anche valori non segreti)
+    pub plain_legacy: bool,
+    pub on_lost: OnLost,
+    /// testo per il registro attività
+    pub label: &'static str,
+}
+
+pub const SECRET_COLUMNS: &[SecretColumn] = &[
+    SecretColumn { table: "ai_connections", pk: "tenant_id", pk_type: "uuid", col: "api_key", plain_legacy: true, on_lost: OnLost::Empty, label: "chiave del fornitore AI" },
+    SecretColumn { table: "superadmins", pk: "id", pk_type: "uuid", col: "totp_secret", plain_legacy: false,
+        on_lost: OnLost::NullWith("totp_enabled_at=NULL, totp_last_step=NULL"), label: "MFA del superadmin" },
+    SecretColumn { table: "superadmins", pk: "id", pk_type: "uuid", col: "totp_pending", plain_legacy: false, on_lost: OnLost::Null, label: "MFA del superadmin in attivazione" },
+    SecretColumn { table: "delivery_channels", pk: "key", pk_type: "text", col: "value", plain_legacy: false, on_lost: OnLost::DeleteRow, label: "segreto di un canale di consegna" },
+    SecretColumn { table: "webpush_vapid", pk: "id", pk_type: "smallint", col: "private_enc", plain_legacy: false, on_lost: OnLost::VapidReset, label: "chiave VAPID delle notifiche push" },
+    SecretColumn { table: "auth_providers", pk: "tenant_id", pk_type: "uuid", col: "client_secret", plain_legacy: false, on_lost: OnLost::Empty, label: "segreto del client Autentika" },
+    SecretColumn { table: "sessions", pk: "token", pk_type: "text", col: "auth_id_token", plain_legacy: false, on_lost: OnLost::Null, label: "id_token di Autentika delle sessioni" },
+];
+
+impl SecretColumn {
+    /// Righe da ricifrare: tutto ciò che non è già con la chiave attiva ($1 = 'enc:v3:<attiva>:%').
+    pub fn select_to_migrate_sql(&self) -> String {
+        let (t, c, pk) = (self.table, self.col, self.pk);
+        let what = if self.plain_legacy { format!("{c}<>''") } else { format!("{c} LIKE 'enc:%'") };
+        format!("SELECT {pk}::text AS k, {c} AS v FROM app.{t} WHERE {c} IS NOT NULL AND {what} AND {c} NOT LIKE $1")
+    }
+    /// Confronto-e-scambio: si scrive solo se il valore è ancora quello letto ($1 pk, $2 nuovo, $3 vecchio).
+    pub fn update_cas_sql(&self) -> String {
+        let (t, c, pk, ty) = (self.table, self.col, self.pk, self.pk_type);
+        format!("UPDATE app.{t} SET {c}=$2 WHERE {pk}=$1::{ty} AND {c}=$3")
+    }
+    /// Condizione «la chiave k.key_id è ancora usata da questa colonna» (per la pulizia).
+    pub fn key_in_use_sql(&self) -> String {
+        let (t, c) = (self.table, self.col);
+        format!("EXISTS (SELECT 1 FROM app.{t} x WHERE x.{c} LIKE 'enc:v3:'||k.key_id||':%')")
+    }
+    /// Azzeramento: cosa fare dei valori v3 illeggibili (chiave persa).
+    pub fn clear_lost_sql(&self) -> String {
+        let (t, c) = (self.table, self.col);
+        let w = format!("WHERE {c} LIKE 'enc:v3:%'");
+        match self.on_lost {
+            OnLost::Empty => format!("UPDATE app.{t} SET {c}='' {w}"),
+            OnLost::Null => format!("UPDATE app.{t} SET {c}=NULL {w}"),
+            OnLost::NullWith(extra) => format!("UPDATE app.{t} SET {c}=NULL, {extra} {w}"),
+            OnLost::DeleteRow | OnLost::VapidReset => format!("DELETE FROM app.{t} {w}"),
+        }
+    }
+}
+
+/// `enc:v3:<key_id>:…` -> key_id (None per gli altri formati).
+pub fn key_id_of(stored: &str) -> Option<i32> {
+    stored.strip_prefix("enc:v3:")?.split(':').next()?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn secret_columns_inventory_is_safe() {
+        let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        let mut seen = std::collections::HashSet::new();
+        for c in SECRET_COLUMNS {
+            assert!(ident(c.table) && ident(c.col) && ident(c.pk) && ident(c.pk_type), "identificatori solo [a-z_]: {c:?}");
+            if let OnLost::NullWith(x) = c.on_lost { assert!(x.chars().all(|ch| ch.is_ascii_alphabetic() || "_=, ".contains(ch)) && x.contains("=NULL"), "{x}"); }
+            assert!(seen.insert((c.table, c.col)), "colonna ripetuta: {}.{}", c.table, c.col);
+            for sql in [c.select_to_migrate_sql(), c.update_cas_sql(), c.key_in_use_sql(), c.clear_lost_sql()] {
+                assert!(sql.contains(&format!("app.{}", c.table)), "{sql}");
+            }
+        }
+        // le colonne del bug 01/12: devono esserci
+        for (t, col) in [("webpush_vapid", "private_enc"), ("auth_providers", "client_secret"), ("sessions", "auth_id_token")] {
+            assert!(SECRET_COLUMNS.iter().any(|c| c.table == t && c.col == col), "{t}.{col} manca dall'inventario");
+        }
+    }
+    #[test]
+    fn key_id_parse() {
+        assert_eq!(key_id_of("enc:v3:27:aa:bb"), Some(27));
+        assert_eq!(key_id_of("enc:v2:aa:bb"), None);
+        assert_eq!(key_id_of("chiaro"), None);
+    }
     #[test]
     fn roundtrip_v3_and_lock() {
         let s = Secrets::new();

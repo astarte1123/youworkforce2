@@ -42,46 +42,37 @@ use sqlx::Row;
 use state::{AppState, TenantEvent};
 
 /// Ricifra con la chiave ATTIVA ogni segreto in un altro formato (chiaro, v1/v2 della vecchia
-/// YW_SECRET_KEY, v3 di una chiave precedente). Idempotente. L'unico segreto è la chiave AI.
-/// Usata da API (sblocco, rotazione) per ricifrare i segreti con la chiave attiva.
+/// YW_SECRET_KEY, v3 di una chiave precedente). Idempotente. Le colonne sono quelle
+/// dell'inventario unico `crypto::SECRET_COLUMNS` (bug 01/12/2026: prima mancavano VAPID,
+/// segreto del client Autentika e id_token delle sessioni, che restavano con la chiave vecchia).
+/// Usata da API (sblocco, rotazione) e dalla sincronizzazione di ogni minuto.
 pub async fn crypto_migrate_hook(st: &AppState) -> Result<(), String> { crypto_migrate(st).await.map_err(|e| e.to_string()) }
 pub async fn crypto_migrate(st: &AppState) -> anyhow::Result<()> {
     let Some(kid) = st.secrets.active_id() else { return Ok(()) };
     if !st.secrets.enabled() { return Ok(()); }
     let prefix = format!("enc:v3:{kid}:%");
-    let rows = sqlx::query("SELECT tenant_id,api_key FROM app.ai_connections WHERE api_key<>'' AND api_key NOT LIKE $1")
-        .bind(&prefix).fetch_all(&st.owner_pool).await?;
-    for r in rows {
-        let tid: Uuid = r.get("tenant_id");
-        let old: String = r.get("api_key");
-        let plain = st.secrets.decrypt(&old);
-        if plain.starts_with("enc:") { tracing::warn!("segreto del tenant {tid} non decifrabile: lasciato com'è"); continue; }
-        let Ok(enc) = st.secrets.encrypt(&plain) else { continue };
-        // confronto-e-scambio: se nel frattempo il superadmin ha salvato una chiave nuova, non la si sovrascrive
-        sqlx::query("UPDATE app.ai_connections SET api_key=$2 WHERE tenant_id=$1 AND api_key=$3")
-            .bind(tid).bind(enc).bind(&old).execute(&st.owner_pool).await?;
-    }
-    // SA-12: segreti TOTP dei superadmin (attivi e in attivazione)
-    for col in ["totp_secret", "totp_pending"] {
-        let rows = sqlx::query(&format!("SELECT id,{col} AS v FROM app.superadmins WHERE {col} LIKE 'enc:%' AND {col} NOT LIKE $1"))
-            .bind(&prefix).fetch_all(&st.owner_pool).await?;
+    // manutenzione di sistema su tutte le righe (tutte le aziende): l'SQL viene SOLO dalle costanti
+    // dell'inventario, i valori sono parametri
+    for c in crate::crypto::SECRET_COLUMNS {
+        let rows = sqlx::query(&c.select_to_migrate_sql()).bind(&prefix).fetch_all(&st.owner_pool).await?;
+        let mut unreadable = 0usize;
         for r in rows {
-            let (id, old): (Uuid, String) = (r.get("id"), r.get("v"));
+            let (k, old): (String, String) = (r.get("k"), r.get("v"));
             let plain = st.secrets.decrypt(&old);
-            if plain.starts_with("enc:") { continue; }
+            if plain.starts_with("enc:") { unreadable += 1; continue; }
+            // segreto: inventario (ricifra le colonne di crypto::SECRET_COLUMNS)
             let Ok(enc) = st.secrets.encrypt(&plain) else { continue };
-            sqlx::query(&format!("UPDATE app.superadmins SET {col}=$2 WHERE id=$1 AND {col}=$3")).bind(id).bind(enc).bind(&old).execute(&st.owner_pool).await?;
+            // confronto-e-scambio: se nel frattempo è stato salvato un valore nuovo, non lo si sovrascrive
+            sqlx::query(&c.update_cas_sql()).bind(&k).bind(enc).bind(&old).execute(&st.owner_pool).await?;
         }
-    }
-    // SA-11: anche i segreti dei canali di consegna
-    let rows = sqlx::query("SELECT key,value FROM app.delivery_channels WHERE value LIKE 'enc:%' AND value NOT LIKE $1")
-        .bind(&prefix).fetch_all(&st.owner_pool).await?;
-    for r in rows {
-        let (k, old): (String, String) = (r.get("key"), r.get("value"));
-        let plain = st.secrets.decrypt(&old);
-        if plain.starts_with("enc:") { continue; }
-        let Ok(enc) = st.secrets.encrypt(&plain) else { continue };
-        sqlx::query("UPDATE app.delivery_channels SET value=$2 WHERE key=$1 AND value=$3").bind(&k).bind(enc).bind(&old).execute(&st.owner_pool).await?;
+        // avviso solo quando il numero cambia (la sincronizzazione gira ogni minuto)
+        static LAST: std::sync::Mutex<Vec<(&'static str, &'static str, usize)>> = std::sync::Mutex::new(Vec::new());
+        { let mut last = LAST.lock().unwrap();
+        let prev = last.iter().position(|x| x.0 == c.table && x.1 == c.col);
+        if prev.map(|i| last[i].2) != Some(unreadable) {
+            if unreadable > 0 { tracing::warn!("{unreadable} segreti in app.{}.{} ({}) non decifrabili: lasciati come sono", c.table, c.col, c.label); }
+            match prev { Some(i) => last[i].2 = unreadable, None => last.push((c.table, c.col, unreadable)) }
+        } }
     }
     Ok(())
 }

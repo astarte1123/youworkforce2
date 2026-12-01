@@ -77,25 +77,60 @@ pub(crate) fn vapid_jwt(pkcs8: &[u8], aud: &str, sub: &str, exp: i64) -> Result<
     Ok(format!("{msg}.{}", b64u(sig.as_ref())))
 }
 
-/// Coppia VAPID della piattaforma: creata una volta, la privata cifrata con la chiave dei segreti.
+/// Coppia VAPID della piattaforma: creata una volta, la privata cifrata con la chiave dei segreti
+/// (colonna nell'inventario unico `crypto::SECRET_COLUMNS`, ricifrata a ogni rotazione).
 pub(crate) async fn vapid_keys(st: &AppState) -> Option<(String, Vec<u8>)> {
     let load = || async {
         sqlx::query("SELECT public_key, private_enc FROM app.webpush_vapid WHERE id=1").fetch_optional(&st.owner_pool).await.ok().flatten()
     };
     let mut row = load().await;
-    if row.is_none() {
-        let rng = SystemRandom::new();
-        let pk = signature::EcdsaKeyPair::generate_pkcs8(&signature::ECDSA_P256_SHA256_FIXED_SIGNING, &rng).ok()?;
-        let kp = signature::EcdsaKeyPair::from_pkcs8(&signature::ECDSA_P256_SHA256_FIXED_SIGNING, pk.as_ref(), &rng).ok()?;
-        let enc = match st.secrets.encrypt(&hex::encode(pk.as_ref())) { Ok(e) => e, Err(e) => { tracing::warn!("push: chiave VAPID non creata: {e}"); return None; } };
-        let _ = sqlx::query("INSERT INTO app.webpush_vapid(id,public_key,private_enc) VALUES(1,$1,$2) ON CONFLICT (id) DO NOTHING")
-            .bind(b64u(kp.public_key().as_ref())).bind(enc).execute(&st.owner_pool).await;
+    // al massimo una rigenerazione per chiamata
+    for _ in 0..2 {
+        if row.is_none() {
+            let rng = SystemRandom::new();
+            let pk = signature::EcdsaKeyPair::generate_pkcs8(&signature::ECDSA_P256_SHA256_FIXED_SIGNING, &rng).ok()?;
+            let kp = signature::EcdsaKeyPair::from_pkcs8(&signature::ECDSA_P256_SHA256_FIXED_SIGNING, pk.as_ref(), &rng).ok()?;
+            // segreto: app.webpush_vapid.private_enc (inventario crypto::SECRET_COLUMNS)
+            let enc = match st.secrets.encrypt(&hex::encode(pk.as_ref())) { Ok(e) => e, Err(e) => { tracing::warn!("push: chiave VAPID non creata: {e}"); return None; } };
+            let _ = sqlx::query("INSERT INTO app.webpush_vapid(id,public_key,private_enc) VALUES(1,$1,$2) ON CONFLICT (id) DO NOTHING")
+                .bind(b64u(kp.public_key().as_ref())).bind(enc).execute(&st.owner_pool).await;
+            row = load().await;
+        }
+        let r = row.as_ref()?;
+        let enc: String = r.get("private_enc");
+        let dec = st.secrets.decrypt(&enc);
+        if !dec.starts_with("enc:") { return Some((r.get("public_key"), hex::decode(dec).ok()?)); }
+        // non decifrabile. Chiave dei segreti bloccata su questo server: si aspetta lo sblocco, MAI
+        // rigenerare (la coppia è buona, i telefoni iscritti funzionerebbero ancora).
+        if !st.secrets.enabled() { tracing::warn!("push: chiave VAPID non decifrabile (chiave dei segreti bloccata?)"); return None; }
+        // Autoriparazione (bug 01/12/2026): cifrata con una chiave che NON esiste più in
+        // app.secret_keys (eliminata dalla pulizia prima che la VAPID fosse nell'inventario): è persa
+        // per sempre. Si genera una coppia nuova e si tolgono le iscrizioni fatte con la vecchia
+        // chiave pubblica (l'app del lavoratore si riscrive da sola al prossimo avvio).
+        let Some(kid) = crate::crypto::key_id_of(&enc) else { tracing::warn!("push: chiave VAPID in un formato non leggibile"); return None; };
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.secret_keys WHERE key_id=$1)").bind(kid)
+            .fetch_one(&st.owner_pool).await.ok()?;
+        if exists { tracing::warn!("push: chiave VAPID non decifrabile con la chiave {kid} (non caricata su questo server?)"); return None; }
+        // confronto-e-scambio: se un'altra istanza l'ha già rigenerata non la si tocca
+        let gone = sqlx::query("DELETE FROM app.webpush_vapid WHERE id=1 AND private_enc=$1").bind(&enc).execute(&st.owner_pool).await.ok()?.rows_affected();
+        if gone > 0 {
+            // manutenzione di sistema: le iscrizioni di TUTTE le aziende sono legate alla coppia della piattaforma
+            let subs = sqlx::query("DELETE FROM app.push_subscriptions").execute(&st.owner_pool).await.map(|r| r.rows_affected()).unwrap_or(0);
+            tracing::warn!("push: chiave VAPID persa (cifrata con la chiave dei segreti {kid}, che non esiste più): coppia rigenerata, {subs} iscrizioni dei telefoni rimosse");
+            let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,'sistema','push_vapid_regenerated',$1)")
+                .bind(json!({"motivo": "chiave privata VAPID non più decifrabile: la chiave dei segreti con cui era cifrata è stata eliminata",
+                             "chiave_segreti": kid, "iscrizioni_push_eliminate": subs})).execute(&st.owner_pool).await;
+        }
         row = load().await;
     }
-    let row = row?;
-    let dec = st.secrets.decrypt(&row.get::<String,_>("private_enc"));
-    if dec.starts_with("enc:") { tracing::warn!("push: chiave VAPID non decifrabile (chiave dei segreti bloccata?)"); return None; }
-    Some((row.get("public_key"), hex::decode(dec).ok()?))
+    None
+}
+
+/// Sincronizzazione di ogni minuto: se la coppia VAPID esiste ed è persa, la si ripara subito (senza
+/// aspettare la prossima notifica). Non crea una coppia dove non c'è.
+pub(crate) async fn vapid_self_check(st: &AppState) {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.webpush_vapid WHERE id=1)").fetch_one(&st.owner_pool).await.unwrap_or(false);
+    if exists && st.secrets.enabled() { let _ = vapid_keys(st).await; }
 }
 
 /// Installazione di prova: come per l'ingresso Twilio non firmato (orologio di test o sink di prova).

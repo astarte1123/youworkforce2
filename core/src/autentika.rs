@@ -87,6 +87,9 @@ fn check_time(c: &Value, now: i64) -> Result<(), String> {
 pub(crate) struct Provider { pub tenant_id: Uuid, pub issuer: String, pub client_id: String, pub client_secret: String, pub redirect_uri: String,
     pub scope: String, pub idp_hint: Option<String>, pub resource: Option<String>, pub enabled: bool, pub jit: bool, pub link_by_email: bool,
     pub default_role: String, pub role_map: Value }
+/// Segreto del client vuoto: perso con la chiave dei segreti (azzeramento) e svuotato. Il login non
+/// parte (Autentika risponderebbe solo «client non valido»): va reinserito dal superadmin.
+pub(crate) const NO_CLIENT_SECRET: &str = "login con Autentika da riconfigurare: il gestore della piattaforma deve reinserire il segreto del client";
 pub(crate) async fn provider(st: &AppState, tid: Uuid) -> Option<Provider> {
     let r = sqlx::query("SELECT * FROM app.auth_providers WHERE tenant_id=$1").bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten()?;
     let secret = st.secrets.decrypt(&r.get::<String,_>("client_secret"));
@@ -143,6 +146,7 @@ pub async fn oidc_start(State(st): State<AppState>, h: HeaderMap, Query(q): Quer
     if status == "sospeso" { return back_with_error(&ret, "azienda sospesa: contatta l'assistenza"); }
     let Some(p) = provider(&st, tid).await.filter(|p| p.enabled) else { return back_with_error(&ret, "login con Autentika non attivo per questa azienda") };
     if p.client_secret.starts_with("enc:") { return back_with_error(&ret, "chiave dei segreti bloccata: il login con Autentika non è disponibile"); }
+    if p.client_secret.is_empty() { return back_with_error(&ret, NO_CLIENT_SECRET); }
     let d = match discovery(&st, &p.issuer).await { Ok(d) => d, Err(e) => return back_with_error(&ret, &e) };
     let Some(authz) = d["authorization_endpoint"].as_str() else { return back_with_error(&ret, "discovery di Autentika incompleta") };
     let (state, nonce, verifier) = (auth::new_token(), auth::new_token(), format!("{}{}", auth::new_token(), auth::new_token()));
@@ -208,6 +212,7 @@ async fn oidc_callback_inner(st: &AppState, h: &HeaderMap, q: CbQ) -> Response {
 
 async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonce: &str) -> Result<(String, String), String> {
     let p = provider(st, tid).await.filter(|p| p.enabled).ok_or("login con Autentika non attivo per questa azienda")?;
+    if p.client_secret.is_empty() { return Err(NO_CLIENT_SECRET.into()); }
     let d = discovery(st, &p.issuer).await?;
     let (tok_ep, jwks) = (d["token_endpoint"].as_str().ok_or("discovery incompleta")?.to_string(), d["jwks_uri"].as_str().ok_or("discovery incompleta")?.to_string());
     let r = st.http.post(&tok_ep).basic_auth(&p.client_id, Some(&p.client_secret)).timeout(std::time::Duration::from_secs(15))
@@ -272,6 +277,7 @@ async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonc
     persist_session(st, &tok, &sess).await;
     // AC-07: sessione cercata per impronta; l'id_token (serve solo per chiudere la sessione di Autentika
     // al logout) si salva cifrato, o non si salva se la chiave dei segreti è bloccata
+    // segreto: app.sessions.auth_id_token (inventario crypto::SECRET_COLUMNS)
     let idt_enc = st.secrets.encrypt(idt).ok();
     // AC-21/UI-12: sessione nata da Autentika (MFA dell'IdP): può amministrare
     let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3, login_method='autentika' WHERE token=$1").bind(crate::api::hash_token(&tok)).bind(&sid).bind(idt_enc).execute(&st.owner_pool).await;
@@ -363,6 +369,7 @@ pub async fn super_set_autentika(State(st): State<AppState>, h: HeaderMap, Path(
     if !USER_ROLES.contains(&role.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "ruolo predefinito non valido")); }
     if let Some(m) = &b.role_map { let ok = m.as_object().map(|o| o.values().all(|v| v.as_str().map(|s| USER_ROLES.contains(&s)).unwrap_or(false))).unwrap_or(false);
         if !ok { return Err(err(StatusCode::BAD_REQUEST, "corrispondenza dei ruoli: oggetto {ruolo Autentika: ruolo YouWorkforce}")); } }
+    // segreto: app.auth_providers.client_secret (inventario crypto::SECRET_COLUMNS)
     let secret = match b.client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) => Some(st.secrets.encrypt(s).map_err(|e| err(StatusCode::CONFLICT, &e))?), None => None };
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.auth_providers WHERE tenant_id=$1)").bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
@@ -394,7 +401,9 @@ pub async fn super_verify_autentika(State(st): State<AppState>, h: HeaderMap, Pa
     let pkce = d["code_challenge_methods_supported"].as_array().map(|a| a.iter().any(|x| x == "S256")).unwrap_or(false);
     checks.push(json!({"check": "pkce_s256", "ok": pkce}));
     // credenziali: un codice inventato deve dare invalid_grant (client valido), non invalid_client
-    if let Some(te) = d["token_endpoint"].as_str() {
+    if p.client_secret.is_empty() {
+        checks.push(json!({"check": "client", "ok": false, "detail": "segreto del client mancante (perso con la chiave dei segreti): reinseriscilo e salva"}));
+    } else if let Some(te) = d["token_endpoint"].as_str() {
         let r = st.http.post(te).basic_auth(&p.client_id, Some(&p.client_secret)).timeout(std::time::Duration::from_secs(10))
             .form(&[("grant_type", "authorization_code"), ("code", "verifica-yw"), ("redirect_uri", p.redirect_uri.as_str()), ("code_verifier", "x".repeat(43).as_str())]).send().await;
         let e = match r { Ok(r) => r.json::<Value>().await.ok().and_then(|v| v["error"].as_str().map(|s| s.to_string())).unwrap_or_default(), Err(_) => "irraggiungibile".into() };

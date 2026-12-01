@@ -597,7 +597,9 @@ pub async fn super_secrets_rotate(State(st): State<AppState>, h: HeaderMap, Json
 }
 /// Ultima risorsa (review 25/11): la chiave attiva non si apre su questo server e non c'è
 /// passphrase di recupero (o è persa). Si genera una chiave NUOVA e i segreti non più leggibili
-/// si svuotano: il superadmin deve reinserire le chiavi dei provider AI. Solo se bloccata.
+/// si svuotano: il superadmin deve reinserire le chiavi dei provider AI, i segreti dei canali e
+/// il segreto del client Autentika; la coppia VAPID si rigenera da sola (le app si riscrivono) e
+/// l'MFA dei superadmin va riattivato. Solo se bloccata.
 #[derive(Deserialize)] pub struct ResetReq { pub confirm: String }
 pub async fn super_secrets_reset(State(st): State<AppState>, h: HeaderMap, Json(b): Json<ResetReq>) -> R {
     let sa = require_super(&st, &h).await?;
@@ -608,12 +610,21 @@ pub async fn super_secrets_reset(State(st): State<AppState>, h: HeaderMap, Json(
     let mut tx = st.owner_pool.begin().await.map_err(ise)?;
     let new: i32 = sqlx::query_scalar("SELECT COALESCE(max(key_id),0)+1 FROM app.secret_keys").fetch_one(&mut *tx).await.map_err(ise)?;
     // i segreti già nel formato nuovo sono illeggibili (chiave persa): si svuotano. Quelli in chiaro
-    // o della vecchia YW_SECRET_KEY li ricifra la conversione qui sotto.
-    let lost = sqlx::query("UPDATE app.ai_connections SET api_key='' WHERE api_key LIKE 'enc:v3:%'").execute(&mut *tx).await.map_err(ise)?.rows_affected()
-        + sqlx::query("DELETE FROM app.delivery_channels WHERE value LIKE 'enc:v3:%'").execute(&mut *tx).await.map_err(ise)?.rows_affected();
-    // SA-12: con la chiave persa anche l'MFA dei superadmin va riattivato (al prossimo accesso)
-    sqlx::query("UPDATE app.superadmins SET totp_secret=NULL, totp_pending=NULL, totp_enabled_at=NULL, totp_last_step=NULL WHERE totp_secret LIKE 'enc:v3:%' OR totp_pending LIKE 'enc:v3:%'")
-        .execute(&mut *tx).await.map_err(ise)?;
+    // o della vecchia YW_SECRET_KEY li ricifra la conversione qui sotto. Colonne = inventario unico
+    // (crypto::SECRET_COLUMNS); ognuna con il suo trattamento (svuota, NULL, elimina la riga).
+    // Con la chiave persa anche l'MFA dei superadmin va riattivato (al prossimo accesso, SA-12).
+    let mut lost: u64 = 0;
+    let mut cleared: Vec<(&'static crate::crypto::SecretColumn, u64, u64)> = vec![];
+    for c in crate::crypto::SECRET_COLUMNS {
+        let n = sqlx::query(&c.clear_lost_sql()).execute(&mut *tx).await.map_err(ise)?.rows_affected();
+        // coppia VAPID eliminata: le iscrizioni dei telefoni erano fatte con la vecchia chiave
+        // pubblica e non funzionerebbero più (l'app del lavoratore si riscrive da sola)
+        let subs = if c.on_lost == crate::crypto::OnLost::VapidReset && n > 0 {
+            sqlx::query("DELETE FROM app.push_subscriptions").execute(&mut *tx).await.map_err(ise)?.rows_affected()
+        } else { 0 };
+        if c.table != "sessions" { lost += n; }
+        if n > 0 { cleared.push((c, n, subs)); }
+    }
     sqlx::query("DELETE FROM app.secret_keys").execute(&mut *tx).await.map_err(ise)?;
     sqlx::query("INSERT INTO app.secret_keys(key_id,sealed_server,server_name,active,created_by) VALUES($1,$2,$3,true,$4)")
         .bind(new).bind(&sealed).bind(host_name()).bind(format!("superadmin:{}", sa.email)).execute(&mut *tx).await.map_err(ise)?;
@@ -622,6 +633,13 @@ pub async fn super_secrets_reset(State(st): State<AppState>, h: HeaderMap, Json(
     let _ = crate::crypto_migrate_hook(&st).await;
     let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$1,'secrets_reset',$2)")
         .bind(format!("superadmin:{}", sa.email)).bind(json!({"key_id":new,"secrets_cleared":lost,"server":host_name()})).execute(&st.owner_pool).await;
+    // un'annotazione per ogni tipo di segreto perso: cosa è stato svuotato e cosa va rifatto
+    for (c, n, subs) in &cleared {
+        let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$1,'secrets_reset_cleared',$2)")
+            .bind(format!("superadmin:{}", sa.email))
+            .bind(json!({"segreto": c.label, "righe": n, "iscrizioni_push_eliminate": subs}))
+            .execute(&st.owner_pool).await;
+    }
     let mut v = secrets_status(&st).await?;
     v["secrets_cleared"] = json!(lost);
     Ok(Json(v))
@@ -641,11 +659,14 @@ pub async fn secrets_sync(st: &AppState) {
     crate::settings::load_platform(st).await; // Fase P: parametri della piattaforma (altre istanze)
     if !st.secrets.enabled() { return; }
     let _ = crate::crypto_migrate_hook(st).await;
-    let old: Vec<i32> = sqlx::query_scalar("SELECT k.key_id FROM app.secret_keys k WHERE NOT k.active
+    crate::webpush::vapid_self_check(st).await; // coppia VAPID persa (installazioni già danneggiate): si rigenera
+    // una chiave vecchia si elimina solo se NESSUNA colonna dell'inventario unico la usa più
+    // (bug 01/12/2026: prima si guardavano solo AI, canali e MFA, e si perdevano VAPID, Autentika e
+    // id_token). Query di sistema su tutte le righe: l'SQL viene solo dalle costanti dell'inventario.
+    let in_use: Vec<String> = crate::crypto::SECRET_COLUMNS.iter().map(|c| format!("AND NOT {}", c.key_in_use_sql())).collect();
+    let old: Vec<i32> = sqlx::query_scalar(&format!("SELECT k.key_id FROM app.secret_keys k WHERE NOT k.active
             AND EXISTS (SELECT 1 FROM app.secret_keys a WHERE a.active AND a.created_at < now()-interval '5 minutes')
-            AND NOT EXISTS (SELECT 1 FROM app.ai_connections c WHERE c.api_key LIKE 'enc:v3:'||k.key_id||':%')
-            AND NOT EXISTS (SELECT 1 FROM app.delivery_channels c WHERE c.value LIKE 'enc:v3:'||k.key_id||':%')
-            AND NOT EXISTS (SELECT 1 FROM app.superadmins a WHERE a.totp_secret LIKE 'enc:v3:'||k.key_id||':%' OR a.totp_pending LIKE 'enc:v3:'||k.key_id||':%')")
+            {}", in_use.join(" ")))
         .fetch_all(&st.owner_pool).await.unwrap_or_default();
     for k in old {
         if sqlx::query("DELETE FROM app.secret_keys WHERE key_id=$1 AND NOT active").bind(k).execute(&st.owner_pool).await.is_ok() {
@@ -696,6 +717,7 @@ pub async fn super_channels_set(State(st): State<AppState>, h: HeaderMap, Json(b
             if b.key == "YW_ESC_FROM" && !is_e164(val) { return Err(err(StatusCode::BAD_REQUEST, "numero mittente in formato internazionale, es. +390212345678")); }
             if b.key == "YW_ESC_TWILIO_LIVE" && val != "0" && val != "1" { return Err(err(StatusCode::BAD_REQUEST, "invio reale: 1 = acceso, 0 = spento")); }
             if b.key == "YW_ESC_SMTP_RELAY_URL" && !(val.starts_with("https://") || val.starts_with("http://")) { return Err(err(StatusCode::BAD_REQUEST, "URL del relay non valido")); }
+            // segreto: app.delivery_channels.value (inventario crypto::SECRET_COLUMNS)
             let stored = if secret { st.secrets.encrypt(val).map_err(|e| err(StatusCode::CONFLICT, &format!("cifratura dei segreti non disponibile: {e}")))? } else { val.to_string() };
             sqlx::query("INSERT INTO app.delivery_channels(key,value,updated_by) VALUES($1,$2,$3)
                     ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by")

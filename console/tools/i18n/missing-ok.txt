@@ -97,3 +97,5 @@ Chiama Mario Rossi
 Non so cosa suggerire.
 lo stesso allarme ha lo stesso riferimento
 testo tra parentesi che non è un riferimento resta
+push: chiave VAPID in un formato non leggibile
+colonna ripetuta: {0}.{1}

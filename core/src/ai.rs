@@ -2006,6 +2006,7 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
             .bind(tid).bind(&provider).bind(&base).bind(&model).bind(&chat).bind(&stt).execute(&st.owner_pool).await.map_err(ise)?.rows_affected();
         if n == 0 { return Err(err(StatusCode::BAD_REQUEST, "API key richiesta per la prima configurazione")); }
     } else {
+        // segreto: app.ai_connections.api_key (inventario crypto::SECRET_COLUMNS)
         let enc = st.secrets.encrypt(&key).map_err(|e| err(StatusCode::CONFLICT, &e))?;
         sqlx::query("INSERT INTO app.ai_connections(tenant_id,provider,base_url,api_key,model,chat_path,stt_path) VALUES($1,$2,$3,$4,$5,$6,$7)
             ON CONFLICT (tenant_id) DO UPDATE SET provider=EXCLUDED.provider,base_url=EXCLUDED.base_url,api_key=EXCLUDED.api_key,model=EXCLUDED.model,chat_path=EXCLUDED.chat_path,stt_path=EXCLUDED.stt_path,updated_at=now()")

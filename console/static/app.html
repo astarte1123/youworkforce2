@@ -430,7 +430,8 @@ function renderLogin(){
   try{ const ae=new URLSearchParams(location.search).get('auth_error'); if(ae){
     const KNOWN=['azienda non indicata','azienda non trovata',"azienda sospesa: contatta l'assistenza",'login con Autentika non attivo per questa azienda',
       'chiave dei segreti bloccata: il login con Autentika non è disponibile','discovery di Autentika incompleta','accesso non disponibile, riprova',
-      'risposta di Autentika senza state','accesso scaduto o già usato: riprova','risposta di Autentika senza codice'];
+      'risposta di Autentika senza state','accesso scaduto o già usato: riprova','risposta di Autentika senza codice',
+      'login con Autentika da riconfigurare: il gestore della piattaforma deve reinserire il segreto del client'];
     $('#msg').textContent=KNOWN.includes(ae)?ae:'Accesso con Autentika non riuscito: riprova o contatta l’amministratore';
     history.replaceState(null,'',location.pathname+location.hash); } }catch(e){}
   $('#pw').onkeydown=e=>{if(e.key==='Enter')doLogin();};
@@ -7156,6 +7157,7 @@ const AUDIT_LABELS={
   scenario_aeration:'Scenario · aerazione',scenario_ai_analysis:'Scenario · analisi AI',scenario_apply:'Scenario attivato',scenario_catalog_create:'Scenario di catalogo creato',
   scenario_catalog_delete:'Scenario di catalogo eliminato',scenario_catalog_update:'Scenario di catalogo modificato',scenario_demo:'Scenario · dati dimostrativi',scenario_remove:'Scenario rimosso',
   secrets_recovery_set:'Passphrase di recupero dei segreti impostata',secrets_reset:'Chiave dei segreti azzerata',secrets_rotate:'Chiave dei segreti ruotata',secrets_unlock:'Chiave dei segreti sbloccata',
+  secrets_reset_cleared:'Segreti persi tolti con l’azzeramento della chiave',push_vapid_regenerated:'Chiave delle notifiche push rigenerata',
   sensor_rule_create:'Regola sensore creata',sensor_rule_update:'Regola sensore modificata',set_ai_conn:'Connessione AI impostata',set_ai_feature:'Funzione AI attivata/disattivata',
   set_capability:'Permesso cambiato',set_geofence_alert:'Avviso area impostato',set_geofence_devices:'Dispositivi dell’area impostati',set_geofence_events:'Eventi dell’area impostati',
   set_module:'Modulo attivato/disattivato',set_tenant_admin:'Licenze e colori del tenant modificati',set_tool_config:'Configurazione strumento',set_tool_enabled:'Strumento attivato/disattivato',

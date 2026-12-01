@@ -457,7 +457,8 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
   `superadmin:<email>`, non più la sola parola «superadmin».
 - **Chiave dei segreti, gestita dal superadmin (decisione PO 25/11/2026, mig `0146`).** Niente
   più chiave in un file di testo o in una variabile d'ambiente: la genera YouWorkforce al primo
-  avvio. La chiave protegge le chiavi dei provider AI (formato `enc:v3:<n>`) e sta nel database
+  avvio. La chiave protegge tutti i segreti salvati (formato `enc:v3:<n>`; elenco unico in
+  `crypto::SECRET_COLUMNS`, vedi il [manuale tecnico](manuale-tecnico.md#chiave-segreti)) e sta nel database
   (`app.secret_keys`) solo in due forme sigillate:
   - **dal server**: su Windows con DPAPI (chiave di macchina); su Linux con una chiave di
     macchina che il core crea in `YW_KEYSTORE_DIR` (default `/var/lib/youworkforce`, file 0600,
@@ -474,8 +475,10 @@ attivazioni. **Filtri rapidi** (Tutti / Operativi / Da configurare / Sospesi) + 
     l'ha ruotata o sbloccata, la ricarica e ricifra i segreti rimasti indietro.
   - **Chiave persa** (server cambiato e nessuna passphrase, o passphrase dimenticata): con la
     chiave bloccata compare «Azzera la chiave…». Si scrive AZZERA: viene creata una chiave nuova e
-    le chiavi dei provider AI salvate finora vengono **cancellate** (vanno reinserite). È
-    registrato nel log (`secrets_reset`). Con la chiave attiva l'azzeramento è rifiutato (409).
+    i segreti salvati finora vengono **cancellati** (chiavi AI, segreti dei canali e del client
+    Autentika vanno reinseriti; la coppia VAPID delle notifiche push si rigenera da sola). È
+    registrato nel log (`secrets_reset`, più una riga `secrets_reset_cleared` per ogni tipo di
+    segreto). Con la chiave attiva l'azzeramento è rifiutato (409).
   - Con la chiave bloccata le funzioni AI risultano non configurate: il testo cifrato non viene
     mai mandato al provider al posto della chiave.
   - Il controllo di sistema `secrets` è **rosso** se la chiave è bloccata: le funzioni AI restano

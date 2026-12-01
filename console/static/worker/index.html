@@ -638,19 +638,29 @@ async function renderPush(){ const box=$('#pushCard'); if(!box) return;
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){ box.innerHTML=''; return; }
   let K; try{ K=await api('/push/vapid'); }catch(e){ box.innerHTML=''; return; }
   if(!K||!K.enabled){ box.innerHTML=''; return; }
-  let sub=null; try{ const reg=await navigator.serviceWorker.ready; sub=await reg.pushManager.getSubscription(); }catch(e){}
-  if(Notification.permission==='granted' && sub){ box.innerHTML=''; pushSave(sub); return; }   // già attive: si riallinea l'iscrizione
+  let sub=null; try{ const reg=await navigator.serviceWorker.ready; sub=await reg.pushManager.getSubscription();
+    // iscrizione fatta con una chiave della piattaforma che non c'è più (coppia rigenerata dopo la
+    // perdita della chiave dei segreti): con il permesso già dato si rifà da sola, senza chiedere nulla
+    if(sub && Notification.permission==='granted') sub=await pushFresh(reg,sub,K.public_key); }catch(e){ sub=null; }
+  if(Notification.permission==='granted' && sub){ box.innerHTML=''; pushSave(sub).catch(()=>{}); return; }   // già attive: si riallinea l'iscrizione
   if(Notification.permission==='denied'){ box.innerHTML=`<div class="card"><div class="card-b small"><b>Notifiche bloccate</b><div class="mt-4">Con le notifiche bloccate il «Stai bene?» compare solo ad app aperta. Per riattivarle apri le impostazioni del browser per questa app e consenti le notifiche.</div></div></div>`; return; }
   box.innerHTML=`<div class="card" id="pushAsk"><div class="card-b small"><b>Attiva le notifiche di sicurezza</b>
     <div class="mt-4">Se resti fermo a lungo, prima di avvisare la centrale l'app ti chiede «Stai bene?». Con le notifiche lo vedi anche con il telefono in tasca o a schermo bloccato. La notifica contiene solo «Stai bene?», nessun dato personale, e passa dal servizio di notifiche del tuo telefono (Google, Apple o Mozilla).</div>
     <button class="btn block mt-10" id="pushOn" onclick="pushEnable()">Attiva le notifiche</button></div></div>`; }
+// true se l'iscrizione è stata fatta con questa chiave pubblica (se il browser non la espone: si tiene)
+function pushSameKey(sub,pub){ try{ const k=sub.options&&sub.options.applicationServerKey; if(!k) return true;
+  const a=new Uint8Array(k), b=b64uToBytes(pub); return a.length===b.length && a.every((x,i)=>x===b[i]); }catch(e){ return true; } }
+// iscrizione valida per la chiave attuale: quella esistente, o una nuova al posto di quella vecchia
+async function pushFresh(reg,sub,pub){
+  if(sub && pushSameKey(sub,pub)) return sub;
+  if(sub){ try{ await sub.unsubscribe(); }catch(e){} }
+  return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToBytes(pub)}); }
 async function pushSave(sub){ const j=sub.toJSON(); await api('/push/subscribe',{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})}); }
 async function pushEnable(){
   try{ const perm=await Notification.requestPermission();
     if(perm!=='granted'){ toast('Notifiche non consentite: il «Stai bene?» comparirà solo ad app aperta','warn'); renderPush(); return; }
     const K=await api('/push/vapid'); const reg=await navigator.serviceWorker.ready;
-    let sub=await reg.pushManager.getSubscription();
-    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToBytes(K.public_key)});
+    const sub=await pushFresh(reg,await reg.pushManager.getSubscription(),K.public_key);
     await pushSave(sub); toast('Notifiche di sicurezza attive','ok'); const b=$('#pushCard'); if(b) b.innerHTML='';
   }catch(e){ toast(friendlyError(e),'bad'); } }
 // il tocco sulla notifica apre l'app sul «Stai bene?»
