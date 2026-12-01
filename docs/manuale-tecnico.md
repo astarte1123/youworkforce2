@@ -817,6 +817,17 @@ L'indice completo per pubblico è in [README.md](README.md).
   dalla radice del repository `BASE=http://<core>:8080 MODE=core bash qa/run-all.sh`. Sono circa
   150 suite. `silence-shift-e2e.sh` è instabile solo dentro la regressione completa: da sola
   passa.
+- **Suite saltate (02/12/2026).** Una suite che non può girare nell'ambiente attuale scrive
+  `SKIP: <motivo>` ed esce 0; `run-all.sh` la conta come **SKIP**, non come passata. Succede con il
+  core senza `TEST_CLOCK=1` (`diary-maintenance`, `escalation-personal-delay`, `iot-alerts`,
+  `iot-monitor`, `immobility`; in `gps-isolation` si salta solo la parte del controllo di silenzio),
+  senza `YW_METNO_URL=http://127.0.0.1:18098` (`metno`: altrimenti scaricherebbe dal vero MET Norway)
+  e con un receiver degli avvisi già attivo su :18099 senza `YW_ESC_SINK_LOG` che indichi il suo
+  registro (`ywalert-delivery`). Per farle girare tutte: core avviato con `TEST_CLOCK=1` e
+  `YW_METNO_URL`, e `YW_ESC_SINK_LOG` esportato prima di `run-all.sh`.
+- **Ripetibilità:** le suite chiudono gli allarmi che aprono (es. `sensor-rules`): le regole dei
+  sensori uniscono le segnalazioni a un allarme ancora aperto con la stessa chiave, quindi un
+  allarme lasciato aperto falserebbe l'esecuzione successiva.
 - **Controlli statici**, da far passare prima di ogni commit:
 
 | Script | Cosa controlla |

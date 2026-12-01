@@ -47,6 +47,10 @@ call A PUT /api/weather/settings '{"provider":"metno"}' | py "d['provider']" | g
 echo "== scaricamento =="
 ZID=$(call A PUT /api/integration/weather/zones/MI '{"name":"Milano","lat":45.464211,"lon":9.191383}' | py "d['id']")
 RF=$(call P POST /api/weather/refresh)
+# Core avviato senza YW_METNO_URL: scarica dal vero api.met.no e il finto MET non riceve nulla. Con il finto
+# avviato da questo test (registro nostro) lo si vede subito: la suite si dichiara SALTATA invece di dare 8
+# errori sui dati reali (e non continua a chiamare il servizio esterno). Il tenant lo cancella la trap.
+if [ -n "$MOCK_PID" ] && ! grep -q '"lat": "[0-9-]' "$MLOG"; then echo "SKIP: core senza YW_METNO_URL=http://127.0.0.1:18098 (scarica dal vero MET Norway)"; exit 0; fi
 echo "$RF" | py "(d['updated'], d['slots']>60)" | grep -q "(1, True)" && ok "zona scaricata: fasce orarie e da 6 ore" || no "scarica" "$RF"
 grep -q '"lat": "45.4642", "lon": "9.1914"' "$MLOG" && ok "coordinate con 4 decimali" || no "coordinate" "$(head -c 300 "$MLOG")"
 grep -q '"ua": "YouWorkforce/' "$MLOG" && ok "User-Agent che identifica l'applicazione" || no "user agent" "$(head -c 300 "$MLOG")"

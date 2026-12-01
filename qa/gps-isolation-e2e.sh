@@ -202,12 +202,15 @@ C=$(code "$BASE/api/ingress/osmand?token=$TOK&batt=77")
 SEEN=$(one "SELECT last_seen_at > last_pos_at FROM app.devices WHERE id='$DJ'")
 [ "$C" = "200" ] && [ "$SEEN" = "t" ] && [ "$(one "SELECT last_pos_at FROM app.devices WHERE id='$DJ'")" = "$POS0" ] \
   && ok "OsmAnd senza coordinate: presenza aggiornata, posizione invariata" || no "heartbeat osmand" "$C seen>pos=$SEEN"
+# il watchdog del silenzio si prova solo con l'orologio di prova (TEST_CLOCK=1): senza, la parte si salta
+if [ "$(code -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}')" = "200" ]; then
 ADV 500; WD
 [ "$(NPC)" = "0" ] && ok "posizione vecchia 1000s ma heartbeat 500s fa -> nessun allarme" || no "falso allarme" "$(NPC)"
 ADV 200; WD
 [ "$(NPC)" = "1" ] && ok "heartbeat oltre 600s -> UN perdita_contatto" || no "watchdog contatto" "$(NPC)"
 PL=$(one "SELECT (e.payload_ref->>'last_pos_at')::timestamptz < (e.payload_ref->>'last_seen_at')::timestamptz FROM app.incidents i JOIN app.events e ON e.id=i.event_id WHERE e.device_id='$DJ' AND i.etype='perdita_contatto'")
 [ "$PL" = "t" ] && ok "l'allarme riporta età posizione e età ultimo contatto distinte" || no "payload" "$PL"
+else echo "SALTATO  watchdog del silenzio (3 controlli): core senza TEST_CLOCK=1"; fi
 
 [ -n "${SHIFT_J:-}" ] && sql "DELETE FROM app.shifts WHERE id='$SHIFT_J'" >/dev/null
 

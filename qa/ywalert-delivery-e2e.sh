@@ -24,7 +24,8 @@ sql(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1"; }
 #    con altre consegne non disturba.
 RECV_PID=""
 if curl -s -o /dev/null -m 2 -X POST "http://127.0.0.1:$SINK_PORT/" -d 'ping'; then
-  SINK_LOG="${YW_ESC_SINK_LOG:?receiver condiviso attivo ma YW_ESC_SINK_LOG non impostato}"
+  [ -n "${YW_ESC_SINK_LOG:-}" ] || { echo "SKIP: receiver condiviso attivo su :$SINK_PORT ma YW_ESC_SINK_LOG non indica il suo registro"; exit 0; }
+  SINK_LOG="$YW_ESC_SINK_LOG"
   ok "receiver webhook condiviso già attivo su :$SINK_PORT"
 else
   SINK_LOG=$(mktemp)

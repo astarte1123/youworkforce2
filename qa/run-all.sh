@@ -12,7 +12,10 @@ PASS=0; FAIL=0; SKIP=0; FAILED_LIST=""
 up(){ curl -s -o /dev/null -m 3 -w "%{http_code}" "$1" 2>/dev/null; }
 run(){ local s=$1
   [ -f "qa/$s" ] || { echo "MISS  $s"; return; }
-  if bash "qa/$s" >/tmp/ra_$s.log 2>&1; then echo "PASS  $s"; PASS=$((PASS+1));
+  if bash "qa/$s" >/tmp/ra_$s.log 2>&1; then
+    # la suite si è dichiarata saltata (ambiente non adatto, es. core senza TEST_CLOCK): non è un PASS
+    if grep -q "^SKIP:" /tmp/ra_$s.log; then skip "$s" "$(grep -m1 "^SKIP:" /tmp/ra_$s.log | cut -c7- | tr -d '\r' | cut -c1-80)";
+    else echo "PASS  $s"; PASS=$((PASS+1)); fi
   else echo "FAIL  $s   (tail: $(tail -1 /tmp/ra_$s.log | tr -d '\r' | cut -c1-80))"; FAIL=$((FAIL+1)); FAILED_LIST="$FAILED_LIST $s"; fi
 }
 skip(){ echo "SKIP  $1   ($2)"; SKIP=$((SKIP+1)); }

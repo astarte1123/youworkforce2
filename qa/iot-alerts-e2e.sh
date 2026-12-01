@@ -3,6 +3,10 @@
 # Tenant: iot (SOLO modulo iot -> gli alert NON diventano incidenti di sicurezza: separazione).
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
+# Senza TEST_CLOCK=1 il core risponde 403 a /api/_test/* (orologio fermo, watchdog non lanciabili): la suite si
+# dichiara SALTATA con il motivo invece di fallire (run-all la conta come SKIP, non come passata).
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}')" = "200" ] \
+  || { echo "SKIP: core senza TEST_CLOCK=1 (serve l'orologio di prova)"; exit 0; }
 SLUG="iot"; EMAIL="admin@iot.loneworker.eu"; PW="demo"
 PASS=0; FAIL=0; ADVANCED=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }

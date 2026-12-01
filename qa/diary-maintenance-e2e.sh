@@ -3,6 +3,10 @@
 # manutenzioni generate da sole. Tenant usa-e-getta; la generazione si forza con l'hook di test.
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
+# Senza TEST_CLOCK=1 il core risponde 403 a /api/_test/* (orologio fermo, watchdog non lanciabili): la suite si
+# dichiara SALTATA con il motivo invece di fallire (run-all la conta come SKIP, non come passata).
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}')" = "200" ] \
+  || { echo "SKIP: core senza TEST_CLOCK=1 (serve l'orologio di prova)"; exit 0; }
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
