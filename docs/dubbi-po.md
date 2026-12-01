@@ -307,10 +307,10 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
 
-- **AI-L2-5** · Centrale · Passaggio di consegne per i reperibili — Il pulsante c'è solo per chi ha visione e gestione degli allarmi (operatore, amministratore, responsabile)
-  - **Contesto**: Lotto 2. Il piano parla di consegne «della Centrale e della reperibilità». Il pulsante sta in testata della Centrale e compare con i permessi «Sicurezza: lettura centrale» e «gestione allarmi»; il reperibile ha solo la gestione e lavora da «Assegnati a me», quindi non lo vede (il core gli consentirebbe di prepararlo).
-  - **Opzioni**: A) Così (applicato). B) Aggiungere il pulsante anche in «Assegnati a me» per il reperibile, con gli stessi conteggi.
-  - **Applicato nel frattempo**: A.
+- **AI-L2-5** · Centrale · Passaggio di consegne per i reperibili — Oggi lo usa chiunque gestisca gli allarmi, reperibile compreso
+  - **Contesto**: Lotto 2, rivisto il 01/12/2026. Il piano parla di consegne «della Centrale e della reperibilità». Il core consente le consegne a chi ha la «gestione allarmi» (`incidents.handle`); la console ora fa lo stesso: il pulsante «Passaggio di consegne» c'è in testata della Centrale e in «Assegnati a me», quindi anche il reperibile (che ha solo la gestione) prepara, salva e legge le consegne. Prima la console chiedeva anche la «lettura centrale» e il reperibile non lo vedeva, pur potendo usarlo dal core.
+  - **Opzioni**: A) Così: il reperibile può usarlo (applicato). B) Limitarlo a chi ha anche la lettura della Centrale (operatore, amministratore, responsabile), nel core e nella console.
+  - **Applicato nel frattempo**: A. Per tornare a B basta richiedere anche `incidents.view` in `ai_centrale::handover_get/handover_ai/handover_save` e in `hoCan()`.
   - **Decisione PO**: —
 
 ### Console, superadmin e i18n

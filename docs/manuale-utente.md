@@ -896,7 +896,10 @@ risponde vuoto o senza elenco, compare un messaggio in parole e il dettaglio res
 **Aggiungi come nota.** Sotto la sintesi o il suggerimento: chiede conferma e salva il testo come
 **nota dell'allarme a tuo nome**, con in testa «[Suggerimento di smistamento · testo generato dall'AI
 (fornitore), da verificare]». In cronologia compare come **Nota con testo dell'AI**. L'AI da sola non
-scrive mai nulla sull'allarme.
+scrive mai nulla sull'allarme. Il marchio lo mette il sistema solo per un testo che l'AI ha davvero scritto
+per te nelle ultime 24 ore (ne tiene l'impronta, non il testo): un testo cambiato a mano è segnato «testo
+generato dall'AI e modificato da chi firma la nota»; un testo dell'AI resta marcato anche se lo si incolla
+come nota normale; un testo qualsiasi non può essere fatto passare per testo dell'AI.
 
 **Dati sulla salute.** Con un fornitore AI esterno, per uomo a terra, cadute, immobilità e allarmi nati
 da misure sanitarie i pulsanti sono **disattivati con il motivo** (art. 9 GDPR) e nulla parte verso il
@@ -904,17 +907,18 @@ fornitore. Il suggerimento di smistamento, che riguarda anche questi allarmi, si
 AI interno all'azienda: con un fornitore esterno il pulsante è disattivato per tutti gli allarmi, con il
 motivo.
 
-**Passaggio di consegne** (lotto 2 AI). Pulsante in testata della Centrale per operatore, amministratore
-e responsabile. Si apre un pannello con il periodo (**Ultime ore**, predefinito 8: Parametri dell'azienda
+**Passaggio di consegne** (lotto 2 AI). Pulsante in testata della Centrale e di «Assegnati a me» per chi
+gestisce gli allarmi (operatore, amministratore, responsabile, reperibile). Si apre un pannello con il periodo (**Ultime ore**, predefinito 8: Parametri dell'azienda
 → *Passaggio di consegne: periodo proposto*; si cambia ogni volta da 1 a 72) e:
 - i **conteggi** calcolati dal sistema: allarmi aperti, presi in carico e non chiusi, chiusi nel periodo,
   check-in scaduti, catene di avviso esaurite, avvisi non riusciti, allarmi senza reperibili
   raggiungibili, numeri in STOP;
-- gli elenchi: allarmi **ancora aperti** (tutti, dal più vecchio, con il passo della catena di avviso),
-  **presi in carico** con chi li ha, **chiusi** nel periodo con l'esito, **check-in scaduti**, **anomalie
+- gli elenchi: allarmi **ancora aperti** (sempre **tutti i salva-vita**, segnati «salva-vita», poi gli
+  altri dal più grave e dal più recente, fino a 50, con il passo della catena di avviso), **presi in
+  carico** con chi li ha (stessa regola), **chiusi** nel periodo con l'esito, **check-in scaduti**, **anomalie
   della catena di avviso**, persone del gruppo di reperibilità con il **numero in STOP** (non ricevono gli
   SMS), **reperibili** adesso e al prossimo cambio, **note di passaggio turno** dei gruppi. Ogni voce apre
-  il suo allarme;
+  il suo allarme. Quando un elenco è accorciato compare «e altri N»: i riquadri dicono sempre il totale vero;
 - **Scrivi la bozza con l'AI** (se il processo *Bozza del passaggio di consegne* è acceso): un testo in
   parole marcato «Bozza scritta dall'AI · fornitore · da rileggere», con gli allarmi citati cliccabili. I
   numeri esatti restano quelli dei riquadri: se la bozza ne riporta altri, valgono i riquadri. Con un
@@ -922,7 +926,11 @@ e responsabile. Si apre un pannello con il periodo (**Ultime ore**, predefinito 
   immobilità), ma conteggi ed elenchi restano;
 - **Note per il turno successivo**, scritte da te;
 - **Copia il testo** (conteggi, elenchi, bozza e note, da incollare in un messaggio) e **Salva le
-  consegne**: con conferma; i conteggi li ricalcola il sistema per lo stesso periodo.
+  consegne**: con conferma; i conteggi li ricalcola il sistema per lo stesso periodo, che deve finire
+  adesso (se il pannello è aperto da più di qualche minuto, premi **Aggiorna** prima di salvare). Nelle
+  consegne salvate le persone sono registrate come riferimento, non per nome né per email: alla lettura
+  compare il nome di adesso («persona anonimizzata» dopo una cancellazione dei dati personali). Le email
+  scritte nelle note diventano nomi. Una bozza dell'AI cambiata a mano è segnata «modificata».
 
 Chi entra in turno trova in testata **Ultime consegne: data · autore**: un clic apre le consegne salvate
 com'erano (gli elenchi aprono gli allarmi come sono adesso). Le consegne salvate sono anche in fondo al

@@ -1495,7 +1495,7 @@ async function vMieiAllarmi(v){
   const canResp=can(['operatore','tenant_admin','reperibile','responsabile'],'incidents.handle');
   const hero=list.find(i=>i.state==='aperto');
   const onc = OC.available ? `<span class="chip s-attivo wrap" title="reperibili di turno"><i class=ic-phone></i>di turno: ${(OC.oncall||[]).map(o=>esc(o.user)).join(', ')||'nessuno'}</span>` : '';
-  v.innerHTML=`<div class="page-h"><div><h1>Allarmi assegnati a me</h1><div class="mut">${miei.length} miei · ${aperti.length} aperti in tutto · <span id="liveWrap"></span></div></div><div>${onc}</div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>Allarmi assegnati a me</h1><div class="mut">${miei.length} miei · ${aperti.length} aperti in tutto · <span id="liveWrap"></span></div></div><div class="row">${hoCan()?`<button type="button" class="btn ghost small" onclick="hoOpen()">${icon('clipboard')} Passaggio di consegne</button>`:''}${onc}</div></div>
   <div class="seg" style="margin-bottom:var(--s-10)">
     <button class="seg-btn ${tab==='miei'?'on':''}" onclick="MIEI_TAB='miei';route()">Miei <span class="seg-n">${miei.length}</span></button>
     <button class="seg-btn ${tab==='tutti'?'on':''}" onclick="MIEI_TAB='tutti';route()">Tutti aperti <span class="seg-n">${aperti.length}</span></button></div>
@@ -1583,7 +1583,7 @@ function aiPeriodTxt(p){ if(!p) return '';
   return `dati dall’apertura dell’allarme (${fmtDT(p.from)}) ad adesso · allarmi precedenti degli ultimi ${esc(String(p.history_days))} giorni`; }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut');
   const r=await aiRun(btn,box,'/incidents/'+id+'/ai-summary',{},'summary',r=>`${aiProvLab(r)} · ${aiPeriodTxt(r.period)}`);
-  if(r&&String(r.summary||'').trim()&&box&&document.body.contains(box)){ AI_LAST[id+':sintesi']={text:String(r.summary).trim(),prov:aiProvLab(r)};
+  if(r&&String(r.summary||'').trim()&&box&&document.body.contains(box)){ AI_LAST[id+':sintesi']={text:String(r.summary).trim(),prov:aiProvLab(r),draft:r.draft_id||null};
     const c=box.querySelector('.ai-card'); if(c) c.insertAdjacentHTML('beforeend',aiNoteBtn(id,'sintesi')); } }
 // Decisione PO 01/12/2026 (art. 9): uomo a terra, cadute e immobilità solo con un server AI interno
 const AI_ART9=e=>/^(man_down|immobilita)$|caduta|fall/.test(String(e||''));
@@ -1605,7 +1605,7 @@ async function aiAddNote(id,kind,btn){ const L=AI_LAST[id+':'+kind]; if(!L) retu
   const what=kind==='smistamento'?'il suggerimento di smistamento':'la sintesi';
   if(!await askConfirm(`Salvare ${what} come nota dell’allarme? La nota porta il tuo nome e resta marcata come testo generato dall’AI (${L.prov}).`,{danger:false,ok:'Salva come nota'})) return;
   if(btn) btn.disabled=true;
-  try{ await api('/incidents/'+id+'/note',{method:'POST',body:JSON.stringify({body:L.text,ai:kind})}); toast('Nota aggiunta','ok'); openIncident(id); }
+  try{ await api('/incidents/'+id+'/note',{method:'POST',body:JSON.stringify({body:L.text,ai:kind,ai_draft:L.draft})}); toast('Nota aggiunta','ok'); openIncident(id); }
   catch(e){ if(btn) btn.disabled=false; toast(e,'bad'); } }
 // Fonte citata dal suggerimento: nome breve sul pulsante, descrizione completa nell'elenco «Fonti»
 function aiSrcShort(s){ switch(s.kind){
@@ -1632,7 +1632,9 @@ async function aiTriage(id,btn){ const box=$('#aiTriOut'); if(!box) return; if(b
 function aiTriageHtml(id,r){ const steps=r.steps||[], src={}; (r.sources||[]).forEach(s=>src[s.ref]=s);
   if(!steps.length) return aiErrHtml(AI_EMPTY);
   const cited=[...new Set(steps.flatMap(s=>s.refs||[]))].filter(k=>src[k]);
-  AI_LAST[id+':smistamento']={prov:aiProvLab(r), text:steps.map(s=>`${s.n}. ${s.text}`+((s.refs||[]).filter(k=>src[k]).length?` (fonti: ${(s.refs||[]).filter(k=>src[k]).map(k=>aiSrcShort(src[k])).join(', ')})`:'')).join('\n')};
+  // revisione lotto 2: il testo della nota lo compone il core (note_text) e ne tiene l'impronta (draft_id):
+  // solo così la nota porta il marchio dell'AI
+  AI_LAST[id+':smistamento']={prov:aiProvLab(r), text:String(r.note_text||''), draft:r.draft_id||null};
   return `<div class="ai-card ai-tri"><div class="small mut ai-head">${icon('sparkles')} <span>Suggerimento di smistamento</span> · ${esc(aiProvLab(r))} · ${aiPeriodTxt(r.period)}</div>
     <div class="ai-warn small">Suggerimento da verificare: non prende in carico, non chiude e non avvisa nessuno.</div>
     <ol class="ai-steps">${steps.map(s=>{ const refs=(s.refs||[]).filter(k=>src[k]);
@@ -1717,7 +1719,8 @@ async function incClose(id){ const o=await askPrompt('Esito chiusura?','risolto 
 // copia il testo o salva le consegne; chi entra in turno le legge da «Ultime consegne» in Centrale.
 let HO=null;
 const HO_ANOM={chain_exhausted:'Catena di avviso esaurita: nessuno ha preso in carico',delivery_failed:'Avviso a un reperibile non riuscito',no_recipient:'Nessun reperibile raggiungibile'};
-function hoCan(){ return hasCap('incidents.handle')&&hasCap('incidents.view'); }
+// revisione lotto 2: come il core, basta la gestione degli allarmi (anche il reperibile, da «Assegnati a me»)
+function hoCan(){ return hasCap('incidents.handle'); }
 async function cenHoLatest(){ const el=$('#cenHo'); if(!el||!(hasCap('incidents.view')||hasCap('incidents.handle'))) return;
   try{ const L=await api('/centrale/handovers?limit=1'); const h=(L||[])[0]; if(!h||!document.body.contains(el)) return;
     el.innerHTML=`<button type="button" class="chip clk" onclick="hoView('${esc(h.id)}')">Ultime consegne: ${esc(fmtDT(h.created_at))} · ${esc(h.author)}</button>`; }catch(e){} }
@@ -1729,8 +1732,8 @@ function hoBody(d){ const c=d.counts||{}, A=k=>d[k]||[];
   const tiles=[['open','Allarmi aperti',1],['in_charge','Presi in carico, non chiusi',0],['closed','Chiusi nel periodo',0],['checkins_missed','Check-in scaduti',1],
     ['chains_exhausted','Catene di avviso esaurite',1],['deliveries_failed','Avvisi non riusciti',1],['no_recipient','Senza reperibili raggiungibili',1],['stop_numbers','Numeri in STOP',1]];
   return `<div class="ho-counts" role="group" aria-label="Conteggi calcolati dal sistema">${tiles.map(([k,l,a])=>`<div class="ho-n${a&&c[k]>0?' alert':''}"><b>${esc(String(c[k]??0))}</b><span>${l}</span></div>`).join('')}</div>
-    ${hoSec('Allarmi ancora aperti',A('open').map(x=>hoItem(x,`aperto il ${esc(fmtDT(x.opened_at))}${x.chain?' · catena di avviso '+esc(x.chain):''}`)),c.open)}
-    ${hoSec('Presi in carico, non ancora chiusi',A('in_charge').map(x=>hoItem(x,`in carico a ${esc(x.by||'—')} · aperto il ${esc(fmtDT(x.opened_at))}`)),c.in_charge)}
+    ${hoSec('Allarmi ancora aperti',A('open').map(x=>hoItem(x,`${x.life_safety?'<b>salva-vita</b> · ':''}aperto il ${esc(fmtDT(x.opened_at))}${x.chain?' · catena di avviso '+esc(x.chain):''}`)),c.open)}
+    ${hoSec('Presi in carico, non ancora chiusi',A('in_charge').map(x=>hoItem(x,`${x.life_safety?'<b>salva-vita</b> · ':''}in carico a ${esc(x.by||'—')} · aperto il ${esc(fmtDT(x.opened_at))}`)),c.in_charge)}
     ${hoSec('Chiusi nel periodo',A('closed').map(x=>hoItem(x,`chiuso il ${esc(fmtDT(x.closed_at))} · esito: ${esc(x.outcome||'—')}`)),c.closed)}
     ${hoSec('Check-in scaduti',A('checkins').map(x=>{ const t=`<span class="ho-t">${esc(x.worker||'—')}${x.site?' · '+esc(x.site):''}</span><span class="small mut">scadenza ${esc(fmtDT(x.due_at))}</span>`;
       return x.incident_id?`<button type="button" class="ho-item" onclick="hoGo('${esc(x.incident_id)}')">${t}</button>`:`<div class="ho-item static">${t}</div>`; }),c.checkins_missed)}
@@ -1742,7 +1745,7 @@ function hoProseHtml(ai,d){ const by={}; ['open','in_charge','closed'].forEach(k
   (d.anomalies||[]).forEach(x=>{ if(!by[x.incident_id]) by[x.incident_id]={id:x.incident_id,etype:x.etype}; });
   const html=esc(ai.prose).replace(/\[(A\d{1,3})\]/g,(m,k)=>{ const id=(ai.refs||{})[k], x=id&&by[id];
     return x?`<button type="button" class="ai-src" onclick="hoGo('${esc(id)}')">${esc(etypeLabel(x.etype)+(x.worker?' · '+x.worker:''))}</button>`:m; });
-  return `<div class="ai-card"><div class="small mut ai-head">${icon('sparkles')} <span>Bozza scritta dall’AI</span> · ${esc(ai.prov)} · da rileggere</div>
+  return `<div class="ai-card"><div class="small mut ai-head">${icon('sparkles')} <span>${ai.edited?'Bozza scritta dall’AI e modificata da chi ha salvato':'Bozza scritta dall’AI'}</span> · ${esc(ai.prov)} · da rileggere</div>
     <div class="ai-text">${html}</div><div class="ai-note small mut">I numeri esatti sono nei riquadri in alto, calcolati dal sistema: se la bozza ne riporta altri, valgono i riquadri.</div></div>`; }
 async function hoOpen(){ drawer('Passaggio di consegne',`<div id="hoBox">${aiWaitHtml('Calcolo le consegne…')}</div>`); hoLoad(null); }
 async function hoLoad(hours){ const box=$('#hoBox'); if(!box) return; const notes=($('#hoNotes')||{}).value||(HO&&HO.notes)||'';
@@ -1756,7 +1759,7 @@ function hoRender(){ const box=$('#hoBox'); if(!box||!HO) return; const d=HO.dat
     :aiOff?`<button type="button" class="btn ghost small" disabled>${icon('sparkles')} Scrivi la bozza con l’AI</button><div class="ai-off small">Bozza dell’AI non disponibile. ${esc(aiOff)}</div>`:'';
   box.innerHTML=`<div class="ho-period"><label for="hoHours">Ultime ore</label><input id="hoHours" type="number" min="1" max="72" value="${esc(String(HO.hours))}" class="ho-hours">
       <button type="button" class="btn ghost small" onclick="hoLoad(Number($('#hoHours').value)||null)">Aggiorna</button></div>
-    <div class="small mut">Dal ${esc(fmtDT(d.period.from))} al ${esc(fmtDT(d.period.to))}. Conteggi ed elenchi calcolati dal sistema (gli allarmi ancora aperti ci sono tutti); ogni voce apre l’allarme.</div>
+    <div class="small mut">Dal ${esc(fmtDT(d.period.from))} al ${esc(fmtDT(d.period.to))}. Conteggi ed elenchi calcolati dal sistema. Negli elenchi degli allarmi aperti e presi in carico ci sono sempre tutti i salva-vita, poi gli altri dal più grave e più recente; ogni voce apre l’allarme.</div>
     ${hoBody(d)}
     ${aiBtn||HO.ai?`<section class="ho-sec"><h3>Bozza in parole</h3>${aiBtn}<div id="hoAiOut">${HO.ai?hoProseHtml(HO.ai,d):''}</div></section>`:''}
     <section class="ho-sec"><h3><label for="hoNotes">Note per il turno successivo</label></h3><textarea id="hoNotes" rows="3" maxlength="4000" placeholder="Cosa deve sapere chi entra in turno"></textarea></section>
@@ -1768,7 +1771,7 @@ async function hoAi(btn){ const out=$('#hoAiOut'); if(!out||!HO) return; if(btn)
   try{ const r=await api('/centrale/handover/ai',{method:'POST',body:JSON.stringify({hours:HO.hours})});
     if(!document.body.contains(out)) return;
     const prose=String(r.prose||'').trim(); if(!prose){ out.innerHTML=aiErrHtml(AI_EMPTY); return; }
-    HO.notes=($('#hoNotes')||{}).value||''; HO.data=r.data; HO.ai={prose,refs:r.refs||{},prov:aiProvLab(r)}; hoRender(); }
+    HO.notes=($('#hoNotes')||{}).value||''; HO.data=r.data; HO.ai={prose,refs:r.refs||{},prov:aiProvLab(r),draft:r.draft_id||null}; hoRender(); }
   catch(e){ if(document.body.contains(out)) out.innerHTML=aiErrHtml(e); }
   finally{ if(btn&&document.body.contains(btn)) btn.disabled=false; } }
 function hoText(){ const d=HO.data, c=d.counts||{}, L=[], A=k=>d[k]||[];
@@ -1795,19 +1798,19 @@ async function hoSave(btn){ if(!HO) return;
   if(!await askConfirm('Salvare il passaggio di consegne? Chi entra in turno lo trova in Centrale. I conteggi li ricalcola il sistema per lo stesso periodo.',{danger:false,ok:'Salva'})) return;
   if(btn) btn.disabled=true;
   try{ await api('/centrale/handovers',{method:'POST',body:JSON.stringify({from:HO.data.period.from,to:HO.data.period.to,
-      prose:HO.ai?HO.ai.prose:null,prose_ai:!!HO.ai,refs:HO.ai?HO.ai.refs:null,notes:($('#hoNotes')||{}).value||''})});
+      prose:HO.ai?HO.ai.prose:null,prose_ai:!!HO.ai,prose_draft:HO.ai?HO.ai.draft:null,refs:HO.ai?HO.ai.refs:null,notes:($('#hoNotes')||{}).value||''})});
     toast('Consegne salvate','ok'); hoSavedLoad(); cenHoLatest(); }
   catch(e){ toast(e,'bad'); } finally{ if(btn) btn.disabled=false; } }
 async function hoSavedLoad(){ const el=$('#hoSaved'); if(!el) return;
   try{ const L=await api('/centrale/handovers?limit=10'); if(!document.body.contains(el)) return;
     el.innerHTML=(L||[]).map(h=>`<button type="button" class="ho-item" onclick="hoView('${esc(h.id)}')"><span class="ho-t">${esc(fmtDT(h.created_at))} · ${esc(h.author)}</span>
-      <span class="small mut">dal ${esc(fmtDT(h.from))} al ${esc(fmtDT(h.to))} · ${esc(String((h.counts||{}).open??0))} allarmi aperti${h.prose_ai_provider?' · con bozza dell’AI':''}${h.has_notes?' · con note':''}</span></button>`).join('')
+      <span class="small mut">dal ${esc(fmtDT(h.from))} al ${esc(fmtDT(h.to))} · ${esc(String((h.counts||{}).open??0))} allarmi aperti${h.prose_ai_provider?(h.prose_ai_edited?' · con bozza dell’AI modificata':' · con bozza dell’AI'):''}${h.has_notes?' · con note':''}</span></button>`).join('')
       ||'<div class="small mut">Nessun passaggio di consegne salvato.</div>'; }
   catch(e){ if(document.body.contains(el)) el.innerHTML=aiErrHtml(e); } }
 async function hoView(id){ try{ const h=await api('/centrale/handovers/'+id), d=h.data||{};
   drawer(`Consegne del ${esc(fmtDT(h.created_at))}`,`<div class="small mut">Salvate da ${esc(h.author)} · periodo dal ${esc(fmtDT(h.from))} al ${esc(fmtDT(h.to))}. Conteggi ed elenchi com’erano al salvataggio; ogni voce apre l’allarme com’è adesso.</div>
     ${hoBody(d)}
-    ${h.prose?`<section class="ho-sec"><h3>Bozza in parole</h3>${h.prose_ai_provider?hoProseHtml({prose:h.prose,refs:d.prose_refs||{},prov:h.prose_ai_provider},d):`<div class="ai-text">${esc(h.prose)}</div>`}</section>`:''}
+    ${h.prose?`<section class="ho-sec"><h3>Bozza in parole</h3>${h.prose_ai_provider?hoProseHtml({prose:h.prose,refs:d.prose_refs||{},prov:h.prose_ai_provider,edited:h.prose_ai_edited},d):`<div class="ai-text">${esc(h.prose)}</div>`}</section>`:''}
     ${h.notes?`<section class="ho-sec"><h3>Note per il turno successivo</h3><div class="ai-text">${esc(h.notes)}</div></section>`:''}`); }
   catch(e){ toast(e,'bad'); } }
 

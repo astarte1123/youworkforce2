@@ -16,7 +16,7 @@ use chrono::Duration;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use crate::state::{AppState, Session};
 use crate::db;
@@ -31,6 +31,105 @@ async fn people(st: &AppState, tid: Uuid) -> HashMap<String, String> {
 }
 fn who(p: &HashMap<String, String>, v: &str) -> String {
     if v.contains('@') { p.get(&v.trim().to_lowercase()).cloned().unwrap_or_else(|| v.to_string()) } else { v.to_string() }
+}
+
+// ---- revisione lotto 2 (01/12/2026) ----
+/// Sedi consentite come parametro SQL (None = tutte).
+pub(crate) fn acl_vec(a: Option<HashSet<Uuid>>) -> Option<Vec<Uuid>> { a.map(|x| { let mut v: Vec<Uuid> = x.into_iter().collect(); v.sort(); v }) }
+/// Filtro delle sedi DENTRO la query (prima di contare e di LIMIT), con la regola della Centrale
+/// (`site_allowed`, SL-6): senza restrizioni tutto; un allarme senza sede lo vedono tutti.
+pub(crate) fn acl_sql(col: &str, n: u8) -> String { format!("(${n}::uuid[] IS NULL OR {col} IS NULL OR {col} = ANY(${n}))") }
+/// Tipi art. 9 per la regola SQL (gli stessi di `is_art9_etype`).
+pub(crate) fn art9_etypes() -> Vec<String> {
+    ART9_ETYPES.iter().map(|s| s.to_string()).chain(["fall", "falldown", "fall_down", "fall_detected"].iter().map(|s| s.to_string())).collect()
+}
+pub(crate) fn health_metrics() -> Vec<String> { HEALTH_METRICS.iter().map(|s| s.to_string()).collect() }
+/// La regola `ai::art9_of` scritta in SQL su `i` (incidents) ed `e` (events): tipo art. 9, correlazione
+/// «iot-<dispositivo>-<grandezza>-<tipo>» con una grandezza sanitaria, misura sanitaria nell'evento (anche
+/// dentro «values»/«telemetry»). $a = tipi (art9_etypes), $m = grandezze (health_metrics).
+pub(crate) fn art9_sql(a: u8, m: u8) -> String {
+    format!("(lower(i.etype) = ANY(${a}) OR strpos(lower(i.etype),'caduta') > 0
+      OR (i.correlation LIKE 'iot-%' AND length(i.correlation) > 42 + length(i.etype)
+          AND right(i.correlation, length(i.etype) + 1) = '-' || i.etype
+          AND lower(btrim(substr(i.correlation, 42, length(i.correlation) - 42 - length(i.etype)))) = ANY(${m}))
+      OR EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(e.payload_ref)='object' THEN e.payload_ref ELSE '{{}}'::jsonb END) kv
+                  WHERE lower(btrim(kv.key)) = ANY(${m})
+                     OR (kv.key IN ('values','telemetry') AND jsonb_typeof(kv.value)='object'
+                         AND EXISTS (SELECT 1 FROM jsonb_object_keys(kv.value) k2 WHERE lower(btrim(k2)) = ANY(${m})))))")
+}
+
+/// Impronta di un testo dell'AI (sha256 del testo senza spazi in testa e in coda).
+pub(crate) fn text_sha(s: &str) -> String { use sha2::{Digest, Sha256}; hex::encode(Sha256::digest(s.trim().as_bytes())) }
+/// Validità di una bozza dell'AI per il marchio «testo generato dall'AI».
+const DRAFT_VALID_H: i64 = 24;
+/// Registra l'impronta di un testo prodotto dall'AI (mai il testo) e ne restituisce l'id.
+pub(crate) async fn ai_draft_save(st: &AppState, s: &Session, kind: &str, incident: Option<Uuid>, text: &str, provider: &str) -> Option<Uuid> {
+    let tid = s.tenant_id?;
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.ok()?;
+    let id: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.ai_drafts(tenant_id,user_id,kind,incident_id,text_sha256,provider,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id")
+        .bind(tid).bind(s.user_id).bind(kind).bind(incident).bind(text_sha(text)).bind(provider).bind(st.clock.now())
+        .fetch_one(&mut *tx).await.ok();
+    tx.commit().await.ok()?;
+    id
+}
+/// Marchio dell'AI di un testo che la persona salva. Con l'id della bozza (stessa persona, stesso tipo e
+/// allarme, entro 24 ore): testo uguale = dell'AI, diverso = dell'AI modificato dalla persona; id non valido
+/// = errore. Senza id: se il testo coincide con una bozza recente dell'azienda dello stesso tipo e allarme,
+/// resta comunque marcato (un testo dell'AI non si salva come scritto da una persona).
+pub(crate) struct AiMark { pub provider: String, pub edited: bool, pub draft: Uuid, pub kind: String }
+pub(crate) async fn ai_draft_mark(st: &AppState, s: &Session, kinds: &[&str], incident: Option<Uuid>, draft: Option<Uuid>, text: &str)
+    -> Result<Option<AiMark>, (StatusCode, String)> {
+    let tid = s.tenant_id.unwrap();
+    let since = st.clock.now() - Duration::hours(DRAFT_VALID_H);
+    let kinds: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let row = match draft {
+        Some(d) => sqlx::query("SELECT id,kind,provider,text_sha256 FROM app.ai_drafts WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND kind = ANY($4)
+                AND incident_id IS NOT DISTINCT FROM $5 AND created_at >= $6")
+            .bind(d).bind(tid).bind(s.user_id).bind(&kinds).bind(incident).bind(since).fetch_optional(&mut *tx).await.map_err(ise)?,
+        None => sqlx::query("SELECT id,kind,provider,text_sha256 FROM app.ai_drafts WHERE tenant_id=$1 AND text_sha256=$2 AND kind = ANY($3)
+                AND incident_id IS NOT DISTINCT FROM $4 AND created_at >= $5 ORDER BY created_at DESC LIMIT 1")
+            .bind(tid).bind(text_sha(text)).bind(&kinds).bind(incident).bind(since).fetch_optional(&mut *tx).await.map_err(ise)?,
+    };
+    tx.commit().await.map_err(ise)?;
+    match (draft, row) {
+        (Some(_), None) => Err(err(StatusCode::BAD_REQUEST, "testo dell'AI non riconosciuto (scaduto dopo 24 ore o chiesto da un'altra persona): chiedi di nuovo il testo all'AI")),
+        (_, None) => Ok(None),
+        (_, Some(r)) => Ok(Some(AiMark { provider: r.get("provider"), kind: r.get("kind"), draft: r.get("id"),
+            edited: r.get::<String,_>("text_sha256") != text_sha(text) })),
+    }
+}
+
+/// Persone dell'azienda per id: nome da mostrare (nome completo, altrimenti l'email: solo alla lettura,
+/// mai salvata nelle consegne).
+async fn people_by_id(st: &AppState, tid: Uuid) -> HashMap<Uuid, String> {
+    sqlx::query("SELECT id, CASE WHEN anonymized_at IS NOT NULL THEN 'persona anonimizzata' ELSE COALESCE(NULLIF(btrim(full_name),''), email) END AS n FROM app.users WHERE tenant_id=$1")
+        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default()
+        .iter().map(|r| (r.get::<Uuid,_>("id"), r.get::<String,_>("n"))).collect()
+}
+/// Persone per email (minuscolo) -> id, per salvare chi ha preso in carico, gli autori e i reperibili come id.
+async fn ids_by_email(st: &AppState, tid: Uuid) -> HashMap<String, Uuid> {
+    sqlx::query("SELECT lower(email) AS e, id FROM app.users WHERE tenant_id=$1")
+        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default()
+        .iter().map(|r| (r.get::<String,_>("e"), r.get::<Uuid,_>("id"))).collect()
+}
+/// Nomi delle persone nei dati delle consegne, ricavati dagli id al momento della lettura: le consegne
+/// salvate contengono solo id (un'anonimizzazione GDPR vale anche per le consegne già salvate).
+pub(crate) async fn ho_names(st: &AppState, tid: Uuid, d: &mut Value) {
+    let p = people_by_id(st, tid).await;
+    let nm = |v: &Value| v.as_str().and_then(|x| x.parse::<Uuid>().ok()).and_then(|u| p.get(&u).cloned());
+    for k in ["open", "in_charge", "closed", "checkins"] {
+        if let Some(a) = d[k].as_array_mut() { for x in a { x["worker"] = json!(nm(&x["worker_id"])); if x.get("by_id").is_some() { x["by"] = json!(nm(&x["by_id"])); } } }
+    }
+    if let Some(a) = d["stop"].as_array_mut() { for x in a { x["name"] = json!(nm(&x["user_id"]).unwrap_or_else(|| "—".into())); } }
+    if let Some(a) = d["handoff_notes"].as_array_mut() { for x in a { x["author"] = json!(nm(&x["author_id"]).unwrap_or_else(|| "—".into())); } }
+    if let Some(a) = d["oncall"].as_array_mut() {
+        for g in a {
+            let names = |ids: &Value| -> Vec<String> { let mut n: Vec<String> = ids.as_array().map(|v| v.iter().filter_map(|x| nm(x)).collect()).unwrap_or_default(); n.sort(); n };
+            g["now"] = json!(names(&g["now_ids"]));
+            if g["next"].is_object() { let n = names(&g["next"]["ids"]); g["next"]["names"] = json!(n); }
+        }
+    }
 }
 /// Durata in parole («25 minuti», «2 ore e 5 minuti», «3 giorni»).
 pub(crate) fn dur_words(mins: i64) -> String {
@@ -272,22 +371,22 @@ pub(crate) async fn incident_context(st: &AppState, s: &Session, tid: Uuid, iid:
     let days = crate::settings::tenant_int(st, tid, "ai.smistamento_storico_giorni").await.clamp(1, 365);
     let since = now - Duration::days(days);
     if wid.is_some() || dev_id.is_some() {
-        let rows = sqlx::query("SELECT i.id,i.etype,i.opened_at,i.outcome,i.site_id,i.correlation,e.payload_ref
-              FROM app.incidents i LEFT JOIN app.events e ON e.id=i.event_id AND e.tenant_id=i.tenant_id
+        // revisione lotto 2: sedi di chi chiede e regola art. 9 applicate nel database PRIMA di contare e di
+        // limitare l'elenco (prima un LIMIT 200 veniva prima del filtro: conteggi sbagliati)
+        let acl = acl_vec(allowed_sites(st, s).await);
+        let filt = format!("FROM app.incidents i LEFT JOIN app.events e ON e.id=i.event_id AND e.tenant_id=i.tenant_id
              WHERE i.tenant_id=$1 AND i.id<>$2 AND i.opened_at >= $3 AND i.opened_at <= $6
                AND (($4::uuid IS NOT NULL AND i.worker_user_id=$4) OR ($5::uuid IS NOT NULL AND e.device_id=$5))
-             ORDER BY i.opened_at DESC LIMIT 200")
-            .bind(tid).bind(iid).bind(since).bind(wid).bind(dev_id).bind(now).fetch_all(&st.owner_pool).await.map_err(ise)?;
-        let acl = allowed_sites(st, s).await;
-        let ok: Vec<&sqlx::postgres::PgRow> = rows.iter()
-            .filter(|r| site_allowed(&acl, r.try_get::<Option<Uuid>,_>("site_id").ok().flatten()))
-            .filter(|r| onprem || !ai_art9_of(r))
-            .collect();
-        let mut by: BTreeMap<String, i64> = BTreeMap::new();
-        for r in &ok { *by.entry(r.get::<String,_>("etype")).or_default() += 1; }
-        let mut by: Vec<(String, i64)> = by.into_iter().collect(); by.sort_by(|a, b| b.1.cmp(&a.1));
+               AND {} AND ($8 OR NOT {})", acl_sql("i.site_id", 7), art9_sql(9, 10));
+        let by: Vec<(String, i64)> = sqlx::query(&format!("SELECT i.etype, count(*) AS n {filt} GROUP BY i.etype ORDER BY count(*) DESC, i.etype"))
+            .bind(tid).bind(iid).bind(since).bind(wid).bind(dev_id).bind(now).bind(&acl).bind(onprem).bind(art9_etypes()).bind(health_metrics())
+            .fetch_all(&st.owner_pool).await.map_err(ise)?.iter().map(|r| (r.get("etype"), r.get("n"))).collect();
+        let total: i64 = by.iter().map(|x| x.1).sum();
+        let rows = sqlx::query(&format!("SELECT i.id,i.etype,i.opened_at,i.outcome {filt} ORDER BY i.opened_at DESC LIMIT 5"))
+            .bind(tid).bind(iid).bind(since).bind(wid).bind(dev_id).bind(now).bind(&acl).bind(onprem).bind(art9_etypes()).bind(health_metrics())
+            .fetch_all(&st.owner_pool).await.map_err(ise)?;
         let mut last: Vec<Value> = vec![];
-        for (k, r) in ok.iter().take(5).enumerate() {
+        for (k, r) in rows.iter().enumerate() {
             let rf = format!("A{}", k + 1); let id: Uuid = r.get("id"); let et: String = r.get("etype"); let at: Dt = r.get("opened_at");
             let mut v = json!({"rif":rf,"tipo_allarme":et,"aperto_il":at.to_rfc3339()});
             if let Some(o) = r.try_get::<Option<String>,_>("outcome").ok().flatten().filter(|o| !o.trim().is_empty()) { v["esito"] = json!(trunc(&o, 200)); }
@@ -295,17 +394,13 @@ pub(crate) async fn incident_context(st: &AppState, s: &Session, tid: Uuid, iid:
             sources.push(json!({"ref":rf,"kind":"incident","id":id,"etype":et,"at":at.to_rfc3339()}));
             refs.insert(rf);
         }
-        let mut pv = json!({"periodo": format!("ultimi {days} giorni"), "quanti": ok.len(),
+        let mut pv = json!({"periodo": format!("ultimi {days} giorni"), "quanti": total,
             "per_tipo": by.iter().map(|(e, n)| json!({"tipo_allarme":e,"quanti":n})).collect::<Vec<_>>(), "ultimi": last});
         if !onprem { pv["avvertenza"] = json!("con un fornitore AI esterno gli allarmi che possono rivelare dati sulla salute (art. 9 GDPR) non sono mai inclusi"); }
         facts.insert("allarmi_precedenti".into(), pv);
     }
     let period = json!({"from": opened.to_rfc3339(), "to": now.to_rfc3339(), "history_days": days, "history_from": since.to_rfc3339()});
     Ok(IncCtx { facts: Value::Object(facts), sources, refs, period })
-}
-fn ai_art9_of(r: &sqlx::postgres::PgRow) -> bool {
-    art9_of(&r.get::<String,_>("etype"), &r.try_get::<String,_>("correlation").unwrap_or_default(),
-        r.try_get::<Option<Value>,_>("payload_ref").ok().flatten().as_ref())
 }
 
 const TRIAGE_SYS: &str = "Sei l'assistente dell'operatore della Centrale allarmi di YouWorkforce. Scrivi un SUGGERIMENTO DI SMISTAMENTO per l'allarme descritto nei dati: un elenco numerato di 3-6 passi brevi, nell'ordine in cui farli adesso. Per esempio: chiamare il lavoratore; se non risponde, chiamare il collega in servizio nella stessa sede o il reperibile (indicali per nome, come nei dati); cosa controllare (batteria scarica, contatto perso, posizione); quando chiamare i soccorsi (112) secondo le indicazioni del gruppo e la descrizione del tipo di allarme: se nei dati non ci sono indicazioni, scrivi di seguire la procedura di emergenza dell'azienda. Ogni passo finisce con i riferimenti dei dati da cui viene, tra parentesi quadre (es. [T2] [D1]): usa solo i valori «rif» presenti nei dati, mai riferimenti inventati. Formato: una riga per passo, «1. testo [rif]». Nessun'altra riga. È solo un suggerimento per una persona: non scrivere che hai fatto qualcosa.";
@@ -387,9 +482,32 @@ pub async fn incident_ai_triage(State(st): State<AppState>, h: HeaderMap, Path(i
     if steps.is_empty() {
         return Err(err(StatusCode::BAD_GATEWAY, "l'AI non ha scritto un elenco di passi da seguire: riprova tra poco"));
     }
-    audit(&st, tid, &s.email, "ai_incident_triage", json!({"id":id,"passi":steps.len(),"riferimenti_scartati":dropped,"fornitore":ai_provider_name(&c)})).await;
-    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"steps":steps,"sources":ctx.sources,
-        "period":ctx.period,"dropped_refs":dropped})))
+    let prov = ai_provider_name(&c);
+    // revisione lotto 2: il testo per «Aggiungi come nota» lo compone il core (passi + fonti in parole) e ne
+    // registra l'impronta: solo questo testo, salvato con il suo `draft_id`, porta il marchio dell'AI
+    let note_text = triage_note_text(&steps, &ctx.sources, &cx);
+    let draft = ai_draft_save(&st, &s, "smistamento", Some(id), &note_text, &prov).await;
+    audit(&st, tid, &s.email, "ai_incident_triage", json!({"id":id,"passi":steps.len(),"riferimenti_scartati":dropped,"fornitore":prov})).await;
+    Ok(Json(json!({"provider":c.provider,"provider_label":prov,"steps":steps,"sources":ctx.sources,
+        "period":ctx.period,"dropped_refs":dropped,"note_text":note_text,"draft_id":draft})))
+}
+/// Testo del suggerimento per la nota: «1. testo (fonti: Mario Rossi, cronologia 01/12/2026 10:05)».
+pub(crate) fn triage_note_text(steps: &[Value], sources: &[Value], cx: &AiCtx) -> String {
+    let at = |v: &Value| v.as_str().and_then(|x| chrono::DateTime::parse_from_rfc3339(x).ok()).map(|d| cx.at(d.with_timezone(&chrono::Utc))).unwrap_or_default();
+    let lab = |r: &str| -> Option<String> {
+        let s = sources.iter().find(|x| x["ref"].as_str() == Some(r))?;
+        let name = s["name"].as_str().unwrap_or("").to_string();
+        Some(match s["kind"].as_str()? {
+            "timeline" => format!("cronologia {}", at(&s["at"])),
+            "group" => format!("indicazioni del gruppo {name}"),
+            "incident" => format!("{} del {}", ai_etype_label(s["etype"].as_str().unwrap_or("")), at(&s["at"])),
+            _ => name,
+        })
+    };
+    steps.iter().map(|st| {
+        let refs: Vec<String> = st["refs"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().and_then(lab)).collect()).unwrap_or_default();
+        format!("{}. {}{}", st["n"], st["text"].as_str().unwrap_or(""), if refs.is_empty() { String::new() } else { format!(" (fonti: {})", refs.join(", ")) })
+    }).collect::<Vec<_>>().join("\n")
 }
 
 // ------------------------------------------------------------------ P1-3: passaggio di consegne
@@ -401,40 +519,55 @@ async fn ho_period(st: &AppState, tid: Uuid, hours: Option<i64>) -> (Dt, Dt, i64
     (to - Duration::hours(h), to, h)
 }
 fn capped(v: Vec<Value>) -> Vec<Value> { v.into_iter().take(HO_LIST_MAX).collect() }
+/// Revisione lotto 2: elenco degli allarmi aperti (o presi in carico) da mostrare e salvare. Ci sono SEMPRE
+/// tutti i salva-vita (prima i più gravi, poi chi aspetta da più tempo); degli altri i 50 più gravi e più
+/// recenti (come la coda della Centrale). Prima l'elenco era dal più vecchio e tagliato a 50: con molti
+/// allarmi vecchi un SOS appena arrivato restava fuori da elenco, bozza dell'AI e consegne salvate.
+pub(crate) fn ho_cap(v: Vec<Value>) -> Vec<Value> {
+    let (mut ls, mut rest): (Vec<Value>, Vec<Value>) = v.into_iter().partition(|x| x["life_safety"].as_bool() == Some(true));
+    let key = |x: &Value| (x["priority"].as_i64().unwrap_or(0), x["opened_at"].as_str().unwrap_or("").to_string());
+    ls.sort_by(|a, b| { let (pa, oa) = key(a); let (pb, ob) = key(b); pb.cmp(&pa).then(oa.cmp(&ob)) });
+    rest.sort_by(|a, b| { let (pa, oa) = key(a); let (pb, ob) = key(b); pb.cmp(&pa).then(ob.cmp(&oa)) });
+    rest.truncate(HO_LIST_MAX);
+    ls.extend(rest);
+    ls
+}
 
-/// Dati del passaggio di consegne, CALCOLATI DAL CODICE (mai dall'AI), con le sedi di chi chiede: allarmi
-/// aperti (tutti, dal più vecchio), presi in carico e da chi, chiusi nel periodo con l'esito, check-in
-/// scaduti, anomalie della catena di avviso, numeri in STOP, reperibili adesso e al prossimo cambio, note di
-/// passaggio turno dei gruppi. I conteggi sono quelli veri anche quando gli elenchi sono accorciati.
+/// Dati del passaggio di consegne, CALCOLATI DAL CODICE (mai dall'AI), con le sedi di chi chiede applicate
+/// nel database prima di contare e di limitare: allarmi aperti (tutti i salva-vita, poi i più gravi e
+/// recenti), presi in carico e da chi, chiusi nel periodo con l'esito, check-in scaduti, anomalie della
+/// catena di avviso, numeri in STOP, reperibili adesso e al prossimo cambio, note di passaggio turno dei
+/// gruppi. I conteggi sono sempre quelli veri. Le persone sono id (`worker_id`, `by_id`, `user_id`,
+/// `author_id`, `now_ids`): i nomi li aggiunge `ho_names` alla lettura, così nelle consegne salvate non
+/// restano né nomi né email; i testi liberi (esiti, note) sono salvati senza email.
 pub(crate) async fn handover_compute(st: &AppState, s: &Session, tid: Uuid, from: Dt, to: Dt) -> Result<Value, (StatusCode, String)> {
-    let acl = allowed_sites(st, s).await;
-    let p = people(st, tid).await;
-    let rows = sqlx::query("SELECT i.id,i.etype,i.state,i.priority,i.opened_at,i.closed_at,i.outcome,i.site_id,i.correlation,
-            s.name AS site, COALESCE(NULLIF(btrim(w.full_name),''), w.email, NULLIF(btrim(du.full_name),''), du.email) AS worker,
-            COALESCE(NULLIF(btrim(a.full_name),''), a.email) AS assignee,
+    let acl = acl_vec(allowed_sites(st, s).await);
+    let ids = ids_by_email(st, tid).await;
+    let names = ai_people(st, tid).await; // per togliere le email dai testi liberi
+    let pid = |e: Option<String>| e.and_then(|x| ids.get(&x.trim().to_lowercase()).copied());
+    let rows = sqlx::query(&format!("SELECT i.id,i.etype,i.state,i.priority,i.opened_at,i.closed_at,i.outcome,i.correlation,
+            s.name AS site, COALESCE(i.worker_user_id, d.assigned_user) AS worker_id, i.assigned_user,
             (SELECT t.detail->>'by' FROM app.incident_timeline t WHERE t.tenant_id=i.tenant_id AND t.incident_id=i.id
                AND t.kind IN ('human_ack','esc_ack_inbound') ORDER BY t.at DESC LIMIT 1) AS acked_by,
             es.status AS esc_status, es.step AS esc_step, es.step_fired_at AS esc_at
           FROM app.incidents i
           LEFT JOIN app.sites s ON s.id=i.site_id AND s.tenant_id=i.tenant_id
-          LEFT JOIN app.users w ON w.id=i.worker_user_id AND w.tenant_id=i.tenant_id
           LEFT JOIN app.events e ON e.id=i.event_id AND e.tenant_id=i.tenant_id
           LEFT JOIN app.devices d ON d.id=e.device_id AND d.tenant_id=i.tenant_id
-          LEFT JOIN app.users du ON du.id=d.assigned_user AND du.tenant_id=i.tenant_id
-          LEFT JOIN app.users a ON a.id=i.assigned_user AND a.tenant_id=i.tenant_id
           LEFT JOIN app.esc_alert_state es ON es.tenant_id=i.tenant_id AND es.incident_id=i.id
-         WHERE i.tenant_id=$1 AND (i.state<>'chiuso' OR (i.closed_at >= $2 AND i.closed_at <= $3)
-               OR (es.status='exhausted' AND i.opened_at >= $2 AND i.opened_at <= $3))
-         ORDER BY i.opened_at ASC, i.id")
-        .bind(tid).bind(from).bind(to).fetch_all(&st.owner_pool).await.map_err(ise)?;
+         WHERE i.tenant_id=$1 AND {}
+           AND (i.state<>'chiuso' OR (i.closed_at >= $2 AND i.closed_at <= $3)
+               OR (es.status='exhausted' AND i.opened_at >= $2 AND i.opened_at <= $3))", acl_sql("i.site_id", 4)))
+        .bind(tid).bind(from).bind(to).bind(&acl).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let (mut open, mut charge, mut closed, mut anomalies) = (vec![], vec![], vec![], vec![]);
     let mut n_exhausted = 0usize;
-    for r in rows.iter().filter(|r| site_allowed(&acl, r.try_get::<Option<Uuid>,_>("site_id").ok().flatten())) {
+    for r in rows.iter() {
         let id: Uuid = r.get("id"); let etype: String = r.get("etype"); let state: String = r.get("state");
         let opened: Dt = r.get("opened_at");
         let site = r.try_get::<Option<String>,_>("site").ok().flatten();
-        let base = json!({"id":id,"etype":etype,"site":site,"worker":r.try_get::<Option<String>,_>("worker").ok().flatten().map(|x| who(&p, &x)),
-            "opened_at":opened.to_rfc3339(),"priority":r.get::<i32,_>("priority"),"correlation":r.get::<String,_>("correlation")});
+        let base = json!({"id":id,"etype":etype,"site":site,"worker_id":r.try_get::<Option<Uuid>,_>("worker_id").ok().flatten(),
+            "opened_at":opened.to_rfc3339(),"priority":r.get::<i32,_>("priority"),"correlation":r.get::<String,_>("correlation"),
+            "life_safety":LIFE_SAFETY.contains(&etype.as_str())});
         let esc_status: Option<String> = r.try_get("esc_status").ok().flatten();
         match state.as_str() {
             "aperto" => { let mut v = base.clone(); v["chain"] = json!(esc_words(esc_status.as_deref(), r.try_get::<Option<i32>,_>("esc_step").ok().flatten())); open.push(v); }
@@ -442,13 +575,13 @@ pub(crate) async fn handover_compute(st: &AppState, s: &Session, tid: Uuid, from
                 let ca: Option<Dt> = r.try_get("closed_at").ok().flatten();
                 if ca.is_some_and(|c| c >= from && c <= to) {
                     let mut v = base.clone(); v["closed_at"] = json!(ca.map(|c| c.to_rfc3339()));
-                    v["outcome"] = json!(r.try_get::<Option<String>,_>("outcome").ok().flatten()); closed.push(v);
+                    v["outcome"] = json!(r.try_get::<Option<String>,_>("outcome").ok().flatten().map(|o| scrub_emails(&o, &names))); closed.push(v);
                 }
             }
             _ => {
-                let by = r.try_get::<Option<String>,_>("assignee").ok().flatten()
-                    .or_else(|| r.try_get::<Option<String>,_>("acked_by").ok().flatten()).map(|x| who(&p, &x));
-                let mut v = base.clone(); v["by"] = json!(by); charge.push(v);
+                // chi l'ha in carico: assegnatario, altrimenti chi l'ha preso in carico (se è una persona dell'azienda)
+                let by = r.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten().or_else(|| pid(r.try_get::<Option<String>,_>("acked_by").ok().flatten()));
+                let mut v = base.clone(); v["by_id"] = json!(by); charge.push(v);
             }
         }
         if esc_status.as_deref() == Some("exhausted") && (state != "chiuso" || opened >= from) {
@@ -457,45 +590,53 @@ pub(crate) async fn handover_compute(st: &AppState, s: &Session, tid: Uuid, from
                 "at":r.try_get::<Option<Dt>,_>("esc_at").ok().flatten().map(|t| t.to_rfc3339()),"count":1}));
         }
     }
-    closed.sort_by(|a, b| a["closed_at"].as_str().cmp(&b["closed_at"].as_str()));
+    let (n_open, n_charge, n_closed) = (open.len(), charge.len(), closed.len());
+    closed.sort_by(|a, b| b["closed_at"].as_str().cmp(&a["closed_at"].as_str()));
 
-    // avvisi non riusciti e allarmi senza destinatari nel periodo (dalla cronologia del motore)
-    let (mut n_failed, mut n_norecip) = (0usize, 0usize);
-    for r in sqlx::query("SELECT t.incident_id, t.kind, max(t.at) AS at, count(*) AS n, i.etype, i.site_id, s.name AS site
-              FROM app.incident_timeline t
+    // avvisi non riusciti e allarmi senza destinatari nel periodo: conteggi (allarmi distinti) ed elenco, con
+    // le sedi applicate nel database prima del LIMIT
+    let dl_where = format!("FROM app.incident_timeline t
               JOIN app.incidents i ON i.id=t.incident_id AND i.tenant_id=t.tenant_id
               LEFT JOIN app.sites s ON s.id=i.site_id AND s.tenant_id=i.tenant_id
-             WHERE t.tenant_id=$1 AND t.kind IN ('esc_delivery_failed','esc_nessun_destinatario') AND t.at >= $2 AND t.at <= $3
-             GROUP BY t.incident_id, t.kind, i.etype, i.site_id, s.name ORDER BY max(t.at) LIMIT 500")
-        .bind(tid).bind(from).bind(to).fetch_all(&st.owner_pool).await.map_err(ise)?
-        .iter().filter(|r| site_allowed(&acl, r.try_get::<Option<Uuid>,_>("site_id").ok().flatten())) {
-        let kind: String = r.get("kind");
-        let k = if kind == "esc_delivery_failed" { n_failed += 1; "delivery_failed" } else { n_norecip += 1; "no_recipient" };
+             WHERE t.tenant_id=$1 AND t.kind IN ('esc_delivery_failed','esc_nessun_destinatario') AND t.at >= $2 AND t.at <= $3 AND {}", acl_sql("i.site_id", 4));
+    let (mut n_failed, mut n_norecip) = (0usize, 0usize);
+    for r in sqlx::query(&format!("SELECT t.kind, count(DISTINCT t.incident_id) AS n {dl_where} GROUP BY t.kind"))
+        .bind(tid).bind(from).bind(to).bind(&acl).fetch_all(&st.owner_pool).await.map_err(ise)? {
+        let n = r.get::<i64,_>("n") as usize;
+        if r.get::<String,_>("kind") == "esc_delivery_failed" { n_failed = n } else { n_norecip = n }
+    }
+    for r in sqlx::query(&format!("SELECT t.incident_id, t.kind, max(t.at) AS at, count(*) AS n, i.etype, s.name AS site {dl_where}
+             GROUP BY t.incident_id, t.kind, i.etype, s.name ORDER BY max(t.at) DESC LIMIT {HO_LIST_MAX}"))
+        .bind(tid).bind(from).bind(to).bind(&acl).fetch_all(&st.owner_pool).await.map_err(ise)? {
+        let k = if r.get::<String,_>("kind") == "esc_delivery_failed" { "delivery_failed" } else { "no_recipient" };
         anomalies.push(json!({"kind":k,"incident_id":r.get::<Uuid,_>("incident_id"),"etype":r.get::<String,_>("etype"),
             "site":r.try_get::<Option<String>,_>("site").ok().flatten(),"at":r.get::<Dt,_>("at").to_rfc3339(),"count":r.get::<i64,_>("n")}));
     }
+    anomalies.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
 
-    // check-in scaduti nel periodo (solo con Lavoratore isolato), con l'allarme che hanno aperto
-    let mut checkins = vec![];
+    // check-in scaduti nel periodo (solo con Lavoratore isolato), con l'allarme che hanno aperto; sede del
+    // check-in o dell'allarme, filtrata nel database prima del LIMIT; conteggio vero con count(*) OVER ()
+    let (mut checkins, mut n_checkins) = (vec![], 0usize);
     if module_active(st, tid, "loneworker").await {
-        for r in sqlx::query("SELECT c.id, c.due_at, COALESCE(c.site_id, i.site_id) AS site_id, COALESCE(s.name, si.name) AS site,
-                  COALESCE(NULLIF(btrim(u.full_name),''), u.email) AS who, i.id AS incident_id
+        for r in sqlx::query(&format!("SELECT c.id, c.due_at, c.user_id, COALESCE(s.name, si.name) AS site, i.id AS incident_id, count(*) OVER () AS total
                   FROM app.checkins c
-                  JOIN app.users u ON u.id=c.user_id AND u.tenant_id=c.tenant_id
                   LEFT JOIN app.events e ON e.tenant_id=c.tenant_id AND e.source='core' AND e.idem_key='checkin-'||c.id::text
                   LEFT JOIN app.incidents i ON i.tenant_id=c.tenant_id AND i.event_id=e.id
                   LEFT JOIN app.sites s ON s.id=c.site_id AND s.tenant_id=c.tenant_id
                   LEFT JOIN app.sites si ON si.id=i.site_id AND si.tenant_id=c.tenant_id
-                 WHERE c.tenant_id=$1 AND c.state='scaduto' AND c.due_at >= $2 AND c.due_at <= $3 ORDER BY c.due_at LIMIT 500")
-            .bind(tid).bind(from).bind(to).fetch_all(&st.owner_pool).await.map_err(ise)?
-            .iter().filter(|r| site_allowed(&acl, r.try_get::<Option<Uuid>,_>("site_id").ok().flatten())) {
-            checkins.push(json!({"id":r.get::<Uuid,_>("id"),"due_at":r.get::<Dt,_>("due_at").to_rfc3339(),"worker":who(&p, &r.get::<String,_>("who")),
+                 WHERE c.tenant_id=$1 AND c.state='scaduto' AND c.due_at >= $2 AND c.due_at <= $3 AND {}
+                 ORDER BY c.due_at DESC LIMIT {HO_LIST_MAX}", acl_sql("COALESCE(c.site_id, i.site_id)", 4)))
+            .bind(tid).bind(from).bind(to).bind(&acl).fetch_all(&st.owner_pool).await.map_err(ise)? {
+            n_checkins = r.get::<i64,_>("total") as usize;
+            checkins.push(json!({"id":r.get::<Uuid,_>("id"),"due_at":r.get::<Dt,_>("due_at").to_rfc3339(),"worker_id":r.get::<Uuid,_>("user_id"),
                 "site":r.try_get::<Option<String>,_>("site").ok().flatten(),"incident_id":r.try_get::<Option<Uuid>,_>("incident_id").ok().flatten()}));
         }
     }
 
-    // recapiti in STOP (risposta STOP all'SMS / opt-out) delle persone nei gruppi di allarme: non ricevono SMS
-    let stop: Vec<Value> = sqlx::query("SELECT x.id, x.who, x.phone_stop, x.other_stop FROM (
+    // recapiti in STOP (risposta STOP all'SMS: app.contact_optout, o telefono segnato in STOP) delle persone
+    // nei gruppi di allarme: non ricevono SMS. Riguarda tutta l'azienda (le persone non hanno una sede).
+    let (mut stop, mut n_stop) = (vec![], 0usize);
+    for r in sqlx::query(&format!("SELECT x.id, x.phone_stop, x.other_stop, count(*) OVER () AS total FROM (
             SELECT u.id, COALESCE(NULLIF(btrim(u.full_name),''), u.email) AS who,
                    (u.phone_opt_out_at IS NOT NULL OR EXISTS (SELECT 1 FROM app.contact_optout o WHERE o.value=u.phone)) AS phone_stop,
                    (SELECT count(*) FROM app.user_contact_methods cm WHERE cm.user_id=u.id AND cm.tenant_id=u.tenant_id
@@ -503,43 +644,45 @@ pub(crate) async fn handover_compute(st: &AppState, s: &Session, tid: Uuid, from
               FROM app.users u
              WHERE u.tenant_id=$1 AND u.disabled_at IS NULL
                AND EXISTS (SELECT 1 FROM app.alarm_group_members m JOIN app.alarm_groups g ON g.id=m.group_id AND g.tenant_id=$1 WHERE m.user_id=u.id)
-          ) x WHERE x.phone_stop OR x.other_stop > 0 ORDER BY x.who LIMIT 100")
-        .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?
-        .iter().map(|r| json!({"user_id":r.get::<Uuid,_>("id"),"name":who(&p, &r.get::<String,_>("who")),
-            "phone":r.try_get::<Option<bool>,_>("phone_stop").ok().flatten().unwrap_or(false),"other":r.get::<i64,_>("other_stop")})).collect();
+          ) x WHERE x.phone_stop OR x.other_stop > 0 ORDER BY x.who LIMIT {HO_LIST_MAX}"))
+        .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)? {
+        n_stop = r.get::<i64,_>("total") as usize;
+        stop.push(json!({"user_id":r.get::<Uuid,_>("id"),"phone":r.try_get::<Option<bool>,_>("phone_stop").ok().flatten().unwrap_or(false),"other":r.get::<i64,_>("other_stop")}));
+    }
 
-    // reperibili adesso e al prossimo cambio (prossime 48 ore), per gruppo
+    // reperibili adesso e al prossimo cambio (prossime 48 ore), per gruppo: id delle persone
     let mut oncall = vec![];
     for g in sqlx::query("SELECT id,name FROM app.alarm_groups WHERE tenant_id=$1 ORDER BY name LIMIT 20").bind(tid)
         .fetch_all(&st.owner_pool).await.map_err(ise)? {
         let gid: Uuid = g.get("id");
-        let mut now_names: Vec<String> = esc_native_oncall_contacts(st, tid, gid, None, to, false).await
-            .into_iter().map(|(_, _, e)| who(&p, &e)).collect();
-        now_names.sort(); now_names.dedup();
+        let mut now_ids: Vec<Uuid> = esc_native_oncall_contacts(st, tid, gid, None, to, false).await.into_iter().map(|(u, _, _)| u).collect();
+        now_ids.sort(); now_ids.dedup();
         let segs = esc_group_shifts(st, tid, gid, to, 2).await;
         let first: HashSet<String> = segs.first().map(|x| x.2.iter().map(|e| e.to_lowercase()).collect()).unwrap_or_default();
         let next = segs.iter().skip(1).find(|(s0, _, em)| *s0 > to && em.iter().map(|e| e.to_lowercase()).collect::<HashSet<_>>() != first)
-            .map(|(s0, _, em)| { let mut n: Vec<String> = em.iter().map(|e| who(&p, e)).collect(); n.sort(); n.dedup(); json!({"from":s0.to_rfc3339(),"names":n}) });
-        oncall.push(json!({"group_id":gid,"group":g.get::<String,_>("name"),"now":now_names,"next":next}));
+            .map(|(s0, _, em)| { let mut n: Vec<Uuid> = em.iter().filter_map(|e| ids.get(&e.to_lowercase()).copied()).collect(); n.sort(); n.dedup();
+                json!({"from":s0.to_rfc3339(),"ids":n}) });
+        oncall.push(json!({"group_id":gid,"group":g.get::<String,_>("name"),"now_ids":now_ids,"next":next}));
     }
 
-    // note di passaggio turno dei gruppi scritte nel periodo
+    // note di passaggio turno dei gruppi scritte nel periodo (autore come id, testo senza email)
     let notes: Vec<Value> = sqlx::query("SELECT n.author, n.body, n.created_at, g.name FROM app.esc_handoff_notes n
             JOIN app.alarm_groups g ON g.id=n.group_id AND g.tenant_id=n.tenant_id
            WHERE n.tenant_id=$1 AND n.created_at >= $2 AND n.created_at <= $3 ORDER BY n.created_at DESC LIMIT 20")
         .bind(tid).bind(from).bind(to).fetch_all(&st.owner_pool).await.map_err(ise)?
-        .iter().map(|r| json!({"group":r.get::<String,_>("name"),"author":who(&p, &r.get::<String,_>("author")),
-            "body":trunc(&r.get::<String,_>("body"), 1000),"at":r.get::<Dt,_>("created_at").to_rfc3339()})).collect();
+        .iter().map(|r| json!({"group":r.get::<String,_>("name"),"author_id":pid(Some(r.get::<String,_>("author"))),
+            "body":scrub_emails(&trunc(&r.get::<String,_>("body"), 1000), &names),"at":r.get::<Dt,_>("created_at").to_rfc3339()})).collect();
 
-    let counts = json!({"open":open.len(),"in_charge":charge.len(),"closed":closed.len(),"checkins_missed":checkins.len(),
-        "chains_exhausted":n_exhausted,"deliveries_failed":n_failed,"no_recipient":n_norecip,"stop_numbers":stop.len()});
+    let counts = json!({"open":n_open,"in_charge":n_charge,"closed":n_closed,"checkins_missed":n_checkins,
+        "chains_exhausted":n_exhausted,"deliveries_failed":n_failed,"no_recipient":n_norecip,"stop_numbers":n_stop});
     Ok(json!({"period":{"from":from.to_rfc3339(),"to":to.to_rfc3339(),"hours":((to - from).num_minutes() as f64 / 60.0).round() as i64},
-        "counts":counts,"open":capped(open),"in_charge":capped(charge),"closed":capped(closed),"checkins":capped(checkins),
+        "counts":counts,"open":ho_cap(open),"in_charge":ho_cap(charge),"closed":capped(closed),"checkins":checkins,
         "anomalies":capped(anomalies),"stop":stop,"oncall":oncall,"handoff_notes":notes,"computed_at":st.clock.now().to_rfc3339()}))
 }
 
 /// Fatti del passaggio di consegne per il fornitore AI (chiavi in italiano, riferimenti A1… agli allarmi),
-/// con la tabella riferimento -> allarme per la console.
+/// con la tabella riferimento -> allarme per la console. `d` ha già i nomi (`ho_names`). Gli elenchi
+/// accorciati lo dicono, con il totale vero.
 pub(crate) fn handover_facts(d: &Value) -> (Value, serde_json::Map<String, Value>) {
     let mut refmap = serde_json::Map::new(); let mut by_id: HashMap<String, String> = HashMap::new();
     let mut rf = |id: &Value| -> Value {
@@ -548,9 +691,10 @@ pub(crate) fn handover_facts(d: &Value) -> (Value, serde_json::Map<String, Value
         let r = format!("A{}", by_id.len() + 1); by_id.insert(k.to_string(), r.clone()); refmap.insert(r.clone(), json!(k)); json!(r)
     };
     let arr = |k: &str| d[k].as_array().cloned().unwrap_or_default();
-    let open: Vec<Value> = arr("open").iter().map(|x| json!({"rif":rf(&x["id"]),"tipo_allarme":x["etype"],"sede":x["site"],"lavoratore":x["worker"],
+    let sv = |x: &Value| if x["life_safety"].as_bool() == Some(true) { "sì" } else { "no" };
+    let open: Vec<Value> = arr("open").iter().map(|x| json!({"rif":rf(&x["id"]),"tipo_allarme":x["etype"],"salva_vita":sv(x),"sede":x["site"],"lavoratore":x["worker"],
         "aperto_il":x["opened_at"],"priorita":x["priority"],"catena_di_avviso":x["chain"]})).collect();
-    let charge: Vec<Value> = arr("in_charge").iter().map(|x| json!({"rif":rf(&x["id"]),"tipo_allarme":x["etype"],"sede":x["site"],"lavoratore":x["worker"],
+    let charge: Vec<Value> = arr("in_charge").iter().map(|x| json!({"rif":rf(&x["id"]),"tipo_allarme":x["etype"],"salva_vita":sv(x),"sede":x["site"],"lavoratore":x["worker"],
         "aperto_il":x["opened_at"],"in_carico_a":x["by"]})).collect();
     let closed: Vec<Value> = arr("closed").iter().map(|x| json!({"rif":rf(&x["id"]),"tipo_allarme":x["etype"],"sede":x["site"],"lavoratore":x["worker"],
         "chiuso_il":x["closed_at"],"esito":x["outcome"]})).collect();
@@ -564,15 +708,24 @@ pub(crate) fn handover_facts(d: &Value) -> (Value, serde_json::Map<String, Value
         "prossimo_cambio": if x["next"].is_object() { json!({"dalle":x["next"]["from"],"persone":x["next"]["names"]}) } else { json!("nessun cambio nelle prossime 48 ore") }})).collect();
     let notes: Vec<Value> = arr("handoff_notes").iter().map(|x| json!({"gruppo":x["group"],"autore":x["author"],"testo":x["body"],"quando":x["at"]})).collect();
     let c = &d["counts"];
-    let facts = json!({"periodo":{"dalle":d["period"]["from"],"alle":d["period"]["to"]},
+    // elenco accorciato: il totale vero e la regola (tutti i salva-vita, poi i più gravi e recenti)
+    let part = |shown: usize, total: &Value, what: &str| -> Option<String> {
+        let t = total.as_u64().unwrap_or(0) as usize;
+        (t > shown).then(|| format!("{what}: nell'elenco {shown} su {t}; ci sono tutti i salva-vita e, degli altri, i più gravi e i più recenti"))
+    };
+    let mut facts = json!({"periodo":{"dalle":d["period"]["from"],"alle":d["period"]["to"]},
         "conteggi":{"allarmi_aperti":c["open"],"presi_in_carico_non_chiusi":c["in_charge"],"chiusi_nel_periodo":c["closed"],"check_in_scaduti":c["checkins_missed"],
             "catene_di_avviso_esaurite":c["chains_exhausted"],"avvisi_non_riusciti":c["deliveries_failed"],"senza_reperibili_raggiungibili":c["no_recipient"],"persone_con_numero_in_stop":c["stop_numbers"]},
         "allarmi_aperti":open,"presi_in_carico_non_chiusi":charge,"chiusi_nel_periodo":closed,"check_in_scaduti":ck,"anomalie_catena_di_avviso":an,
         "persone_con_numero_in_stop":stop,"reperibili":onc,"note_di_passaggio_turno":notes});
+    let parts: Vec<String> = [part(arr("open").len(), &c["open"], "allarmi aperti"), part(arr("in_charge").len(), &c["in_charge"], "presi in carico"),
+        part(arr("closed").len(), &c["closed"], "chiusi nel periodo"), part(arr("checkins").len(), &c["checkins_missed"], "check-in scaduti")]
+        .into_iter().flatten().collect();
+    if !parts.is_empty() { facts["elenchi_accorciati"] = json!(parts); }
     (facts, refmap)
 }
 
-const HANDOVER_SYS: &str = "Sei l'assistente della Centrale allarmi di YouWorkforce. Scrivi una BOZZA di passaggio di consegne per chi entra in turno: 6-12 righe, frasi brevi, in quest'ordine: allarmi ancora aperti (dal più vecchio), presi in carico e da chi, chiusi nel periodo con l'esito, check-in scaduti, anomalie della catena di avviso (catene esaurite, avvisi non riusciti, numeri in STOP), chi è reperibile adesso e al prossimo cambio, note per il turno. Cita ogni allarme con il suo riferimento tra parentesi quadre (es. [A3]). Non scrivere conteggi né numeri che non siano nei dati: i conteggi esatti la pagina li mostra accanto alla bozza. Se una parte è vuota scrivi «nessuno». È una bozza che una persona rilegge.";
+const HANDOVER_SYS: &str = "Sei l'assistente della Centrale allarmi di YouWorkforce. Scrivi una BOZZA di passaggio di consegne per chi entra in turno: 6-12 righe, frasi brevi, in quest'ordine: allarmi ancora aperti (prima i salva-vita), presi in carico e da chi, chiusi nel periodo con l'esito, check-in scaduti, anomalie della catena di avviso (catene esaurite, avvisi non riusciti, numeri in STOP), chi è reperibile adesso e al prossimo cambio, note per il turno. Cita ogni allarme con il suo riferimento tra parentesi quadre (es. [A3]). Se un elenco è accorciato dillo con il totale dei conteggi. Non scrivere conteggi né numeri che non siano nei dati: i conteggi esatti la pagina li mostra accanto alla bozza. Se una parte è vuota scrivi «nessuno». È una bozza che una persona rilegge.";
 
 #[derive(Deserialize)] pub struct HoQ { pub hours: Option<i64> }
 /// P1-3: dati del passaggio di consegne (senza AI, sempre disponibili a chi gestisce gli allarmi).
@@ -582,12 +735,15 @@ pub async fn handover_get(State(st): State<AppState>, h: HeaderMap, Query(q): Qu
     require_any_module(&st, tid, ESCALATION_MODS).await?;
     require_cap(&s, "incidents.handle")?;
     let (from, to, _) = ho_period(&st, tid, q.hours).await;
-    Ok(Json(handover_compute(&st, &s, tid, from, to).await?))
+    let mut d = handover_compute(&st, &s, tid, from, to).await?;
+    ho_names(&st, tid, &mut d).await;
+    Ok(Json(d))
 }
 
 #[derive(Deserialize)] pub struct HoAiReq { #[serde(default)] pub hours: Option<i64> }
 /// P1-3: bozza in parole del passaggio di consegne scritta dall'AI (feature `handover_summary`, art. 9:
-/// solo con un server AI interno). I conteggi tornano insieme alla bozza, calcolati dal codice.
+/// solo con un server AI interno). I conteggi tornano insieme alla bozza, calcolati dal codice; l'impronta
+/// della bozza resta in app.ai_drafts (`draft_id`) per il marchio al salvataggio.
 pub async fn handover_ai(State(st): State<AppState>, h: HeaderMap, Json(b): Json<HoAiReq>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
@@ -601,24 +757,32 @@ pub async fn handover_ai(State(st): State<AppState>, h: HeaderMap, Json(b): Json
     }
     let c = ai_gate(&st, tid, "handover_summary").await?;
     let (from, to, _) = ho_period(&st, tid, b.hours).await;
-    let data = handover_compute(&st, &s, tid, from, to).await?;
+    let mut data = handover_compute(&st, &s, tid, from, to).await?;
+    ho_names(&st, tid, &mut data).await;
     let (facts, refmap) = handover_facts(&data);
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
     ai_admit(&st, &s, "handover_summary", "").await?; // AI-10
     let out = ai_chat(&st, &c, AiClass::Button, &cx.sys(&format!("{HANDOVER_SYS} {AI_SAFE}")), &cx.facts(&facts)).await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
-    audit(&st, tid, &s.email, "ai_handover_draft", json!({"dalle":from.to_rfc3339(),"alle":to.to_rfc3339(),"fornitore":ai_provider_name(&c)})).await;
-    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"prose":out,"refs":refmap,"data":data})))
+    let prov = ai_provider_name(&c);
+    let draft = ai_draft_save(&st, &s, "consegne", None, &out, &prov).await;
+    audit(&st, tid, &s.email, "ai_handover_draft", json!({"dalle":from.to_rfc3339(),"alle":to.to_rfc3339(),"fornitore":prov})).await;
+    Ok(Json(json!({"provider":c.provider,"provider_label":prov,"prose":out,"refs":refmap,"data":data,"draft_id":draft})))
 }
 
 #[derive(Deserialize)]
 pub struct HoSave { pub from: String, pub to: String, #[serde(default)] pub prose: Option<String>,
-    /// la bozza è quella scritta dall'AI (la console lo dice; il nome del fornitore lo mette il core)
-    #[serde(default)] pub prose_ai: bool, #[serde(default)] pub notes: Option<String>,
+    /// id della bozza dell'AI (`draft_id` di POST /api/centrale/handover/ai): solo con quello la bozza è
+    /// marcata come testo dell'AI (diversa = modificata dalla persona). `prose_ai` resta per compatibilità e
+    /// non basta da solo: senza bozza valida è un errore
+    #[serde(default)] pub prose_draft: Option<Uuid>, #[serde(default)] pub prose_ai: bool, #[serde(default)] pub notes: Option<String>,
     /// riferimenti della bozza dell'AI («A1» -> id dell'allarme): si tengono solo quelli degli allarmi ricalcolati
     #[serde(default)] pub refs: Option<serde_json::Map<String, Value>> }
+/// Margine sull'ora di fine delle consegne: gli elenchi sono calcolati per «adesso».
+const HO_SAVE_SKEW_MIN: i64 = 10;
 /// P1-3: la persona salva il passaggio di consegne. I conteggi e gli elenchi li ricalcola il core per lo
-/// stesso periodo (mai quelli mandati dalla console); bozza dell'AI marcata con il fornitore.
+/// stesso periodo (mai quelli mandati dalla console), con le persone come id; la bozza è marcata come
+/// testo dell'AI solo con la sua impronta (`ai_draft_mark`).
 pub async fn handover_save(State(st): State<AppState>, h: HeaderMap, Json(b): Json<HoSave>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
@@ -627,18 +791,21 @@ pub async fn handover_save(State(st): State<AppState>, h: HeaderMap, Json(b): Js
     let parse = |x: &str| chrono::DateTime::parse_from_rfc3339(x.trim()).ok().map(|d| d.with_timezone(&chrono::Utc));
     let (Some(from), Some(to)) = (parse(&b.from), parse(&b.to)) else { return Err(err(StatusCode::BAD_REQUEST, "periodo delle consegne non valido")); };
     let now = st.clock.now();
-    if from >= to || to - from > Duration::hours(73) || to > now + Duration::minutes(5) || to < now - Duration::days(2) {
-        return Err(err(StatusCode::BAD_REQUEST, "periodo delle consegne non valido: al massimo 72 ore, che finiscono adesso"));
+    // revisione lotto 2: gli elenchi (aperti, presi in carico, reperibili) sono quelli di adesso, quindi il
+    // periodo deve finire adesso (con qualche minuto di margine) e durare al massimo 72 ore
+    if from >= to || to - from > Duration::hours(72) + Duration::minutes(1) || (to - now).num_minutes().abs() > HO_SAVE_SKEW_MIN {
+        return Err(err(StatusCode::BAD_REQUEST, "periodo delle consegne non valido: al massimo 72 ore, che finiscono adesso (rigenera le consegne e salva subito)"));
     }
     let prose = b.prose.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from);
     let notes = b.notes.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from);
     if prose.as_ref().is_some_and(|x| x.chars().count() > 8000) { return Err(err(StatusCode::BAD_REQUEST, "bozza troppo lunga: al massimo 8000 caratteri")); }
     if notes.as_ref().is_some_and(|x| x.chars().count() > 4000) { return Err(err(StatusCode::BAD_REQUEST, "note troppo lunghe: al massimo 4000 caratteri")); }
-    let provider = if b.prose_ai && prose.is_some() {
-        Some(ai_conn(&st, tid).await.map(|c| ai_provider_name(&c)).unwrap_or_else(|| "fornitore AI".into()))
-    } else { None };
+    if b.prose_ai && b.prose_draft.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "bozza dell'AI senza il suo riferimento: chiedi di nuovo la bozza all'AI"));
+    }
+    let mark = match &prose { Some(p) => ai_draft_mark(&st, &s, &["consegne"], None, b.prose_draft, p).await?, None => None };
     let mut data = handover_compute(&st, &s, tid, from, to).await?;
-    if provider.is_some() {
+    if mark.is_some() {
         let known: HashSet<String> = ["open", "in_charge", "closed"].iter()
             .flat_map(|k| data[*k].as_array().cloned().unwrap_or_default().into_iter().filter_map(|x| x["id"].as_str().map(String::from)))
             .chain(data["anomalies"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|x| x["incident_id"].as_str().map(String::from)))
@@ -647,57 +814,70 @@ pub async fn handover_save(State(st): State<AppState>, h: HeaderMap, Json(b): Js
             .filter(|(k, v)| is_ref_token(k) && k.starts_with('A') && v.as_str().is_some_and(|x| known.contains(x))).collect();
         data["prose_refs"] = Value::Object(refs);
     }
-    let sites: Option<Vec<Uuid>> = allowed_sites(&st, &s).await.map(|x| { let mut v: Vec<Uuid> = x.into_iter().collect(); v.sort(); v });
-    let author = people(&st, tid).await.get(&s.email.to_lowercase()).cloned().unwrap_or_else(|| s.email.clone());
+    let sites = acl_vec(allowed_sites(&st, &s).await);
+    // autore: solo il nome completo (l'id resta in author_id; il nome da mostrare si ricava alla lettura)
+    let author: String = sqlx::query_scalar("SELECT COALESCE(NULLIF(btrim(full_name),''),'') FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_default();
+    // testi liberi senza email (le persone diventano nomi)
+    let names = ai_people(&st, tid).await;
+    let (prose, notes) = (prose.map(|x| scrub_emails(&x, &names)), notes.map(|x| scrub_emails(&x, &names)));
+    let (provider, edited) = match &mark { Some(m) => (Some(m.provider.clone()), m.edited), None => (None, false) };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let id: Uuid = sqlx::query_scalar("INSERT INTO app.centrale_handovers(tenant_id,period_from,period_to,author_id,author,sites,data,prose,prose_ai_provider,notes,created_at)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id")
-        .bind(tid).bind(from).bind(to).bind(s.user_id).bind(&author).bind(&sites).bind(&data).bind(&prose).bind(&provider).bind(&notes).bind(now)
+    let id: Uuid = sqlx::query_scalar("INSERT INTO app.centrale_handovers(tenant_id,period_from,period_to,author_id,author,sites,data,prose,prose_ai_provider,prose_ai_edited,notes,created_at)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id")
+        .bind(tid).bind(from).bind(to).bind(s.user_id).bind(&author).bind(&sites).bind(&data).bind(&prose).bind(&provider).bind(edited).bind(&notes).bind(now)
         .fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "centrale_handover_saved", json!({"id":id,"dalle":from.to_rfc3339(),"alle":to.to_rfc3339(),
-        "conteggi":data["counts"],"bozza_ai":provider})).await;
-    Ok(Json(json!({"ok":true,"id":id,"data":data})))
+        "conteggi":data["counts"],"bozza_ai":provider,"bozza_modificata":edited})).await;
+    ho_names(&st, tid, &mut data).await;
+    Ok(Json(json!({"ok":true,"id":id,"data":data,"prose_ai_provider":provider,"prose_ai_edited":edited})))
 }
 
 /// Consegne salvate visibili a chi legge: tutte per chi non ha sedi assegnate; per chi è ristretto a certe
 /// sedi solo quelle di autori con sedi comprese nelle sue (mai elenchi di sedi che non vede).
-fn ho_acl(acl: Option<std::collections::HashSet<Uuid>>) -> Option<Vec<Uuid>> { acl.map(|x| x.into_iter().collect()) }
 #[derive(Deserialize)] pub struct HoListQ { pub limit: Option<i64> }
 pub async fn handovers_list(State(st): State<AppState>, h: HeaderMap, Query(q): Query<HoListQ>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, ESCALATION_MODS).await?;
     require_any_cap(&s, &["incidents.view", "incidents.handle"])?;
-    let acl = ho_acl(allowed_sites(&st, &s).await);
+    let acl = acl_vec(allowed_sites(&st, &s).await);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT id,period_from,period_to,author,created_at,data->'counts' AS counts,prose_ai_provider,
-            (prose IS NOT NULL) AS has_prose, (notes IS NOT NULL) AS has_notes
-          FROM app.centrale_handovers WHERE tenant_id=$1 AND ($2::uuid[] IS NULL OR (sites IS NOT NULL AND sites <@ $2))
-         ORDER BY created_at DESC LIMIT $3")
+    let rows = sqlx::query("SELECT h.id,h.period_from,h.period_to,h.created_at,h.data->'counts' AS counts,h.prose_ai_provider,h.prose_ai_edited,
+            (h.prose IS NOT NULL) AS has_prose, (h.notes IS NOT NULL) AS has_notes,
+            CASE WHEN u.anonymized_at IS NOT NULL THEN 'persona anonimizzata' ELSE COALESCE(NULLIF(btrim(u.full_name),''), u.email, NULLIF(h.author,''), '—') END AS author
+          FROM app.centrale_handovers h LEFT JOIN app.users u ON u.id=h.author_id AND u.tenant_id=h.tenant_id
+         WHERE h.tenant_id=$1 AND ($2::uuid[] IS NULL OR (h.sites IS NOT NULL AND h.sites <@ $2))
+         ORDER BY h.created_at DESC LIMIT $3")
         .bind(tid).bind(&acl).bind(q.limit.unwrap_or(10).clamp(1, 50)).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!(rows.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"from":r.get::<Dt,_>("period_from").to_rfc3339(),
         "to":r.get::<Dt,_>("period_to").to_rfc3339(),"author":r.get::<String,_>("author"),"created_at":r.get::<Dt,_>("created_at").to_rfc3339(),
         "counts":r.try_get::<Value,_>("counts").unwrap_or(Value::Null),"prose_ai_provider":r.try_get::<Option<String>,_>("prose_ai_provider").ok().flatten(),
-        "has_prose":r.get::<bool,_>("has_prose"),"has_notes":r.get::<bool,_>("has_notes")})).collect::<Vec<_>>())))
+        "prose_ai_edited":r.get::<bool,_>("prose_ai_edited"),"has_prose":r.get::<bool,_>("has_prose"),"has_notes":r.get::<bool,_>("has_notes")})).collect::<Vec<_>>())))
 }
 pub async fn handover_read(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
     require_any_module(&st, tid, ESCALATION_MODS).await?;
     require_any_cap(&s, &["incidents.view", "incidents.handle"])?;
-    let acl = ho_acl(allowed_sites(&st, &s).await);
+    let acl = acl_vec(allowed_sites(&st, &s).await);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let r = sqlx::query("SELECT id,period_from,period_to,author,created_at,data,prose,prose_ai_provider,notes
-          FROM app.centrale_handovers WHERE id=$1 AND tenant_id=$2 AND ($3::uuid[] IS NULL OR (sites IS NOT NULL AND sites <@ $3))")
+    let r = sqlx::query("SELECT h.id,h.period_from,h.period_to,h.created_at,h.data,h.prose,h.prose_ai_provider,h.prose_ai_edited,h.notes,
+            CASE WHEN u.anonymized_at IS NOT NULL THEN 'persona anonimizzata' ELSE COALESCE(NULLIF(btrim(u.full_name),''), u.email, NULLIF(h.author,''), '—') END AS author
+          FROM app.centrale_handovers h LEFT JOIN app.users u ON u.id=h.author_id AND u.tenant_id=h.tenant_id
+         WHERE h.id=$1 AND h.tenant_id=$2 AND ($3::uuid[] IS NULL OR (h.sites IS NOT NULL AND h.sites <@ $3))")
         .bind(id).bind(tid).bind(&acl).fetch_optional(&mut *tx).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "consegne non trovate (o di sedi che non vedi)"))?;
     tx.commit().await.map_err(ise)?;
+    // le persone sono salvate come id: i nomi si ricavano adesso (dopo un'anonimizzazione, lo pseudonimo)
+    let mut data: Value = r.get("data");
+    ho_names(&st, tid, &mut data).await;
     Ok(Json(json!({"id":r.get::<Uuid,_>("id"),"from":r.get::<Dt,_>("period_from").to_rfc3339(),"to":r.get::<Dt,_>("period_to").to_rfc3339(),
-        "author":r.get::<String,_>("author"),"created_at":r.get::<Dt,_>("created_at").to_rfc3339(),"data":r.get::<Value,_>("data"),
+        "author":r.get::<String,_>("author"),"created_at":r.get::<Dt,_>("created_at").to_rfc3339(),"data":data,
         "prose":r.try_get::<Option<String>,_>("prose").ok().flatten(),"prose_ai_provider":r.try_get::<Option<String>,_>("prose_ai_provider").ok().flatten(),
-        "notes":r.try_get::<Option<String>,_>("notes").ok().flatten()})))
+        "prose_ai_edited":r.get::<bool,_>("prose_ai_edited"),"notes":r.try_get::<Option<String>,_>("notes").ok().flatten()})))
 }
 
 #[cfg(test)]
@@ -727,6 +907,21 @@ mod lotto2_tests {
         assert_eq!(esc_words(Some("unack"), Some(1)).unwrap(), "in corso, passo 2");
         assert_eq!(esc_words(Some("unack"), Some(-1)).unwrap(), "in partenza");
         assert!(esc_words(None, Some(1)).is_none());
+    }
+    #[test]
+    fn handover_cap_keeps_every_life_safety_alarm() {
+        // 60 allarmi vecchi di bassa priorità, un SOS nuovo e un uomo a terra vecchio
+        let mut v: Vec<Value> = (0..60).map(|i| json!({"id":format!("x{i}"),"life_safety":false,"priority":1,"opened_at":format!("2026-11-01T00:{:02}:00+00:00", i)})).collect();
+        v.push(json!({"id":"sos","life_safety":true,"priority":3,"opened_at":"2026-12-01T10:00:00+00:00"}));
+        v.push(json!({"id":"md","life_safety":true,"priority":3,"opened_at":"2026-11-30T10:00:00+00:00"}));
+        v.push(json!({"id":"alto","life_safety":false,"priority":2,"opened_at":"2026-10-01T00:00:00+00:00"}));
+        let c = ho_cap(v);
+        assert_eq!(c.len(), 2 + HO_LIST_MAX);
+        assert_eq!(c[0]["id"], "md", "salva-vita: a parità di gravità prima chi aspetta da più tempo");
+        assert_eq!(c[1]["id"], "sos");
+        assert_eq!(c[2]["id"], "alto", "poi gli altri per gravità");
+        assert_eq!(c[3]["id"], "x59", "a parità di gravità il più recente");
+        assert!(!c.iter().any(|x| x["id"] == "x0" || x["id"] == "x9"), "i più vecchi di bassa priorità restano fuori");
     }
     #[test]
     fn handover_facts_refs_point_to_alarms() {

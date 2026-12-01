@@ -285,7 +285,7 @@ solo lettura e inserimento). Nuovi Parametri dell'azienda: `ai.smistamento_stori
 | 3 | A richiesta | solo dal pulsante, classe «pulsante», fornitore e periodo dei dati in testa; scheda, popup, suono, mappa e presa in carico non lo aspettano; errore in parole e scheda utilizzabile |
 | 4 | «Aggiungi come nota» | con conferma, dall'endpoint delle note: autore la persona, testo marcato «[… · testo generato dall'AI (fornitore), da verificare]», in cronologia «Nota con testo dell'AI»; registro `incident_note_ai` |
 | 5 | Art. 9 | con fornitore esterno smistamento e bozza delle consegne spenti con il motivo (nulla parte), «Sintesi AI» di uomo a terra/immobilità/cadute/misure sanitarie disattivata con il motivo; in sede tutto consentito (regole del lotto 1 riusate) |
-| 6 | Passaggio di consegne | pulsante in Centrale (operatore, amministratore, responsabile); periodo 8 ore modificabile (1-72); conteggi ed elenchi calcolati dal DB con le sedi di chi chiede (aperti dal più vecchio, presi in carico e da chi, chiusi con l'esito, check-in scaduti, catene esaurite, avvisi non riusciti, senza reperibili, numeri in STOP, reperibili adesso e al prossimo cambio, note di passaggio turno); ogni voce apre l'allarme; bozza dell'AI facoltativa marcata «bozza» con gli allarmi citati cliccabili e i conteggi del sistema accanto; copia del testo; salvataggio con conteggi ricalcolati dal core; «Ultime consegne» in testata per il turno dopo |
+| 6 | Passaggio di consegne | pulsante in Centrale (operatore, amministratore, responsabile); periodo 8 ore modificabile (1-72); conteggi ed elenchi calcolati dal DB con le sedi di chi chiede (aperti: tutti i salva-vita, poi i più gravi e recenti, vedi «Revisione del lotto 2»; presi in carico e da chi, chiusi con l'esito, check-in scaduti, catene esaurite, avvisi non riusciti, senza reperibili, numeri in STOP, reperibili adesso e al prossimo cambio, note di passaggio turno); ogni voce apre l'allarme; bozza dell'AI facoltativa marcata «bozza» con gli allarmi citati cliccabili e i conteggi del sistema accanto; copia del testo; salvataggio con conteggi ricalcolati dal core; «Ultime consegne» in testata per il turno dopo |
 | 7 | Pagina AI | «Suggerimento di smistamento» (non più «in preparazione») e «Bozza del passaggio di consegne» dichiarati con i dati inviati; si accendono con l'avviso privacy dell'amministratore |
 
 Scelta art. 9 per le consegne (documentata in AI-L2-2): tutto il processo `handover_summary` segue la regola
@@ -328,3 +328,47 @@ qualità della risposta del modello vero va ancora provata. La prova ha mostrato
 Corretto in `ai_send_err`: ora «fornitore AI irraggiungibile: il server AI non accetta il collegamento entro 5
 secondi (…)», verificato con «Verifica collegamento» su un'azienda usa-e-getta puntata a un indirizzo interno
 che non risponde.
+
+### Revisione del lotto 2 (01/12/2026)
+
+Una revisione indipendente di 4671aa5 ha trovato un difetto importante e alcuni minori, corretti in un commit a
+parte (mig 0195).
+
+- **Consegne senza il SOS più recente (importante).** Gli allarmi aperti erano in ordine dal più vecchio e
+  tagliati a 50: con molti allarmi vecchi un SOS appena arrivato mancava dall'elenco, dai fatti per l'AI e
+  dalle consegne salvate, contro «ci sono tutti». Ora (`ho_cap`) aperti e presi in carico hanno sempre tutti
+  i salva-vita (gravità, poi attesa), poi gli altri per gravità e dal più recente fino a 50; i fatti per l'AI
+  dicono quali elenchi sono accorciati con il totale vero, la console mostra «e altri N», la fotografia
+  salvata contiene tutti i salva-vita aperti.
+- **Conteggi e sedi.** Le sedi sono applicate dentro le query, con la regola della Centrale (allarmi senza sede
+  visibili a tutti), prima di contare e di ogni limite: check-in, avvisi non riusciti, numeri in STOP, allarmi
+  precedenti della sintesi e dello smistamento (conteggi per tipo in SQL, regola art. 9 scritta in SQL uguale
+  a `art9_of`).
+- **Provenienza dei testi dell'AI.** Prima qualunque persona con la gestione degli allarmi poteva marcare un
+  testo qualsiasi come «generato dall'AI» con il nome vero del fornitore, e salvare un testo dell'AI come suo.
+  Ora ogni testo dell'AI lascia un'impronta (`app.ai_drafts`: sha256, persona, tipo, allarme, fornitore; mai
+  il testo); il marchio lo mette il core solo con un riferimento valido (stessa persona, tipo e allarme, 24
+  ore), un testo cambiato è «modificato da chi firma», un testo dell'AI salvato senza dichiararlo resta
+  marcato. Il testo della nota del suggerimento lo compone il core.
+- **GDPR.** La fotografia delle consegne salvava nomi e, senza nome completo, email. Ora contiene solo gli id
+  delle persone (nomi ricavati alla lettura, «persona anonimizzata» dopo l'anonimizzazione), esiti, note e
+  bozza senza email; all'anonimizzazione nome ed email spariscono anche dai testi liberi; l'export GDPR dà
+  solo le consegne scritte dalla persona (con le sue note) e le voci che la nominano, non i dati dei colleghi.
+- **Periodo salvato.** Deve finire adesso (margine 10 minuti) e durare al massimo 72 ore: gli elenchi sono
+  quelli di adesso.
+- **Reperibile.** La console chiedeva anche la lettura della Centrale, il core solo la gestione degli allarmi:
+  allineata al core, il pulsante c'è anche in «Assegnati a me» (AI-L2-5 aggiornato: il PO può restringerlo).
+
+**Verifiche:** `qa/ai-centrale-e2e.sh` 76/76 (20 controlli nuovi: 55 allarmi vecchi + SOS nuovo in elenco,
+fatti e consegne salvate; check-in di un'altra sede oltre il limite e conteggio vero; marchio falso, di
+un'altra persona, non dichiarato, modificato, testo umano senza marchio; STOP secondo la definizione del codice
+con un recapito in `contact_optout` e una persona fuori dai gruppi; periodo di un'ora fa rifiutato;
+smistamento e sintesi su un allarme di un'altra azienda 404 senza chiamate; fotografia senza email né nomi;
+export GDPR della reperibile e dell'autore; anonimizzazione del lavoratore; allarme precedente nato dal
+battito escluso con fornitore esterno); unità `ai_centrale::lotto2_tests` 5/5 (15/15 con lotto 1, rete e
+Parametri). Suite: `ai-foundations-e2e` 59/59, `ai-e2e` 20/20, `ai-guards-e2e` 53/53, `loneworker-e2e`
+15/15, `life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `console-po-e2e` 35/35, `miei-allarmi-e2e` 3/3,
+`gdpr-audit-e2e` 26/26; gate `console-syntax`, `handler-guards` (512 rotte), `i18n-gate`, `ui-drift-check`,
+`glossary-check`, `state-tones-check`, `touch-targets-check` (17 a 390 px), `owner-pool-audit` (525 query)
+verdi. Giro cliccato 45/45 a 1440 e 390 px con 58 allarmi aperti: nelle consegne prima uomo a terra e SOS
+appena arrivato (segnati «salva-vita»), poi i 50 più gravi e recenti, «e altri 6»; resto del giro come prima.

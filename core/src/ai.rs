@@ -271,6 +271,9 @@ pub(crate) async fn ai_housekeeping(st: &AppState) {
         .execute(&st.owner_pool).await;
     let _ = sqlx::query("DELETE FROM app.ai_usage WHERE at < now() - interval '400 days'")
         .execute(&st.owner_pool).await;
+    // revisione lotto 2: impronte dei testi dell'AI (valgono 24 ore per il marchio; tenute 2 giorni)
+    let _ = sqlx::query("DELETE FROM app.ai_drafts WHERE created_at < $1")
+        .bind(st.clock.now() - chrono::Duration::days(2)).execute(&st.owner_pool).await;
 }
 pub(crate) const AI_SAFE: &str = "Non proporre ne' eseguire azioni sulla catena di sicurezza (SOS, allarmi, escalation, reperibilita'): restano manuali in centrale. Usa solo i fatti forniti, non inventare.";
 
@@ -682,7 +685,9 @@ pub async fn incident_ai_summary(State(st): State<AppState>, h: HeaderMap, Path(
         Ok(a) => a, Err(e) => return Err(err(StatusCode::BAD_GATEWAY, &e)),
     };
     audit(&st, tid, &s.email, "ai_incident_summary", json!({"id":id})).await;
-    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"summary":out,"facts":ctx.facts,"period":ctx.period})))
+    // revisione lotto 2: impronta del testo per il marchio «testo generato dall'AI» di «Aggiungi come nota»
+    let draft = crate::ai_centrale::ai_draft_save(&st, &s, "sintesi", Some(id), &out, &ai_provider_name(&c)).await;
+    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"summary":out,"facts":ctx.facts,"period":ctx.period,"draft_id":draft})))
 }
 
 /// Solo le misure numeriche di un payload di sensore (anche dentro «values»/«attributes»); mai

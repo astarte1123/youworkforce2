@@ -1651,9 +1651,11 @@ pub async fn assign_incident(State(st): State<AppState>, h: HeaderMap, Path(iid)
 #[derive(Deserialize)]
 pub struct NoteReq { pub body: String,
     /// Lotto 2 AI (01/12/2026): «Aggiungi come nota» di un testo dell'AI («sintesi» | «smistamento»). La nota
-    /// la scrive la persona (autore = chi è collegato); il core la marca come testo generato dall'AI con il
-    /// nome del fornitore. L'AI da sola non scrive mai.
-    #[serde(default)] pub ai: Option<String> }
+    /// la scrive la persona (autore = chi è collegato). Revisione: il marchio «testo generato dall'AI» lo
+    /// mette il core solo con l'impronta del testo registrata quando l'AI l'ha prodotto (`ai_draft`, id
+    /// restituito da sintesi e smistamento); testo diverso = dell'AI modificato dalla persona. Un testo
+    /// uguale a una bozza recente dell'AI resta marcato anche senza dichiararlo. L'AI da sola non scrive mai.
+    #[serde(default)] pub ai: Option<String>, #[serde(default)] pub ai_draft: Option<Uuid> }
 pub async fn add_incident_note(State(st): State<AppState>, h: HeaderMap, Path(iid): Path<Uuid>, Json(b): Json<NoteReq>) -> R {
     let s = require_tenant(&st, &h).await?;
     if !has_cap(&s,"incidents.handle") { return Err(err(StatusCode::FORBIDDEN, "ruolo non abilitato")); }
@@ -1667,14 +1669,19 @@ pub async fn add_incident_note(State(st): State<AppState>, h: HeaderMap, Path(ii
         Some(k @ ("sintesi" | "smistamento")) => Some(k),
         Some(_) => return Err(err(StatusCode::BAD_REQUEST, "tipo di testo dell'AI sconosciuto: «sintesi» o «smistamento»")),
     };
-    let mut ai_prov: Option<String> = None;
-    if let Some(k) = ai_kind {
-        if body.chars().count() > 8000 { return Err(err(StatusCode::BAD_REQUEST, "testo troppo lungo per una nota: al massimo 8000 caratteri")); }
-        let prov = crate::ai::ai_conn(&st, tid).await.map(|c| crate::ai::ai_provider_name(&c)).unwrap_or_else(|| "fornitore AI".into());
-        let what = if k == "smistamento" { "Suggerimento di smistamento" } else { "Sintesi" };
-        detail = json!({"body":format!("[{what} · testo generato dall'AI ({prov}), da verificare]\n{body}"),"by":s.email,
-            "ai":{"kind":k,"provider":prov}});
-        ai_prov = Some(prov);
+    if ai_kind.is_some() && b.ai_draft.is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "testo dell'AI senza il suo riferimento: chiedi di nuovo il testo all'AI"));
+    }
+    if body.chars().count() > 8000 { return Err(err(StatusCode::BAD_REQUEST, "testo troppo lungo per una nota: al massimo 8000 caratteri")); }
+    let kinds: Vec<&str> = match ai_kind { Some(k) => vec![k], None => vec!["sintesi", "smistamento"] };
+    let mark = crate::ai_centrale::ai_draft_mark(&st, &s, &kinds, Some(iid), b.ai_draft, body).await?;
+    let mut ai_info: Option<(String, String)> = None;
+    if let Some(m) = &mark {
+        let what = if m.kind == "smistamento" { "Suggerimento di smistamento" } else { "Sintesi" };
+        let how = if m.edited { format!("testo generato dall'AI ({}) e modificato da chi firma la nota", m.provider) } else { format!("testo generato dall'AI ({})", m.provider) };
+        detail = json!({"body":format!("[{what} · {how}, da verificare]\n{body}"),"by":s.email,
+            "ai":{"kind":m.kind,"provider":m.provider,"edited":m.edited,"draft":m.draft}});
+        ai_info = Some((m.kind.clone(), m.provider.clone()));
     }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let n = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail)
@@ -1682,8 +1689,8 @@ pub async fn add_incident_note(State(st): State<AppState>, h: HeaderMap, Path(ii
         .bind(tid).bind(iid).bind(&detail).execute(&mut *tx).await.map_err(ise)?.rows_affected();
     tx.commit().await.map_err(ise)?;
     if n==0 { return Err(err(StatusCode::NOT_FOUND, "incidente inesistente")); }
-    if let (Some(k), Some(p)) = (ai_kind, ai_prov) {
-        audit(&st, tid, &s.email, "incident_note_ai", json!({"id":iid,"tipo":k,"fornitore":p})).await;
+    if let Some((k, p)) = ai_info {
+        audit(&st, tid, &s.email, "incident_note_ai", json!({"id":iid,"tipo":k,"fornitore":p,"modificato":mark.as_ref().map(|m| m.edited)})).await;
     }
     Ok(Json(json!({"ok":true})))
 }

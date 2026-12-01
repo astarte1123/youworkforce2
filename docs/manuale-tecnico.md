@@ -526,7 +526,7 @@ Lotto 2 AI «Centrale» (P1-1 + P1-3, 01/12/2026), codice in `core/src/ai_centra
   ogni voce (le fonti T puntano lì).
 - **Passaggio di consegne**: `GET /api/centrale/handover?hours=` (permesso `incidents.handle`, moduli
   `ESCALATION_MODS`, ore 1-72, predefinito `centrale.consegne_ore` = 8) calcola dal DB (`handover_compute`,
-  sedi di chi chiede): allarmi aperti (tutti, dal più vecchio, con la catena in parole), presi in carico
+  sedi di chi chiede): allarmi aperti (tutti i salva-vita, poi i più gravi e recenti: vedi «Revisione del lotto 2»; con la catena in parole), presi in carico
   con chi li ha (assegnatario o ultima presa in carico), chiusi nel periodo con l'esito, check-in scaduti
   nel periodo (con l'allarme aperto, via `events.idem_key='checkin-<id>'`; solo con Lavoratore isolato),
   catene esaurite, avvisi non riusciti e allarmi senza destinatari (cronologia `esc_delivery_failed`,
@@ -559,8 +559,31 @@ Lotto 2 AI «Centrale» (P1-1 + P1-3, 01/12/2026), codice in `core/src/ai_centra
 - `ai_send_err`: un collegamento che non si apre entro 5 secondi (`connect_timeout`) è «fornitore AI
   irraggiungibile: il server AI non accetta il collegamento entro 5 secondi…», non più «non ha risposto
   entro N secondi» (che resta per l'attesa della risposta).
-- e2e: `qa/ai-centrale-e2e.sh` (56 controlli, finto fornitore locale; in run-all); unità
-  `ai_centrale::lotto2_tests` (4).
+- **Revisione del lotto 2** (01/12/2026, mig 0195):
+  - elenchi delle consegne (`ho_cap`): aperti e presi in carico con SEMPRE tutti i salva-vita (gravità, poi
+    attesa), poi gli altri per gravità e dal più recente fino a 50; i fatti per l'AI hanno `salva_vita` e
+    `elenchi_accorciati` con il totale vero; la fotografia salvata contiene tutti i salva-vita aperti;
+  - sedi applicate nella query (`acl_sql`, stessa regola di `site_allowed`: allarmi senza sede visibili a
+    tutti) prima di contare e di ogni LIMIT: allarmi, check-in (`count(*) OVER ()`), avvisi non riusciti
+    (conteggio per tipo di allarmi distinti), allarmi precedenti della sintesi/smistamento (conteggio per
+    tipo in SQL, con la regola art. 9 scritta in SQL: `art9_sql`, uguale a `ai::art9_of`);
+  - provenienza dei testi dell'AI: tabella `app.ai_drafts` (sha256 del testo, persona, tipo, allarme,
+    fornitore; RLS, `app_rt` lettura e inserimento; pulizia dopo 2 giorni in `ai_housekeeping`). Sintesi,
+    smistamento (testo della nota composto dal core: `note_text`) e bozza delle consegne restituiscono
+    `draft_id`. Nota e consegne: marchio solo con un `draft_id` valido (stessa persona, tipo, allarme, 24
+    ore; testo diverso = `edited`, «modificato da chi firma la nota»), altrimenti 400 se dichiarato
+    dell'AI; un testo uguale a una bozza recente dell'azienda resta marcato anche senza dichiararlo
+    (`ai_draft_mark`). Colonna `centrale_handovers.prose_ai_edited`;
+  - GDPR: nella fotografia solo id delle persone (`worker_id`, `by_id`, `user_id`, `author_id`, `now_ids`,
+    `next.ids`), nomi ricavati alla lettura (`ho_names`, «persona anonimizzata» dopo l'anonimizzazione);
+    esiti, note e bozza salvati senza email; all'anonimizzazione nome ed email sostituiti anche nei testi
+    liberi; export GDPR delle consegne solo per la persona (`privacy::handover_export`: le consegne che ha
+    scritto con le sue note, e le sole voci che la nominano), impronte dei testi AI in «testi_ai_chiesti»;
+  - salvataggio: periodo di al massimo 72 ore che finisce adesso (`st.clock`, margine 10 minuti);
+  - console: «Passaggio di consegne» con il solo permesso `incidents.handle`, come il core (anche nella
+    testata di «Assegnati a me» per il reperibile).
+- e2e: `qa/ai-centrale-e2e.sh` (76 controlli, finto fornitore locale; in run-all); unità
+  `ai_centrale::lotto2_tests` (5).
 
 ---
 

@@ -99,3 +99,6 @@ lo stesso allarme ha lo stesso riferimento
 testo tra parentesi che non è un riferimento resta
 push: chiave VAPID in un formato non leggibile
 colonna ripetuta: {0}.{1}
+a parità di gravità il più recente
+poi gli altri per gravità
+salva-vita: a parità di gravità prima chi aspetta da più tempo

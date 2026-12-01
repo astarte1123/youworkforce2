@@ -13,6 +13,11 @@
 #  - passaggio di consegne: conteggi uguali al DB, sedi di chi chiede, bozza dell'AI con riferimenti agli
 #    allarmi, salvataggio e lettura del record (sedi, altra azienda, RLS)
 #  - fornitore lento: elenco, cronologia e presa in carico rispondono subito mentre l'AI sta lavorando
+#  - revisione: marchio dell'AI solo con l'impronta registrata (falso, di un'altra persona, non dichiarato,
+#    modificato); più di 50 allarmi aperti: il SOS nuovo e tutti i salva-vita in elenco, fatti dell'AI e
+#    consegne salvate; sedi applicate prima del limite e conteggi veri; STOP secondo la definizione del
+#    codice; periodo che finisce adesso; smistamento su un allarme di un'altra azienda (404); consegne salvate
+#    senza email né nomi, export GDPR solo delle voci della persona, anonimizzazione
 # Due aziende usa-e-getta (eliminate alla fine). Nessuna modifica ad acme.
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
@@ -75,6 +80,7 @@ R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="aic$R
 TID=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG\",\"name\":\"Ai centrale $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"loneworker\",\"gps\",\"assistant\"]}" | py "d.get('id','')")
 TID2=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG2\",\"name\":\"Ai centrale B $R\",\"admin_email\":\"a@$SLUG2.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"loneworker\",\"assistant\"]}" | py "d.get('id','')")
 cleanup(){ kill $MOCK 2>/dev/null
+  [ -n "${OPT:-}" ] && docker exec -i ywdb psql -U postgres -d youworkforce -tAc "DELETE FROM app.contact_optout WHERE value='$OPT'" >/dev/null 2>&1
   for x in "$TID:$SLUG" "$TID2:$SLUG2"; do t=${x%%:*}; s=${x#*:}; [ -n "$t" ] && curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$t" -d "{\"slug\":\"$s\"}"; done
   rm -rf "$J"; }
 trap cleanup EXIT
@@ -107,6 +113,15 @@ sql "INSERT INTO app.tenant_oncall_cfg(tenant_id,maintenance_until) VALUES('$TID
 GR=$(sql "INSERT INTO app.alarm_groups(tenant_id,name,playbook) VALUES('$TID','Squadra Nord','Se il lavoratore non risponde entro 5 minuti chiamare il 112.') RETURNING id")
 sql "INSERT INTO app.alarm_group_members(tenant_id,group_id,user_id,position) VALUES('$TID','$GR','$RP',1)" >/dev/null
 sql "INSERT INTO app.alarm_routing(tenant_id,etype,group_id) VALUES('$TID','geofence_uscita','$GR')" >/dev/null
+# numeri in STOP secondo la definizione del codice (persone nei gruppi di allarme): Rita (telefono in STOP),
+# OP2 in un secondo gruppo con un recapito in app.contact_optout; Giulia ha il telefono in STOP ma non è in
+# nessun gruppo (non conta)
+GR2=$(sql "INSERT INTO app.alarm_groups(tenant_id,name) VALUES('$TID','Zona Sud') RETURNING id")
+sql "INSERT INTO app.alarm_group_members(tenant_id,group_id,user_id,position) VALUES('$TID','$GR2','$OP2',1)" >/dev/null
+OPT="+3988$R"
+sql "INSERT INTO app.user_contact_methods(tenant_id,user_id,kind,value,label) VALUES('$TID','$OP2','sms','$OPT','lavoro')" >/dev/null
+sql "INSERT INTO app.contact_optout(value,kind,reason) VALUES('$OPT','sms','prova e2e') ON CONFLICT (value) DO NOTHING" >/dev/null
+sql "UPDATE app.users SET phone='+3977$R', phone_opt_out_at=now() WHERE id='$G'" >/dev/null
 sql "INSERT INTO app.shifts(tenant_id,user_id,state) VALUES('$TID','$G','in_corso')" >/dev/null
 DV=$(sql "INSERT INTO app.devices(tenant_id,external_id,source,label,assigned_user,site_id,last_battery,last_seen_at) VALUES('$TID','bdg-$R','gps','Badge 12','$W','$SN',15,now()-interval '10 minutes') RETURNING id")
 EV=$(sql "INSERT INTO app.events(tenant_id,source,source_event,idem_key,etype,origin_ts,correlation,device_id,site_id,lat,lon,accuracy_m) VALUES('$TID','gps','g-$R','g-$R','geofence_uscita','2026-11-30 10:00:00+00','aic-g-$R','$DV','$SN',45.46427,9.18951,8) RETURNING id")
@@ -119,6 +134,8 @@ sql "INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail,at) VAL
 sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at,closed_at,outcome,worker_user_id) VALUES('$TID','$SN','sos','chiuso',3,'aic-p1-$R',now()-interval '5 days',now()-interval '5 days','falso allarme','$W')" >/dev/null
 sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at,closed_at,outcome,worker_user_id) VALUES('$TID','$SN','man_down','chiuso',3,'aic-p2-$R',now()-interval '2 days',now()-interval '2 days','caduta lieve','$W')" >/dev/null
 IM=$(sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at,worker_user_id) VALUES('$TID','$SN','man_down','aperto',3,'aic-m-$R',now()-interval '20 minutes','$W') RETURNING id")
+# e un «Sensore critico» nato dal battito (1 giorno fa): art. 9 dalla correlazione, regola applicata nel database
+sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at,closed_at,worker_user_id) VALUES('$TID','$SN','sensore_critico','chiuso',2,'iot-$DV-heart_rate-sensore_critico',now()-interval '1 day',now()-interval '1 day','$W')" >/dev/null
 I3=$(sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at) VALUES('$TID','$SN','geofence_uscita','aperto',2,'aic-3-$R',now()-interval '1 hour') RETURNING id")
 ISS=$(sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at) VALUES('$TID','$SS','geofence_uscita','aperto',2,'aic-s-$R',now()-interval '3 hours') RETURNING id")
 
@@ -192,7 +209,7 @@ echo "$CHK" | grep -q "T1:timeline:$TL1" && ok "la cronologia della scheda ha gl
 C=$(code A POST "/api/incidents/$IM/ai-triage"); [ "$C" = "200" ] && ok "in sede: smistamento anche per un uomo a terra" || no "art9 in sede" "$C"
 call A GET "/api/incidents/$IM/ai-summary" | py "bool(d['summary'])" | grep -q True && ok "in sede: sintesi dell'uomo a terra" || no "sintesi art9 in sede" "-"
 X=$(call A GET "/api/incidents/$I1/ai-summary"); FJ=$(lastj)
-echo "$FJ" | py "d['allarmi_precedenti']['quanti']==3 and any(x['tipo_allarme'].startswith('Uomo a terra') and x['quanti']==2 for x in d['allarmi_precedenti']['per_tipo'])" | grep -q True && ok "in sede: gli allarmi precedenti comprendono l'uomo a terra" || no "precedenti in sede" "$(echo "$U" | grep -o '"allarmi_precedenti":{.*' | head -c 200)"
+echo "$FJ" | py "d['allarmi_precedenti']['quanti']==4 and any(x['tipo_allarme'].startswith('Uomo a terra') and x['quanti']==2 for x in d['allarmi_precedenti']['per_tipo']) and any(x['tipo_allarme']=='Sensore critico' for x in d['allarmi_precedenti']['per_tipo'])" | grep -q True && ok "in sede: gli allarmi precedenti comprendono l'uomo a terra e il sensore sul battito" || no "precedenti in sede" "$(echo "$U" | grep -o '"allarmi_precedenti":{.*' | head -c 200)"
 call A POST /api/centrale/handover/ai '{"hours":8}' >/dev/null
 AFTER=$(snap)
 [ -n "$BEFORE" ] && [ "$BEFORE" = "$AFTER" ] && ok "l'AI non cambia allarmi, catena di avviso, reperibilità né prese in carico (prima = dopo)" || no "stato invariato" "$BEFORE != $AFTER"
@@ -204,13 +221,40 @@ echo "== Permessi e sedi dello smistamento =="
 [ "$(code O2 POST "/api/incidents/$I1/ai-triage")" = "403" ] && ok "operatore di un'altra sede: 403" || no "sede triage" "-"
 
 echo "== «Aggiungi come nota» =="
-C=$(code O POST "/api/incidents/$I1/note" '{"body":"1. Chiama il lavoratore Mario Bianchi","ai":"smistamento"}')
+# il testo della nota lo compone il core (note_text) e ne registra l'impronta (draft_id)
+NT=$(py "json.dumps(d['note_text'])" < "$J/triage.json"); DR=$(py "d['draft_id']" < "$J/triage.json")
+[ "$(sql "SELECT count(*) FROM app.ai_drafts WHERE id='$DR' AND tenant_id='$TID' AND user_id='$OP' AND kind='smistamento' AND incident_id='$I1'")" = "1" ] \
+  && py "d['note_text'].startswith('1. Chiama il lavoratore Mario Bianchi (fonti: Mario Bianchi)')" < "$J/triage.json" | grep -q True \
+  && ok "impronta del suggerimento registrata (persona, allarme) e testo della nota composto dal core con le fonti" || no "bozza smistamento" "$DR $(head -c 200 "$J/triage.json")"
+C=$(code O POST "/api/incidents/$I1/note" "{\"body\":$NT,\"ai\":\"smistamento\",\"ai_draft\":\"$DR\"}")
 NOTE=$(sql "SELECT detail::text FROM app.incident_timeline WHERE tenant_id='$TID' AND incident_id='$I1' AND kind='nota' AND detail ? 'ai' ORDER BY at DESC LIMIT 1")
-[ "$C" = "200" ] && echo "$NOTE" | py "d['by']=='op@$SLUG.test' and d['ai']=={'kind':'smistamento','provider':'server interno 127.0.0.1'} and d['body'].startswith('[Suggerimento di smistamento · testo generato dall') and 'Mario Bianchi' in d['body']" | grep -q True \
+[ "$C" = "200" ] && echo "$NOTE" | py "d['by']=='op@$SLUG.test' and d['ai']['kind']=='smistamento' and d['ai']['provider']=='server interno 127.0.0.1' and d['ai']['edited'] is False and d['body'].startswith('[Suggerimento di smistamento · testo generato dall') and 'Mario Bianchi' in d['body']" | grep -q True \
   && ok "nota scritta dall'operatore, marcata come testo dell'AI con il fornitore" || no "nota AI" "$C $NOTE"
 [ "$(code O POST "/api/incidents/$I1/note" '{"body":"x","ai":"chiudi"}')" = "400" ] && ok "tipo di testo AI sconosciuto: 400" || no "nota tipo" "-"
-[ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='incident_note_ai'")" = "1" ] && ok "registro attività: nota con testo dell'AI" || no "audit nota" "-"
+# provenienza: senza impronta valida niente marchio dell'AI
+X=$(call O POST "/api/incidents/$I1/note" '{"body":"Testo inventato spacciato per AI","ai":"smistamento"}')
+C2=$(code O POST "/api/incidents/$I1/note" '{"body":"Testo inventato spacciato per AI","ai":"smistamento","ai_draft":"00000000-0000-0000-0000-000000000000"}')
+C3=$(code A POST "/api/incidents/$I1/note" "{\"body\":$NT,\"ai\":\"smistamento\",\"ai_draft\":\"$DR\"}")
+echo "$X" | grep -q "senza il suo riferimento" && [ "$C2" = "400" ] && [ "$C3" = "400" ] \
+  && ok "marchio dell'AI falso rifiutato: senza riferimento, riferimento inventato, riferimento di un'altra persona (400)" || no "marchio falso" "$X $C2 $C3"
+C=$(code O POST "/api/incidents/$I1/note" "{\"body\":$NT}")
+NOTE=$(sql "SELECT detail::text FROM app.incident_timeline WHERE tenant_id='$TID' AND incident_id='$I1' AND kind='nota' ORDER BY at DESC LIMIT 1")
+[ "$C" = "200" ] && echo "$NOTE" | py "d.get('ai',{}).get('kind')=='smistamento' and d['body'].startswith('[Suggerimento di smistamento')" | grep -q True \
+  && ok "un testo dell'AI salvato come nota «umana» resta marcato come testo dell'AI" || no "testo AI non dichiarato" "$NOTE"
+NT2=$(py "json.dumps(d['note_text'] + ' Aggiunto a mano: richiamare alle 10.')" < "$J/triage.json")
+C=$(code O POST "/api/incidents/$I1/note" "{\"body\":$NT2,\"ai\":\"smistamento\",\"ai_draft\":\"$DR\"}")
+NOTE=$(sql "SELECT detail::text FROM app.incident_timeline WHERE tenant_id='$TID' AND incident_id='$I1' AND kind='nota' ORDER BY at DESC LIMIT 1")
+[ "$C" = "200" ] && echo "$NOTE" | py "d['ai']['edited'] is True and 'modificato da chi firma la nota' in d['body']" | grep -q True \
+  && ok "testo dell'AI modificato prima di salvarlo: marcato «modificato da chi firma la nota»" || no "testo modificato" "$NOTE"
+C=$(code O POST "/api/incidents/$I1/note" '{"body":"Chiamato il collega, tutto a posto"}')
+NOTE=$(sql "SELECT detail::text FROM app.incident_timeline WHERE tenant_id='$TID' AND incident_id='$I1' AND kind='nota' ORDER BY at DESC LIMIT 1")
+[ "$C" = "200" ] && echo "$NOTE" | py "'ai' not in d and d['body']=='Chiamato il collega, tutto a posto'" | grep -q True && ok "una nota scritta dalla persona resta senza marchio" || no "nota umana" "$NOTE"
+[ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='incident_note_ai'")" = "3" ] && ok "registro attività: note con testo dell'AI" || no "audit nota" "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='incident_note_ai'")"
 [ "$(code L POST "/api/incidents/$I1/note" '{"body":"x","ai":"sintesi"}')" = "403" ] && ok "un lavoratore non aggiunge note (403)" || no "nota lavoratore" "-"
+# smistamento su un allarme di un'altra azienda: 404, nulla al fornitore
+IB=$(sql "INSERT INTO app.incidents(tenant_id,etype,state,priority,correlation) VALUES('$TID2','sos','aperto',3,'aicb-$R') RETURNING id")
+N0=$(nreq); CA=$(code A POST "/api/incidents/$IB/ai-triage"); CO=$(code O POST "/api/incidents/$IB/ai-triage"); CS=$(code A GET "/api/incidents/$IB/ai-summary")
+[ "$CA" = "404" ] && [ "$CO" = "404" ] && [ "$CS" = "404" ] && [ "$(nreq)" = "$N0" ] && ok "smistamento e sintesi su un allarme di un'altra azienda: 404, nulla al fornitore" || no "altra azienda triage" "$CA $CO $CS"
 
 echo "== Risposte vuote, troncate, senza elenco =="
 mode empty; X=$(call O POST "/api/incidents/$I1/ai-triage"); C=$(code O POST "/api/incidents/$I1/ai-triage")
@@ -247,7 +291,10 @@ DB=$(sql "SELECT json_build_object('open',(SELECT count(*) FROM app.incidents WH
   'checkins_missed',(SELECT count(*) FROM app.checkins WHERE tenant_id='$TID' AND state='scaduto' AND due_at >= now()-interval '8 hours'),
   'chains_exhausted',(SELECT count(*) FROM app.esc_alert_state e JOIN app.incidents i ON i.id=e.incident_id WHERE e.tenant_id='$TID' AND e.status='exhausted' AND (i.state<>'chiuso' OR i.opened_at >= now()-interval '8 hours')),
   'deliveries_failed',(SELECT count(DISTINCT incident_id) FROM app.incident_timeline WHERE tenant_id='$TID' AND kind='esc_delivery_failed' AND at >= now()-interval '8 hours'),
-  'stop_numbers',(SELECT count(*) FROM app.users WHERE tenant_id='$TID' AND phone_opt_out_at IS NOT NULL))::text")
+  'stop_numbers',(SELECT count(*) FROM app.users u WHERE u.tenant_id='$TID' AND u.disabled_at IS NULL
+      AND EXISTS (SELECT 1 FROM app.alarm_group_members m JOIN app.alarm_groups g ON g.id=m.group_id AND g.tenant_id='$TID' WHERE m.user_id=u.id)
+      AND (u.phone_opt_out_at IS NOT NULL OR u.phone IN (SELECT value FROM app.contact_optout)
+           OR EXISTS (SELECT 1 FROM app.user_contact_methods cm WHERE cm.user_id=u.id AND cm.tenant_id=u.tenant_id AND cm.value IN (SELECT value FROM app.contact_optout)))))::text")
 echo "$HO" > "$J/ho.json"
 python - "$J/ho.json" "$DB" <<'PY' && ok "conteggi del passaggio di consegne = DB (aperti, in carico, chiusi nel periodo, check-in, catene, avvisi, STOP)" || no "conteggi" "$(echo "$HO" | py "d['counts']") vs $DB"
 import json,sys
@@ -255,9 +302,9 @@ d=json.load(open(sys.argv[1],encoding='utf-8'))['counts']; db=json.loads(sys.arg
 bad={k:(d.get(k),v) for k,v in db.items() if d.get(k)!=v}
 print(bad) if bad else None; sys.exit(1 if bad else 0)
 PY
-echo "$HO" | py "[x['id'] for x in d['open']][0]=='$I1' and any(x['id']=='$I3' and x['by']=='Ugo Operatore' for x in d['in_charge']) and any(x['id']=='$I4' and x['outcome']=='rientrato in area' for x in d['closed'])" | grep -q True \
-  && ok "aperti dal più vecchio, presi in carico con chi li ha, chiusi con l'esito (ogni voce ha l'id dell'allarme)" || no "elenchi" "$(echo "$HO" | head -c 300)"
-echo "$HO" | py "d['oncall'][0]['group']=='Squadra Nord' and d['oncall'][0]['now']==['Rita Rossi'] and d['stop'][0]['name']=='Rita Rossi' and d['handoff_notes'][0]['body']=='Badge di Mario da sostituire' and d['handoff_notes'][0]['author']=='Ugo Operatore'" | grep -q True \
+echo "$HO" | py "[x['id'] for x in d['open']][0]=='$IM' and d['open'][0]['life_safety'] is True and '$I1' in [x['id'] for x in d['open']] and any(x['id']=='$I3' and x['by']=='Ugo Operatore' for x in d['in_charge']) and any(x['id']=='$I4' and x['outcome']=='rientrato in area' for x in d['closed'])" | grep -q True \
+  && ok "aperti con prima i salva-vita, presi in carico con chi li ha, chiusi con l'esito (ogni voce ha l'id dell'allarme)" || no "elenchi" "$(echo "$HO" | head -c 300)"
+echo "$HO" | py "d['oncall'][0]['group']=='Squadra Nord' and d['oncall'][0]['now']==['Rita Rossi'] and any(x['name']=='Rita Rossi' and x['phone'] for x in d['stop']) and d['handoff_notes'][0]['body']=='Badge di Mario da sostituire' and d['handoff_notes'][0]['author']=='Ugo Operatore'" | grep -q True \
   && ok "reperibili adesso, numeri in STOP e note di passaggio turno per nome" || no "reperibili consegne" "$(echo "$HO" | py "d['oncall'],d['stop']")"
 H2=$(call O2 GET '/api/centrale/handover?hours=8')
 echo "$H2" | py "sorted(x['id'] for x in d['open'])==sorted(['$ISS']) and d['counts']['closed']==0 and d['counts']['checkins_missed']==0 and d['counts']['chains_exhausted']==1" | grep -q True \
@@ -281,15 +328,33 @@ FJ=$(lastj); echo "$U" | grep -q "BOZZA di passaggio" && echo "$FJ" | py "d['all
 PF=$(echo "$X" | py "d['data']['period']['from']"); PT=$(echo "$X" | py "d['data']['period']['to']"); PR=$(echo "$X" | py "json.dumps(d['prose'])")
 # riferimenti della bozza più uno falso (id di un'altra azienda): il core tiene solo quelli degli allarmi ricalcolati
 RF=$(echo "$X" | py "json.dumps(dict(d['refs'], A99='00000000-0000-0000-0000-000000000000'))")
-S=$(call O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":$PR,\"prose_ai\":true,\"refs\":$RF,\"notes\":\"Controllare il badge di Mario\"}")
+HD=$(echo "$X" | py "d['draft_id']")
+S=$(call O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":$PR,\"prose_ai\":true,\"prose_draft\":\"$HD\",\"refs\":$RF,\"notes\":\"Controllare il badge di Mario, scrivere a mario.bianchi@$SLUG.test\"}")
 HID=$(echo "$S" | py "d.get('id','')")
-ROW=$(sql "SELECT json_build_object('author',author_id,'sites',sites,'prov',prose_ai_provider,'open',data->'counts'->>'open','notes',notes,'refs',data->'prose_refs')::text FROM app.centrale_handovers WHERE id='$HID' AND tenant_id='$TID'")
+ROW=$(sql "SELECT json_build_object('author',author_id,'sites',sites,'prov',prose_ai_provider,'edited',prose_ai_edited,'open',data->'counts'->>'open','notes',notes,'refs',data->'prose_refs')::text FROM app.centrale_handovers WHERE id='$HID' AND tenant_id='$TID'")
 OPEN_N=$(sql "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND state='aperto' AND (site_id='$SN' OR site_id IS NULL)")
-echo "$ROW" | py "d['author']=='$OP' and d['sites']==['$SN'] and d['prov']=='server interno 127.0.0.1' and d['open']=='$OPEN_N' and d['notes']=='Controllare il badge di Mario' and 'A1' in d['refs'] and 'A99' not in d['refs']" | grep -q True \
-  && ok "consegne salvate: autore, sedi dell'autore, bozza marcata con il fornitore, conteggi ricalcolati dal core" || no "salvataggio" "$S $ROW"
+echo "$ROW" | py "d['author']=='$OP' and d['sites']==['$SN'] and d['prov']=='server interno 127.0.0.1' and d['edited'] is False and d['open']=='$OPEN_N' and d['notes']=='Controllare il badge di Mario, scrivere a Mario Bianchi' and 'A1' in d['refs'] and 'A99' not in d['refs']" | grep -q True \
+  && ok "consegne salvate: autore, sedi dell'autore, bozza marcata con il fornitore, conteggi ricalcolati dal core, email tolte dalle note" || no "salvataggio" "$S $ROW"
+SNAP=$(sql "SELECT data::text FROM app.centrale_handovers WHERE id='$HID' AND tenant_id='$TID'")
+echo "$SNAP" | py "'@' not in json.dumps(d) and 'Mario Bianchi' not in json.dumps(d) and all('worker' not in x and 'worker_id' in x for x in d['open'])" | grep -q True \
+  && ok "fotografia salvata senza email né nomi: solo gli id delle persone (i nomi si ricavano alla lettura)" || no "fotografia" "$(echo "$SNAP" | head -c 300)"
 [ "$(code O POST /api/centrale/handovers '{"from":"2026-01-01T00:00:00Z","to":"2026-01-10T00:00:00Z"}')" = "400" ] && ok "periodo non valido: 400" || no "periodo salvataggio" "-"
+OLDF=$(python -c "import datetime as t;n=t.datetime.now(t.timezone.utc);print((n-t.timedelta(hours=9)).isoformat())"); OLDT=$(python -c "import datetime as t;n=t.datetime.now(t.timezone.utc);print((n-t.timedelta(hours=1)).isoformat())")
+[ "$(code O POST /api/centrale/handovers "{\"from\":\"$OLDF\",\"to\":\"$OLDT\"}")" = "400" ] && ok "periodo che non finisce adesso (un'ora fa): 400, gli elenchi sono quelli di adesso" || no "periodo vecchio" "-"
+C1=$(code O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":\"Bozza inventata\",\"prose_ai\":true}")
+C2=$(code O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":\"Bozza inventata\",\"prose_ai\":true,\"prose_draft\":\"$DR\"}")
+[ "$C1" = "400" ] && [ "$C2" = "400" ] && ok "bozza dichiarata dell'AI senza riferimento valido (o con quello di un'altra cosa): 400" || no "bozza falsa" "$C1 $C2"
+S2=$(call O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":$PR,\"prose_ai\":false}")
+echo "$S2" | py "d['prose_ai_provider']=='server interno 127.0.0.1' and d['prose_ai_edited'] is False" | grep -q True \
+  && ok "bozza dell'AI salvata come scritta a mano: resta marcata come testo dell'AI" || no "bozza non dichiarata" "$(echo "$S2" | head -c 200)"
+S3=$(call O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":$(echo "$X" | py "json.dumps(d['prose']+' Aggiunta a mano.')"),\"prose_ai\":true,\"prose_draft\":\"$HD\"}")
+echo "$S3" | py "d['prose_ai_provider']=='server interno 127.0.0.1' and d['prose_ai_edited'] is True" | grep -q True \
+  && ok "bozza dell'AI modificata: marcata come modificata da chi salva" || no "bozza modificata" "$(echo "$S3" | head -c 200)"
+S4=$(call O POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\",\"prose\":\"Turno tranquillo, nulla da segnalare.\"}")
+echo "$S4" | py "d['prose_ai_provider'] is None" | grep -q True && ok "testo scritto dalla persona: nessun marchio dell'AI" || no "testo umano" "$(echo "$S4" | head -c 200)"
+sql "DELETE FROM app.centrale_handovers WHERE tenant_id='$TID' AND id<>'$HID'" >/dev/null
 call A GET /api/centrale/handovers | py "any(x['id']=='$HID' and x['prose_ai_provider']=='server interno 127.0.0.1' for x in d)" | grep -q True && ok "il turno dopo (amministratore) legge le consegne nell'elenco" || no "elenco" "-"
-call A GET "/api/centrale/handovers/$HID" | py "d['notes']=='Controllare il badge di Mario' and d['data']['counts']['open']>=1" | grep -q True && ok "lettura del record completo" || no "lettura" "-"
+call A GET "/api/centrale/handovers/$HID" | py "d['notes']=='Controllare il badge di Mario, scrivere a Mario Bianchi' and d['data']['counts']['open']>=1 and d['data']['open'][0]['worker']=='Mario Bianchi'" | grep -q True && ok "lettura del record completo" || no "lettura" "-"
 call O2 GET /api/centrale/handovers | py "all(x['id']!='$HID' for x in d)" | grep -q True && [ "$(code O2 GET "/api/centrale/handovers/$HID")" = "404" ] \
   && ok "sedi: chi è ristretto al Deposito Sud non legge le consegne del Magazzino Nord" || no "acl lettura" "-"
 login B "a@$SLUG2.test" DirectPass9 "$SLUG2"
@@ -304,7 +369,60 @@ SELECT count(*) FROM app.centrale_handovers WHERE id='$HID'; ROLLBACK;
 SQL
 )
 echo "$RLS" | grep -q "$TID2 0 $TID 1" && ok "RLS: col ruolo applicativo l'altra azienda vede 0 righe, la propria 1" || no "RLS" "$RLS"
-[ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='centrale_handover_saved'")" = "1" ] && ok "registro attività: consegne salvate" || no "audit consegne" "-"
+[ "$(sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='centrale_handover_saved'")" = "4" ] && ok "registro attività: consegne salvate (4 salvataggi)" || no "audit consegne" "-"
+
+echo "== Molti allarmi aperti: i salva-vita ci sono sempre =="
+# 55 allarmi vecchi di bassa priorità ancora aperti e un SOS appena arrivato
+sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at)
+     SELECT '$TID','$SN','batteria_bassa','aperto',1,'aic-old-$R-'||g,now()-interval '3 days'+(g||' minutes')::interval FROM generate_series(1,55) g" >/dev/null
+SOS=$(sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at,worker_user_id) VALUES('$TID','$SN','sos','aperto',3,'aic-sos-$R',now(),'$W') RETURNING id")
+HO=$(call A GET '/api/centrale/handover?hours=8'); echo "$HO" > "$J/ho2.json"
+NOPEN=$(sql "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND state='aperto'"); NLS=$(sql "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND state='aperto' AND etype IN ('sos','man_down','immobilita','mancato_checkin','perdita_contatto')")
+python - "$J/ho2.json" "$SOS" "$NOPEN" "$NLS" <<'PY' && ok "più di 50 allarmi aperti: il SOS nuovo c'è, ci sono tutti i salva-vita più i 50 altri più gravi e recenti, totale vero" || no "elenco accorciato" "$(python -c "import json;d=json.load(open('$J/ho2.json',encoding='utf-8'));print(d['counts']['open'],len(d['open']),[x['etype'] for x in d['open']][:5])")"
+import json,sys
+d=json.load(open(sys.argv[1],encoding='utf-8')); sos,n,nls=sys.argv[2],int(sys.argv[3]),int(sys.argv[4])
+ids=[x['id'] for x in d['open']]; ls=[x for x in d['open'] if x['life_safety']]
+rest=[x for x in d['open'] if not x['life_safety']]
+ok = sos in ids and d['counts']['open']==n and len(ls)==nls and len(rest)==50 and ids.index(sos) < nls \
+     and all(x['life_safety'] for x in d['open'][:nls]) and [x['priority'] for x in rest]==sorted([x['priority'] for x in rest], reverse=True)
+sys.exit(0 if ok else 1)
+PY
+X=$(call A POST /api/centrale/handover/ai '{"hours":8}'); FJ=$(lastj)
+SREF=$(echo "$X" | py "[k for k,v in d['refs'].items() if v=='$SOS'][0]")
+echo "$FJ" | py "any(x['rif']=='$SREF' and x['salva_vita']=='sì' for x in d['allarmi_aperti']) and d['conteggi']['allarmi_aperti']==$NOPEN and any('nell\'elenco' in p for p in d['elenchi_accorciati'])" | grep -q True \
+  && ok "bozza dell'AI: il SOS nuovo è nei fatti mandati, con il totale vero e l'avviso di elenco accorciato" || no "fatti accorciati" "$(echo "$FJ" | head -c 300)"
+PF=$(echo "$X" | py "d['data']['period']['from']"); PT=$(echo "$X" | py "d['data']['period']['to']")
+S=$(call A POST /api/centrale/handovers "{\"from\":\"$PF\",\"to\":\"$PT\"}"); HID2=$(echo "$S" | py "d['id']")
+[ "$(sql "SELECT count(*) FROM app.centrale_handovers h, jsonb_array_elements(h.data->'open') x WHERE h.id='$HID2' AND h.tenant_id='$TID' AND x->>'id'='$SOS'")" = "1" ] \
+  && [ "$(sql "SELECT count(*) FROM app.centrale_handovers h, jsonb_array_elements(h.data->'open') x WHERE h.id='$HID2' AND h.tenant_id='$TID' AND (x->>'life_safety')::boolean")" = "$NLS" ] \
+  && ok "consegne salvate: il SOS e tutti i salva-vita aperti sono nella fotografia" || no "salvate accorciate" "$HID2"
+
+echo "== Sedi applicate prima del limite =="
+# 60 check-in scaduti più recenti nel Deposito Sud e 1 nel Magazzino Nord: chi vede solo il Nord deve trovare il suo
+sql "INSERT INTO app.checkins(tenant_id,user_id,site_id,due_at,state) SELECT '$TID','$W','$SS',now()-interval '10 minutes'+(g||' seconds')::interval,'scaduto' FROM generate_series(1,60) g" >/dev/null
+CN=$(sql "INSERT INTO app.checkins(tenant_id,user_id,site_id,due_at,state) VALUES('$TID','$W','$SN',now()-interval '3 hours','scaduto') RETURNING id")
+HN=$(call O GET '/api/centrale/handover?hours=8')
+DBN=$(sql "SELECT count(*) FROM app.checkins WHERE tenant_id='$TID' AND state='scaduto' AND due_at >= now()-interval '8 hours' AND (site_id='$SN' OR site_id IS NULL)")
+echo "$HN" | py "d['counts']['checkins_missed']==$DBN and '$CN' in [x['id'] for x in d['checkins']]" | grep -q True \
+  && ok "check-in: sedi filtrate prima del limite, il check-in del Nord c'è e il conteggio è quello vero ($DBN)" || no "acl prima del limite" "$(echo "$HN" | py "d['counts']['checkins_missed'],len(d['checkins'])") vs $DBN"
+HA=$(call A GET '/api/centrale/handover?hours=8')
+DBA=$(sql "SELECT count(*) FROM app.checkins WHERE tenant_id='$TID' AND state='scaduto' AND due_at >= now()-interval '8 hours'")
+echo "$HA" | py "d['counts']['checkins_missed']==$DBA and len(d['checkins'])==50" | grep -q True && ok "check-in oltre 50: elenco di 50, conteggio vero ($DBA)" || no "conteggio check-in" "$(echo "$HA" | py "d['counts']['checkins_missed'],len(d['checkins'])")"
+
+echo "== GDPR: consegne salvate =="
+EXR=$(call A GET "/api/gdpr/export/$RP")
+echo "$EXR" | py "(c:=d['altri_dati']['consegne_centrale']) is not None and any(v['voce']=='numero in STOP' for x in c for v in x['voci_che_la_riguardano']) and all(not x['scritte_dalla_persona'] for x in c) and 'Mario' not in json.dumps(c) and 'Controllare' not in json.dumps(c)" | grep -q True \
+  && ok "export GDPR: alla reperibile solo le voci che la riguardano (numero in STOP), niente dati dei colleghi" || no "export" "$(echo "$EXR" | py "d['altri_dati'].get('consegne_centrale')" | head -c 300)"
+EXO=$(call A GET "/api/gdpr/export/$OP")
+echo "$EXO" | py "(c:=d['altri_dati']['consegne_centrale']) is not None and any(x['scritte_dalla_persona'] and 'Controllare il badge' in (x['note_per_il_turno_dopo'] or '') for x in c) and 'testi_ai_chiesti' in d['altri_dati']" | grep -q True \
+  && ok "export GDPR: all'autore le sue consegne con le sue note, e le impronte dei testi dell'AI che ha chiesto" || no "export autore" "$(echo "$EXO" | py "d['altri_dati'].get('consegne_centrale')" | head -c 300)"
+# dopo l'anonimizzazione di Mario le consegne già salvate non lo nominano più
+sql "UPDATE app.incidents SET assigned_user=NULL WHERE tenant_id='$TID' AND assigned_user='$W'" >/dev/null
+CAN=$(code A POST "/api/gdpr/anonymize/$W")
+RD=$(call A GET "/api/centrale/handovers/$HID")
+[ "$CAN" = "200" ] && echo "$RD" | py "'Mario Bianchi' not in json.dumps(d) and 'persona anonimizzata' in json.dumps(d['data'])" | grep -q True \
+  && [ "$(sql "SELECT count(*) FROM app.centrale_handovers WHERE tenant_id='$TID' AND (coalesce(notes,'')||coalesce(prose,'')||data::text) LIKE '%Mario Bianchi%'")" = "0" ] \
+  && ok "anonimizzazione: nelle consegne salvate il lavoratore diventa «persona anonimizzata», il nome sparisce anche dalle note" || no "anonimizzazione" "$CAN $(echo "$RD" | head -c 300)"
 
 echo "== Console =="
 F=console/static/app.html

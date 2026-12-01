@@ -94,7 +94,7 @@ pub const PARAMS: &[Param] = &[
     // Lotto 2 AI «Centrale» (P1-3, 01/12/2026): periodo proposto dal «Passaggio di consegne»
     Param { key: "centrale.consegne_ore", scope: Scope::Tenant, module: None, section: "Sicurezza del lavoratore",
         label: "Passaggio di consegne: periodo proposto",
-        help: "Il «Passaggio di consegne» della Centrale riassume gli allarmi chiusi, i check-in scaduti e le anomalie della catena di avviso di queste ultime ore (gli allarmi ancora aperti ci sono sempre tutti). Chi lo prepara può cambiare il periodo ogni volta, da 1 a 72 ore.",
+        help: "Il «Passaggio di consegne» della Centrale riassume gli allarmi chiusi, i check-in scaduti e le anomalie della catena di avviso di queste ultime ore, più gli allarmi ancora aperti (sempre tutti i salva-vita; degli altri i più gravi e recenti, con il totale). Chi lo prepara può cambiare il periodo ogni volta, da 1 a 72 ore.",
         unit: "ore", kind: Kind::Int { min: 1, max: 72, zero_off: false }, default_int: 8, default_text: "", env_fallback: None },
     Param { key: "privacy.retention_days", scope: Scope::Tenant, module: None, section: "Privacy",
         label: "Conservazione dei dati",

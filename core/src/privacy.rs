@@ -57,6 +57,7 @@ pub async fn gdpr_export(State(st): State<AppState>, h: HeaderMap, Path(uid): Pa
     let acts: Vec<Value> = sqlx::query_scalar("SELECT to_jsonb(x) FROM (SELECT at,action,detail FROM app.audit_log WHERE tenant_id=$1 AND actor=$2 ORDER BY at DESC LIMIT 5000) x")
         .bind(tid).bind(&email).fetch_all(&st.owner_pool).await.unwrap_or_default();
     extra.insert("azioni_registrate".into(), json!(acts));
+    extra.insert("consegne_centrale".into(), handover_export(&st, tid, uid).await);
     audit(&st, tid, &s.email, "gdpr_export", json!({"user":uid})).await;
     Ok(Json(json!({
         "profile": profile,
@@ -107,8 +108,9 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     // AI-11 (audit 30/11/2026): report generati con l'AI dalla persona e registro dei suoi consumi AI
     ("report_ai", "ai_reports", "created_by_user"),
     ("uso_assistente_ai", "ai_usage", "user_id"),
-    // lotto 2 AI (01/12/2026): passaggi di consegne della Centrale salvati dalla persona
-    ("consegne_centrale", "centrale_handovers", "author_id"),
+    // lotto 2 AI (01/12/2026): impronte dei testi dell'AI chiesti dalla persona (mai il testo). Le consegne
+    // della Centrale hanno un export a parte (`handover_export`): solo ciò che riguarda la persona
+    ("testi_ai_chiesti", "ai_drafts", "user_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).
@@ -121,6 +123,8 @@ const PII_REMOVE: &[(&str, &str)] = &[
     ("operator_sites", "user_id"), ("user_custom_roles", "user_id"),
     // AI-11: proposte dell'agente (argomenti con email e testi di note)
     ("ai_agent_pending", "user_id"),
+    // revisione lotto 2: impronte dei testi dell'AI chiesti dalla persona
+    ("ai_drafts", "user_id"),
 ];
 
 /// Anonimizza un utente (diritto all'oblio). Non elimina la riga utente per non rompere l'integrità
@@ -140,6 +144,8 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
         return Err(err(StatusCode::CONFLICT, "utente già anonimizzato"));
     }
     let role: String = u.get("role");
+    let old_name: Option<String> = sqlx::query_scalar("SELECT NULLIF(btrim(full_name),'') FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(uid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.flatten();
     let old_email: String = u.get("email");
     let old_phone: Option<String> = u.try_get("phone").ok().flatten();
     if role == "tenant_admin" {
@@ -192,6 +198,20 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
     // registro del turno dell'azienda)
     sqlx::query("UPDATE app.centrale_handovers SET author=$3 WHERE author_id=$1 AND tenant_id=$2")
         .bind(uid).bind(tid).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    // revisione lotto 2: nelle consegne le persone sono id (il nome si ricava alla lettura, quindi diventa lo
+    // pseudonimo da solo); il nome può restare solo nei testi liberi (bozza, note, esiti, note di turno):
+    // sostituito, come l'email (testi salvati già senza email)
+    if let Some(n) = old_name.as_deref().filter(|n| n.chars().count() >= 3) {
+        sqlx::query("UPDATE app.centrale_handovers SET prose=replace(prose,$3,$4), notes=replace(notes,$3,$4),
+                       data=replace(data::text, trim(both '\"' from to_json($3::text)::text), $4)::jsonb
+                     WHERE tenant_id=$1 AND (strpos(coalesce(prose,''),$3)>0 OR strpos(coalesce(notes,''),$3)>0 OR strpos(data::text,$3)>0)
+                       AND $2::uuid IS NOT NULL")
+            .bind(tid).bind(uid).bind(n).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    }
+    for ident in [old_email.as_str()] {
+        sqlx::query("UPDATE app.centrale_handovers SET prose=replace(prose,$2,$3), notes=replace(notes,$2,$3) WHERE tenant_id=$1 AND (strpos(coalesce(prose,''),$2)>0 OR strpos(coalesce(notes,''),$2)>0)")
+            .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    }
     // email/telefono in chiaro in audit, log di consegna e comandi: sostituiti
     let mut idents: Vec<String> = vec![old_email.clone()];
     if let Some(p) = old_phone.clone().filter(|p| !p.is_empty()) { idents.push(p); }
@@ -495,4 +515,42 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
         tracing::info!("conservazione: azienda {tid}, oltre {days} giorni cancellati {n_inc} allarmi chiusi, {n_ev} segnalazioni, {n_tel} misure, {n_al} alert IoT chiusi, {n_cmd} comandi conclusi");
     }
     json!({"incidents":n_inc,"events":n_ev,"telemetry":n_tel,"iot_alerts":n_al,"iot_commands":n_cmd,"ai_reports":n_ai,"audit":n_aud})
+}
+
+/// Revisione lotto 2 AI (01/12/2026): export GDPR delle consegne della Centrale. Solo ciò che riguarda la
+/// persona, mai i dati degli altri: le consegne che ha scritto (periodo, data e le sue note per il turno
+/// dopo; la bozza e gli elenchi riguardano l'azienda e gli altri colleghi) e, in tutte le consegne, le sole
+/// voci in cui compare (come lavoratore, chi ha in carico un allarme, numero in STOP, reperibile, autore di
+/// una nota di passaggio turno). Nelle consegne le persone sono salvate come id.
+pub(crate) async fn handover_export(st: &AppState, tid: Uuid, uid: Uuid) -> Value {
+    let rows = sqlx::query("SELECT id, period_from, period_to, created_at, author_id, notes, data FROM app.centrale_handovers
+          WHERE tenant_id=$1 AND (author_id=$2 OR strpos(data::text, $3) > 0) ORDER BY created_at DESC LIMIT 1000")
+        .bind(tid).bind(uid).bind(uid.to_string()).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    let me = json!(uid.to_string());
+    let mut out = vec![];
+    for r in rows {
+        let d: Value = r.try_get("data").unwrap_or(Value::Null);
+        let mut voci = vec![];
+        for (k, what) in [("open", "allarme aperto"), ("in_charge", "allarme preso in carico"), ("closed", "allarme chiuso"), ("checkins", "check-in scaduto")] {
+            for x in d[k].as_array().cloned().unwrap_or_default() {
+                if x["worker_id"] == me { voci.push(json!({"voce": what, "ruolo": "lavoratore", "tipo": x["etype"], "aperto_il": x["opened_at"], "scadenza": x["due_at"], "esito": x["outcome"]})); }
+                if x["by_id"] == me { voci.push(json!({"voce": what, "ruolo": "in carico a questa persona", "tipo": x["etype"], "aperto_il": x["opened_at"]})); }
+            }
+        }
+        for x in d["stop"].as_array().cloned().unwrap_or_default() { if x["user_id"] == me { voci.push(json!({"voce": "numero in STOP", "telefono": x["phone"]})); } }
+        for g in d["oncall"].as_array().cloned().unwrap_or_default() {
+            if g["now_ids"].as_array().is_some_and(|a| a.contains(&me)) { voci.push(json!({"voce": "reperibile adesso", "gruppo": g["group"]})); }
+            if g["next"]["ids"].as_array().is_some_and(|a| a.contains(&me)) { voci.push(json!({"voce": "reperibile al prossimo cambio", "gruppo": g["group"], "dalle": g["next"]["from"]})); }
+        }
+        for n in d["handoff_notes"].as_array().cloned().unwrap_or_default() {
+            if n["author_id"] == me { voci.push(json!({"voce": "nota di passaggio turno scritta dalla persona", "gruppo": n["group"], "testo": n["body"], "quando": n["at"]})); }
+        }
+        let author = r.try_get::<Option<Uuid>,_>("author_id").ok().flatten() == Some(uid);
+        if !author && voci.is_empty() { continue; }
+        out.push(json!({"consegne": r.get::<Uuid,_>("id"), "periodo_dal": r.get::<chrono::DateTime<chrono::Utc>,_>("period_from"),
+            "periodo_al": r.get::<chrono::DateTime<chrono::Utc>,_>("period_to"), "salvate_il": r.get::<chrono::DateTime<chrono::Utc>,_>("created_at"),
+            "scritte_dalla_persona": author, "note_per_il_turno_dopo": if author { r.try_get::<Option<String>,_>("notes").ok().flatten() } else { None },
+            "voci_che_la_riguardano": voci}));
+    }
+    json!(out)
 }
