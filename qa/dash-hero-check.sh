@@ -20,7 +20,7 @@ function grab(name) {
   for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   return null;
 }
-const names = ['alarmSentence', 'dashHero', 'dashChart', 'dashGreetName'];
+const names = ['alarmSentence', 'dashHero', 'dashChart', 'dashGreetName', 'dashOpenAlarm'];
 const code = names.map(grab);
 names.forEach((n, i) => chk(code[i], `${n} non definita in app.html`));
 if (bad) { console.log(`FAIL  dash-hero: ${ok} ok, ${bad} problemi`); process.exit(1); }
@@ -30,6 +30,7 @@ const ctx = {
   sinceTxt: () => '02:14', etLab: e => ({ sos: 'SOS', mancato_checkin: 'Check-in mancato' }[e] || e), etypeLabel: e => e,
   incLoc: i => i.site || 'posizione non disponibile', escTxt: () => '', icon: k => `<svg data-i="${k}"></svg>`,
   UI_LOCALE: () => 'it-IT', t: (k, d) => d, Date, Math, Number, String, Array, Object, JSON, parseInt, isNaN,
+  CEN: { tab: 'chiusi', q: 'mario', page: 3, sel: null }, location: { hash: '#/dashboard' },
 };
 vm.createContext(ctx);
 vm.runInContext(code.join('\n'), ctx);
@@ -68,11 +69,34 @@ noFake(h, 'senza Sicurezza');
 
 // grafico: solo se i chiusi elencati coprono i 14 giorni (il core ne elenca al massimo 300)
 const now = Date.now(), day = 864e5;
-const few = Array.from({ length: 20 }, (_, k) => ({ state: 'chiuso', opened_at: new Date(now - (k % 14) * day).toISOString() }));
+const few = Array.from({ length: 20 }, (_, k) => ({ state: 'chiuso', opened_at: new Date(now - (k % 14) * day).toISOString() }))
+  .concat([{ state: 'chiuso', opened_at: new Date(now - 20 * day).toISOString() }]); // l'elenco arriva oltre i 14 giorni: è completo
 chk(/<svg/.test(ctx.dashChart(few)), 'pochi allarmi -> grafico');
 const full = Array.from({ length: 300 }, () => ({ state: 'chiuso', opened_at: new Date(now - 3600e3).toISOString() }));
 chk(ctx.dashChart(full) === '', 'elenco troncato (300 chiusi tutti di oggi) -> niente grafico');
 chk(ctx.dashChart(null) === '' && ctx.dashChart([]) === '', 'nessun dato -> niente grafico');
+// operatore limitato ad alcune sedi: il core taglia a 300 chiusi PRIMA del filtro sedi, quindi ne arrivano meno di 300
+// anche se l'elenco è troncato. Se nessun chiuso arriva a 14 giorni fa il conteggio non è completo: niente grafico.
+const recent = Array.from({ length: 40 }, (_, k) => ({ state: 'chiuso', opened_at: new Date(now - (k % 3) * day).toISOString() }));
+chk(ctx.dashChart(recent) === '', '40 chiusi tutti negli ultimi 3 giorni (sedi filtrate) -> niente grafico (sarebbero zeri inventati)');
+
+// «Apri» sulla scheda dell'allarme: in Centrale l'allarme deve vedersi e aprirsi anche sotto i 1200 px
+ctx.dashOpenAlarm('abc');
+chk(ctx.CEN.sel === 'abc' && ctx.location.hash === '#/centrale', "Apri -> Centrale con l'allarme scelto");
+chk(ctx.CEN.tab === 'aperti' && ctx.CEN.q === '' && ctx.CEN.page === 1, "Apri -> scheda Aperti, ricerca vuota, pagina 1 (altrimenti l'allarme può non essere in vista)");
+chk(ctx.CEN.openSel === true, 'Apri -> chiede di aprire il dettaglio anche su schermo stretto (CEN.openSel)');
+chk(/CEN\.openSel[\s\S]{0,200}openIncident\(CEN\.sel\)/.test(src), 'vCentrale apre il dettaglio di CEN.sel quando CEN.openSel è vero');
+
+// traduzioni inglesi dei testi nuovi (il traduttore lavora per nodo di testo e per attributo)
+{ const ictx = { localStorage: { getItem: () => 'en' }, navigator: { language: 'en' }, document: { addEventListener() {}, readyState: 'loading' }, console };
+  ictx.window = ictx; vm.createContext(ictx);
+  try { vm.runInContext(fs.readFileSync('console/static/i18n-en.js', 'utf8'), ictx); vm.runInContext(fs.readFileSync('console/static/i18n.js', 'utf8'), ictx); } catch (e) { console.log('nota: ' + e.message); }
+  const tr = ictx.ywI18n && ictx.ywI18n.tr;
+  chk(typeof tr === 'function', 'traduttore i18n.js caricato');
+  if (tr) for (const [it, re] of [['Check-in mancato · aperto alle 14:32', /opened at 14:32/], ['in carico a Mario Rossi', /^handled by Mario Rossi$/],
+      ['Allarmi negli ultimi 14 giorni, 5 in tutto, massimo 2 in un giorno', /^Alarms in the last 14 days, 5 in total, at most 2 in one day$/],
+      ['5 in tutto · massimo 2 in un giorno', /5.*2/]]) {
+    const v = tr(it); chk(re.test(v) && !/aperto alle|in carico a|in tutto/.test(v), `inglese: «${it}» -> «${v}»`); } }
 
 console.log(`${bad ? 'FAIL' : 'OK'}  dash-hero: ${ok} controlli ok, ${bad} problemi`);
 process.exit(bad ? 1 : 0);

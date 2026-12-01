@@ -491,7 +491,9 @@ lo verifica `qa/look-b-check.sh`.
 **Componenti.**
 - Pulsanti `.btn` in inchiostro (`--ink`, mai rosso marchio), alti 40 px, raggio 12; `.btn.sm` 32,
   `.btn.lg` 48; icone dei pulsanti a 20 px. Campi alti 40 px, raggio `--r-sm`.
-- Schede, KPI e toast senza bordo, con `--sh`; finestre con `--r-lg`. Tabelle: intestazioni grigie
+- Schede, KPI e toast con bordo 1 px **trasparente** (gli avvisi che colorano `border-color` restano
+  visibili) e `--sh`; finestre con `--r-lg`. Pulsanti pieni verde/arancio e testata «NUOVO ALLARME» con
+  testo `--ink-fg` (bianco in chiaro, scuro in scuro: in scuro il bianco su verde/rosso chiaro non passa AA). Tabelle: intestazioni grigie
   maiuscole, righe separate da `--line-soft`, celle con almeno 12 px di respiro.
 - Filtri (`.seg`/`.seg-btn`, `.chip`, `.gsub-b`) a pillola; scelta attiva piena in inchiostro.
 - Testo di errore sempre `--bad-ink` (più scuro di `--bad`, leggibile su fondo bianco e rosa).
@@ -514,8 +516,10 @@ da fare). «Assegnati a me» usa le stesse schede; la scheda grande `.alarm-hero
 (`dashGreetName`), frase (`alarmSentence(items, safety)`, a pezzi `<span>` perché il traduttore lavora per
 nodo di testo), scheda dell'allarme aperto più urgente (`.dash-alarm`, **Apri** → `dashOpenAlarm(id)` che
 seleziona l'allarme in Centrale), KPI di `/api/home-tasks`. `/incidents` si chiede solo a chi vede la
-Centrale (`incidents === null` = niente frasi sugli allarmi). `dashChart(list)`: barre dei 14 giorni,
-nascosto se l'elenco è troncato (≥ 300 chiusi senza arrivare a 14 giorni fa). **Nessun dato inventato**:
+Centrale (`incidents === null` = niente frasi sugli allarmi). **Apri** porta sugli aperti, senza ricerca, e
+apre il dettaglio anche sotto i 1200 px (`CEN.openSel`, consumato da `vCentrale`). `dashChart(list)`: barre
+dei 14 giorni, mostrato solo se almeno un allarme chiuso è più vecchio di 14 giorni (il core elenca gli ultimi
+300 chiusi e poi filtra le sedi: solo così il conteggio è sicuramente completo). **Nessun dato inventato**:
 niente «presa in carico media», «lavoratori protetti», «squadre sul campo» finché il core non li calcola.
 
 **App del lavoratore** (`console/static/worker/index.html`). Testata sul fondo pagina (data, «Ciao, nome»

@@ -922,7 +922,7 @@ function incidentAlert(d){
     m=document.createElement('div'); m.id='almModal';
     m.style.cssText='position:fixed;inset:0;z-index:3000;display:flex;align-items:flex-start;justify-content:center;padding:8vh var(--s-16) var(--s-16);background:rgba(0,0,0,.45)';
     m.innerHTML=`<div class="card" role="alertdialog" aria-modal="true" aria-labelledby="almTitle" style="max-width:460px;width:100%;overflow:hidden;border:2px solid var(--bad);box-shadow:var(--sh-lg,0 10px 40px rgba(0,0,0,.3))">
-      <div class="alm-hd" style="background:var(--bad);color:#fff;padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
+      <div class="alm-hd" style="background:var(--bad);color:var(--ink-fg);padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
         🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad-ink);border:none"></span></div>
       <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad-ink);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
         <div id="almList" class="col" aria-live="assertive" style="gap:var(--s-8);max-height:48vh;overflow:auto"></div>
@@ -1052,7 +1052,9 @@ function dashChart(list){
   if(!Array.isArray(list)||!list.length) return '';
   const day=864e5, now=new Date(), t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()-13*day;
   const closed=list.filter(i=>i.state==='chiuso');
-  if(closed.length>=300 && !(Math.min(...closed.map(i=>Date.parse(i.opened_at||0)))<t0)) return '';
+  // completo solo se un chiuso arriva prima dei 14 giorni: il core ne elenca 300 (i più recenti) e POI filtra le
+  // sedi, quindi «meno di 300» non basta a dire che l'elenco è intero
+  if(!closed.some(i=>Date.parse(i.opened_at||'')<t0)) return '';
   const b=new Array(14).fill(0);
   list.forEach(i=>{ const t=Date.parse(i.opened_at||''); if(isNaN(t)||t<t0) return; const k=Math.floor((t-t0)/day); if(k>=0&&k<14) b[k]++; });
   const tot=b.reduce((a,c)=>a+c,0); if(!tot) return '';
@@ -1061,9 +1063,10 @@ function dashChart(list){
   const bars=b.map((n,k)=>{ const h=n?Math.max(4,Math.round(n/mx*(H-4))):2; const cls=k===13?'today':(n===mx?'max':'');
     return `<rect class="${cls}" x="${k*20+3}" y="${H-h}" width="14" height="${h}" rx="4"><title>${esc(lab(k))}: ${n}</title></rect>`; }).join('');
   return `<div class="card dash-chart-card"><div class="card-h"><h2>Allarmi negli ultimi 14 giorni</h2><span class="small mut">${tot} in tutto · massimo ${mx} in un giorno</span></div>
-    <div class="card-b"><svg class="dash-chart" viewBox="0 0 280 ${H}" preserveAspectRatio="none" role="img" aria-label="Allarmi negli ultimi 14 giorni: ${tot} in tutto, massimo ${mx} in un giorno">${bars}</svg>
+    <div class="card-b"><svg class="dash-chart" viewBox="0 0 280 ${H}" preserveAspectRatio="none" role="img" aria-label="Allarmi negli ultimi 14 giorni, ${tot} in tutto, massimo ${mx} in un giorno">${bars}</svg>
     <div class="dash-chart-x"><span>${esc(lab(0))}</span><span>oggi</span></div></div></div>`; }
-function dashOpenAlarm(id){ CEN.sel=id; location.hash='#/centrale'; }
+// «Apri»: Centrale sugli aperti, senza ricerca, con il dettaglio aperto anche sotto i 1200 px (CEN.openSel)
+function dashOpenAlarm(id){ CEN.sel=id; CEN.tab='aperti'; CEN.q=''; CEN.page=1; CEN.openSel=true; location.hash='#/centrale'; }
 async function vDashboard(v){
   let lay; try{ lay=await api('/dashboard/layout'); }catch(e){ lay={widgets:[],can_edit:false}; }
   DASH_LAYOUT=(lay.widgets||[]).map(w=>({...w})); DASH_CANEDIT=!!lay.can_edit; DASH_EDIT=false;
@@ -1261,7 +1264,7 @@ async function vCentrale(v){
   const bulk = (canBulk && open>0) ? `<button class="btn ghost small" onclick="incAckAll(this)">${t('cen_ackall','Prendi in carico tutti')}</button>
     <button class="btn ghost small" onclick="incCloseAll(this)">${t('cen_closeall','Chiudi tutti')}</button>` : '';
   // stato vista: mantiene tab/ricerca tra i re-render; reset pagina se cambia il dataset
-  CEN={all:I, tab:CEN.tab||'aperti', q:CEN.q||'', page:CEN.page||1, size:25, sel:CEN.sel||null}; // UI-08: la pagina resta (cenRender la limita)
+  CEN={all:I, tab:CEN.tab||'aperti', q:CEN.q||'', page:CEN.page||1, size:25, sel:CEN.sel||null, openSel:!!CEN.openSel}; // UI-08: la pagina resta (cenRender la limita)
   // export: dataset filtrato COMPLETO (tutte le pagine della vista corrente), non solo la pagina a schermo
   registerExport('centrale-allarmi', ()=>({ headers:['Tipo','Sede','Assegnato','Stato','Priorità','Riferimento'],
     rows: cenFiltered().map(i=>[ etypeLabel(i.etype), i.site||'', i.assignee||'', stateLabel(i.state), (i.priority||0), incRef(i.correlation) ]) }));
@@ -1285,7 +1288,8 @@ async function vCentrale(v){
     <table class="table" data-export="centrale-check-in"><thead><tr><th>${t('col_worker','Lavoratore')}</th><th>${t('col_site','Sede')}</th><th>${t('col_due','Scadenza')}</th><th>${t('col_status','Stato')}</th></tr></thead>
     <tbody id="ckBody">${ckRows(CK)}</tbody></table></div>`:''}`;
   cenRender();
-  if(CEN.sel && cenWide() && I.some(x=>x.id===CEN.sel)) openIncident(CEN.sel);
+  if(CEN.sel && I.some(x=>x.id===CEN.sel) && (cenWide()||CEN.openSel)) openIncident(CEN.sel);
+  CEN.openSel=false;
 }
 function cenHdr(I,CK,ckOn){ const scaduti=CK.filter(c=>c.state==='scaduto').length;
   return `${I.length} ${t('cen_incidents','allarmi')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}`; }

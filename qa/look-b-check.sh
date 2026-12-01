@@ -52,6 +52,8 @@ for (const [name, b] of Object.entries(THEMES)) {
   const pairs = [['mut', 'surface'], ['mut', 'bg'], ['mut', 'surface2'], ['bad-ink', 'surface'], ['bad-ink', 'bad-soft'],
     ['warn', 'warn-soft'], ['ok', 'ok-soft'], ['info', 'info-soft'], ['ink-fg', 'ink'], ['fg', 'surface'], ['fg', 'bg']];
   for (const [f, g] of pairs) { const r = ratio(t(f), t(g)); chk(r >= 4.5, `${name}: --${f} su --${g} = ${r.toFixed(2)}:1 (< 4,5)`); }
+  // pulsanti pieni verde/arancio/rosso e testata della finestra allarme: testo --ink-fg (bianco in chiaro, scuro in scuro)
+  for (const g of ['ok', 'warn', 'bad']) { const r2 = ratio(t('ink-fg'), t(g)); chk(r2 >= 4.5, `${name}: --ink-fg su --${g} = ${r2.toFixed(2)}:1 (< 4,5)`); }
   const onBad = name === 'chiaro' ? '#FFFFFF' : '#1A0B0E';
   const r = ratio(onBad, t('bad')); chk(r >= 4.5, `${name}: testo ${onBad} su --bad = ${r.toFixed(2)}:1 (< 4,5)`);
 }
@@ -84,6 +86,14 @@ has('.chip', /border-radius:var\(--r-pill\)/, 'chip a pillola');
 has('.card', /border-radius:var\(--r\)/, 'raggio var(--r)');
 has('.card', /box-shadow:var\(--sh\)/, 'ombra var(--sh)');
 chk(!/border:1px solid var\(--line\)/.test(rule('.card')), '.card: niente bordo grigio pieno (l\'anello è nell\'ombra)');
+// bordo trasparente, non border:0: gli avvisi che colorano il bordo (style="border-color:var(--bad)") devono restare visibili
+has('.card', /border:1px solid transparent/, 'bordo 1px trasparente (gli avvisi colorano border-color)');
+has('.btn.ok', /color:var\(--ink-fg\)/, 'testo --ink-fg (in scuro il bianco su verde chiaro non si legge)');
+has('.btn.warn', /color:var\(--ink-fg\)/, 'testo --ink-fg (in scuro il bianco su arancio chiaro non si legge)');
+{ const html = fs.readFileSync('console/static/app.html', 'utf8'); const m = html.match(/class="alm-hd" style="([^"]*)"/);
+  chk(m && /color:var\(--ink-fg\)/.test(m[1]), 'finestra «NUOVO ALLARME»: testata con testo var(--ink-fg) (in scuro il bianco su --bad non si legge)'); }
+{ const w = fs.readFileSync('console/static/worker/index.html', 'utf8');
+  chk(/\.bigbtn\.ok\{background:var\(--ok\);color:var\(--ink-fg\)/.test(w), 'app: .bigbtn.ok con testo var(--ink-fg)'); }
 has('.table th', /color:var\(--mut\)/, 'intestazioni grigie');
 has('.table th', /text-transform:uppercase/, 'intestazioni maiuscole');
 has('.table td', /padding:(var\(--s-1[2-9]\)|1[2-9]px)/, 'righe alte (padding verticale >= 12px)');

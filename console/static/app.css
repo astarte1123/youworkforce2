@@ -116,8 +116,8 @@ a{color:var(--link);text-decoration:none} a:hover{text-decoration:underline}
 .btn.soft{background:var(--ink-soft);color:var(--fg)} .btn.soft:hover{background:var(--line)}
 .btn.on,.btn.ghost.on{background:var(--ink);color:var(--ink-fg);border-color:transparent}
 .btn.ghost.on:hover{background:var(--ink-hover)}
-.btn.ok{background:var(--ok);color:#fff} .btn.ok:hover{background:var(--ok);filter:brightness(1.08)}
-.btn.warn{background:var(--warn);color:#fff} .btn.warn:hover{background:var(--warn);filter:brightness(1.08)}
+.btn.ok{background:var(--ok);color:var(--ink-fg)} .btn.ok:hover{background:var(--ok);filter:brightness(1.08)}
+.btn.warn{background:var(--warn);color:var(--ink-fg)} .btn.warn:hover{background:var(--warn);filter:brightness(1.08)}
 .btn.bad,.btn.danger{background:var(--surface);color:var(--bad-ink);border-color:var(--bad)}
 .btn.bad:hover,.btn.danger:hover{background:var(--bad-soft)}
 .btn.sm,.btn.small{padding:0 var(--s-12);min-height:32px;font-size:var(--fs-sm);border-radius:10px}
@@ -149,7 +149,8 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .switch input:checked+.sl:before{transform:translateX(17px)}
 
 /* ---- surfaces ---- */
-.card{background:var(--surface);border:0;border-radius:var(--r);box-shadow:var(--sh)}
+/* bordo trasparente (non border:0): gli avvisi con style="border-color:var(--bad)" restano colorati */
+.card{background:var(--surface);border:1px solid transparent;border-radius:var(--r);box-shadow:var(--sh)}
 .card.pad{padding:var(--gutter)}
 .card-h{padding:var(--s-16) var(--gutter);border-bottom:1px solid var(--line-soft);display:flex;align-items:center;justify-content:space-between;gap:var(--s-10)}
 .card-b{padding:var(--gutter)}
