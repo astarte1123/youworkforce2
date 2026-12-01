@@ -23,11 +23,12 @@
   .whead strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .logo.logo-sm{width:26px;height:26px}
   .w-title{font-size:18px}
-  .btn{min-height:var(--tap)} .btn-ico{width:var(--tap);height:var(--tap)}
+  .btn{min-height:48px} .btn-ico{width:var(--tap);height:var(--tap)}  /* grafica B: pulsanti da telefono alti 48 px (>= --tap) */
   .btn.mini{padding:0 var(--s-8);min-width:var(--tap);min-height:var(--tap);justify-content:center}
   .spread{flex-wrap:wrap}
-  .sosbtn{width:100%;min-height:88px;border:none;border-radius:var(--r-lg);background:linear-gradient(160deg,var(--sos-hi),var(--sos));color:#fff;
-    padding:26px;font-size:22px;font-weight:800;letter-spacing:.02em;cursor:pointer;box-shadow:0 10px 30px rgba(216,30,54,.4);
+  /* grafica B: SOS grande piatto (niente sfumatura), raggio grande, alto almeno 72 px */
+  .sosbtn{width:100%;min-height:80px;border:none;border-radius:var(--r-lg);background:var(--sos);color:#fff;
+    padding:var(--s-20);font-size:22px;font-weight:800;letter-spacing:.02em;cursor:pointer;box-shadow:0 8px 20px rgba(216,30,54,.32);
     display:flex;align-items:center;justify-content:center;gap:var(--s-12)}
   .sosbtn:active{transform:scale(.98)}
   .sosbtn svg{width:30px;height:30px}
@@ -83,22 +84,24 @@
   .jc-center{justify-content:center} .jc-end{justify-content:flex-end} .blk{display:block} .flex-0{flex:0} .minw-0{min-width:0}
   .w-60{width:60px} .w-90{width:90px} .fs-12{font-size:12px}
   /* ===== app v2 (mockup 26/11): barra in basso, Oggi, Mappa ===== */
-  body.app2{background:var(--bg);padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-  .ahead{position:sticky;top:0;z-index:1100;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:var(--s-10);
-    padding:var(--s-12) var(--s-14);padding-top:max(var(--s-12),env(safe-area-inset-top))}
-  .avatar{width:40px;height:40px;border-radius:50%;background:var(--brand-soft);color:var(--brand-ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex:none}
-  .ahead .who{flex:1;min-width:0} .ahead .who .d{font-size:12.5px;color:var(--mut)} .ahead .who .n{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.app2{background:var(--bg);padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  /* grafica B: testata sul fondo pagina, data piccola grigia, «Ciao, nome» grande, avatar a destra */
+  .ahead{position:sticky;top:0;z-index:1100;background:var(--bg);display:flex;align-items:center;gap:var(--s-10);
+    padding:var(--s-16) var(--s-20) var(--s-8);padding-top:max(var(--s-16),env(safe-area-inset-top))}
+  .avatar{width:44px;height:44px;border-radius:50%;background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--line-soft);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:var(--fs-md);flex:none}
+  .ahead .who{flex:1;min-width:0} .ahead .who .d{font-size:var(--fs-sm);color:var(--mut)} .ahead .who .n{font-size:var(--fs-2xl);font-weight:600;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pill{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;background:var(--surface2);color:var(--fg);white-space:nowrap}
   /* collaudo 27/11: il nome ha la precedenza sull'etichetta della squadra; sotto 400px la squadra si accorcia */
   .ahead .pill{flex:0 1 auto;min-width:0;max-width:34%;overflow:hidden;text-overflow:ellipsis}
-  @media(max-width:400px){ .ahead .pill{max-width:30%} .ahead .who .n{font-size:16px} }
+  @media(max-width:400px){ .ahead .pill{max-width:30%} .ahead .who .n{font-size:22px} }
   @media(max-width:380px){ .ahead .who .hello{display:none} } /* resta il nome, senza il saluto */
-  .icobtn{width:var(--tap);height:var(--tap);border-radius:12px;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--fg);flex:none}
+  .icobtn{width:var(--tap);height:var(--tap);border-radius:50%;border:0;box-shadow:0 0 0 1px var(--line-soft);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--fg);flex:none}
   .icobtn svg{width:20px;height:20px}
   .sos-mini{background:var(--sos);border-color:var(--sos);color:#fff;font-weight:800;font-size:12px;width:auto;padding:0 10px}
   .pane{display:none} .pane.on{display:block}
-  .pwrap{max-width:520px;margin:0 auto;padding:var(--s-14) var(--s-14) var(--s-20);display:flex;flex-direction:column;gap:var(--s-12)}
-  .tcard{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:var(--s-16)}
+  .pwrap{max-width:520px;margin:0 auto;padding:var(--s-6) var(--s-16) var(--s-20);display:flex;flex-direction:column;gap:var(--s-12)}
+  .pwrap>div:empty{display:none} /* contenitori vuoti (avvisi, meteo…) non lasciano buchi tra le schede */
+  .tcard{background:var(--surface);border:0;box-shadow:var(--sh);border-radius:var(--r-lg);padding:var(--s-16) var(--s-18)}
   .wconfirm{position:fixed;inset:0;z-index:1300;display:flex;align-items:center;justify-content:center;padding:var(--s-16);background:rgba(0,0,0,.45)} .wconfirm .tcard{max-width:430px;width:100%}
   .kicker{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
   .kicker.done{color:var(--ok)}
@@ -108,23 +111,34 @@
   .wx .hrs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:var(--s-12);font-size:11px;text-align:center}
   .wx .hrs b{display:block;font-size:12.5px} .wx .hrs span{opacity:.8}
   .wx .ico{font-size:34px;line-height:1}
-  .now .tm{font-size:21px;font-weight:800;margin-top:6px} .now .tt{font-size:16px;font-weight:600;margin-top:2px} .now .st{font-size:14px;color:var(--mut);margin-top:2px}
+  /* grafica B: «Adesso» è la scheda scura della giornata; in tema scuro diventa grafite chiara (stessa struttura) */
+  .tcard.now{--n-bg:var(--ink);--n-fg:var(--ink-fg);--n-btn:var(--ink-fg);--n-btn-fg:var(--ink);--n-line:rgba(255,255,255,.28);--n-chip:rgba(255,255,255,.12);--n-warn:var(--warn-soft);
+    background:var(--n-bg);color:var(--n-fg);box-shadow:none;border-radius:22px;padding:var(--s-18)}
+  :root[data-theme="dark"] .tcard.now,:root.dark .tcard.now{--n-bg:var(--surface2);--n-fg:var(--fg);--n-btn:var(--ink);--n-btn-fg:var(--ink-fg);--n-line:var(--line);--n-chip:var(--surface);--n-warn:var(--warn)}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tcard.now{--n-bg:var(--surface2);--n-fg:var(--fg);--n-btn:var(--ink);--n-btn-fg:var(--ink-fg);--n-line:var(--line);--n-chip:var(--surface);--n-warn:var(--warn)}}
+  .now .kicker,.now .st,.now .mut{color:inherit;opacity:.72} .now .t-warn{color:var(--n-warn)}
+  .now .tm{font-size:var(--fs-md);font-weight:600;margin-top:var(--s-6);opacity:.72} .now .tt{font-size:20px;font-weight:600;letter-spacing:-.01em;margin-top:var(--s-2)} .now .st{font-size:var(--fs-sm);margin-top:var(--s-2)}
+  .now .chips span{background:var(--n-chip)}
+  .now .two{grid-template-columns:2fr 1fr;gap:var(--s-8)}
+  .now .bigbtn.pri{background:var(--n-btn);color:var(--n-btn-fg)}
+  .now .bigbtn.sec,.now .btn.ghost{background:transparent;color:var(--n-fg);border:1px solid var(--n-line)}
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--s-10)} .chips span{font-size:12px;background:var(--surface2);padding:5px 9px;border-radius:8px}
   .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-10);margin-top:var(--s-14)}
   .bigbtn{height:52px;border-radius:14px;font:inherit;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;cursor:pointer}
   /* UX fase 1: azioni in INCHIOSTRO; il rosso pieno resta solo all'SOS, così non si confonde con «Sono arrivato» */
   .bigbtn.pri{background:var(--ink);color:var(--ink-fg);border:none} .bigbtn.sec{background:var(--surface);color:var(--fg);border:1.5px solid var(--line)}
-  .bigbtn.ok{background:var(--ok);color:#fff;border:none} .bigbtn svg{width:20px;height:20px}
+  .bigbtn.ok{background:var(--ok);color:var(--ink-fg);border:none} .bigbtn svg{width:20px;height:20px}
   .seq{padding:var(--s-6) var(--s-16)} .seq .row1{display:flex;align-items:center;gap:var(--s-12);padding:var(--s-10) 0;cursor:pointer;background:none;border:none;width:100%;text-align:left;font:inherit;color:inherit}
   .seq .num{width:28px;height:28px;border-radius:50%;background:var(--surface2);color:var(--fg);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
   .seq .num.cur{background:var(--ink);color:var(--ink-fg)} .seq .num.done{background:var(--ok);color:#fff}
   .seq .ti{font-size:14.5px;font-weight:600} .seq .su{font-size:12.5px;color:var(--mut)} .seq .su.w{color:var(--warn);font-weight:600}
   .seq .tr{font-size:11.5px;color:var(--mut);padding:2px 0 2px 40px} .seq .sep{border-top:1px solid var(--line)}
   .banner{display:block;border:none;background:var(--warn-soft);color:var(--fg);border-radius:14px;padding:var(--s-10) var(--s-14);font-size:14px}
-  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:1100;background:var(--surface);border-top:1px solid var(--line);display:grid;
-    padding:6px 6px calc(10px + env(safe-area-inset-bottom))}
-  .tabbar button{background:none;border:none;font:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--mut);padding:6px 0;min-height:52px;cursor:pointer}
-  .tabbar button.on{color:var(--fg);font-weight:700} .tabbar svg{width:24px;height:24px}
+  /* grafica B: barra in basso FLOTTANTE, arrotondata, staccata dai bordi */
+  .tabbar{position:fixed;left:var(--s-16);right:var(--s-16);bottom:calc(var(--s-16) + env(safe-area-inset-bottom));z-index:1100;max-width:488px;margin:0 auto;
+    background:var(--surface);border:0;border-radius:26px;box-shadow:var(--sh-lg),0 0 0 1px var(--line-soft);display:grid;align-items:center;padding:var(--s-8)}
+  .tabbar button{background:none;border:none;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:500;color:var(--mut);padding:var(--s-4) 0;min-height:52px;border-radius:18px;cursor:pointer}
+  .tabbar button.on{color:var(--fg);font-weight:600} .tabbar svg{width:22px;height:22px}
   #mapBox{height:calc(100vh - 300px - env(safe-area-inset-bottom));min-height:300px;background:var(--surface2)}
   .msheet{background:var(--surface);border-radius:20px 20px 0 0;margin-top:-18px;position:relative;z-index:500;padding:var(--s-14) var(--s-16) var(--s-12);box-shadow:0 -4px 16px rgba(16,24,40,.12)}
   .msheet .grab{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto var(--s-10)}
@@ -132,7 +146,7 @@
   .mpin.cur{background:#1b2331;border-color:#fff;color:#fff} .mpin.dep{border-radius:8px;background:#14161a;color:#fff;border-color:#fff}
   .sheet{max-height:94vh}
   /* UX fase 0: con la barra in basso, avvisi e toast stanno SOPRA la barra (non la coprono e non ne sono coperti) */
-  body.app2 .sos-pend{bottom:calc(84px + env(safe-area-inset-bottom))}
+  body.app2 .sos-pend{bottom:calc(96px + env(safe-area-inset-bottom))}
   /* toast in alto, sotto la testata: in basso ci sono barra, «SOS non consegnato» e lo stato dell'SOS */
   body.app2 #toasts{left:var(--s-12);right:var(--s-12);top:calc(76px + env(safe-area-inset-top));bottom:auto;max-width:none}
   /* senza rete a metà giornata: avviso in alto, così non si sovrappone a «SOS non consegnato» */
@@ -150,7 +164,7 @@
   /* SOS inviato: stato persistente fino alla presa in carico (prima un toast di 4 s) */
   .sos-st{position:fixed;left:var(--s-12);right:var(--s-12);bottom:calc(var(--s-12) + env(safe-area-inset-bottom));z-index:var(--z-dialog);
     background:var(--surface);color:var(--fg);border:2px solid var(--sos);border-radius:16px;padding:var(--s-14);box-shadow:0 8px 30px rgba(0,0,0,.3)}
-  body.app2 .sos-st{bottom:calc(84px + env(safe-area-inset-bottom))}
+  body.app2 .sos-st{bottom:calc(96px + env(safe-area-inset-bottom))}
   .sos-st.taken{border-color:var(--ok)}
   .sos-st .h{font-weight:800;font-size:16px} .sos-st .m{font-size:14px;margin:var(--s-6) 0 var(--s-10)}
   .sos-st .acts{display:flex;gap:var(--s-8)} .sos-st .acts>*{flex:1}
@@ -162,15 +176,22 @@
   /* ===== UX fase 3 (01/12/2026): app del lavoratore ===== */
   .is-off{display:none!important}
   /* barra «Sei protetto»: in cima a Oggi, dice in un colpo d'occhio se la centrale ti vede */
-  .prot{display:block;width:100%;min-height:48px;text-align:left;font:inherit;color:var(--fg);cursor:pointer;
-    background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:var(--s-12) var(--s-14)}
-  .prot.ok{background:var(--ok-soft);border-color:var(--ok)} .prot.warn{background:var(--warn-soft);border-color:var(--warn)}
-  .prot .pt{display:block;font-size:var(--fs-lg);font-weight:800} .prot.ok .pt{color:var(--ok)} .prot.warn .pt{color:var(--warn)}
+  /* grafica B: scheda bianca con cerchio verde (arancio se incompleta); sotto, una riga grigia con GPS · rete · batteria;
+     a destra il tempo che manca al check-in */
+  .prot{display:flex;align-items:center;gap:var(--s-14);width:100%;min-height:48px;text-align:left;font:inherit;color:var(--fg);cursor:pointer;
+    background:var(--surface);border:0;box-shadow:var(--sh);border-radius:var(--r-lg);padding:var(--s-16) var(--s-18)}
+  .prot.warn{box-shadow:0 0 0 1.5px var(--warn)}
+  .prot .p-ico{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;background:var(--ok-soft);color:var(--ok)}
+  .prot.warn .p-ico{background:var(--warn-soft);color:var(--warn)} .prot .p-ico svg{width:22px;height:22px}
+  .prot .p-main{flex:1;min-width:0}
+  .prot .pt{display:block;font-size:var(--fs-lg);font-weight:600} .prot.warn .pt{color:var(--warn)}
   .prot .pd{display:block;font-size:var(--fs-md);margin-top:var(--s-2)}
-  .prot .pcs{display:flex;flex-wrap:wrap;gap:var(--s-6);margin-top:var(--s-8)}
-  .pchip{font-size:var(--fs-xs);font-weight:700;padding:var(--s-4) var(--s-8);border-radius:999px;background:var(--surface);color:var(--fg);
-    border:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
-  .pchip.w{color:var(--warn);border-color:var(--warn)} .pchip.b{color:var(--bad);border-color:var(--bad)}
+  .prot .pcs{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-6);margin-top:var(--s-2)}
+  .pchip{font-size:var(--fs-sm);color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pchip:not(:last-child):after{content:" ·"}  /* il punto resta in fondo alla riga se va a capo */
+  .pchip.w{color:var(--warn);font-weight:600} .pchip.b{color:var(--bad-ink);font-weight:600}
+  .prot .p-ci{flex:none;text-align:right;display:flex;flex-direction:column;align-items:flex-end}
+  .prot .p-ci b{font-weight:600;font-variant-numeric:tabular-nums} .prot .p-ci.b b{color:var(--bad-ink)} .prot .p-ci small{font-size:11px;color:var(--mut)}
   .prot:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   /* barra in basso: colonne secondo le voci (prima stile scritto a mano) */
   .tabbar.c2{grid-template-columns:repeat(2,minmax(0,1fr))} .tabbar.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -178,21 +199,22 @@
   .tabbar.c6{grid-template-columns:repeat(6,minmax(0,1fr))}
   /* SOS al centro della barra: rotondo, più grande e rialzato; sempre raggiungibile col pollice */
   .tabbar .tb-sosw{display:flex;justify-content:center;align-items:flex-start}
-  .tabbar .tb-sos{flex:none;width:64px;min-width:64px;height:64px;min-height:64px;margin-top:-26px;padding:0;border-radius:50%;background:var(--sos);color:white;
-    border:4px solid var(--surface);box-shadow:0 6px 18px rgba(216,30,54,.45);font-size:var(--fs-lg);font-weight:800;letter-spacing:.03em;justify-content:center}
+  .tabbar .tb-sosw{align-items:center}
+  .tabbar .tb-sos{flex:none;width:60px;min-width:60px;height:60px;min-height:60px;padding:0;border-radius:50%;background:var(--sos);color:white;
+    border:0;box-shadow:0 6px 16px rgba(216,30,54,.4);font-size:var(--fs-lg);font-weight:700;letter-spacing:.03em;justify-content:center}
   .tabbar .tb-sos:active{transform:scale(.96)}
   .tabbar .tb-sos:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
-  body.app2.sosbar{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  body.app2.sosbar{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
   body.app2.sosbar .sos-pend:not(.off-top),body.app2.sosbar .sos-st{bottom:calc(104px + env(safe-area-inset-bottom))}
   /* check-in a scelte rapide */
   .ci-q{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:var(--s-8)}
-  .ci-opt{min-height:56px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);font:inherit;
-    font-size:var(--fs-lg);font-weight:700;cursor:pointer;line-height:1.1}
-  .ci-opt small{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--mut)}
-  .ci-opt.on{background:var(--ink);color:var(--ink-fg);border-color:var(--ink)} .ci-opt.on small{color:var(--ink-fg)}
+  /* grafica B: durate a pillola (scelta piena in inchiostro), «Avvia check-in» su grigio chiaro */
+  .ci-opt{min-height:48px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);color:var(--fg);font:inherit;
+    font-size:var(--fs-lg);font-weight:500;cursor:pointer;line-height:1.1}
+  .ci-opt.on{background:var(--ink);color:var(--ink-fg);border-color:var(--ink);font-weight:600}
   .ci-opt:focus-visible,.ci-more:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .ci-more{min-height:48px;background:none;border:none;padding:0 var(--s-4);font:inherit;font-weight:600;color:var(--link);text-decoration:underline;cursor:pointer}
-  .ci-go{min-height:52px}
+  .btn.ci-go{min-height:48px;background:var(--surface2);color:var(--fg);border:0}
   .ci-pend{background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:10px;padding:var(--s-10) var(--s-12);margin-bottom:var(--s-10);font-size:var(--fs-md)}
 </style></head><body>
 <div id="root"></div>
@@ -295,13 +317,14 @@ function showTab(k){ TAB=k; document.querySelectorAll('.pane').forEach(p=>p.clas
   // in «Oggi» c'è il pulsante SOS grande; nelle altre schede quello piccolo in alto
   const sm=$('#sosMini'); if(sm) sm.style.display=(k==='oggi'&&SOS_BIG_VIS)?'none':'';
   if(k==='mappa') renderMap(); }
+// data della testata con l'iniziale maiuscola («Martedì 1 dicembre»)
+function dayLabel(){ try{ const d=new Date().toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'}); return d.charAt(0).toUpperCase()+d.slice(1); }catch(e){ return ''; } }
 function app(){
   if(!OFFLINE && ME) bootSave();   // SL-06: profilo e moduli per un avvio senza rete (anche dopo l'accesso dal form)
   document.body.classList.add('app2');
   const nm=(ME.email.split('@')[0]||'').split(/[._-]/).filter(Boolean);
   const ini=((nm[0]||'?')[0]+((nm[1]||'')[0]||'')).toUpperCase();
   const first=nm[0]?nm[0][0].toUpperCase()+nm[0].slice(1):'';
-  const h=new Date().getHours(); const hello=h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera';
   const tabs=appTabs();
   // UX fase 3: con la barra in basso l'SOS sta al centro della barra (sempre a portata, in ogni scheda);
   // senza barra resta il pulsante grande in «Oggi» con quello piccolo in testata quando esce dallo schermo
@@ -310,10 +333,11 @@ function app(){
   const tbItems=tabs.map(t=>`<button type="button" data-k="${t.k}" class="${t.k==='oggi'?'on':''}" onclick="showTab('${t.k}')">${TICO[t.k]}${esc(t.l)}</button>`);
   if(sosBar) tbItems.splice(Math.ceil(tabs.length/2),0,`<div class="tb-sosw"><button type="button" class="tb-sos" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale">SOS</button></div>`);
   $('#root').innerHTML=`
-  <header class="ahead"><div class="avatar" aria-hidden="true">${esc(ini)}</div>
-    <div class="who"><div class="d">${new Date().toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</div><div class="n"><span class="hello">${hello}, </span>${esc(first)}</div></div>
+  <header class="ahead">
+    <div class="who"><div class="d">${dayLabel()}</div><div class="n"><span class="hello">Ciao, </span>${esc(first)}</div></div>
     <span class="pill" id="teamPill" style="display:none"></span>
     ${sosWorker()&&!sosBar?`<button type="button" class="icobtn sos-mini" id="sosMini" style="display:none" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso">SOS</button>`:''}
+    <div class="avatar" aria-hidden="true">${esc(ini)}</div>
     <button class="icobtn" onclick="openMenu()" aria-label="Menu: lingua, tema, esci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button></header>
 
   <section class="pane on" id="pane_oggi"><div class="pwrap">
@@ -724,8 +748,9 @@ function protState(){
   chips.push(net?['','Rete ok']:['b','Senza rete']);
   let battLow=false;
   if(BATT){ const p=Math.round(BATT.level*100); battLow=p<20&&!BATT.charging; chips.push([battLow?'w':'',`Batteria ${p}%`]); }
+  let ci=null;
   if(ciPend()) chips.push(['w','Conferma in attesa di rete']);
-  else if(CI&&CI.due){ const s=Math.max(0,Math.round((CI.due-Date.now())/1000)); chips.push([s<=60?'b':'',s>0?`Check-in tra ${mmss(s)}`:'Check-in scaduto']); }
+  else if(CI&&CI.due){ const s=Math.max(0,Math.round((CI.due-Date.now())/1000)); ci={k:s<=60?'b':'',t:s>0?mmss(s):'scaduto',l:s>0?'al check-in':'check-in'}; }
   let hint='', go='ciBox';
   if(!on){ hint='Attiva la condivisione posizione: tocca qui.'; go='trackBox'; }
   else if(TRACK_ERR===1){ hint='Consenti la posizione a questa app nelle impostazioni del telefono.'; go='trackBox'; }
@@ -733,14 +758,16 @@ function protState(){
   else if(!net) hint='Senza rete la centrale non riceve posizione e check-in. L’SOS parte appena torna il segnale.';
   else if(battLow) hint='Batteria quasi scarica: mettila in carica appena puoi.';
   const ok=gpsOk&&net;
-  return {ok,title:ok?'Sei protetto':'Protezione incompleta',hint,go,chips};
+  return {ok,title:ok?'Sei protetto':'Protezione incompleta',hint,go,chips,ci};
 }
 function renderProt(){
   const box=document.getElementById('protBox'); if(!box) return;
   const st=protState();
   let b=document.getElementById('protBar');
   if(!b){ box.innerHTML=`<button type="button" class="prot" id="protBar" onclick="protGo()" aria-describedby="protD">
-      <span class="pt" id="protT" role="status"></span><span class="pd" id="protD"></span><span class="pcs" id="protC"></span></button>`;
+      <span class="p-ico" aria-hidden="true">${ICON.shield}</span>
+      <span class="p-main"><span class="pt" id="protT" role="status"></span><span class="pd" id="protD"></span><span class="pcs" id="protC"></span></span>
+      <span class="p-ci is-off" id="protCI"></span></button>`;
     b=document.getElementById('protBar'); }
   b.className='prot '+(st.ok?'ok':'warn'); b.dataset.go=st.go;
   const t=document.getElementById('protT'), d=document.getElementById('protD'), c=document.getElementById('protC');
@@ -749,6 +776,8 @@ function renderProt(){
   if(b._d!==st.hint){ b._d=st.hint; d.textContent=st.hint; d.classList.toggle('is-off',!st.hint); }
   const html=st.chips.map(([k,l])=>`<span class="pchip ${k}">${esc(l)}</span>`).join('');
   if(b._c!==html){ b._c=html; c.innerHTML=html; }
+  const ce=document.getElementById('protCI'), ch=st.ci?`<b>${esc(st.ci.t)}</b><small>${esc(st.ci.l)}</small>`:'';
+  if(ce&&b._ci!==ch){ b._ci=ch; ce.innerHTML=ch; ce.className='p-ci'+(st.ci?' '+st.ci.k:' is-off'); }
 }
 // tocco sulla barra: porta alla scheda che serve (posizione se manca, altrimenti check-in)
 function protGo(){ const b=document.getElementById('protBar'); const id=(b&&b.dataset.go)||'ciBox';
@@ -768,9 +797,9 @@ function renderCheckin(){
   // UX fase 3: scelte rapide grandi (15/30/60/120 min, entro il massimo dell'azienda) + «Altro…» col campo
   // numerico. Il campo #min resta l'unica fonte dei minuti per startCI (invariato).
   if(!CI){ const opts=CI_OPTS.filter(m=>m<=CI_DEF.max), def=CI_DEF.def, other=!opts.includes(def);
-    b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
+    b.innerHTML=`<div class="spread mb-10"><b>Check-in di sicurezza</b><span class="small mut">minuti</span></div>
     <div class="small mut mb-8" id="ciQL">Entro quanto confermi che stai bene? Se non confermi, la centrale riceve un allarme.</div>
-    <div class="ci-q" role="group" aria-labelledby="ciQL">${opts.map(m=>`<button type="button" class="ci-opt${m===def?' on':''}" data-m="${m}" aria-pressed="${m===def}" onclick="ciPick(${m})">${m}<small>min</small></button>`).join('')}</div>
+    <div class="ci-q" role="group" aria-labelledby="ciQL">${opts.map(m=>`<button type="button" class="ci-opt${m===def?' on':''}" data-m="${m}" aria-pressed="${m===def}" aria-label="${m} minuti" onclick="ciPick(${m})">${m}</button>`).join('')}</div>
     <button type="button" class="ci-more" id="ciMore" aria-expanded="${other}" aria-controls="ciOther" onclick="ciMore()">Altro…</button>
     <div class="field${other?'':' is-off'}" id="ciOther"><label for="min">Minuti (da 1 a ${CI_DEF.max})</label><input id="min" type="number" inputmode="numeric" value="${def}" min="1" max="${CI_DEF.max}" oninput="ciSync()"></div>
     <button type="button" class="btn block lg ci-go mt-10" id="ciGo" onclick="startCI()">Avvia check-in · ${def} min</button>`;
@@ -929,7 +958,7 @@ function renderNow(D){ const box=$('#nowCard'); if(!box) return; const L=D.order
     <div class="st">${esc(o.site||'')}${o.site_address?' · '+esc(o.site_address):''}</div>
     <div class="chips">${o.quantity!=null?`<span>${wn(o.quantity)} ${esc(UNIT_W[o.unit]||'')}</span>`:''}${(o.assets||[]).map(a=>`<span>${esc(a.name)}</span>`).join('')}${o.access_notes?`<span>${esc(o.access_notes)}</span>`:''}${w?`<span style="display:inline-flex;align-items:center;gap:4px">${wxIcon(w.condition,16)} ${wn(w.temp_min)}–${wn(w.temp_max)}° · ${wn(w.rain_mm)} mm</span>`:''}</div>
     ${(o.weather_warnings||[]).map(x=>`<div class="small t-warn mt-6">⚠ ${esc(x.message)}</div>`).join('')}
-    <div class="two">${navUrl(o)?`<a class="bigbtn sec" href="${navUrl(o)}" target="_blank" rel="noopener">${TICO.nav}Naviga</a>`:`<button type="button" class="bigbtn sec" onclick="openDayOrder('${o.id}')">Scheda</button>`}${act}</div>
+    <div class="two">${act}${navUrl(o)?`<a class="bigbtn sec" href="${navUrl(o)}" target="_blank" rel="noopener">${TICO.nav}Naviga</a>`:`<button type="button" class="bigbtn sec" onclick="openDayOrder('${o.id}')">Scheda</button>`}</div>
     ${today&&o.state!=='in_corso'?`<button type="button" class="btn ghost block mt-8" onclick="openDayOrder('${o.id}')">Apri la scheda dell'intervento</button>`:''}
   </section>`; }
 function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders||[]; if(!L.length){ box.innerHTML=''; return; }

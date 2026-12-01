@@ -325,7 +325,7 @@ try{ document.documentElement.lang=LANG; }catch(e){}
 function navLabel(n){ return t('nav_'+n.k, n.t); }
 function navHtml(){ const items=visibleNav(); let h='';
   for(const [g,label] of NAV_GROUPS){ const gi=items.filter(n=> n.grps ? n.grps.includes(g) : (n.grp||'op')===g); if(!gi.length)continue;
-    h+=(label?`<div class="nav-grp">${t('grp_'+g,label)}</div>`:'<div class="nav-sep" role="separator"></div>')+gi.map(n=>`<a data-k="${n.k}" href="#/${n.k}"><span class="ico" aria-hidden="true">${icon(n.ico)}</span>${navLabel(n)}</a>`).join(''); }
+    h+=(label?`<div class="nav-grp">${t('grp_'+g,label)}</div>`:'<div class="nav-sep" role="separator"></div>')+gi.map(n=>`<a data-k="${n.k}" href="#/${n.k}" title="${esc(navLabel(n))}"><span class="ico" aria-hidden="true">${icon(n.ico)}</span><span class="lbl">${navLabel(n)}</span></a>`).join(''); }
   return h; }
 const modOk = n => !n.mod || n.mod.some(m=>ACTIVE_MODS.has(m));
 const featOk = n => !n.feat || UI_FEAT[n.feat]!==false;
@@ -408,7 +408,7 @@ function renderLogin(){
           <button class="btn block lg" id="go">${t('login_signin','Accedi')}</button>
           <button class="btn ghost block lg" id="goAut" style="display:none" title="Accesso con l'account YouCo (Autentika)">${t('login_autentika','Login con Autentika')}</button>
           <div class="small mut" id="autHint" style="display:none">Amministratori: entrate con «Login con Autentika» (verifica in due passaggi). Con la password chi amministra può solo gestire gli allarmi.</div>
-          <div class="small" id="msg" style="color:var(--bad);min-height:18px"></div>
+          <div class="small" id="msg" style="color:var(--bad-ink);min-height:18px"></div>
           <div class="row" style="justify-content:flex-end;margin-top:var(--s-4)">${langSelect()}</div>
         </div>
         <div id="demoQuick" style="display:none">
@@ -481,7 +481,7 @@ function renderShell(){
   <div class="shell">
     <aside class="side" id="side">
       <div class="brand"><div class="logo">${ICON.logomark}</div>
-        <div style="display:flex;flex-direction:column;line-height:1.1">
+        <div class="brand-txt">
           ${brandNameOrLogo()}
           <span style="font-size:8px;color:var(--faint);font-weight:700;letter-spacing:.03em;margin-top:var(--s-2);white-space:nowrap">Powered by YouCo</span>
         </div></div>
@@ -491,6 +491,7 @@ function renderShell(){
           <div class="grow" style="min-width:0"><div class="small" style="font-weight:650;overflow:hidden;text-overflow:ellipsis">${esc(ME.email.split('@')[0])}</div>
           <div class="chip" style="padding:var(--s-2) var(--s-8)">${esc(roleLabel(ME.role))}</div>
           ${ME.impersonator?'':`<button type="button" class="btn ghost sm foot-pw" onclick="ownPasswordForm()">Cambia password</button>`}</div></div>
+        <button class="nav-mini-btn" id="navMiniBtn" onclick="toggleNavMini()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="lbl">Riduci il menu</span></button>
       </div>
     </aside>
     <div style="display:flex;flex-direction:column;min-width:0">
@@ -531,6 +532,7 @@ function renderShell(){
       <input id="aiQ" aria-label="Domanda all’assistente" placeholder="Scrivi una domanda…" onkeydown="if(event.key==='Enter')askAI()">
       <button class="btn" onclick="askAI()">Invia</button></div>
   <div id="navScrim" onclick="toggleNav(false)"></div>`;
+  applyNavMini();
   $('#nav').onclick=e=>{const a=e.target.closest('a[data-k]'); if(a){ e.preventDefault(); location.hash='#/'+a.dataset.k; toggleNav(false);}};
   api('/modules').then(M=>{ if((M||[]).some(m=>m.code==='assistant'&&m.state==='attivo')) $('#fab').classList.remove('hide'); }).catch(()=>{});
   window.onhashchange=route;
@@ -554,6 +556,11 @@ function toggleNav(force){
   const open = force===undefined ? !s.classList.contains('open') : !!force;
   s.classList.toggle('open',open); if(sc)sc.classList.toggle('open',open);
 }
+// Grafica B: menu a sole icone su desktop, scelta ricordata su questo browser (yw_nav_mini='1').
+function navMini(){ try{ return localStorage.getItem('yw_nav_mini')==='1'; }catch(e){ return false; } }
+function applyNavMini(){ const on=navMini(); document.body.classList.toggle('nav-mini',on);
+  const b=$('#navMiniBtn'); if(b){ const l=on?'Espandi il menu':'Riduci il menu'; b.setAttribute('aria-label',l); b.title=l; b.setAttribute('aria-expanded',String(!on)); const s=b.querySelector('.lbl'); if(s) s.textContent=l; } }
+function toggleNavMini(){ try{ localStorage.setItem('yw_nav_mini', navMini()?'0':'1'); }catch(e){} applyNavMini(); }
 function rebuildNav(){ const n=$('#nav'); if(n) n.innerHTML=navHtml(); }
 function setActive(k){ $$('#nav a').forEach(a=>{ const on=a.dataset.k===k; a.classList.toggle('active',on); if(on) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   const n=allNav().find(x=>x.k===k); if(n&&$('#pageTitle'))$('#pageTitle').textContent=navLabel(n);
@@ -790,7 +797,7 @@ function liveRefresh(k, sub){
   LIVE_T=setTimeout(()=>{
     const [k2,sub2]=(location.hash.replace('#/','')||'dashboard').split('/');
     if(k2!==k || (sub2||'')!==(sub||'')) return; // l'utente ha cambiato pagina nel frattempo
-    if(k==='centrale' && $('#incBody')) cenLiveRefresh(); else route();
+    if(k==='centrale' && $('#incList')) cenLiveRefresh(); else route();
   }, 1500);
 }
 function connectSSE(){
@@ -915,9 +922,9 @@ function incidentAlert(d){
     m=document.createElement('div'); m.id='almModal';
     m.style.cssText='position:fixed;inset:0;z-index:3000;display:flex;align-items:flex-start;justify-content:center;padding:8vh var(--s-16) var(--s-16);background:rgba(0,0,0,.45)';
     m.innerHTML=`<div class="card" role="alertdialog" aria-modal="true" aria-labelledby="almTitle" style="max-width:460px;width:100%;overflow:hidden;border:2px solid var(--bad);box-shadow:var(--sh-lg,0 10px 40px rgba(0,0,0,.3))">
-      <div class="alm-hd" style="background:var(--bad);color:#fff;padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
-        🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad);border:none"></span></div>
-      <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
+      <div class="alm-hd" style="background:var(--bad);color:var(--ink-fg);padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
+        🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad-ink);border:none"></span></div>
+      <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad-ink);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
         <div id="almList" class="col" aria-live="assertive" style="gap:var(--s-8);max-height:min(64vh,calc(100vh - 16rem));overflow:auto"></div>
         <div class="row" style="gap:var(--s-8);justify-content:flex-end;margin-top:var(--s-12)">
           <button class="btn ghost" onclick="almClose()">Chiudi</button>
@@ -1018,19 +1025,66 @@ function dKpi(ico,label,n,cls=''){return `<div class="kpi-inline${cls==='pri3'?'
   <div><div class="n">${esc(n)}</div><div class="l">${label}</div></div></div>`;}
 
 let DASH_EDIT=false, DASH_LAYOUT=[], DASH_CANEDIT=false, DASH_DRAG=null;
-// "Cosa fare adesso": azioni in sospeso tagliate sul ruolo (fonte: GET /api/home-tasks).
-function tasksHtml(items){
-  const nome = ME ? esc(ME.email.split('@')[0]) : '';
-  if(!items.length){
-    return `<div class="card pad dash-calm"><div class="row" style="gap:var(--s-10);align-items:center">
-      <span class="dash-ok">${icon('check')}</span><div><b>Tutto sotto controllo${nome?', '+nome:''}</b>
-      <div class="small mut">Nessuna azione urgente per il tuo ruolo in questo momento.</div></div></div></div>`;
-  }
-  // UX fase 3: «Cosa fare adesso» come riga di KPI; ogni numero porta alla lista che lo contiene.
-  // Rosso solo per gli allarmi da gestire (tone 'bad'); il resto è informazione.
-  const tile=i=>kpiTile({n:(i.n!=null?i.n:(parseInt(i.detail,10)||'•')), label:esc(i.title), sub:esc(i.detail), alert:i.tone==='bad', href:'#/'+i.link});
-  return `<h2 class="dash-h">Cosa fare adesso</h2><div class="kpi-grid">${items.map(tile).join('')}</div>`;
-}
+// Grafica B (01/12/2026): testata della Panoramica. Saluto, una frase su cosa c'è da fare, l'allarme più
+// urgente non preso in carico e i numeri di «Cosa fare adesso» (fonte: GET /api/home-tasks). Solo dati veri:
+// niente «presa in carico media», «lavoratori protetti» o «squadre sul campo» finché il core non li calcola.
+// incidents === null = l'utente non vede la Centrale (azienda senza Sicurezza o ruolo senza allarmi).
+// Verificata da qa/dash-hero-check.sh.
+function dashGreetName(me){
+  if(me&&me.full_name&&String(me.full_name).trim()) return String(me.full_name).trim().split(/\s+/)[0];
+  const l=String((me&&me.email)||'').split('@')[0].split(/[._-]/)[0];
+  return l ? l.charAt(0).toUpperCase()+l.slice(1) : ''; }
+function alarmSentence(items, safety){
+  const al=x=>/^allarmi/i.test(x.title||'')||String(x.link||'').startsWith('centrale');
+  const list=(items||[]).filter(x=>safety||!al(x));
+  if(!list.length) return 'Nessuna azione urgente per il tuo ruolo in questo momento.';
+  const open=list.find(x=>al(x)&&!/critic/i.test(x.title||'')), crit=list.find(x=>al(x)&&/critic/i.test(x.title||''));
+  // ogni pezzo in un suo elemento: il traduttore (i18n.js) traduce un testo alla volta
+  const rest=list.filter(x=>!al(x)).map(x=>`<span>${x.n!=null?esc(x.n)+' ':''}${esc(x.title||'')}</span>`);
+  const n=open&&open.n ? open.n : (crit&&crit.n ? crit.n : 0);
+  if(!n) return `<span>Da fare:</span> ${rest.join(', ')}.`;
+  let txt = n==1 ? `<span>C'è</span> <b class="dh-bad">1 allarme da gestire</b>` : `<span>Ci sono</span> <b class="dh-bad">${esc(n)} allarmi da gestire</b>`;
+  if(crit&&crit.n) txt += crit.n==1 ? ', <span>uno critico</span>' : `, <span>${esc(crit.n)} critici</span>`;
+  return txt + '.' + (rest.length ? ` <span>Poi:</span> ${rest.join(', ')}.` : ' <span>Il resto è sotto controllo.</span>'); }
+function dashHero(items, incidents, me, actions){
+  const safety=incidents!=null, hr=new Date().getHours();
+  const hi=hr<13?'Buongiorno':hr<18?'Buon pomeriggio':'Buonasera', name=dashGreetName(me);
+  let date=''; try{ date=new Date().toLocaleDateString(UI_LOCALE(),{weekday:'long',day:'numeric',month:'long'}); date=date.charAt(0).toUpperCase()+date.slice(1); }catch(e){}
+  const open=(incidents||[]).filter(i=>i.state==='aperto')
+    .sort((a,b)=>((b.priority||0)-(a.priority||0))||(Date.parse(a.opened_at||0)-Date.parse(b.opened_at||0)));
+  const top=open[0], et=top?escTxt(top):'';
+  const card=top?`<div class="dash-alarm">
+      <span class="da-ico">${icon(typeof etypeIcon==='function'?etypeIcon(top.etype):'alert')}</span>
+      <div class="da-main"><div class="da-t">${esc(top.worker||'Lavoratore non indicato')} · ${esc(etLab(top.etype))}</div>
+        <div class="da-s">${incLoc(top)}${et?' · '+esc(et):''}</div></div>
+      <div class="da-time"${top.opened_at?` data-since="${esc(top.opened_at)}"`:''} title="senza presa in carico">${sinceTxt(top.opened_at)}</div>
+      <button class="btn" onclick="dashOpenAlarm('${esc(top.id)}')">Apri</button></div>`:'';
+  const its=(items||[]).filter(x=>safety||!(/^allarmi/i.test(x.title||'')||String(x.link||'').startsWith('centrale')));
+  const tiles=its.map(i=>kpiTile({n:(i.n!=null?i.n:(parseInt(i.detail,10)||'•')), label:esc(i.title), sub:esc(i.detail), alert:i.tone==='bad', href:'#/'+i.link})).join('');
+  return `<div class="page-h dash-top"><div><div class="dh-date">${esc(date)}</div><h1><span>${hi}</span>${name?', '+esc(name):''}</h1>
+      <p class="dh-sent">${alarmSentence(items,safety)}</p></div>${actions||''}</div>
+    ${card}${tiles?`<div class="kpi-grid dash-kpis">${tiles}</div>`:''}`; }
+// Allarmi aperti ogni giorno negli ultimi 14 giorni. Il core elenca tutti gli aperti e gli ultimi 300 chiusi:
+// se 300 chiusi non arrivano a 14 giorni fa, il conteggio sarebbe falso e il grafico non si mostra.
+function dashChart(list){
+  if(!Array.isArray(list)||!list.length) return '';
+  const day=864e5, now=new Date(), t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()-13*day;
+  const closed=list.filter(i=>i.state==='chiuso');
+  // completo solo se un chiuso arriva prima dei 14 giorni: il core ne elenca 300 (i più recenti) e POI filtra le
+  // sedi, quindi «meno di 300» non basta a dire che l'elenco è intero
+  if(!closed.some(i=>Date.parse(i.opened_at||'')<t0)) return '';
+  const b=new Array(14).fill(0);
+  list.forEach(i=>{ const t=Date.parse(i.opened_at||''); if(isNaN(t)||t<t0) return; const k=Math.floor((t-t0)/day); if(k>=0&&k<14) b[k]++; });
+  const tot=b.reduce((a,c)=>a+c,0); if(!tot) return '';
+  const mx=Math.max(...b), H=80;
+  const lab=k=>{ try{ return new Date(t0+k*day).toLocaleDateString(UI_LOCALE(),{day:'numeric',month:'short'}); }catch(e){ return ''; } };
+  const bars=b.map((n,k)=>{ const h=n?Math.max(4,Math.round(n/mx*(H-4))):2; const cls=k===13?'today':(n===mx?'max':'');
+    return `<rect class="${cls}" x="${k*20+3}" y="${H-h}" width="14" height="${h}" rx="4"><title>${esc(lab(k))}: ${n}</title></rect>`; }).join('');
+  return `<div class="card dash-chart-card"><div class="card-h"><h2>Allarmi negli ultimi 14 giorni</h2><span class="small mut">${tot} in tutto · massimo ${mx} in un giorno</span></div>
+    <div class="card-b"><svg class="dash-chart" viewBox="0 0 280 ${H}" preserveAspectRatio="none" role="img" aria-label="Allarmi negli ultimi 14 giorni, ${tot} in tutto, massimo ${mx} in un giorno">${bars}</svg>
+    <div class="dash-chart-x"><span>${esc(lab(0))}</span><span>oggi</span></div></div></div>`; }
+// «Apri»: Centrale sugli aperti, senza ricerca, con il dettaglio aperto anche sotto i 1200 px (CEN.openSel)
+function dashOpenAlarm(id){ CEN.sel=id; CEN.tab='aperti'; CEN.q=''; CEN.page=1; CEN.openSel=true; location.hash='#/centrale'; }
 async function vDashboard(v){
   let lay; try{ lay=await api('/dashboard/layout'); }catch(e){ lay={widgets:[],can_edit:false}; }
   DASH_LAYOUT=(lay.widgets||[]).map(w=>({...w})); DASH_CANEDIT=!!lay.can_edit; DASH_EDIT=false;
@@ -1047,11 +1101,15 @@ async function renderDash(v){
     bindDashDnD(v); return;
   }
   const vis=DASH_LAYOUT.filter(w=>w.enabled!==false && DASH_WIDGETS[w.key]);
-  const [tasks,...data]=await Promise.all([api('/home-tasks').catch(()=>({items:[]})), ...vis.map(w=>DASH_WIDGETS[w.key].load().catch(()=>null))]);
+  // allarmi solo per chi vede la Centrale: per gli altri la testata non parla di allarmi
+  const safety=visibleNav().some(n=>n.k==='centrale');
+  const [tasks,incs,...data]=await Promise.all([api('/home-tasks').catch(()=>({items:[]})), safety?api('/incidents').catch(()=>[]):Promise.resolve(null),
+    ...vis.map(w=>DASH_WIDGETS[w.key].load().catch(()=>null))]);
   const cards=vis.map((w,i)=>{ const def=DASH_WIDGETS[w.key]; const span=w.size==='full'?'grid-column:1/-1':'';
     return `<div class="card" style="${span}"><div class="card-h"><h2>${esc(def.title)}</h2>${def.goto?goLink('#/'+def.goto,'Apri'):''}</div><div class="card-b">${def.body(data[i])}</div></div>`;
   }).join('');
-  v.innerHTML=hdr+tasksHtml((tasks&&tasks.items)||[])+`<div class="grid g2">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
+  const acts=DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)"><button class="btn ghost" onclick="dashOrganize()">⚙ Organizza</button></div>`:'';
+  v.innerHTML=dashHero((tasks&&tasks.items)||[], incs, ME, acts)+dashChart(incs)+`<div class="grid g2 dash-grid">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
   bindRows(v);
 }
 function dashEditTile(w,i){ const def=DASH_WIDGETS[w.key]; if(!def)return '';
@@ -1088,7 +1146,7 @@ function card(title,inner,gotoK){return `<div class="card"><div class="card-h"><
   <table class="table"><tbody>${inner}</tbody></table></div>`;}
 function incRow(i){return `<tr class="clk" data-inc="${i.id}"><td><b>${esc(etypeLabel(i.etype))}</b><div class="small mut">${esc(i.site||'—')}</div></td>
   <td>${chip(i.state)}</td></tr>`;}
-function ordRow(o){return `<tr class="clk-card" data-ord="${o.id}"><td><b>${esc(o.title)}</b><div class="small mut">${esc(o.site||'—')} · ${o.assignee?esc(o.assignee):o.group_name?'👥 '+esc(o.group_name):'<span style="color:var(--bad)">da assegnare</span>'}</div></td>
+function ordRow(o){return `<tr class="clk-card" data-ord="${o.id}"><td><b>${esc(o.title)}</b><div class="small mut">${esc(o.site||'—')} · ${o.assignee?esc(o.assignee):o.group_name?'👥 '+esc(o.group_name):'<span style="color:var(--bad-ink)">da assegnare</span>'}</div></td>
   <td>${chip(o.state)}</td></tr>`;}
 function bindRows(v){
   $$('[data-inc]',v).forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
@@ -1115,9 +1173,9 @@ async function vIotMonitor(v){
   const chip=(lab,val,col)=>`<span style="display:inline-block;padding:var(--s-4) var(--s-10);border-radius:10px;background:${col};color:#fff;font-size:13px;margin-right:var(--s-6)">${lab}: <b>${val}</b></span>`;
   const cards = devs.map(x=>{
     const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
-      : `<span style="color:var(--bad)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
+      : `<span style="color:var(--bad-ink)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
     const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato">nessun controllo di silenzio impostato</span>';
-    const al = x.open_alerts>0 ? `<a class="go-link" href="#/centrale/iot" style="color:var(--bad)">${x.open_alerts===1?'1 allarme IoT':x.open_alerts+' allarmi IoT'}${icon('chevR')}</a>` : '<span class="mut" style="font-size:12px">nessun allarme IoT</span>';
+    const al = x.open_alerts>0 ? `<a class="go-link" href="#/centrale/iot" style="color:var(--bad-ink)">${x.open_alerts===1?'1 allarme IoT':x.open_alerts+' allarmi IoT'}${icon('chevR')}</a>` : '<span class="mut" style="font-size:12px">nessun allarme IoT</span>';
     const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
     return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
@@ -1224,24 +1282,22 @@ async function vCentrale(v){
   const bulk = (canBulk && open>0) ? `<button class="btn ghost small" onclick="incAckAll(this)">${t('cen_ackall','Prendi in carico tutti')}</button>
     <button class="btn ghost small" onclick="incCloseAll(this)">${t('cen_closeall','Chiudi tutti')}</button>` : '';
   // stato vista: mantiene tab/ricerca tra i re-render; reset pagina se cambia il dataset
-  CEN={all:I, tab:CEN.tab||'aperti', q:CEN.q||'', page:CEN.page||1, size:25, sel:CEN.sel||null}; // UI-08: la pagina resta (cenRender la limita)
+  CEN={all:I, tab:CEN.tab||'aperti', q:CEN.q||'', page:CEN.page||1, size:25, sel:CEN.sel||null, openSel:!!CEN.openSel}; // UI-08: la pagina resta (cenRender la limita)
   // export: dataset filtrato COMPLETO (tutte le pagine della vista corrente), non solo la pagina a schermo
   registerExport('centrale-allarmi', ()=>({ headers:['Tipo','Sede','Assegnato','Stato','Priorità','Riferimento'],
     rows: cenFiltered().map(i=>[ etypeLabel(i.etype), i.site||'', i.assignee||'', stateLabel(i.state), (i.priority||0), incRef(i.correlation) ]) }));
   v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk?`<span class="row cen-bulk" style="gap:var(--s-8)">${bulk}</span>`:''}${onc}</div></div>
   ${ckErr?`<div class="card pad" role="alert" style="border-left:3px solid var(--bad);margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili.</span> <button type="button" class="btn ghost sm" onclick="route()">Riprova</button></div>`:''}
   <div class="cen-split"><div class="cen-list">
-  <div class="card" style="padding:var(--s-12)">
-    <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap">
+    <div class="cen-filters">
       <div class="seg" id="cenTabs"></div>
-      <input id="incSearch" class="grow" placeholder="${t('cen_search','🔎 Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()" style="min-width:220px">
+      <input id="incSearch" class="cen-q" placeholder="${t('cen_search','🔎 Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()">
+      <div class="tbl-tools cen-tools">${exportBar('#incList','centrale-allarmi')}</div>
     </div>
-    <div id="incCards" class="cen-cards" aria-label="Allarmi"></div>
-    <div class="cen-tbl" style="overflow-x:auto;margin-top:var(--s-10)"><table class="table" data-export="centrale-allarmi" data-enhance="off" id="incTable"><thead><tr><th>${t('col_type','Tipo')}</th><th title="Tempo dall'apertura dell'allarme">${t('col_since','Da quanto')}</th><th>${t('col_site','Sede')}</th><th>${t('col_assignee','Assegnato')}</th><th>${t('col_status','Stato')}</th><th>${t('col_priority','Priorità')}</th><th>${t('col_correlation','Riferimento')}</th></tr></thead>
-    <tbody id="incBody"></tbody></table></div>
-    <div id="incEmpty" class="empty" hidden style="padding:var(--s-28) var(--s-8)">${ICON.check}<div>${t('cen_empty','Nessun allarme in questa vista')}</div></div>
-    <div id="incPager" class="row" style="justify-content:space-between;align-items:center;margin-top:var(--s-10);padding:0 var(--gutter);flex-wrap:wrap;gap:var(--s-8)"></div>
-  </div></div>
+    <div class="inc-list" id="incList"></div>
+    <div id="incEmpty" class="empty card" hidden>${ICON.check}<div>${t('cen_empty','Nessun allarme in questa vista')}</div></div>
+    <div id="incPager" class="cen-pager"></div>
+  </div>
   <aside class="cen-detail" id="cenDetail" aria-label="Allarme selezionato"><div class="cen-empty">${icon('bell')}<div>Seleziona un allarme per vedere chi è, dove si trova, da quanto aspetta e chi è stato avvisato.</div></div></aside>
   </div>
   ${ckOn?`<div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>${t('cen_checkins','Check-in attivi')}</h2>
@@ -1250,7 +1306,8 @@ async function vCentrale(v){
     <table class="table" data-export="centrale-check-in"><thead><tr><th>${t('col_worker','Lavoratore')}</th><th>${t('col_site','Sede')}</th><th>${t('col_due','Scadenza')}</th><th>${t('col_status','Stato')}</th></tr></thead>
     <tbody id="ckBody">${ckRows(CK)}</tbody></table></div>`:''}`;
   cenRender();
-  if(CEN.sel && cenWide() && I.some(x=>x.id===CEN.sel)) openIncident(CEN.sel);
+  if(CEN.sel && I.some(x=>x.id===CEN.sel) && (cenWide()||CEN.openSel)) openIncident(CEN.sel);
+  CEN.openSel=false;
 }
 function cenHdr(I,CK,ckOn){ const scaduti=CK.filter(c=>c.state==='scaduto').length;
   return `${I.length} ${t('cen_incidents','allarmi')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}`; }
@@ -1261,7 +1318,7 @@ function ckRows(CK){ return CK.map(c=>`<tr><td>${esc(c.email)}</td><td>${esc(c.s
 async function cenLiveRefresh(){
   const ckOn=ACTIVE_MODS.has('loneworker');
   const [I,CK]=await Promise.all([api('/incidents').catch(loadFail), ckOn?api('/checkins/list').catch(loadFail):Promise.resolve([])]);
-  if(isLoadFail(I) || !$('#incBody')) return route(); // errore: la pagina mostra l'avviso di caricamento
+  if(isLoadFail(I) || !$('#incList')) return route(); // errore: la pagina mostra l'avviso di caricamento
   const wasOpen=CEN.all.some(i=>i.state!=='chiuso'), isOpen=I.some(i=>i.state!=='chiuso');
   if(wasOpen!==isOpen) return route(); // compaiono/spariscono i pulsanti «Prendi in carico tutti»
   CEN.all=I;
@@ -1296,28 +1353,10 @@ function cenRender(){
   const total=list.length, pages=Math.max(1,Math.ceil(total/CEN.size));
   if(CEN.page>pages)CEN.page=pages;
   const start=(CEN.page-1)*CEN.size, pageItems=list.slice(start,start+CEN.size);
-  const body=$('#incBody'), empty=$('#incEmpty'), pager=$('#incPager');
-  body.innerHTML=pageItems.map(i=>`<tr class="clk${i.state==='aperto'?' inc-live':''}${CEN.sel===i.id?' sel':''}" data-inc="${i.id}">
-    <td><b>${esc(etLab(i.etype))}</b>${i.attribution_uncertain?' <span title="attribuzione lavoratore da verificare" style="color:var(--warn)">⚠</span>':''}
-      <div class="small mut">${i.worker?('👤 '+esc(i.worker)+' · '):''}${incLoc(i)}</div></td>
-    <td class="small nowrap${i.state==='aperto'?' since-live':''}" ${i.opened_at?`data-since="${esc(i.opened_at)}"`:''}>${sinceTxt(i.opened_at)}</td>
-    <td class="small">${esc(i.site||'—')}</td><td class="small">${esc(i.assignee||'—')}</td><td>${chip(i.state)}</td>
-    <td>${sevBadge(i.priority||0)}</td>
-    <td class="mono small mut" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</td></tr>`).join('');
-  // PO 01/12/2026: sul telefono la tabella scorreva di lato; lì la coda è fatta di schede (come «Assegnati
-  // a me»). Stessi allarmi, stesso ordine e stessa pagina della tabella: il CSS mostra l'una o le altre.
-  const cards=$('#incCards');
-  if(cards) cards.innerHTML=pageItems.map(i=>`<div class="card clk-card miei-card cen-card${i.priority>=4?' p-crit':i.priority>=3?' p-high':''}${i.state==='aperto'?' inc-live':''}${CEN.sel===i.id?' sel':''}" data-inc="${i.id}" role="button" tabindex="0">
-      <div class="spread"><b>${esc(etLab(i.etype))}${i.attribution_uncertain?` <span class="cen-unc" title="attribuzione lavoratore da verificare">${icon('alert')}</span>`:''}</b><span class="cen-tags">${sevBadge(i.priority||0)}${chip(i.state)}</span></div>
-      <div class="small mut mt-4">${i.worker?(esc(i.worker)+' · '):''}${incLoc(i)}</div>
-      <div class="small mut mt-2">${[i.site?`<span>${esc(i.site)}</span>`:'<span>Sede non indicata</span>',
-        i.assignee?`<span>In carico a ${esc(i.assignee)}</span>`:'',
-        i.opened_at?`<span class="cen-since">Aperto da <span data-since="${esc(i.opened_at)}" data-since-fmt="words">${sinceWords(i.opened_at)}</span></span>`:''].filter(Boolean).join(' · ')}</div>
-    </div>`).join('');
+  const body=$('#incList'), empty=$('#incEmpty'), pager=$('#incPager');
+  body.innerHTML=pageItems.map(i=>incCard(i, CEN.sel===i.id)).join('');
   empty.hidden = total>0;
-  $$('#incBody [data-inc]').forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
-  $$('#incCards [data-inc]').forEach(c=>{ c.onclick=()=>openIncident(c.dataset.inc);
-    c.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openIncident(c.dataset.inc); } }; });
+  bindIncCards(body);
   if(total===0){ pager.innerHTML=''; return; }
   const from=start+1, to=Math.min(start+CEN.size,total);
   pager.innerHTML=`<span class="small mut">${t('pager_showing','Mostra')} ${from}–${to} ${t('pager_of','di')} ${total}</span>
@@ -1327,6 +1366,37 @@ function cenRender(){
       <button class="btn ghost small" ${CEN.page>=pages?'disabled':''} onclick="cenPage(1)" aria-label="Pagina successiva">${t('pager_next','Succ ›')}</button>
     </div>`;
 }
+// Grafica B: un allarme = una scheda. Icona del tipo nella tinta della gravità, chi e dove, gravità e stato,
+// tempo dall'apertura (rosso finché nessuno lo prende in carico). Tutta la scheda apre il dettaglio.
+const ETYPE_ICON={sos:'sos',man_down:'activity',immobilita:'activity',mancato_checkin:'clock',perdita_contatto:'phone'};
+function etypeIcon(e){ e=String(e||''); return ETYPE_ICON[e] || (e.startsWith('geofence')?'pin':'alert'); }
+function incCard(i, selected){
+  const lv=sevLevel(i.priority||0), tone=lv==='crit'?'bad':lv==='high'?'warn':'info', live=i.state==='aperto';
+  const who=i.worker?esc(i.worker):'';
+  const meta=[i.site?esc(i.site):'', i.assignee?'in carico a '+esc(i.assignee):'',
+    i.assigned_to_me?'<b>assegnato a te</b>':i.notified_me?'<b>sei stato avvisato</b>':''].filter(Boolean).join(' · ');
+  return `<div class="inc-card${live?' urgent':' calm'}${selected?' sel':''}" role="button" tabindex="0" data-inc="${i.id}"
+      aria-label="${esc(etLab(i.etype))}${i.worker?' · '+esc(i.worker):''} · ${esc(stateLabel(i.state))}">
+    <span class="ic-ico t-${tone}">${icon(etypeIcon(i.etype))}</span>
+    <div class="ic-main">
+      <div class="ic-t">${esc(etLab(i.etype))}${who?` <span class="ic-who">· ${who}</span>`:''}${i.attribution_uncertain?' <span class="ic-warn" title="attribuzione lavoratore da verificare">⚠</span>':''}</div>
+      <div class="ic-s">${incLoc(i)}</div>
+      ${meta?`<div class="ic-s">${meta}</div>`:''}
+    </div>
+    <div class="ic-side">
+      <div class="ic-badges">${sevBadge(i.priority||0)}${chip(i.state)}</div>
+      <div class="ic-time${live?' hot':''}" ${i.opened_at?`data-since="${esc(i.opened_at)}"`:''} title="Tempo dall'apertura dell'allarme">${sinceTxt(i.opened_at)}</div>
+      <div class="ic-ref" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</div>
+    </div></div>`; }
+function bindIncCards(root){ $$('[data-inc]',root).forEach(r=>{ r.onclick=()=>openIncident(r.dataset.inc);
+  r.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openIncident(r.dataset.inc); } }; }); }
+// Catena di avviso in tre tratti (fatto · in corso · da fare): il testo accanto dice il passo esatto.
+function escBar(i){ const st=i.esc_status; if(!st) return '';
+  let seg;
+  if(st==='ack'||st==='closed') seg=['done','done','done'];
+  else if(st==='exhausted') seg=['done','done','now'];
+  else { const s=Math.min(2,Math.max(0,i.esc_step==null?0:i.esc_step)); seg=[0,1,2].map(k=>k<s?'done':k===s?'now':'todo'); }
+  return `<div class="esc-bar" aria-hidden="true">${seg.map(c=>`<span class="${c}"></span>`).join('')}</div>`; }
 // UX fase 3: tempo dall'apertura (mm:ss sotto l'ora), aggiornato ogni secondo per [data-since]
 function sinceTxt(ts){ if(!ts) return '—'; const s=Math.max(0,Math.floor((Date.now()-Date.parse(ts))/1000));
   if(s<3600) return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
@@ -1395,7 +1465,7 @@ async function incCloseAll(btn){ const o=await askPrompt('Esito di chiusura per 
     toast(r.closed+' chiusi'+(r.life_safety_kept_open?` · ${r.life_safety_kept_open} salva-vita lasciati aperti`:''),'ok'); route(); }catch(e){ toast(e,'bad'); } }
 async function aiCheckinAnomaly(btn){ const box=$('#aiCkOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="padding:0 var(--s-16) var(--s-8)">youworker.ai analizza i check-in…</div>';
   try{ const r=await api('/checkin/ai-anomaly'); box.innerHTML=`<div class="card pad" style="margin:0 var(--s-16) var(--s-10);background:var(--info-soft)"><div class="small mut">✦ youworker.ai (${r.count} mancati check-in / 14gg)</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);padding:0 var(--s-16) var(--s-8)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);padding:0 var(--s-16) var(--s-8)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Vista reperibile/responsabile: gli incidenti aperti che devono prendere in carico.
 // Il reperibile riceve l'escalation (SMS/voce) e qui vede e gestisce l'allarme.
 // FE-1: «I miei allarmi» in tempo reale. Scheda «Miei» = assegnati a me o per cui sono stato avvisato;
@@ -1428,18 +1498,9 @@ async function vMieiAllarmi(v){
         ${incDirUrl(hero)?`<a class="btn ghost lg" href="${esc(incDirUrl(hero))}" target="_blank" rel="noopener noreferrer">${icon('pin')} Indicazioni</a>`:''}
         <button class="btn ghost lg" onclick="openIncident('${hero.id}')">Dettagli</button>
       </div><div id="heroPos"></div></section>`:''}
-  <div class="col" style="gap:var(--s-10)">${list.filter(i=>i!==hero).map(i=>`
-    <div class="card clk-card miei-card ${i.priority>=4?'p-crit':i.priority>=3?'p-high':''}" data-inc="${i.id}">
-      <div class="spread"><b>${esc(etLab(i.etype))}</b><span class="row" style="gap:var(--s-6)">${sevBadge(i.priority||0)}${chip(i.state)}</span></div>
-      <div class="small mut mt-4">${i.worker?(esc(i.worker)+' · '):''}${incLoc(i)}</div>
-      <div class="small mut mt-2">${[i.site?`<span>${esc(i.site)}</span>`:'<span>Sede non indicata</span>',
-        i.assignee?`<span>In carico a ${esc(i.assignee)}</span>`:'',
-        i.assigned_to_me?'<b>Assegnato a te</b>':i.notified_me?'<b>Sei stato avvisato</b>':'',
-        i.opened_at?`<span>Aperto da <span data-since="${esc(i.opened_at)}" data-since-fmt="words">${sinceWords(i.opened_at)}</span></span>`:''].filter(Boolean).join(' · ')}</div>
-      ${posBtn(posFromInc(i))}
-    </div>`).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
+  <div class="inc-list">${list.filter(i=>i!==hero).map(i=>incCard(i,false)).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
   if(SSE && SSE.readyState===1){ const w=$('#liveWrap'); if(w) w.innerHTML='<span class="live on">live</span>'; }
-  bindRows(v);
+  bindIncCards(v);
   // PO 01/12/2026: l'allarme più urgente mostra subito dove si trova il collega (mappa o piantina)
   if(hero){ const hp=posFromInc(hero), he=document.getElementById('heroPos'); if(he&&posHas(hp)) posMap(he,hp); }
 }
@@ -1450,12 +1511,12 @@ async function openIncident(id){
   const [list,tl,users,OC]=await Promise.all([api('/incidents'),api('/incidents/'+id+'/timeline').catch(()=>[]),
     can(['operatore','tenant_admin'])?api('/users').catch(()=>[]):Promise.resolve([]), api('/oncall-now-native').catch(()=>({available:false}))]);
   const i=list.find(x=>x.id===id)||{};
-  if(typeof CEN!=='undefined'){ CEN.sel=id; $$('#incBody tr, #incCards [data-inc]').forEach(r=>r.classList.toggle('sel',r.dataset.inc===id)); }
+  if(typeof CEN!=='undefined'){ CEN.sel=id; $$('#incList [data-inc]').forEach(r=>r.classList.toggle('sel',r.dataset.inc===id)); }
   const canOp=can(['operatore','tenant_admin']);
   // UX fase 3: le azioni che servono a chi risponde stanno insieme, in alto
   const first=i.worker?esc(String(i.worker).split(/[ @]/)[0]):'il lavoratore';
-  const acts = [(i.state==='aperto'&&canResp)?`<button class="btn lg" onclick="incAck('${id}')">Prendi in carico</button>`
-      :(i.state==='preso_in_carico'&&canResp)?`<button class="btn ok lg" onclick="incClose('${id}')">Chiudi con esito</button>`:'',
+  const acts = [(i.state==='aperto'&&canResp)?`<button class="btn lg inc-main" onclick="incAck('${id}')">Prendi in carico</button>`
+      :(i.state==='preso_in_carico'&&canResp)?`<button class="btn ok lg inc-main" onclick="incClose('${id}')">Chiudi con esito</button>`:'',
     i.worker_phone?`<a class="btn ghost lg" href="tel:${esc(i.worker_phone)}">${icon('phone')} Chiama ${first}</a>`:'',
     incDirUrl(i)?`<a class="btn ghost lg" href="${esc(incDirUrl(i))}" target="_blank" rel="noopener noreferrer">${icon('pin')} Indicazioni</a>`:''].filter(Boolean).join('')
     || `<div class="chip">${esc(i.outcome||'nessuna azione disponibile')}</div>`;
@@ -1473,9 +1534,11 @@ async function openIncident(id){
   const et=escTxt(i);
   const oncall = OC.available&&(OC.oncall||[]).length ? `<div class="inc-sec"><h3>Reperibili adesso</h3><div class="small">${(OC.oncall||[]).map(o=>esc(o.user)).join(' · ')}</div></div>` : '';
   incPanel(`Allarme · ${esc(etypeLabel(i.etype))}`, `
-    <div class="inc-head"><div class="row" style="gap:var(--s-6)">${sevBadge(i.priority||0)}${chip(i.state)}</div>${timer}</div>
-    ${et?`<div class="inc-esc">${icon('phone')}<span>${esc(et)}</span></div>`:''}
+    <div class="inc-head"><div class="ih-main"><div class="ih-who">${esc(i.worker||'Lavoratore non indicato')}</div>
+        <div class="ih-sub">${esc(etypeLabel(i.etype))}${i.opened_at?' · aperto alle '+new Date(i.opened_at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}):''}</div>
+        <div class="row ih-badges">${sevBadge(i.priority||0)}${chip(i.state)}</div></div>${timer}</div>
     <div class="inc-acts">${acts}</div>
+    ${et?`<div class="inc-chain"><div class="ch-h">${icon('phone')} Catena di avviso</div>${escBar(i)}<div class="small">${esc(et)}</div></div>`:''}
     <div class="card pad inc-where${i.state==='aperto'?' hot':''}">
       <b>${icon('pin')} <span>${i.worker?`Dove si trova ${esc(i.worker)}`:'Dove si trova il lavoratore'}</span></b>
       <div style="margin-top:var(--s-4)">${incLoc(i)}${i.site?' · '+esc(i.site):''}</div>
@@ -1501,7 +1564,7 @@ async function openIncident(id){
 }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Timeline leggibile per operatori non tecnici: etichette in italiano, niente JSON grezzo.
 const TL_LAB={
   notify_requested:'📣 Allarme in uscita verso la reperibilità',
@@ -1674,7 +1737,7 @@ async function runAlarmReport(){
           ${kpi('alert','Totale',sm.totale)}${kpi('alert','Critici',sm.critici)}${kpi('clipboard','Aperti',sm.aperti)}${kpi('receipt','Presi in carico',sm.presi_in_carico+'/'+sm.totale)}${kpi('clock','Tempo medio risposta',fmtResp(sm.ack_medio_s))}</div>
           <div class="small mut" style="margin-top:var(--s-8)">Periodo ${fmtD(d.from)} — ${fmtD(d.to)}</div></div>
         <table class="table" data-export="report-allarmi"><thead><tr><th>Aperto il</th><th>Tipo</th><th>Stato</th><th>Preso in carico</th><th>Risposta</th><th>Chiuso il</th><th>Sede</th><th>Assegnato a</th><th>Esito</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function pdfAlarms(){
   try{
@@ -1716,7 +1779,7 @@ async function runMoveReport(){
       <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Presenza</h2>
         <button class="btn ghost small" onclick="downloadFile('/reports/presence.csv?${rng}','presenza.csv')">CSV</button></div>
         <table class="table"><thead><tr><th>Quando</th><th>Evento</th><th>Dispositivo</th><th>Geofence</th></tr></thead><tbody>${ev}</tbody></table></div>`;
-  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 
 // ---------------- Mappa (Leaflet/OpenStreetMap) ----------------
@@ -2006,10 +2069,10 @@ async function loadAlarmsOnMap(){
       <div class="small">${a.indoor?'🏭 indoor · '+esc(a.zone||'zona non mappata'):'📍 outdoor'} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
       <div class="small mut">${a.device?('📟 '+esc(a.device)):''}${a.person?(' · 👤 '+esc(a.person)):''}</div></div>`;
     side.innerHTML=`<h2 style="margin-bottom:var(--s-4)">Allarmi (${al.length})</h2>${ALARM_LEGEND}
-      ${noGeo.length?`<div class="small" style="color:var(--bad);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div>${posFpOn(posFromInc(a))?posBtn(posFromInc(a)):''}</div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
+      ${noGeo.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div>${posFpOn(posFromInc(a))?posBtn(posFromInc(a)):''}</div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
       ${al.filter(a=>a.lat!=null).map(row).join('')||(noGeo.length?'':'<div class="small mut">Nessun allarme nel periodo.</div>')}
       ${window._alarmGfOn?geofencePanel(window._ALARM_GF||[], window._mapAdmin):''}`;
-  }catch(err){ side.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(err))+'</div>'; }
+  }catch(err){ side.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(err))+'</div>'; }
 }
 let _alarmHi=null, _alarmHiT=null, _alarmTipM=null;
 function _selAlarmRow(id){
@@ -2220,7 +2283,7 @@ async function fpOpen(){
     }catch(e){}
     $('#mapSide').innerHTML=`<h2 style="margin-bottom:var(--s-8)">${esc(f.name)}</h2>
       <div class="small mut">${beacons.length} beacon · ${placedDevs.length} dispositivi fissi${window._fpGfOn?` · ${gfs.length} geofence`:''} · ${(devHere||[]).length} indoor (live) · ${w}×${h}px</div>
-      ${alarmsHere.length?`<div class="small" style="color:var(--bad);margin:var(--s-10) 0 var(--s-6)">🚨 ${alarmsHere.length} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga</div>
+      ${alarmsHere.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-10) 0 var(--s-6)">🚨 ${alarmsHere.length} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga</div>
         ${alarmsHere.map(a=>`<div class="clk-card alarm-row" data-aid="${a.id}" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)" onclick="focusIndoorAlarm('${a.id}')">
           <div class="spread"><b class="small">${esc(a.label||etypeLabel(a.etype))}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div>
           <div class="small">🏭 ${esc(a.zone||'zona')}${a.beacon_uid?` · beacon <span class="mono">${esc(a.beacon_uid)}</span>`:''} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
@@ -2232,7 +2295,7 @@ async function fpOpen(){
       if(window._fpGfOn) setupGeofenceTools(FPMAP,{xy:true, fid:id});
       FPMAP.on('click',e=>{ if(window._bkPlace) fpPlaceAt(e.latlng, id); });
     }
-  }catch(e){ host.innerHTML='<div class="pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ host.innerHTML='<div class="pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 function drawIndoorGeofence(g,lg){
   let layer=null;
@@ -2475,7 +2538,7 @@ function geofencePanel(GF,admin){ if(!admin)return'';
     <div class="small mut" style="margin-bottom:var(--s-8)">Rinomina, colore, modifica forma, associa dispositivi/eventi o elimina. Disegna nuove aree con gli strumenti ⬡.</div>
     ${GF.length?GF.map(g=>`<div data-gf="${g.id}" style="border:1px solid var(--line);border-radius:10px;padding:var(--s-8);margin-bottom:var(--s-6);transition:background .12s,border-color .12s">
       <div class="spread"><button type="button" class="go-link small" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')">📍 ${esc(g.name)}</button><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
-      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
+      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad-ink)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
       <div class="row" style="gap:var(--s-6);flex-wrap:wrap;align-items:center">
         <button class="btn ghost small" onclick="gfEditShape('${g.id}')">✥ Forma</button>
         <button class="btn ghost small" onclick="gfRename('${g.id}')">✎ Rinomina</button>
@@ -2859,7 +2922,7 @@ function apRunHtml(R,canEdit){
       ${Object.keys(days).sort().map(k=>`<div style="margin-top:var(--s-8)"><b class="small">${day(days[k][0].start)}</b>
         <table class="table" style="margin-top:var(--s-4)"><tbody>${days[k].map(i=>`<tr>${draft?`<td style="width:24px"><input type="checkbox" class="apSel" value="${i.order_id}" ${i.applied?'disabled':'checked'}></td>`:''}
           <td class="small" style="white-space:nowrap"><b>${t(i.start)}–${t(i.end)}</b>${i.travel_minutes?`<div class="mut">🚐 ${i.travel_minutes} min</div>`:''}</td>
-          <td class="small"><b>${esc(i.title)}</b>${i.assets.length?`<div class="mut">🚜 ${i.assets.map(esc).join(', ')}</div>`:''}${(i.violations||[]).length?vioHtml(i.violations,true):''}${i.stale?'<div class="small" style="color:var(--warn,#b8860b)">⚠ intervento modificato dopo la proposta</div>':''}${i.apply_error?`<div class="small" style="color:var(--bad)">⛔ ${esc(i.apply_error)}</div>`:''}</td>
+          <td class="small"><b>${esc(i.title)}</b>${i.assets.length?`<div class="mut">🚜 ${i.assets.map(esc).join(', ')}</div>`:''}${(i.violations||[]).length?vioHtml(i.violations,true):''}${i.stale?'<div class="small" style="color:var(--warn,#b8860b)">⚠ intervento modificato dopo la proposta</div>':''}${i.apply_error?`<div class="small" style="color:var(--bad-ink)">⛔ ${esc(i.apply_error)}</div>`:''}</td>
           <td class="small">${changed(i)}${i.applied?' <span class="chip" style="color:var(--ok,#16a34a)">applicato</span>':''}</td></tr>`).join('')}</tbody></table></div>`).join('')}</details>`; }).join('');
   return `<div class="card pad" style="margin-top:var(--s-16)">
     <div class="spread"><h2>Proposta ${R.source==='nativo'?'del motore di base':'del motore esterno «'+esc(R.engine)+'»'} · ${new Date(R.from).toLocaleDateString(UI_LOCALE(),{day:'2-digit',month:'2-digit'})} – ${new Date(new Date(R.to)-1).toLocaleDateString(UI_LOCALE(),{day:'2-digit',month:'2-digit'})}</h2>
@@ -3022,7 +3085,7 @@ async function vMeteo(v){
       ||emptyRow(6,null,'Nessun intervento a rischio','Nei prossimi 7 giorni la previsione rispetta i limiti meteo dei tipi di attività.',null)}</tbody></table></div>
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Previsioni per zona</h2></div><div style="overflow-x:auto">
     <table class="table"><thead><tr><th>Zona</th>${days.map(d=>{ const x=new Date(d+'T12:00:00'); return `<th style="text-align:center">${dn[x.getDay()]} ${d.slice(8,10)}/${d.slice(5,7)}</th>`; }).join('')}</tr></thead>
-    <tbody>${F.zones.map(z=>`<tr class="clk" data-wz="${z.id}"><td><b>${esc(z.name)}</b><div class="small mut">${z.sites.length} sedi${z.issued_at?' · '+dt(z.issued_at):''}</div>${metno&&zst[z.id]&&zst[z.id].error?`<div class="small" style="color:var(--bad)">⚠ ${esc(zst[z.id].error)}</div>`:''}</td>
+    <tbody>${F.zones.map(z=>`<tr class="clk" data-wz="${z.id}"><td><b>${esc(z.name)}</b><div class="small mut">${z.sites.length} sedi${z.issued_at?' · '+dt(z.issued_at):''}</div>${metno&&zst[z.id]&&zst[z.id].error?`<div class="small" style="color:var(--bad-ink)">⚠ ${esc(zst[z.id].error)}</div>`:''}</td>
       ${days.map(d=>cell(z.days.find(x=>x.date===d))).join('')}</tr>`).join('')
       ||emptyRow(8,ICON.sun,'Nessuna zona meteo','Crea le zone (es. Milano Nord, Monza) con la posizione: ogni sede usa la zona più vicina. Le previsioni arrivano dalla fonte scelta qui sotto.',canEdit?{fn:'wxZoneForm()',label:'+ Zona meteo'}:null)}</tbody></table></div>
     ${metnoCredit?`<div class="small mut" style="padding:var(--s-8) var(--s-12)">Dati meteo: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (Istituto meteorologico norvegese), licenza <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</div>`:''}</div>
@@ -3149,7 +3212,7 @@ async function impRun(){ const f=$('#impFile').files[0]; const out=$('#impOut');
     const d=await r.json().catch(()=>null); if(!r.ok) throw new Error((d&&d.error)||('HTTP '+r.status));
     out.innerHTML=`<div class="card pad"><b>${IMPORT_ENT[ent]}: ${d.rows} righe</b> · <span style="color:var(--ok,#16a34a)">${d.created} nuove</span> · ${d.updated} aggiornate${d.with_warnings?` · ${d.with_warnings} con avvisi`:''} · <span style="color:${d.errors.length?'var(--bad)':'inherit'}">${d.errors.length} con errori</span>
       ${d.errors.length?`<table class="table" style="margin-top:var(--s-8)"><thead><tr><th>Riga</th><th>Codice</th><th>Errore</th></tr></thead><tbody>${d.errors.slice(0,200).map(e=>`<tr><td>${e.row}</td><td class="mono small">${esc(e.ref||'')}</td><td class="small">${esc(e.error)}</td></tr>`).join('')}</tbody></table>`:''}</div>`;
-  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; } }
+  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; } }
 // ===== Fase 1: catalogo dei tipi di attività =====
 async function vAttivita(v){
   const [R,quals]=await Promise.all([api('/activity-types').catch(loadFail),ACTIVE_MODS.has('qualifiche')?api('/qualifications').catch(()=>[]):Promise.resolve([])]);
@@ -3283,7 +3346,7 @@ function renderOrdini(v){
   const nowT=Date.now(); const upcoming=sched.find(o=>new Date(o.scheduled_start).getTime()>=nowT);
   const overdue=sched.filter(o=>new Date(o.scheduled_end||o.scheduled_start).getTime()<nowT).length;
   const nextLbl=upcoming?new Date(upcoming.scheduled_start).toLocaleDateString(UI_LOCALE(),{weekday:'short',day:'2-digit',month:'short'}):'—';
-  const asgLabel=o=>o.assignee?esc(o.assignee):(o.group_name?('👥 '+esc(o.group_name)):'<span style="color:var(--bad)">da assegnare</span>');
+  const asgLabel=o=>o.assignee?esc(o.assignee):(o.group_name?('👥 '+esc(o.group_name)):'<span style="color:var(--bad-ink)">da assegnare</span>');
   const dayCol=o=>{ const dt=new Date(o.scheduled_start); const today=new Date().toDateString()===dt.toDateString();
     return today?'<b>oggi</b>':dt.toLocaleDateString(UI_LOCALE(),{weekday:'short',day:'2-digit',month:'short'}); };
   const hhmm=o=>new Date(o.scheduled_start).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
@@ -3296,7 +3359,7 @@ function renderOrdini(v){
     // Tabella standard (data-export) -> ricerca + CSV/PDF + paginazione automatiche, come le altre.
     const arow=o=>`<tr class="clk" data-ord="${o.id}"><td class="small nowrap">${dayCol(o)}</td><td class="small">${hhmm(o)}</td><td><b>${esc(o.title)}</b></td><td class="small">${esc(o.client_name||o.site||'—')}</td><td>${asgLabel(o)}</td><td>${priBadge(o.priority)}</td><td>${chip(o.state)}</td></tr>`;
     body=`<div class="card"><div class="card-h"><div><h2>Agenda appuntamenti</h2>
-        <div class="small mut">${sched.length} in programma · prossimo: <b>${nextLbl}</b>${overdue?` · <span style="color:var(--bad)">${overdue} scaduti e non chiusi</span>`:''}${toAssign?` · <span style="color:var(--bad)">${toAssign} da assegnare</span>`:''}</div></div></div>
+        <div class="small mut">${sched.length} in programma · prossimo: <b>${nextLbl}</b>${overdue?` · <span style="color:var(--bad-ink)">${overdue} scaduti e non chiusi</span>`:''}${toAssign?` · <span style="color:var(--bad-ink)">${toAssign} da assegnare</span>`:''}</div></div></div>
       <table class="table" data-export="agenda-interventi"><thead><tr><th>Giorno</th><th>Ora</th><th>Titolo</th><th>Cliente/Sede</th><th>Assegnatario</th><th>Priorità</th><th>Stato</th></tr></thead>
       <tbody>${sched.map(arow).join('')||emptyRow(7, ICON.clipboard, 'Nessun appuntamento', 'Dai una data a un intervento «Da pianificare» per vederlo qui.', null)}</tbody></table></div>`;
   } else if(ORD_TAB==='closed'){
@@ -3551,7 +3614,7 @@ async function openCommessa(id){
     <div id="presPos" hidden></div></div>`;
   // C3 — costi vs budget
   const cs=c.cost||{}; const costiRows=(c.costi||[]).map(k=>`<tr><td class="small">${esc(k.description)}<div class="small mut">${esc(COSTO_CAT[k.category]||humanizeCode(k.category))} · ${esc(k.cost_date)}</div></td><td style="text-align:right">${eur(k.amount)}</td><td style="text-align:right">${pl?`<button class="btn-ico btn ghost" aria-label="Elimina costo" onclick="costoDel('${id}','${k.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">Nessun costo</td></tr>`;
-  const vClass=cs.variance==null?'':(cs.variance>=0?'color:var(--ok,#16a34a)':'color:var(--bad)');
+  const vClass=cs.variance==null?'':(cs.variance>=0?'color:var(--ok,#16a34a)':'color:var(--bad-ink)');
   const costiSection=c.costs_hidden?costsHidden('Costi e budget'):`<div><div class="spread"><h3 style="margin:0">Costi e budget</h3>${pl?`<button class="btn ghost small" onclick="costoNew('${id}')">+ costo</button>`:''}</div>
     <div class="row" style="gap:var(--s-8);align-items:center;margin:var(--s-8) 0">${planner?`<label class="small mut">Costo orario manodopera (€)<input id="cmRate" type="number" step="0.01" value="${c.labor_rate||0}" style="width:min(110px,100%)"> <button class="btn ghost small" onclick="comRate('${id}')">salva</button></label>`:`<span class="small mut">Costo orario: ${eur(c.labor_rate)}</span>`}</div>
     <table class="table"><tbody>
@@ -4024,7 +4087,7 @@ async function vDispatch(v){
   const dnames=['lun','mar','mer','gio','ven','sab','dom'];
   const schedOn=d=>O.filter(o=>o.scheduled_start && ymdLocal(o.scheduled_start)===d && o.state!=='annullato')
     .sort((a,b)=>new Date(a.scheduled_start)-new Date(b.scheduled_start));
-  const who=o=>o.group_name?'👥 '+esc(o.group_name):o.assignee?esc(o.assignee.split('@')[0]):'<span style="color:var(--bad)">da assegnare</span>';
+  const who=o=>o.group_name?'👥 '+esc(o.group_name):o.assignee?esc(o.assignee.split('@')[0]):'<span style="color:var(--bad-ink)">da assegnare</span>';
   const weekCols=weekDays.map((d,i)=>{ const list=schedOn(d);
     return `<div class="card pad" style="min-width:170px;flex:1;${d===today?'outline:2px solid var(--ink)':''}">
       <div class="spread"><span class="small" style="font-weight:600">${dnames[i]} ${d.slice(8,10)}/${d.slice(5,7)}</span><span class="chip">${list.length}</span></div>
@@ -4038,7 +4101,7 @@ async function vDispatch(v){
   const step=mode==='week'?7:1;
   v.innerHTML=`<div class="page-h"><div><h1>Agenda tecnici</h1><div class="mut">dispatch degli interventi per squadra e per persona · ${todays.length} il ${day.slice(8,10)}/${day.slice(5,7)}, ${O.filter(o=>o.scheduled_start&&o.state!=='annullato').length} nella settimana</div></div>
     <span class="row" style="gap:var(--s-8);flex-wrap:wrap;align-items:center">${toggle}<button class="btn ghost small" onclick="(function(){$('#view')._day='${shift(-step)}';route();})()" aria-label="Precedente">‹</button><input type="date" style="width:auto" value="${day}" onchange="(function(e){$('#view')._day=e;route();})(this.value)"><button class="btn ghost small" onclick="(function(){$('#view')._day='${shift(step)}';route();})()" aria-label="Successivo">›</button><button class="btn ghost small" onclick="dispCSV()">⬇ CSV</button></span></div>
-  ${nChk?`<div class="card pad" style="margin-bottom:var(--s-14);border-color:var(--bad)"><b style="color:var(--bad)">⛔ ${nChk} interventi della settimana con vincoli non rispettati</b><div class="small mut">patentino mancante o scaduto, mezzo fermo o già prenotato, fuori dall'orario della sede, persona assente: passa il mouse su ⛔ per il motivo.</div></div>`:''}
+  ${nChk?`<div class="card pad" style="margin-bottom:var(--s-14);border-color:var(--bad)"><b style="color:var(--bad-ink)">⛔ ${nChk} interventi della settimana con vincoli non rispettati</b><div class="small mut">patentino mancante o scaduto, mezzo fermo o già prenotato, fuori dall'orario della sede, persona assente: passa il mouse su ⛔ per il motivo.</div></div>`:''}
   ${nWx?`<div class="card pad clk" style="margin-bottom:var(--s-14);border-color:var(--warn,#b8860b)" onclick="location.hash='#/meteo'"><b style="color:var(--warn,#b8860b)">🌧️ ${nWx} interventi della settimana con avviso meteo</b><div class="small mut">la previsione supera i limiti del tipo di attività: apri Meteo per il primo giorno buono e lo spostamento.</div></div>`:''}
   <div class="card" style="margin-bottom:var(--s-14)"><div class="card-h"><h2>Da assegnare (${unassigned.length})</h2></div><div style="padding:0 var(--s-12) var(--s-12)">${unRows}${unassigned.length>50?`<div class="small mut">… e altri ${unassigned.length-50}: vedi Interventi → Da pianificare</div>`:''}</div></div>
   ${mode==='week'
@@ -4096,7 +4159,7 @@ function reqOpen(id){ const v=$('#view'); const r=(v._reqs||[]).find(x=>x.id===i
     ${reqFields(r,clients)}
     ${conv?`<div class="mut small">Richiesta già convertita in intervento: non modificabile.</div>`:`<button class="btn" onclick="reqUpdate('${id}')">Salva modifiche</button>`}
     ${stBtns.length?`<div class="row" style="gap:var(--s-8);flex-wrap:wrap">${stBtns.join('')}</div>`:''}
-    <button class="btn ghost small" style="color:var(--bad)" onclick="reqDel('${id}')">Elimina richiesta</button>
+    <button class="btn ghost small" style="color:var(--bad-ink)" onclick="reqDel('${id}')">Elimina richiesta</button>
     <div class="cfg-msg small"></div></div>`); }
 async function reqUpdate(id){ const m=$('.cfg-msg'); const b=reqBody(); if(!b.title){m.textContent='titolo richiesto';m.style.color='var(--bad)';return;}
   try{await api('/requests/'+id,{method:'POST',body:JSON.stringify(b)}); toast('Richiesta aggiornata','ok'); closeDrawer(); route();}catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }
@@ -4274,7 +4337,7 @@ async function ordAttLoad(id){ const el=$('#ordAtt'); if(!el)return;
         <a href="${url}" target="_blank" rel="noopener">${prev}</a>
         <div class="grow small"><b>${esc(ATT_KIND_LAB[a.kind]||humanizeCode(a.kind)||'Allegato')}</b> ${esc(a.filename||'')}${a.caption?' · '+esc(a.caption):''}<div class="mut">${new Date(a.created_at).toLocaleString(UI_LOCALE())}</div></div>
         <button class="btn-ico btn ghost" onclick="ordAttDel('${a.id}','${id}')">${ICON.x}</button></div>`; }).join('')||'<div class="small mut">nessun allegato</div>';
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function ordAttUpload(id){ const f=$('#ordFile'); const file=f&&f.files&&f.files[0]; if(!file){ toast('Scegli un file','bad'); return; }
   if(file.size>10e6){ toast('File troppo grande (max 10MB)','bad'); return; }
   const kind=file.type.startsWith('image/')?'photo':'doc';
@@ -4304,7 +4367,7 @@ async function ordSigSave(id){ const c=$('#ordSig'); if(!c)return;
 }
 async function aiOrderBrief(id,btn){ const box=$('#aiOrdOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/orders/'+id+'/ai-assist'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai — proposta d'aiuto</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.brief)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function editOrder(o){
   const F=await orderFormData();
   drawer('Modifica intervento', `<div class="col">${orderFormFields(o,F.sites,F.workers,F.groups,F.clients,F.atypes,F.assets)}
@@ -4334,7 +4397,7 @@ async function ordSuggestTech(id,v){
     drawer('Suggerisci tecnico',`<div class="col" style="gap:var(--s-8)">
       <div class="card pad" style="background:var(--info-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · giorno ${esc(r.day)}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
       ${rows}</div>`);
-  }catch(e){ drawer('Suggerisci tecnico',`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); }
+  }catch(e){ drawer('Suggerisci tecnico',`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`); }
 }
 async function ordAct(id,act,v){ try{await api('/orders/'+id+'/'+act,{method:'POST',body:JSON.stringify({version:v})}); toast('Aggiornato','ok'); closeDrawer(); route();}catch(e){toast(e,'bad');} }
 async function ordComplete(id,v){ const o=await askPrompt('Esito?','completato'); if(o==null)return;
@@ -4417,7 +4480,7 @@ async function openTimesheet(id){
 }
 async function aiTsSummary(id,btn){ const box=$('#aiTsOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/timesheets/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function addLine(id){ const rate=$('#l_rate'); try{
   await api('/timesheets/'+id+'/lines',{method:'POST',body:JSON.stringify({activity:$('#l_act').value,work_date:$('#l_date').value,
     minutes:Number($('#l_min').value),rate_cents:(rate&&rate.value)?Math.round(Number(rate.value)*100):null})});
@@ -4465,7 +4528,7 @@ async function vModuli(v){
 // Schema-driven config: fetch the module's tools, render a form per field type.
 async function openModuleConfig(code,name){
   let tools; try{ tools=await api('/modules/'+code+'/tools'); }
-  catch(e){ drawer(esc(name), `<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); return; }
+  catch(e){ drawer(esc(name), `<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`); return; }
   if(!tools.length){ drawer(esc(name), '<div class="small mut">Nessuno strumento configurabile disponibile per questo tenant.</div>'); return; }
   const body = tools.map(t=>{
     const fields=((t.schema&&t.schema.fields)||[]).map(f=>{
@@ -4559,7 +4622,7 @@ async function wizardStart(){
     </div>
     <div id="wzList" class="col" style="gap:var(--s-8);margin-top:var(--s-12)"></div>`);
   const run=async()=>{ const p=new URLSearchParams({q:$('#wzQ').value,manufacturer:$('#wzMan').value,category:$('#wzCat').value,scope:'safety'});
-    let L; try{ L=await api('/catalog/devices?'+p); }catch(e){ $('#wzList').innerHTML=`<div class="small" style="color:var(--bad)">Errore nel caricare il catalogo: ${esc(friendlyError(e))}</div>`; return; }
+    let L; try{ L=await api('/catalog/devices?'+p); }catch(e){ $('#wzList').innerHTML=`<div class="small" style="color:var(--bad-ink)">Errore nel caricare il catalogo: ${esc(friendlyError(e))}</div>`; return; }
     const box=$('#wzList');
     box.innerHTML=L.map(m=>`<div class="card pad clk-card" onclick='wizardStep2(${jattr(m)})'>
       <div class="spread"><b>${esc(m.manufacturer)} ${esc(m.model_name)}</b>${m.recommended?'<span class="chip s-attivo">consigliato</span>':''}</div>
@@ -4785,7 +4848,7 @@ async function iotActivateRun(){
     if(c.protocol==='lorawan'){ how=`<div class="small">Imposta su TTN/ChirpStack il <b>webhook di uplink</b>:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.webhook_url)}</code>
       ${c.header_name?`<div class="small">e aggiungi l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}`; }
     else if(c.protocol==='mqtt'){ how=`<div class="small">${esc(c.note||'')}</div>
-        ${c.port?`<div class="small">Server: <code>${esc(location.hostname)}</code> · porta: <code>${esc(c.port)}</code> · ${c.tls?'collegamento cifrato (TLS)':'<b style="color:var(--bad)">collegamento NON cifrato</b>'}</div>`:''}
+        ${c.port?`<div class="small">Server: <code>${esc(location.hostname)}</code> · porta: <code>${esc(c.port)}</code> · ${c.tls?'collegamento cifrato (TLS)':'<b style="color:var(--bad-ink)">collegamento NON cifrato</b>'}</div>`:''}
         <div class="small">Topic: <code>${esc(c.topic)}</code><br>Username: <code>${esc(c.username)}</code></div>`; }
     else { how=`<div class="small">Invia una <b>POST JSON</b> a ogni misura a questo indirizzo:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.url)}</code>
         ${c.header_name?`<div class="small">con l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}
@@ -4822,17 +4885,17 @@ async function dokBulkStart(){
 function dokBulkPick(m){ DOKB.model=m; $('#bkModelLbl').textContent=m.manufacturer+' '+m.model_name+' ('+m.category+')'; $('#bkModelLbl').classList.remove('mut'); $('#bkModels').innerHTML=''; $('#bkQ').value=''; }
 async function dokBulkRun(){
   const out=$('#bkOut');
-  if(!DOKB.model){ out.innerHTML='<span style="color:var(--bad)">Scegli prima un modello.</span>'; return; }
+  if(!DOKB.model){ out.innerHTML='<span style="color:var(--bad-ink)">Scegli prima un modello.</span>'; return; }
   const rows=$('#bkRows').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{ const [ext,em]=l.split(',').map(x=>(x||'').trim()); return em?{external_id:ext,worker_email:em}:{external_id:ext}; });
-  if(!rows.length){ out.innerHTML='<span style="color:var(--bad)">Nessuna riga.</span>'; return; }
+  if(!rows.length){ out.innerHTML='<span style="color:var(--bad-ink)">Nessuna riga.</span>'; return; }
   out.innerHTML='<span class="mut">Censimento di '+rows.length+' dispositivi…</span>';
   try{ const r=await api('/devices/onboarding-kit/bulk',{method:'POST',body:JSON.stringify({default_model_code:DOKB.model.model_code,default_group:$('#bkGrp').value||null,make_profile:$('#bkProf').checked,rows})});
     const csv=r.results.filter(x=>x.ok).map(x=>x.external_id+','+(x.token||'')+','+(x.ingress_url||'')).join('\n');
     out.innerHTML=`<div class="card pad"><b>${r.created}</b> creati · <b>${r.failed}</b> falliti (su ${r.total})
       ${csv?`<div style="margin-top:var(--s-6)"><button class="btn ghost small" onclick="navigator.clipboard.writeText('external_id,token,ingress_url\\n'+${JSON.stringify(csv)});toast('CSV token copiato','ok')">📋 Copia CSV (external_id,token,ingress)</button></div>`:''}
-      <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line);padding:var(--s-3) 0">${x.ok?'✓':'<span style="color:var(--bad)">✗</span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
+      <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line);padding:var(--s-3) 0">${x.ok?'✓':'<span style="color:var(--bad-ink)">✗</span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad-ink)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
     toast(r.created+' dispositivi censiti','ok'); route();
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 // Guida di collegamento GUIDATA per protocollo: l'utente deve capire in pochi secondi cosa fare,
 // senza gergo. Per i device NATIVI (Teltonika TCP, identità = IMEI già registrato) niente token.
 function iotSetupGuide(r){
@@ -5019,7 +5082,7 @@ async function devIot(id){ const el=$('#iotBox'); if(!el)return; el.textContent=
       <div class="small mut" style="margin-top:var(--s-10)">Comando / RPC</div>
       <div class="row" style="gap:var(--s-6)"><input id="iotCmd" class="grow small" placeholder="metodo (es. setOutput)"><input id="iotParams" class="grow small" placeholder='params JSON (opz.)'><button class="btn ghost small" onclick="devCmdSend('${id}')">invia</button></div>
       <div style="margin-top:var(--s-6)">${cmds===null?'<div class="small mut">Lo storico dei comandi è visibile a chi gestisce i dispositivi.</div>':cmdRows}</div>`;
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devSharedSave(id){ let vals; try{ vals=JSON.parse($('#iotShared').value||'{}'); }catch(e){ return toast('JSON non valido','bad'); }
   try{ await api('/iot/devices/'+id+'/attributes',{method:'POST',body:JSON.stringify({scope:'shared',values:vals})}); toast('Config salvata','ok'); devIot(id);}catch(e){toast(e,'bad');} }
 async function devCmdSend(id){ const method=$('#iotCmd').value.trim(); if(!method)return toast('metodo richiesto','warn');
@@ -5030,7 +5093,7 @@ async function devTelem(id){ const el=$('#telemBox'); if(!el)return; el.textCont
   try{ const t=await api('/iot/devices/'+id+'/telemetry/latest');
     if(!t.length){ el.innerHTML='<span class="mut">Nessuna telemetria ricevuta.</span>'; return; }
     el.innerHTML='<div class="row" style="flex-wrap:wrap;gap:var(--s-6)">'+t.map(x=>{const v=x.num!=null?x.num:esc(x.str||'');const u=x.unit?' '+esc(x.unit):'';const m=x.metric?` <span class="mut">→ ${esc(x.metric)}</span>`:'';return `<span class="tag" title="${new Date(x.ts).toLocaleString(UI_LOCALE())}"><b>${esc(x.key)}</b>: ${v}${u}${m}</span>`;}).join('')+'</div>';
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 // Mappa di normalizzazione: chiave grezza del device -> metrica standard (con unità) + scala/offset.
 let _iotMetrics=null;
 // Template riga a livello di modulo: NON va inlineato dentro un attributo onclick (contiene virgolette
@@ -5053,7 +5116,7 @@ async function devMap(id){ const el=$('#mapBox'); if(!el)return; el.textContent=
         <button class="btn ghost small" onclick="devMapAddRow()">+ riga</button>
         <button class="btn small" onclick="devMapSave('${id}')">Salva mappa</button></div>
       <div class="small mut" style="margin-top:var(--s-4)">valore_standard = scala × valore_grezzo + offset (es. 255 con scala 0.1 → 25.5)</div>`;
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devMapSave(id){ const rows=[...document.querySelectorAll('#mapRows .mapRow')].map(r=>({
       raw_key:r.querySelector('.mapRaw').value.trim(), metric:r.querySelector('select.mapMet').value,
       scale:parseFloat(r.querySelector('.mapScale').value)||1, offset:parseFloat(r.querySelector('.mapOff').value)||0
@@ -5072,10 +5135,10 @@ async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
         ${chip('protezione', st.protezione, ['attiva'])}</div>
       <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → ✓ verificati):</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4)">${sig}</div>
-      ${r.model_unknown?'<div class="small" style="color:var(--bad);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
+      ${r.model_unknown?'<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
       ${r.din1_default_sos?`<div class="small" id="din1Hint" style="color:${r.category==='veicolo'?'var(--bad)':'var(--warn)'};margin-top:var(--s-6)"><span>⚠ Ingresso 1 (DIN1) = SOS: per questo dispositivo manca la mappa degli ingressi, quindi un segnale su DIN1 apre un SOS salva-vita.</span> <span>${r.category==='veicolo'?'Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: ogni accensione diventerebbe un SOS. Chiedi al gestore della piattaforma di impostare la mappa degli ingressi.':'Se DIN1 non è il pulsante di emergenza, chiedi al gestore della piattaforma di impostare la mappa degli ingressi.'}</span></div>`:''}
       <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (allarme con escalation).'))return;
   try{ const r=await api('/devices/'+id+'/test-sos',{method:'POST'}); toast('SOS di prova inviato: controlla che l’allarme compaia in Centrale','ok'); setTimeout(()=>devReadiness(id),800); }
   catch(e){ toast(e,'bad'); } }
@@ -5118,7 +5181,7 @@ function devLinkBody(d){
   const fmt=t=>new Date(t).toLocaleString(UI_LOCALE());
   if(d.connected_since) return `<div style="color:var(--ok,green)">✓ <b>Collegato adesso</b> · da ${esc(fmt(d.connected_since))}</div>
     <div class="small mut">Il badge è in linea con YouWorkforce. Posizioni e allarmi arrivano in tempo reale.</div>`;
-  if(d.rejected) return `<div style="color:var(--bad)">✕ <b>Il badge prova a collegarsi ma viene rifiutato</b></div>
+  if(d.rejected) return `<div style="color:var(--bad-ink)">✕ <b>Il badge prova a collegarsi ma viene rifiutato</b></div>
     <div class="small">Motivo: ${esc(d.rejected.reason_label||'rifiutato')} · ultimo tentativo ${esc(fmt(d.rejected.last_at))} · ${d.rejected.attempts} tentativi</div>
     <div class="small mut">${d.rejected.reason==='conteso'?'Lo stesso IMEI risulta registrato anche in un\'altra azienda: contatta l\'assistenza per risolvere.'
       :d.rejected.reason==='modulo_spento'?'Nessun modulo dispositivi attivo per la tua azienda: chiedi all\'amministratore di sistema di attivarlo.'
@@ -5133,7 +5196,7 @@ function devLinkCard(d){ return `<div class="card pad" style="margin-top:var(--s
 async function devLinkCheck(id){ const box=$('#devLink'); if(box) box.innerHTML='<span class="small mut">verifico…</span>';
   try{ const all=await api('/devices'); const d=(all||[]).find(x=>x.id===id);
     if(box) box.innerHTML=d?devLinkBody(d):'<span class="small mut">dispositivo non trovato</span>'; }
-  catch(e){ if(box) box.innerHTML=`<span class="small" style="color:var(--bad)">${esc(friendlyError(e))}</span>`; } }
+  catch(e){ if(box) box.innerHTML=`<span class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</span>`; } }
 // Stessa regola del watchdog del silenzio: soglia silence_after_s del tenant (0 = controllo spento).
 function devOnlineChip(d){
   if(d.service_state&&d.service_state!=='in_servizio') return `<span class="chip" title="non monitorato">${SERVICE_LABELS[d.service_state]||esc(d.service_state)}</span>`;
@@ -5154,7 +5217,7 @@ async function devCmd(id,type){ const m=$('#cmdMsg'); if(m){m.textContent='invio
   }catch(e){ if(m){m.textContent=friendlyError(e);m.style.color='var(--bad)';} toast(e,'bad'); } }
 async function devCmds(id){ const el=$('#cmdHist'); if(!el)return;
   try{ const H=await api('/devices/'+id+'/commands');
-    el.innerHTML = H.length? H.map(c=>`<div>${new Date(c.created_at).toLocaleString(UI_LOCALE())} · <b>${esc(humanizeCode(c.ctype)||'Comando')}</b> · ${c.status_code===200?'<span style="color:var(--ok,green)">'+esc(c.result||'inviato')+'</span>':'<span style="color:var(--bad)">'+esc(c.result||'non inviato')+'</span>'} <span class="mut">(${esc((c.actor||'').split('@')[0])})</span></div>`).join('')
+    el.innerHTML = H.length? H.map(c=>`<div>${new Date(c.created_at).toLocaleString(UI_LOCALE())} · <b>${esc(humanizeCode(c.ctype)||'Comando')}</b> · ${c.status_code===200?'<span style="color:var(--ok,green)">'+esc(c.result||'inviato')+'</span>':'<span style="color:var(--bad-ink)">'+esc(c.result||'non inviato')+'</span>'} <span class="mut">(${esc((c.actor||'').split('@')[0])})</span></div>`).join('')
       : 'nessun comando inviato'; }catch(e){ el.textContent=friendlyError(e); } }
 async function devCmdTypes(id){ const el=$('#cmdBtns'); if(!el)return;
   try{ const T=await api('/devices/'+id+'/command-types');
@@ -5166,11 +5229,11 @@ async function devTelemetry(id){ const out=$('#devTelemOut'); if(!out)return; ou
     const named=Object.entries(a).filter(([k])=>k!=='io'&&a[k]!=null).map(([k,v])=>`<span class="tag">${esc(k)}: ${esc(String(v))}</span>`).join(' ');
     const raw=Object.entries(io).map(([k,v])=>`<span class="chip">IO ${esc(k)}=${esc(String(v))}</span>`).join(' ');
     out.innerHTML=(named||raw)?(named+(raw?'<div style="margin-top:var(--s-4)">'+raw+'</div>':'')):'<span class="mut">nessuna telemetria registrata</span>';
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devGprsSend(id,cmd){ const out=$('#gprsOut'); if(!cmd)return; out.innerHTML='<span class="mut">invio «'+esc(cmd)+'»…</span>';
   try{ const r=await api('/devices/'+id+'/gprs-command',{method:'POST',body:JSON.stringify({command:cmd})});
     out.innerHTML='<span style="color:var(--ok,green)">risposta: '+esc(r.response||'(vuota)')+'</span>'; toast('Comando eseguito','ok');
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; toast(e,'bad'); } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; toast(e,'bad'); } }
 async function devGprs(id){ return devGprsSend(id,($('#gprsCmd').value||'').trim()); }
 async function devGprsPreset(id,cmd){ const i=$('#gprsCmd'); if(i)i.value=cmd; return devGprsSend(id,cmd); }
 function _repRange(){ const to=new Date(); const from=new Date(Date.now()-7*864e5);
@@ -5179,7 +5242,7 @@ async function devReport(id,kind){ const out=$('#devRepOut'); if(!out)return; ou
   const r=_repRange();
   try{ const env=await api('/devices/'+id+'/report/'+kind+'?from='+r.from+'&to='+r.to+'&envelope=1');
     // risultato parziale: troppe posizioni nell'intervallo, i calcoli si fermano a covered_until
-    const warn=env.partial?`<div class="card pad" style="border-color:var(--bad);margin-bottom:var(--s-8)"><b style="color:var(--bad)">⚠ Risultato parziale</b>
+    const warn=env.partial?`<div class="card pad" style="border-color:var(--bad);margin-bottom:var(--s-8)"><b style="color:var(--bad-ink)">⚠ Risultato parziale</b>
       <div class="small">Nell'intervallo ci sono più di ${env.max_points} posizioni: i dati coprono solo fino a ${env.covered_until?new Date(env.covered_until).toLocaleString(UI_LOCALE()):'—'}. Distanze, tragitti e soste sono incompleti. Riduci l'intervallo.</div></div>`:'';
     const d=kind==='summary'?(env.summary||{}):env.items;
     if(kind==='summary'){
@@ -5189,7 +5252,7 @@ async function devReport(id,kind){ const out=$('#devRepOut'); if(!out)return; ou
     if(!arr.length){ out.innerHTML='<span class="mut">Nessun dato negli ultimi 7 giorni.</span>'; return; }
     out.innerHTML=warn+'<table class="table" data-export="report-'+kind+'"><thead><tr><th>Inizio</th><th>Fine</th><th>'+(kind==='trips'?'Distanza':'Durata')+'</th></tr></thead><tbody>'+
       arr.slice(0,20).map(t=>`<tr><td>${new Date(t.start).toLocaleString(UI_LOCALE())}</td><td>${new Date(t.end).toLocaleString(UI_LOCALE())}</td><td>${kind==='trips'?((t.distance_m/1000).toFixed(1)+' km'):(Math.round((t.duration_s||0)/60)+' min')}</td></tr>`).join('')+'</tbody></table>';
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 function devReportCsv(id,kind){ const r=_repRange();
   window.open('/api/devices/'+id+'/report/'+kind+'?from='+r.from+'&to='+r.to+'&csv=true','_blank'); }
 // TA-15 / UI-06: l'indirizzo lo chiede il BROWSER al servizio di ricerca indirizzi impostato dal
@@ -5294,7 +5357,7 @@ async function vConnettori(v){
       <button class="btn ghost small" onclick="tokNew()">+ genera token</button></div>
     <table class="table" data-export="credenziali-ingest"><thead><tr><th>Sorgente</th><th>Credenziale</th><th>Dispositivo</th><th>Scadenza</th><th>Ultimo uso</th><th>Stato</th><th></th></tr></thead>
     <tbody>${T.map(t=>{
-      const st=t.revoked?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">revocato</span>':(t.expired?'<span class="tag" style="background:var(--warn-soft);color:var(--warn)">scaduto</span>':'<span class="chip s-attivo">attivo</span>');
+      const st=t.revoked?'<span class="tag" style="background:var(--bad-soft);color:var(--bad-ink)">revocato</span>':(t.expired?'<span class="tag" style="background:var(--warn-soft);color:var(--warn)">scaduto</span>':'<span class="chip s-attivo">attivo</span>');
       const copy=t.hashed?'':` <button type="button" class="btn ghost sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(${jattr(t.token)})&&toast('Copiato','ok')">Copia</button>`;
       const hh=t.hashed?' <span class="tag mut" title="salvato solo come hash; il segreto è stato mostrato alla creazione">hash</span>':'';
       return `<tr><td>${esc(devSrcLab(t.source))}</td>
@@ -5420,7 +5483,7 @@ const AI_FEAT_LAB={
 };
 const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis'];
 async function vAI(v){ AI_VIEW=v;
-  let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; return; }
+  let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
   // AI-07 (decisione PO 30/11/2026): l'avviso nomina il fornitore e il server a cui vanno i dati
   AI_PROV={label:d.provider_label||'', host:d.host||'', provider:d.provider||''};
@@ -5520,7 +5583,7 @@ async function agentRun(btn){
           <button class="btn ghost small" onclick="this.closest('.spread').remove()">Annulla</button></div></div>`).join('')+`</div>`; }
     if(!h) h='<div class="small mut">Nessuna azione.</div>';
     box.innerHTML=h;
-  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 let AG_PENDING=[];
@@ -5543,7 +5606,7 @@ async function reportGen(btn){
   try{ const r=await api('/ai/reports/generate',{method:'POST',body:JSON.stringify({prompt,kind})});
     box.innerHTML=`<div class="card pad" style="background:var(--info-soft)"><b>${esc(r.title)}</b> <span class="chip">${esc(repKindLab(r.kind))}</span><div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.body)}</div></div>`;
     loadReports();
-  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 async function loadReports(){ const box=$('#repList'); if(!box)return;
@@ -5613,7 +5676,7 @@ function widgetCaption(w,num,tripped,tr){
   if(w.threshold!=null) parts.push(tripped?('oltre la soglia '+fmtNum(w.threshold)+u):('soglia '+fmtNum(w.threshold)+u+' non superata'));
   return parts.join(' · ')||'Valore corrente stabile.';
 }
-const DASH_CARD='background:var(--surface,var(--card,#fff));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--sh-sm,0 1px 2px rgba(0,0,0,.05))';
+const DASH_CARD='background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--r);padding:var(--s-16);box-shadow:var(--sh)';
 function wCard(inner){ return `<div style="${DASH_CARD}">${inner}</div>`; }
 function wHead(w,tr){ return `<div class="spread" style="margin-bottom:var(--s-4)">
   <span class="small mut" style="font-weight:700;text-transform:uppercase;letter-spacing:.5px;overflow:hidden;text-overflow:ellipsis">${esc(w.label)}</span>
@@ -5711,7 +5774,7 @@ function dashMulti(widgets){
 async function renderScenarioDash(code){
   const box=$('#dashBox'); box.innerHTML='<div class="skel" style="height:200px"></div>';
   if(DASHMAP){ try{DASHMAP.remove();}catch(e){} DASHMAP=null; }
-  let d; try{ d=await api('/scenarios/'+code+'/dashboard'); }catch(e){ box.innerHTML=`<div class="card pad" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; return; }
+  let d; try{ d=await api('/scenarios/'+code+'/dashboard'); }catch(e){ box.innerHTML=`<div class="card pad" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; return; }
   if(d.grouped && (d.silos||[]).length){ return renderGroupedDash(code,d); }
   const cards=(d.widgets||[]).map(dashWidget).join('')||'<div class="small mut">Nessun widget.</div>';
   const geo=(d.devices||[]).filter(x=>x.lat!=null&&x.lon!=null);
@@ -5804,7 +5867,7 @@ async function scnAiAnalysis(code,btn){
   const out=$('#scnAiOut'); if(!out)return; btn.disabled=true; out.innerHTML='<div class="small mut" style="margin-bottom:var(--s-10)">Analisi AI in corso…</div>';
   try{ const r=await api('/scenarios/'+code+'/ai-analysis',{method:'POST',body:JSON.stringify({save:true})});
     out.innerHTML=`<div class="card pad" style="background:var(--info-soft);margin-bottom:var(--s-12)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · ${esc(r.ai_focus||'')} ${r.report_id?'· salvato come report':''}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`;
-  }catch(e){ out.innerHTML=`<div class="small" style="color:var(--bad);margin-bottom:var(--s-10)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ out.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-bottom:var(--s-10)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 async function aiSuggestRules(btn){
@@ -5812,7 +5875,7 @@ async function aiSuggestRules(btn){
   try{ const r=await api('/sensor-rules/suggest',{method:'POST'});
     box.innerHTML=`<div class="card pad" style="margin-bottom:var(--s-10);background:var(--info-soft)"><div class="small mut">✦ Proposte da <b>youworker.ai</b> (su ${r.observed} campioni) — da valutare e creare manualmente:</div>
       <div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.suggestion)}</div></div>`;
-  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 // Policy eventi dei dispositivi GPS: per ogni tipo di evento, ignora / registra / allarme.
@@ -5829,7 +5892,7 @@ async function gpsPolicy(btn){
     out.innerHTML=`<div class="card pad" style="margin-top:var(--s-10);background:var(--bg2)">
       <div class="small mut" style="margin-bottom:var(--s-6)">SOS, caduta, immobilità e perdita di contatto sono sempre allarmi. Qui decidi per gli altri eventi.</div>
       ${rows}<button class="btn small" style="margin-top:var(--s-8)" onclick="gpsPolicySave()">Salva</button></div>`;
-  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function gpsPolicySave(){
   const events={}; Object.keys(GPS_EVENT_LABELS).forEach(k=>{ const el=$('#tep_'+k); if(el) events[k]=el.value; });
@@ -5855,7 +5918,7 @@ async function vTrigger(v){
   const d=await api('/safety/triggers').catch(e=>({error:friendlyError(e)}));
   if(d.error){ v.innerHTML=`<div class="page-h"><h1>${t('trigger_title','Eventi che generano allarmi')}</h1></div><div class="card pad">${esc(d.error)}</div>`; return; }
   const c=d.config||{};
-  const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">critico → allarme</span>':'<span class="tag mut">solo registrato</span>';
+  const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad-ink)">critico → allarme</span>':'<span class="tag mut">solo registrato</span>';
   const PRI_W={3:'Alta',2:'Media',1:'Bassa'};
   // Priorità per tipo: i salva-vita si scelgono qui (alta/media, mai sotto media); l'SOS ha il suo campo sotto.
   const priCell=x=>{ if(!x.critical) return '<span class="mut">—</span>';
@@ -5961,7 +6024,7 @@ async function vProfili(v){
             <input data-im="min_move_m" type="number" min="2" max="500" value="${im.min_move_m||15}" class="small"></label>
           <label class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-14)"><input type="checkbox" data-im="shift_only" ${im.shift_only!==false?'checked':''}> Solo durante il turno</label>
         </div>
-        ${!ACTIVE_MODS.has('workforce')?`<div class="small" style="margin-top:var(--s-6);color:var(--bad)">Il modulo <b>Forza lavoro e turni</b> non è attivo: con «Solo durante il turno» l'immobilità non scatterà mai. Togli la spunta o chiedi di attivare il modulo.</div>`:''}</div>`; })()}
+        ${!ACTIVE_MODS.has('workforce')?`<div class="small" style="margin-top:var(--s-6);color:var(--bad-ink)">Il modulo <b>Forza lavoro e turni</b> non è attivo: con «Solo durante il turno» l'immobilità non scatterà mai. Togli la spunta o chiedi di attivare il modulo.</div>`:''}</div>`; })()}
       <div style="border-top:1px solid var(--line);margin-top:var(--s-10);padding-top:var(--s-8)">
         <div class="spread"><b class="small">Lavoratori (${(p.members||[]).length}) · ${p.devices_covered} dispositivi coperti</b></div>
         ${mem}
@@ -6275,14 +6338,14 @@ async function hbLoad(btn){ const out=$('#hbOut'); out.innerHTML='<span class="m
   try{ const r=await api('/heartbeat-monitors');
     const list=(r.monitors||[]).map(m=>`<div class="col small" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)">
       <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(m.name)}</b>
-        <span>${m.state==='down'?'<span style="color:var(--bad)">⛔ down</span>':'<span style="color:var(--ok,green)">✓ ok</span>'} · timeout ${Math.round(m.timeout_s/60)}m
+        <span>${m.state==='down'?'<span style="color:var(--bad-ink)">⛔ down</span>':'<span style="color:var(--ok,green)">✓ ok</span>'} · timeout ${Math.round(m.timeout_s/60)}m
         <button class="btn-ico btn ghost" onclick="hbDel('${m.id}')">${ICON.x}</button></div>
       <code style="word-break:break-all">${esc(m.url)}</code> <button class="btn ghost small" onclick="navigator.clipboard.writeText('${m.url}');toast('Copiato','ok')">copia</button></div>`).join('')||'<div class="mut small">nessun monitor</div>';
     out.innerHTML=`${list}<div class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-6)">
       <input id="hbName" placeholder="nome" style="width:min(120px,100%)"> timeout <input id="hbTo" type="number" min="1" value="15" style="width:56px"> min
       gruppo <select id="hbGrp" class="small"><option value="">(routing/default)</option>${grpOpts()}</select>
       <button class="btn small" onclick="hbAdd()">Crea</button></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function hbAdd(){ const name=$('#hbName').value.trim(); if(!name){toast('nome richiesto','bad');return;}
   const body={name, timeout_min:+$('#hbTo').value||15, group_id:$('#hbGrp').value||null};
   try{ await api('/heartbeat-monitors',{method:'POST',body:JSON.stringify(body)}); toast('Creato','ok'); hbLoad(); }catch(e){ toast(e,'bad'); } }
@@ -6296,7 +6359,7 @@ async function inbLoad(btn){ const out=$('#inbOut'); out.innerHTML='<span class=
     out.innerHTML=`${list}<div class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-6)">
       gruppo <select id="inbGrp" class="small"><option value="">(routing/default)</option>${grpOpts()}</select>
       <button class="btn small" onclick="inbAdd()">Genera indirizzo</button></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function inbAdd(){ try{ await api('/email-inboxes',{method:'POST',body:JSON.stringify({group_id:$('#inbGrp').value||null})}); toast('Indirizzo generato','ok'); inbLoad(); }catch(e){ toast(e,'bad'); } }
 async function inbDel(id){ if(!await askConfirm('Eliminare l\'indirizzo?'))return; try{ await api('/email-inboxes/'+id,{method:'DELETE'}); inbLoad(); }catch(e){ toast(e,'bad'); } }
 async function ocTempScheds(btn){
@@ -6318,7 +6381,7 @@ async function ocTempScheds(btn){
           <label class="small" style="display:inline-flex;gap:var(--s-4);align-items:center"><input type="checkbox" id="tsGaps"> consenti buchi</label>
           <button class="btn small" onclick="ocTsSave('${gid}')">Crea pianificazione</button></div>
         <div class="small faint">Mentre è attiva, SOLO l'utente del blocco corrente riceve gli allarmi del gruppo. Se i blocchi non coprono tutta la finestra serve "consenti buchi".</div></div>`;
-  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 function ocTsAddBlock(){ const uopts=(window._users||[]).map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('');
   const d=document.createElement('div'); d.className='row tsblk'; d.style.cssText='gap:var(--s-4);align-items:center;margin-top:var(--s-3)';
@@ -6335,7 +6398,7 @@ async function escDelivReport(btn){ const out=$('#escDiagOut'); out.innerHTML='<
   try{ const r=await api('/escalation/delivery'); const bs=r.by_state||{};
     out.innerHTML=`<b>Consegne (7gg):</b> ${Object.keys(bs).length?Object.entries(bs).map(([k,v])=>`${esc(stateLabel(k))}: ${v}`).join(' · '):'nessuna'} · ${r.sink_configured?'invio reale configurato':'modalità di prova (nessun messaggio reale inviato)'}
       ${(r.recent||[]).length?'<div style="margin-top:var(--s-6)">'+r.recent.slice(0,8).map(x=>`<div class="mut">${esc(x.channel?cmKindLab(x.channel):'')} → ${esc(x.state?stateLabel(x.state):'')} ${esc(x.to_value||'')}</div>`).join('')+'</div>':''}`; }
-  catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function ocSettingsSave(btn){
   const body={voice_fallback_on:$('#ocVoice').checked, voice_fallback_min:+($('#ocVoiceMin').value||5), status_updates_on:$('#ocStatus').checked};
   try{ await api('/oncall-settings',{method:'POST',body:JSON.stringify(body)}); toast('Salvato','ok'); }
@@ -6347,7 +6410,7 @@ async function ocMaint(hours){
   try{ const r=await api('/oncall-maintenance',{method:'POST',body:JSON.stringify({hours})});
     out.innerHTML = r.active?`<span style="color:var(--warn,var(--warn))">⏸ Manutenzione attiva su ${r.services} servizi fino alle ${new Date(r.until).toLocaleString(UI_LOCALE())}</span>`
       :`<span style="color:var(--ok,green)">▶ Manutenzione terminata (${r.services} servizi)</span>`; }
-  catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 async function ocCalendar(btn, rotate){
   try{ const r=await api('/oncall-calendar/url'+(rotate?'?rotate=1':'')); const full=location.origin+r.url;
@@ -6374,7 +6437,7 @@ async function ocContacts(btn){
       <b class="small">${esc(m.email)}</b>
       <div class="row small" style="gap:var(--s-6);align-items:center;flex-wrap:wrap;margin-top:var(--s-4)">
         <span class="tag">tel</span> <span>${m.phone?esc(m.phone):'<i class="mut">nessun numero</i>'}</span>
-        ${m.opted_out?'<span style="color:var(--bad)">⛔ SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
+        ${m.opted_out?'<span style="color:var(--bad-ink)">⛔ SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
         ${m.voice_off?'<span style="color:var(--warn,var(--warn))">📵 chiamate disattivate dalla persona (tasto 9): riceve solo SMS</span>':''}
         ${(m.opted_out||m.voice_off)?`<button class="btn ghost small" onclick="ocReactivate('${m.user_id}')" title="Manda alla persona la richiesta di riattivare gli avvisi: solo lei può farlo (risposta START o codice dall'app)">chiedi riverifica</button>`
           :(m.phone?`<button class="btn ghost small" onclick="ocCmVerify('${m.user_id}')">invia codice</button>
@@ -6384,7 +6447,7 @@ async function ocContacts(btn){
       <details style="margin-top:var(--s-6)" ontoggle="if(this.open)ocUserRules('${m.user_id}')"><summary class="small mut" style="cursor:pointer">⚙ Recapiti aggiuntivi e regole di notifica</summary>
         <div id="ur_${m.user_id}" class="small mut" style="margin-top:var(--s-6)">apri per caricare…</div></details>
     </div>`).join('')||'<div class="small mut">Nessun reperibile. Aggiungi membri ai gruppi di escalation.</div>'; }
-  catch(e){ out.innerHTML='<span class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 async function ocCmVerify(uid){ try{ const r=await api('/oncall-contacts/verify',{method:'POST',body:JSON.stringify({user_id:uid})}); toast('Codice inviato ('+(r.delivery||'')+')','ok'); }catch(e){ toast(e,'bad'); } }
 async function ocCmCode(uid){ const c=await askPrompt('Codice ricevuto?'); if(!c)return; try{ await api('/oncall-contacts/code',{method:'POST',body:JSON.stringify({user_id:uid,code:String(c).trim()})}); toast('Recapito verificato','ok'); ocContacts(); }catch(e){ toast(e,'bad'); } }
@@ -6400,7 +6463,7 @@ async function ocUserRules(uid){
   try{ const r=await api('/oncall-contacts/'+uid+'/methods');
     const cms=(r.methods||[]).map(c=>`<div class="row small" style="gap:var(--s-6);align-items:center;margin-bottom:var(--s-3)">
       <span class="tag">${esc(cmKindLab(c.kind))}</span> <span>${esc(c.value)}</span>${c.label?` <span class="mut">(${esc(c.label)})</span>`:''}
-      ${c.disabled?'<span style="color:var(--bad)">⛔</span>':(c.verified?'<span style="color:var(--ok,green)">✓</span>':`<button class="btn ghost small" onclick="ocCmV('${uid}','${c.id}')">verifica</button>`)}
+      ${c.disabled?'<span style="color:var(--bad-ink)">⛔</span>':(c.verified?'<span style="color:var(--ok,green)">✓</span>':`<button class="btn ghost small" onclick="ocCmV('${uid}','${c.id}')">verifica</button>`)}
       <button class="btn ghost small" onclick="ocCmT('${uid}','${c.id}')">prova</button>
       <button class="btn-ico btn ghost" onclick="ocCmDel('${uid}','${c.id}')">${ICON.x}</button></div>`).join('')||'<div class="mut">nessun recapito aggiuntivo</div>';
     const su=(r.status_pref===null||r.status_pref===undefined)?'inherit':(r.status_pref?'on':'off');
@@ -6424,7 +6487,7 @@ async function ocUserRules(uid){
           <option value="on" ${su==='on'?'selected':''}>attivo</option>
           <option value="off" ${su==='off'?'selected':''}>disattivo</option></select>
         <span class="mut">effettivo: ${r.status_effective?'on':'off'}</span></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function ocCmV(uid,id){ try{ const r=await api('/oncall-contacts/methods/'+id+'/verify',{method:'POST'}); toast('Codice inviato ('+(r.delivery||'')+')','ok');
   const c=await askPrompt('Codice ricevuto?'); if(!c)return; await api('/oncall-contacts/methods/'+id+'/code',{method:'POST',body:JSON.stringify({code:String(c).trim()})}); toast('Verificato','ok'); ocUserRules(uid); }catch(e){ toast(e,'bad'); } }
 async function ocCmT(uid,id){ try{ const r=await api('/oncall-contacts/methods/'+id+'/test',{method:'POST'}); toast('Prova inviata ('+(r.delivery||'')+')','ok'); }catch(e){ toast(e,'bad'); } }
@@ -6451,7 +6514,7 @@ async function ocAbsences(btn){
         Sostituto <select id="absAdd" class="small"><option value="">—</option>${(window._users||[]).filter(u=>['reperibile','operatore','tenant_admin'].includes(u.role)).map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select>
         dal <input id="absS" type="date"> al <input id="absE" type="date">
         <button class="btn small" onclick="ocAbsAdd('${gid}')">Aggiungi</button></div>`;
-  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 function ocAbsEdit(o){ window._absEditId=o.id;
   const sE=$('#absS'), eE=$('#absE'), rE=$('#absRem'), aE=$('#absAdd');
@@ -6518,7 +6581,7 @@ async function grpShiftsLoad(gid){ const out=$('#shf_'+gid); out.innerHTML='<spa
   try{ const r=await api('/groups/'+gid+'/shifts?days=30');
     window._shf[gid]={shifts:r.shifts||[], view:(window._shf[gid]||{}).view||'list', user:(window._shf[gid]||{}).user||''};
     grpShiftsRender(gid);
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 function grpShiftsRender(gid){
   const S=window._shf[gid]||{shifts:[],view:'list',user:''};
   let shifts=S.shifts; if(S.user) shifts=shifts.filter(s=>(s.oncall||[]).includes(S.user));
@@ -6574,7 +6637,7 @@ async function grpAssignLoad(gid){ const out=$('#asg_'+gid); out.innerHTML='<spa
         <button class="btn small" onclick="asgAdd('${gid}')">+ assegnazione</button></div>
       <div class="small faint">Ogni assegnazione aggiunge i suoi membri ai reperibili quando la sua finestra (giorni+orario, ora locale) è attiva. "a turni" = ruota i membri dell'assegnazione. Vuoto = 24h.</div>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><button class="btn ghost small" onclick="grpCalendar('${gid}')">📅 URL iCal del gruppo</button><span id="gcal_${gid}" class="small" style="word-break:break-all"></span></div></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function asgAdd(gid){ let days=''; for(let i=0;i<7;i++){ days+=($('#asgd_'+gid+'_'+i)?.checked)?'1':'0'; }
   const body={label:$('#asgL_'+gid).value||'', cov_days:days, cov_start:$('#asgS_'+gid).value||null, cov_end:$('#asgE_'+gid).value||null,
     mode:$('#asgMode_'+gid).value, oncall_type:$('#asgType_'+gid).value};
@@ -6601,7 +6664,7 @@ async function grpPolicyLoad(gid){
   try{ const r=await api('/groups/'+gid+'/policy');
     window._pol[gid]={steps:(r.steps||[]).map(s=>({delay_min:s.delay_min,channel:s.channel,target_kind:s.target_kind||'oncall',target_group_id:s.target_group_id||'',target_user_id:s.target_user_id||'',target_slack:s.target_slack||''})), repeat:r.repeat||0};
     grpPolicyRender(gid);
-  }catch(e){ $('#pol_'+gid).innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  }catch(e){ $('#pol_'+gid).innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 function polTargetPicker(gid,i,s){
   const P=`window._pol['${gid}'].steps[${i}]`;
@@ -6656,7 +6719,7 @@ async function grpHandoffLoad(gid){
       <div class="row small" style="gap:var(--s-4);align-items:center;margin-top:var(--s-4)">
         <input id="hob_${gid}" placeholder="nota per il turno entrante" style="flex:1">
         <button class="btn ghost small" onclick="grpHandoffAdd('${gid}')">+ nota</button></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function grpHandoffAdd(gid){ const body=$('#hob_'+gid).value.trim(); if(!body){toast('scrivi la nota','bad');return;}
   try{ await api('/groups/'+gid+'/handoff-notes',{method:'POST',body:JSON.stringify({body})}); grpHandoffLoad(gid); }catch(e){ toast(e,'bad'); } }
 async function grpHandoffDel(gid,id){ try{ await api('/handoff-notes/'+id,{method:'DELETE'}); grpHandoffLoad(gid); }catch(e){ toast(e,'bad'); } }
@@ -6725,7 +6788,7 @@ async function bookingsView(off){ off=off||0;
   const days=Array.from({length:7},(_,i)=>{ const d=new Date(mon); d.setDate(mon.getDate()+i); return d; });
   const same=(a,b)=>a.toDateString()===b.toDateString();
   const hm=t=>new Date(t).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
-  const rows=A.filter(a=>a.status!=='dismesso').map(a=>`<tr><td><b class="small">${esc(a.name)}</b><div class="small mut">${esc(a.kind||'')}${a.status==='fermo'?' · <span style="color:var(--bad)">fermo</span>':''}</div></td>
+  const rows=A.filter(a=>a.status!=='dismesso').map(a=>`<tr><td><b class="small">${esc(a.name)}</b><div class="small mut">${esc(a.kind||'')}${a.status==='fermo'?' · <span style="color:var(--bad-ink)">fermo</span>':''}</div></td>
     ${days.map(d=>{ const L=B.filter(b=>b.asset_id===a.id&&same(new Date(b.starts_at),d));
       return `<td class="small" style="vertical-align:top">${L.map(b=>`<div title="${esc(b.order_title||b.note||'')}" style="border-left:3px solid var(--info);padding-left:4px;margin:2px 0">${hm(b.starts_at)}–${hm(b.ends_at)}<div class="mut">${esc(b.group_name||((b.user||'').split('@')[0])||b.order_title||'')}</div></div>`).join('')}</td>`; }).join('')}</tr>`).join('');
   drawer('Prenotazioni mezzi', `<div class="spread" style="margin-bottom:var(--s-8)"><button class="btn ghost small" onclick="bookingsView(${off-1})">‹ settimana prima</button>
@@ -7074,7 +7137,7 @@ async function crForm(r){
   if(!cat.length){ cat=Object.keys(CAP_LABELS).map(code=>({code})); }
   const cur=new Set(r.capabilities||[]);
   const capRow=c=>{ const code=c.code; const checked=cur.has(code)?'checked':'';
-    const warn = code==='admin' ? ' style="color:var(--bad)"' : '';
+    const warn = code==='admin' ? ' style="color:var(--bad-ink)"' : '';
     return `<label class="row" style="gap:var(--s-10);align-items:flex-start;padding:var(--s-8);border:1px solid var(--line);border-radius:8px">
       <input type="checkbox" class="rcap" value="${code}" ${checked} style="margin-top:var(--s-3)">
       <span><b${warn}>${esc(capLabel(code))}</b><div class="small mut">${esc(capHelp(code)||c.desc||'')}</div></span></label>`; };
@@ -7430,10 +7493,10 @@ async function covCheck(){
   try{ const r=await api('/coverage/check?from='+from.toISOString()+'&to='+to.toISOString());
     const g=r.gaps||[];
     if(!box)return;
-    box.innerHTML = g.length? `<div class="small" style="color:var(--bad);margin-top:var(--s-8)"><b>${g.length} giorni scoperti (prossimi 14):</b></div>`+
+    box.innerHTML = g.length? `<div class="small" style="color:var(--bad-ink);margin-top:var(--s-8)"><b>${g.length} giorni scoperti (prossimi 14):</b></div>`+
       g.map(x=>`<div class="small">· ${x.date} · ${esc(x.site||'ovunque')} ${esc(x.window)} — ci sono ${x.have}/${x.need}</div>`).join('')
       : '<div class="small" style="color:var(--ok,green);margin-top:var(--s-8)">✓ Copertura ok nei prossimi 14 giorni.</div>';
-  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function covFairness(){
   const box=$('#covGaps'); if(box) box.innerHTML='<div class="small mut">Calcolo…</div>';
@@ -7442,7 +7505,7 @@ async function covFairness(){
       `<table class="table" data-export="carico-lavoro"><thead><tr><th>Persona</th><th>Ore</th><th>Turni</th><th>Weekend</th><th>Notti</th></tr></thead><tbody>`+
       p.map(x=>`<tr><td class="small">${esc(x.email)}</td><td>${x.hours}</td><td>${x.shifts}</td><td>${x.weekend}</td><td>${x.nights}</td></tr>`).join('')+`</tbody></table>`
       : '<div class="small mut" style="margin-top:var(--s-8)">Nessun turno nel periodo.</div>';
-  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 function qualNew(){ simpleCreateDrawer('Nuova qualifica','Nome qualifica','es. Patentino carrello, Primo soccorso', v=>api('/qualifications',{method:'POST',body:JSON.stringify({name:v})})); }
 async function qualDel(id){ if(!await askConfirm('Eliminare la qualifica? (decadono le assegnazioni e i requisiti sui turni)'))return;
@@ -7540,7 +7603,7 @@ async function spSubs(p){
     drawer('Sostituti per il turno',`<div class="col" style="gap:var(--s-8)">
       <div class="card pad" style="background:var(--info-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
       ${rows}</div>`);
-  }catch(e){ drawer('Sostituti',`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); }
+  }catch(e){ drawer('Sostituti',`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`); }
 }
 async function spApplySub(p,uid,email){
   if(!await askConfirm('Riassegnare il turno a '+email+'? (il turno attuale viene annullato)'))return;
@@ -7585,7 +7648,7 @@ async function askAI(){
     const src=(r.sources||[]).length?`<div class="small mut" style="margin-top:var(--s-6)">Fonti: ${r.sources.map(s=>`<span class="tag">${esc(humanizeCode(s.type)||"Fonte")}${s.site?' · '+esc(s.site):''}${s.title?' · '+esc(s.title):''}</span>`).join(' ')}</div>`:'';
     const per=r.period?`<span class="tag">${esc(r.period)}</span>`:'';
     aiBubble(`${esc(r.answer)}<div class="small mut" style="margin-top:var(--s-6)">${per} <span class="tag sim">${esc(aiProvLab(r.provider))}</span></div>${src}`,false);
-  }catch(e){ wait.remove(); aiBubble('<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>',false); }
+  }catch(e){ wait.remove(); aiBubble('<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>',false); }
 }
 
 // ---------------- drawer ----------------

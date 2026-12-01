@@ -5,19 +5,23 @@
 @font-face{font-family:"Inter";src:url("/vendor/inter/4.1/InterVariable.woff2") format("woff2");
   font-weight:100 900;font-style:normal;font-display:swap}
 :root{
-  --bg:#f5f7fb; --bg2:#eef1f7; --surface:#ffffff; --surface2:#f8fafc;
+  color-scheme:light;
+  --bg:#F6F6F7; --bg2:#F0F1F4; --surface:#FFFFFF; --surface2:#F0F1F4;
   /* UX fase 0 (01/12/2026): --faint/--ok/--warn/--info scuriti per il contrasto AA (>=4.5:1) del
      testo su bianco e sulle rispettive tinte -soft (prima 2.8-3.4:1: intestazioni di tabella e chip). */
-  --fg:#0f1b2d; --mut:#5b6b85; --faint:#66738c; --line:#e2e8f3;
-  --brand:#e2001a; --brand-ink:#b10015; --brand-soft:#fde6ea; --brand2:#ff4d88;
-  --ok:#0b7a50; --ok-soft:#dcf5ea; --warn:#9a5a06; --warn-soft:#fdf0d4;
-  --bad:#c81e3a; --bad-soft:#fbe0e5; --info:#1f6aa8; --info-soft:#def0fb;
-  --off:#5b6b85; --off-soft:#eef1f6;
+  --fg:#111318; --mut:#646979; --faint:#646979; --line-soft:#ECEDF0; --bad-ink:#C2203A; --r-pill:999px; --line:#E6E7EB;
+  --brand:#E2001A; --brand-ink:#b10015; --brand-soft:#fde6ea; --brand2:#ff4d88;
+  --ok:#0F7B4F; --ok-soft:#E7F6EE; --warn:#8A4B00; --warn-soft:#FEF4E6;
+  --bad:#D92D3F; --bad-soft:#FDECEE; --info:#2459D6; --info-soft:#EAF0FD;
+  --off:#646979; --off-soft:#F0F1F4;
+  /* Grafica «Essenziale» (B, 01/12/2026): grigi neutri, inchiostro quasi nero per le azioni, rosso solo
+     pericolo (--bad pieno; --bad-ink per il testo rosso, piu' scuro, leggibile su bianco e su --bad-soft).
+     Valori controllati da qa/look-b-check.sh. */
   /* UX fase 1 (01/12/2026): il ROSSO non fa più tre lavori. Azioni = INCHIOSTRO (--ink); marchio
      (--brand) solo logo, accesso e segno della voce di menu attiva; rosso = pericolo (--bad).
      Fuoco da tastiera e link in blu (--focus/--link): il rosso del fuoco sembrava un errore. */
-  --ink:#1b2331; --ink-hover:#2c3647; --ink-fg:#ffffff; --ink-soft:#e6e9ef;
-  --focus:#1f6aa8; --link:#1f6aa8;
+  --ink:#111318; --ink-hover:#2A2D36; --ink-fg:#FFFFFF; --ink-soft:#ECEDF0;
+  --focus:#2459D6; --link:#2459D6;
   /* Scala tipografica a 7 passi (prima 24 dimensioni diverse). Pesi: 400 · 500 · 600 · 700. */
   --fs-xs:12px; --fs-sm:13px; --fs-md:14px; --fs-lg:16px; --fs-xl:18px; --fs-2xl:24px; --fs-num:30px;
   /* UX fase 0: livelli di sovrapposizione con nome (prima 19 valori sparsi). Leaflet arriva a 1000.
@@ -25,7 +29,7 @@
      < schermo intero (scanner) < avvisi salva-vita (SOS non consegnato, «Chiama 112», «Stai bene?»). */
   --z-sticky:20; --z-scrim:1100; --z-drawer:1200; --z-nav-scrim:1400; --z-nav:1500;
   --z-dialog:2000; --z-toast:2500; --z-alarm:3000; --z-fullscreen:9000; --z-critical:10000;
-  --r:14px; --r-sm:9px; --r-lg:20px; --sp:16px;
+  --r:16px; --r-sm:10px; --r-lg:20px; --sp:16px;
   /* Gutter orizzontale unico di una card: intestazioni, corpo, bordi tabella e note di sezione
      partono tutti da qui. Unica fonte di verità, niente padding hardcoded nel markup. */
   --gutter:24px;
@@ -37,8 +41,8 @@
   /* Bersaglio minimo al tocco (WCAG 2.5.5 / linee guida iOS-Android): ogni comando su telefono o
      schermo touch è almeno --tap × --tap. Usato da .btn, .btn-ico, .btn-back, .go-link, .btn-x. */
   --tap:44px;
-  --sh:0 1px 2px rgba(16,32,64,.06),0 6px 20px rgba(16,32,64,.06);
-  --sh-lg:0 10px 40px rgba(16,32,64,.16);
+  --sh:0 1px 2px rgba(16,24,40,.05),0 0 0 1px var(--line-soft);
+  --sh-lg:0 12px 32px rgba(16,24,40,.08);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   /* Palette DATI (dataviz skill, validata CVD light/dark). Serie categoriche in ORDINE FISSO
@@ -49,36 +53,38 @@
   --st-good:#0ca30c; --st-warning:#fab219; --st-serious:#ec835a; --st-critical:#d03b3b;
 }
 :root[data-theme="dark"],:root.dark{
-  --bg:#0b1220; --bg2:#0f1726; --surface:#141d30; --surface2:#1a2436;
-  --fg:#e9eef8; --mut:#9aa7c2; --faint:#8593b3; --line:#243049;
-  --brand:#ff3b57; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
-  --ok:#2ed896; --ok-soft:#10301f; --warn:#f2c14e; --warn-soft:#352a12;
-  --bad:#ff6476; --bad-soft:#3a1720; --info:#5bb7f0; --info-soft:#12263a;
-  --off:#9aa7c2; --off-soft:#1f2a3e;
-  --ink:#e9eef8; --ink-hover:#ffffff; --ink-fg:#0b1220; --ink-soft:#243049;
-  --focus:#5bb7f0; --link:#7cc4f4;
+  color-scheme:dark;
+  --bg:#0E1015; --bg2:#1F232C; --surface:#171A21; --surface2:#1F232C;
+  --fg:#ECEEF2; --mut:#A3A9B6; --faint:#A3A9B6; --line-soft:#232833; --bad-ink:#FF6B78; --line:#2A2F3A;
+  --brand:#FF4257; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
+  --ok:#4FCF9C; --ok-soft:#11301F; --warn:#F2B866; --warn-soft:#3A2A12;
+  --bad:#FF6B78; --bad-soft:#3A1A20; --info:#7FA6F5; --info-soft:#152647;
+  --off:#A3A9B6; --off-soft:#1F232C;
+  --ink:#ECEEF2; --ink-hover:#FFFFFF; --ink-fg:#111318; --ink-soft:#2A2F3A;
+  --focus:#7FA6F5; --link:#7FA6F5;
   --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
   --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767;
   --seq-100:#cde2fb; --seq-200:#9ec5f4; --seq-300:#6da7ec; --seq-400:#3987e5; --seq-500:#256abf; --seq-600:#184f95; --seq-700:#0d366b;
   --st-good:#0ca30c; --st-warning:#fab219; --st-serious:#ec835a; --st-critical:#d03b3b;
-  --sh:0 1px 2px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.35);
-  --sh-lg:0 16px 50px rgba(0,0,0,.55);
+  --sh:0 1px 2px rgba(0,0,0,.4),0 0 0 1px var(--line-soft);
+  --sh-lg:0 16px 40px rgba(0,0,0,.45);
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0b1220; --bg2:#0f1726; --surface:#141d30; --surface2:#1a2436;
-  --fg:#e9eef8; --mut:#9aa7c2; --faint:#8593b3; --line:#243049;
-  --brand:#ff3b57; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
-  --ok:#2ed896; --ok-soft:#10301f; --warn:#f2c14e; --warn-soft:#352a12;
-  --bad:#ff6476; --bad-soft:#3a1720; --info:#5bb7f0; --info-soft:#12263a;
-  --off:#9aa7c2; --off-soft:#1f2a3e;
-  --ink:#e9eef8; --ink-hover:#ffffff; --ink-fg:#0b1220; --ink-soft:#243049;
-  --focus:#5bb7f0; --link:#7cc4f4;
+  color-scheme:dark;
+  --bg:#0E1015; --bg2:#1F232C; --surface:#171A21; --surface2:#1F232C;
+  --fg:#ECEEF2; --mut:#A3A9B6; --faint:#A3A9B6; --line-soft:#232833; --bad-ink:#FF6B78; --line:#2A2F3A;
+  --brand:#FF4257; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
+  --ok:#4FCF9C; --ok-soft:#11301F; --warn:#F2B866; --warn-soft:#3A2A12;
+  --bad:#FF6B78; --bad-soft:#3A1A20; --info:#7FA6F5; --info-soft:#152647;
+  --off:#A3A9B6; --off-soft:#1F232C;
+  --ink:#ECEEF2; --ink-hover:#FFFFFF; --ink-fg:#111318; --ink-soft:#2A2F3A;
+  --focus:#7FA6F5; --link:#7FA6F5;
   --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
   --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767;
   --seq-100:#cde2fb; --seq-200:#9ec5f4; --seq-300:#6da7ec; --seq-400:#3987e5; --seq-500:#256abf; --seq-600:#184f95; --seq-700:#0d366b;
   --st-good:#0ca30c; --st-warning:#fab219; --st-serious:#ec835a; --st-critical:#d03b3b;
-  --sh:0 1px 2px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.35);
-  --sh-lg:0 16px 50px rgba(0,0,0,.55);
+  --sh:0 1px 2px rgba(0,0,0,.4),0 0 0 1px var(--line-soft);
+  --sh-lg:0 16px 40px rgba(0,0,0,.45);
 }}
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -104,32 +110,34 @@ a{color:var(--link);text-decoration:none} a:hover{text-decoration:underline}
    .danger (= .bad) = distruttiva, bordo rosso · .ok = conferma di sicurezza · taglie .sm (= .small) e .lg.
    Il rosso pieno non è più un'azione: resta al pulsante SOS e agli allarmi. */
 .btn{appearance:none;border:1px solid transparent;background:var(--ink);color:var(--ink-fg);font:inherit;font-weight:600;
-  padding:var(--s-10) var(--s-16);border-radius:var(--r-sm);cursor:pointer;display:inline-flex;align-items:center;gap:var(--s-8);
+  padding:0 var(--s-16);min-height:40px;border-radius:12px;cursor:pointer;display:inline-flex;align-items:center;gap:var(--s-8);
   transition:filter .15s,transform .05s,background .15s,border-color .15s;white-space:nowrap}
 .btn:hover{background:var(--ink-hover)} .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
-.btn.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
-.btn.ghost:hover{background:var(--bg2)}
+.btn.ghost{background:var(--surface);color:var(--fg);border-color:var(--line)}
+.btn.ghost:hover{background:var(--surface2);border-color:var(--line)}
 .btn.soft{background:var(--ink-soft);color:var(--fg)} .btn.soft:hover{background:var(--line)}
 .btn.on,.btn.ghost.on{background:var(--ink);color:var(--ink-fg);border-color:transparent}
 .btn.ghost.on:hover{background:var(--ink-hover)}
-.btn.ok{background:var(--ok);color:#fff} .btn.ok:hover{background:var(--ok);filter:brightness(1.08)}
-.btn.warn{background:var(--warn);color:#fff} .btn.warn:hover{background:var(--warn);filter:brightness(1.08)}
-.btn.bad,.btn.danger{background:var(--surface);color:var(--bad);border-color:var(--bad)}
+.btn.ok{background:var(--ok);color:var(--ink-fg)} .btn.ok:hover{background:var(--ok);filter:brightness(1.08)}
+.btn.warn{background:var(--warn);color:var(--ink-fg)} .btn.warn:hover{background:var(--warn);filter:brightness(1.08)}
+.btn.bad,.btn.danger{background:var(--surface);color:var(--bad-ink);border-color:var(--bad)}
 .btn.bad:hover,.btn.danger:hover{background:var(--bad-soft)}
-.btn.sm,.btn.small{padding:var(--s-6) var(--s-12);font-size:var(--fs-sm);border-radius:8px}
-.btn.lg{padding:14px 22px;font-size:var(--fs-lg)}
+.btn.sm,.btn.small{padding:0 var(--s-12);min-height:32px;font-size:var(--fs-sm);border-radius:10px}
+.btn.lg{padding:0 22px;min-height:48px;font-size:var(--fs-lg);border-radius:14px}
 .btn.block{width:100%;justify-content:center}
-.btn-ico{width:36px;height:36px;padding:0;justify-content:center;border-radius:10px}
+.btn-ico{width:40px;height:40px;min-height:40px;padding:0;justify-content:center;border-radius:12px}
+.btn-ico svg{width:20px;height:20px;flex:none}
+.topbar select{width:auto;min-width:72px}
 
 /* ---- form ---- */
 .field{display:flex;flex-direction:column;gap:var(--s-5)}
 label{font-size:var(--fs-sm);font-weight:600;color:var(--mut)}
 .input,input,select,textarea{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--r-sm);padding:var(--s-10) var(--s-12);width:100%;transition:border-color .15s,box-shadow .15s;outline:none}
+  border-radius:var(--r-sm);padding:var(--s-8) var(--s-12);min-height:40px;width:100%;transition:border-color .15s,box-shadow .15s;outline:none}
 input:focus,select:focus,textarea:focus{border-color:var(--focus);box-shadow:0 0 0 3px var(--info-soft)}
 /* checkbox/radio non devono ereditare width:100%/padding dagli input testuali */
-input[type=checkbox],input[type=radio]{width:auto;min-width:0;padding:0;margin:0;flex:0 0 auto;box-shadow:none;accent-color:var(--ink);vertical-align:middle}
+input[type=checkbox],input[type=radio]{width:auto;min-width:0;min-height:0;padding:0;margin:0;flex:0 0 auto;box-shadow:none;accent-color:var(--ink);vertical-align:middle}
 label.row,label.chk{align-items:center}
 textarea{resize:vertical;min-height:72px}
 select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--faint) 50%),linear-gradient(135deg,var(--faint) 50%,transparent 50%);
@@ -144,9 +152,10 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .switch input:checked+.sl:before{transform:translateX(17px)}
 
 /* ---- surfaces ---- */
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
+/* bordo trasparente (non border:0): gli avvisi con style="border-color:var(--bad)" restano colorati */
+.card{background:var(--surface);border:1px solid transparent;border-radius:var(--r);box-shadow:var(--sh)}
 .card.pad{padding:var(--gutter)}
-.card-h{padding:var(--s-16) var(--gutter);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:var(--s-10)}
+.card-h{padding:var(--s-16) var(--gutter);border-bottom:1px solid var(--line-soft);display:flex;align-items:center;justify-content:space-between;gap:var(--s-10)}
 .card-b{padding:var(--gutter)}
 /* Nota esplicativa sotto l'intestazione di una card: allineata al gutter, niente stile inline. */
 .card-note{padding:var(--s-6) var(--gutter) var(--s-12);color:var(--mut);font-size:13px;line-height:1.45}
@@ -172,19 +181,19 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 }
 
 /* ---- kpi ---- */
-.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:var(--s-16);box-shadow:var(--sh)}
-.kpi .n{font-size:var(--fs-num);font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
-.kpi .l{font-size:var(--fs-xs);color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-top:var(--s-4)}
-.kpi .ico{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--bg2);color:var(--fg);margin-bottom:var(--s-10)}
+.kpi{background:var(--surface);border:0;border-radius:var(--r);padding:var(--s-18);box-shadow:var(--sh)}
+.kpi .n{font-size:var(--fs-num);font-weight:600;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:var(--fs-sm);color:var(--mut);font-weight:500;margin-top:var(--s-4)}
+.kpi .ico{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--surface2);color:var(--fg);margin-bottom:var(--s-10)}
 /* UX fase 1: KPI unico (kpiTile() in app.js). .alert = il numero chiede un'azione; .clk = porta alla lista. */
-.kpi.alert{border-color:var(--bad)} .kpi.alert .n{color:var(--bad)}
-.kpi.clk{cursor:pointer;transition:border-color .12s} .kpi.clk:hover{border-color:var(--mut)}
+.kpi.alert{box-shadow:0 0 0 2px var(--bad),var(--sh-lg)} .kpi.alert .n{color:var(--bad-ink)}
+.kpi.clk{cursor:pointer;transition:box-shadow .12s} .kpi.clk:hover{box-shadow:0 0 0 1px var(--mut),var(--sh)}
 .kpi .s{font-size:var(--fs-sm);color:var(--mut);margin-top:var(--s-2)}
 .kpi .n.sm{font-size:var(--fs-xl)}
 /* superadmin usava .v/.k al posto di .n/.l: stesse regole, nessuna ridefinizione locale */
 .kpi .v{font-size:var(--fs-2xl);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
 .kpi .k{font-size:var(--fs-xs);color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-top:var(--s-2)}
-.kpi.bad .v{color:var(--bad)} .kpi.warn .v{color:var(--warn)} .kpi.ok .v{color:var(--ok)}
+.kpi.bad .v{color:var(--bad-ink)} .kpi.warn .v{color:var(--warn)} .kpi.ok .v{color:var(--ok)}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s-12);margin-bottom:var(--s-14)}
 /* numero dentro un riquadro della dashboard */
 .kpi-inline{display:flex;align-items:center;gap:var(--s-12);padding:var(--s-2) var(--s-2) var(--s-10)}
@@ -192,7 +201,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .kpi-inline .ico svg{width:20px;height:20px}
 .kpi-inline .n{font-size:var(--fs-2xl);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .kpi-inline .l{font-size:var(--fs-xs);color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin-top:var(--s-2)}
-.kpi-inline.alert .n{color:var(--bad)} .kpi-inline.alert .ico{background:var(--bad-soft);color:var(--bad)}
+.kpi-inline.alert .n{color:var(--bad-ink)} .kpi-inline.alert .ico{background:var(--bad-soft);color:var(--bad-ink)}
 /* UX fase 1: SCHEDE, componente unico (prima solo nel superadmin). Cambiano vista sotto il titolo;
    per filtrare la stessa lista si usa .seg. Markup: <div class="tabs" role="tablist"><button class="tab on"
    role="tab" aria-selected="true">…</button></div>. La .subnav della console ha lo stesso aspetto. */
@@ -203,10 +212,10 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .tab.on{color:var(--fg);border-bottom-color:var(--fg)}
 /* finestre di conferma/richiesta (askConfirm/askPrompt) */
 .dlg-ov{position:fixed;inset:0;z-index:var(--z-dialog);display:flex;align-items:center;justify-content:center;background:rgba(8,14,26,.5)}
-.dlg{max-width:430px;width:92%}
+.dlg{max-width:430px;width:92%;border-radius:var(--r-lg);box-shadow:var(--sh-lg)}
 
 /* ---- chips / states ---- */
-.chip{display:inline-flex;align-items:center;gap:var(--s-6);font-size:var(--fs-xs);font-weight:600;padding:var(--s-3) var(--s-10);border-radius:999px;
+.chip{display:inline-flex;align-items:center;gap:var(--s-6);font-size:var(--fs-xs);font-weight:600;padding:var(--s-3) var(--s-10);border-radius:var(--r-pill);
   background:var(--surface2);color:var(--mut);border:1px solid var(--line);white-space:nowrap;max-width:100%}
 /* variante per contenuti lunghi (es. banner on-call con molti indirizzi): va a capo invece di sforare */
 .chip.wrap{white-space:normal;text-align:left;overflow-wrap:anywhere;word-break:break-word}
@@ -216,13 +225,13 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
    Toni: critico (pieno: richiede intervento), negativo, attenzione, informazione, positivo, spento.
    qa/state-tones-check.sh fallisce se uno stato di STATE_LABELS resta senza tono. */
 .s-critico,.s-escalato{background:var(--bad);color:#fff;border-color:transparent}
-.s-aperto,.s-scaduto,.s-failed,.s-error,.s-down,.s-fuori_servizio,.s-da_correggere,.s-bad,.chip.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.s-aperto,.s-scaduto,.s-failed,.s-error,.s-down,.s-fuori_servizio,.s-da_correggere,.s-bad,.chip.bad{background:var(--bad-soft);color:var(--bad-ink);border-color:transparent}
 .s-aperta,.s-in_revisione,.s-in_attesa,.s-sospeso,.s-incompleto,.s-degradato,.s-in_disattivazione{background:var(--warn-soft);color:var(--warn);border-color:transparent}
 .s-preso_in_carico,.s-in_corso,.s-assegnato,.s-da_configurare,.s-pianificato,.s-pending,.s-sent,.s-in_flight{background:var(--info-soft);color:var(--info);border-color:transparent}
 .s-chiuso,.s-chiusa,.s-completato,.s-completata,.s-approvato,.s-attivo,.s-confermato,.s-in_servizio,.s-done,.s-acked,.s-ok,.chip.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
 .s-annullato,.s-annullata,.s-non_abilitato,.s-terminato,.s-bozza{background:var(--off-soft);color:var(--off);border-color:transparent}
 .sev{font-weight:700}
-.pri3{color:var(--bad)} .pri2{color:var(--warn)} .pri1{color:var(--info)}
+.pri3{color:var(--bad-ink)} .pri2{color:var(--warn)} .pri1{color:var(--info)}
 /* UX fase 1: GRAVITÀ a parole, con icona e colore (sevBadge() in app.js). Sostituisce i pallini ●●●,
    priBadge, iotaSevBadge. Solo «critica» è piena: è l'unico badge che deve saltare all'occhio. */
 .sev-b{display:inline-flex;align-items:center;gap:var(--s-4);font-size:var(--fs-xs);font-weight:600;padding:var(--s-2) var(--s-8);border-radius:999px;white-space:nowrap;line-height:1.5}
@@ -242,7 +251,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .banner .b-t{font-weight:600} .banner .b-body{flex:1;min-width:0}
 .banner.info{background:var(--info-soft)} .banner.info>svg{color:var(--info)}
 .banner.warn{background:var(--warn-soft)} .banner.warn>svg{color:var(--warn)}
-.banner.bad{background:var(--bad-soft)} .banner.bad>svg{color:var(--bad)}
+.banner.bad{background:var(--bad-soft)} .banner.bad>svg{color:var(--bad-ink)}
 .banner.in-page{border:none;border-radius:var(--r-sm);margin-bottom:var(--s-12)}
 
 /* ---- strumenti tabella: ricerca + export (CSV/Excel/PDF/Markdown) + paginazione ---- */
@@ -253,7 +262,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .tbl-tools.in-card{margin:0;padding:var(--s-12) var(--gutter) var(--s-4)}
 .tbl-tools .tbl-q{flex:1 1 220px;min-width:150px;max-width:520px}
 .tbl-tools .exp-bar{margin-left:auto}
-.exp-bar{display:inline-flex;align-items:center;gap:var(--s-6);flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:var(--s-5) var(--s-8);box-shadow:var(--sh)}
+.exp-bar{display:inline-flex;align-items:center;gap:var(--s-6);flex-wrap:wrap;background:var(--surface);border:0;border-radius:12px;padding:var(--s-5) var(--s-8);box-shadow:var(--sh)}
 .exp-bar .exp-lbl{font-size:12px;color:var(--mut);font-weight:700;letter-spacing:.02em;margin-right:var(--s-2)}
 .exp-bar .btn.sm{padding:var(--s-4) var(--s-10)}
 /* paginazione sotto la tabella */
@@ -261,7 +270,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .tbl-pager.in-card{margin:0;padding:var(--s-10) var(--gutter) var(--s-12)}
 .tbl-pager .pg-right{display:flex;align-items:center;gap:var(--s-10);flex-wrap:wrap}
 .tbl-pager .pg-size{display:inline-flex;align-items:center;gap:var(--s-6);font-weight:600;color:var(--mut)}
-.tbl-pager select.tbl-size{width:auto;padding:var(--s-5) var(--s-28) var(--s-5) var(--s-10);font-size:13px}
+.tbl-pager select.tbl-size{width:auto;min-height:32px;padding:var(--s-5) var(--s-28) var(--s-5) var(--s-10);font-size:13px}
 .tbl-pager .pg-info{min-width:62px;text-align:center;font-weight:600;color:var(--fg)}
 .tbl-noresult{padding:22px;text-align:center;color:var(--faint)}
 @media(max-width:640px){
@@ -271,9 +280,9 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 
 /* ---- table ---- */
 .table{width:100%;border-collapse:collapse;font-size:var(--fs-md)}
-.table th{text-align:left;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.05em;color:var(--faint);
-  font-weight:700;padding:var(--s-10) var(--s-14);border-bottom:1px solid var(--line)}
-.table td{padding:var(--s-12) var(--s-14);border-bottom:1px solid var(--line);vertical-align:middle}
+.table th{text-align:left;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.05em;color:var(--mut);
+  font-weight:600;padding:var(--s-12) var(--s-14);border-bottom:1px solid var(--line-soft)}
+.table td{padding:var(--s-14) var(--s-14);border-bottom:1px solid var(--line-soft);vertical-align:middle}
 .table tr:last-child td{border-bottom:none}
 /* Allinea i bordi delle tabelle (figlie dirette di una card senza card-b) al gutter della card
    (18px, come .card-h): così intestazioni di sezione, testi e colonne partono dallo stesso bordo. */
@@ -297,54 +306,65 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .clk-go{color:var(--faint);font-size:18px;font-weight:700;line-height:1;transition:color .12s,transform .12s}
 .clk-card:hover .clk-go{color:var(--fg);transform:translateX(2px)}
 
-/* ---- riga incidente APERTO (non ancora preso in carico): evidenziata + lampeggiante ---- */
-tr.inc-live td{animation:incBlink 1.15s ease-in-out infinite}
-tr.inc-live td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
-tr.inc-live b{color:var(--bad)}
-@keyframes incBlink{0%,100%{background:transparent}50%{background:var(--bad-soft)}}
-@media (prefers-reduced-motion:reduce){ tr.inc-live td{animation:none;background:var(--bad-soft)} }
 
 /* ---- segmented control (tab Aperti/Chiusi/Tutti in Centrale) ---- */
-.seg{display:inline-flex;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:var(--s-3);gap:var(--s-2)}
-.seg-btn{border:none;background:transparent;color:var(--mut);font:inherit;font-weight:600;font-size:13px;
-  padding:var(--s-6) var(--s-12);border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:var(--s-6);transition:background .12s,color .12s}
-.seg-btn:hover{color:var(--fg)}
-.seg-btn.on{background:var(--surface);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.seg-n{font-size:11px;font-weight:700;background:var(--line);color:var(--mut);border-radius:20px;padding:0 7px;min-width:18px;text-align:center}
-.seg-btn.on .seg-n{background:var(--ink);color:var(--ink-fg)}
+.seg{display:inline-flex;flex-wrap:wrap;background:transparent;border:0;border-radius:var(--r-pill);padding:0;gap:var(--s-8)}
+.seg-btn{border:1px solid var(--line);background:var(--surface);color:var(--fg);font:inherit;font-weight:500;font-size:13px;min-height:36px;
+  padding:0 var(--s-14);border-radius:var(--r-pill);cursor:pointer;display:inline-flex;align-items:center;gap:var(--s-6);transition:background .12s,color .12s}
+.seg-btn:hover{border-color:var(--mut)}
+.seg-btn.on{background:var(--ink);color:var(--ink-fg);border-color:var(--ink)}
+.seg-n{font-size:11px;font-weight:600;background:var(--surface2);color:var(--fg);border-radius:20px;padding:0 7px;min-width:18px;text-align:center}
+.seg-btn.on .seg-n{background:var(--ink-fg);color:var(--ink)}
 
 /* ---- sotto-tab per-gruppo (Escalation > Gruppi) ---- */
 .gsub{display:flex;flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-8)}
-.gsub-b{border:1px solid var(--line);background:var(--surface);color:var(--mut);font:inherit;font-size:11.5px;font-weight:600;padding:var(--s-4) 9px;border-radius:7px;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s,border-color .12s}
+.gsub-b{border:1px solid var(--line);background:var(--surface);color:var(--mut);font:inherit;font-size:11.5px;font-weight:600;padding:var(--s-4) var(--s-10);border-radius:var(--r-pill);cursor:pointer;white-space:nowrap;transition:background .12s,color .12s,border-color .12s}
 .gsub-b:hover{color:var(--fg);border-color:var(--mut)}
 .gsub-b.on{background:var(--ink);color:var(--ink-fg);border-color:transparent}
 .gsub-p{margin-top:var(--s-4)}
 
 /* ---- elenco allarmi (Mappa allarmi): riga cliccabile + selezione ---- */
 .alarm-row{cursor:pointer;transition:border-color .12s,box-shadow .12s,background .12s}
-.alarm-row:hover{border-color:var(--mut);background:var(--surface2)}
-.alarm-row.sel{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink-soft);background:var(--surface2)}
+.alarm-row:hover{box-shadow:0 0 0 1px var(--mut),var(--sh);background:var(--surface2)}
+.alarm-row.sel{box-shadow:0 0 0 2px var(--ink),var(--sh);background:var(--surface)}
 /* anello di evidenziazione sul marker selezionato */
 .alarm-ring{animation:alarmPulse 1s ease-out infinite}
 @keyframes alarmPulse{0%{stroke-opacity:.9;stroke-width:3}70%{stroke-opacity:.15;stroke-width:9}100%{stroke-opacity:.9;stroke-width:3}}
 
 /* ---- topbar + shell ---- */
-.shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
-.side{background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
-.side .brand{padding:var(--s-18);display:flex;align-items:center;gap:var(--s-10);font-weight:750;font-size:16px;border-bottom:1px solid var(--line)}
+.shell{display:grid;grid-template-columns:232px 1fr;min-height:100vh;transition:grid-template-columns .18s}
+.side{background:var(--surface);border-right:1px solid var(--line-soft);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.side .brand{padding:var(--s-18);display:flex;align-items:center;gap:var(--s-10);font-weight:700;font-size:16px;border-bottom:1px solid var(--line-soft)}
 .side nav{padding:var(--s-10);display:flex;flex-direction:column;gap:var(--s-2);overflow:auto}
-.side nav a{display:flex;align-items:center;gap:11px;padding:var(--s-10) var(--s-12);border-radius:10px;color:var(--mut);font-weight:600;cursor:pointer}
+.side nav a{display:flex;align-items:center;gap:var(--s-12);padding:var(--s-8) var(--s-12);min-height:40px;border-radius:12px;color:var(--mut);font-weight:500;cursor:pointer}
 .side nav a:hover{background:var(--surface2);text-decoration:none;color:var(--fg)}
 /* UX fase 1: voce attiva = fondo neutro + sottile segno del marchio (l'unico rosso del menu) */
-.side nav a.active{background:var(--bg2);color:var(--fg);font-weight:600;box-shadow:inset 3px 0 0 var(--brand)}
+.side nav a.active{background:var(--surface2);color:var(--fg);font-weight:600;box-shadow:inset 3px 0 0 var(--brand)}
 .side nav a .ico{width:20px;display:flex;justify-content:center}
-.side nav .nav-grp{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);opacity:.7;padding:var(--s-12) var(--s-12) var(--s-4)}
+.side nav .nav-grp{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);padding:var(--s-12) var(--s-12) var(--s-4)}
 .side nav .nav-grp:first-child{padding-top:var(--s-4)}
 /* UX fase 2: Impostazioni separate dall'operatività da una riga, senza intestazione */
-.side nav .nav-sep{height:1px;background:var(--line);margin:var(--s-12) var(--s-8)}
-.side .foot{margin-top:auto;padding:var(--s-14);border-top:1px solid var(--line);font-size:13px}
-.topbar{height:60px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:var(--s-14);padding:0 var(--s-20);position:sticky;top:0;z-index:var(--z-sticky)}
-.content{padding:22px;max-width:1180px;margin:0 auto;width:100%}
+.side nav .nav-sep{height:1px;background:var(--line-soft);margin:var(--s-12) var(--s-8)}
+.side .foot{margin-top:auto;padding:var(--s-14);border-top:1px solid var(--line-soft);font-size:13px}
+/* Grafica B: menu riducibile a sole icone (toggleNavMini in app.html, ricordato in localStorage yw_nav_mini).
+   Ogni voce ha il nome come title: in modalita' ridotta resta leggibile al passaggio del mouse. */
+.nav-mini-btn{display:flex;align-items:center;gap:var(--s-8);width:100%;margin-top:var(--s-10);background:none;border:0;padding:var(--s-6) var(--s-4);
+  font:inherit;font-size:var(--fs-sm);color:var(--mut);cursor:pointer;border-radius:10px}
+.nav-mini-btn:hover{color:var(--fg);background:var(--surface2)}
+.nav-mini-btn svg{width:18px;height:18px;flex:none;transition:transform .18s}
+.side .brand .brand-txt{display:flex;flex-direction:column;line-height:1.1;min-width:0}
+body.nav-mini .shell{grid-template-columns:72px 1fr}
+body.nav-mini .side nav a .lbl{display:none}
+body.nav-mini .side nav a{justify-content:center;padding:var(--s-8) 0}
+body.nav-mini .side nav .nav-grp{font-size:0;padding:0;height:1px;background:var(--line-soft);margin:var(--s-10) var(--s-8)}
+body.nav-mini .side .brand{justify-content:center;padding:var(--s-18) 0}
+body.nav-mini .side .brand .brand-txt,body.nav-mini .side .foot .grow,body.nav-mini .nav-mini-btn .lbl{display:none}
+body.nav-mini .side .foot .row{justify-content:center}
+body.nav-mini .nav-mini-btn{justify-content:center}
+body.nav-mini .nav-mini-btn svg{transform:rotate(180deg)}
+.topbar{height:64px;background:var(--surface);border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:var(--s-14);padding:0 var(--s-20);position:sticky;top:0;z-index:var(--z-sticky)}
+.content{padding:var(--s-28) 36px;max-width:1240px;margin:0 auto;width:100%}
+.page-h h1{font-size:28px;letter-spacing:-.02em}
 .page-h{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s-14);margin-bottom:var(--s-18);flex-wrap:wrap}
 .navtoggle{display:none}
 #navScrim{display:none}
@@ -358,6 +378,12 @@ tr.inc-live b{color:var(--bad)}
   #navScrim.open{opacity:1;pointer-events:auto}
   .navtoggle{display:inline-flex}
   .content{padding:var(--s-16)}
+  body.nav-mini .shell{grid-template-columns:1fr}
+  body.nav-mini .side nav a .lbl{display:inline} body.nav-mini .side .brand .brand-txt{display:flex} body.nav-mini .side .foot .grow{display:block}
+  body.nav-mini .side .brand{justify-content:flex-start;padding:var(--s-18)} body.nav-mini .side .foot .row{justify-content:flex-start}
+  body.nav-mini .side nav .nav-grp{font-size:11px;height:auto;background:none;margin:0;padding:var(--s-12) var(--s-12) var(--s-4)}
+  body.nav-mini .side nav a{justify-content:flex-start;padding:var(--s-8) var(--s-12)}
+  .nav-mini-btn{display:none}
   .topbar{padding:0 var(--s-14);gap:var(--s-10)}
 }
 /* tabelle: su schermi stretti scorrono in orizzontale dentro la card invece di sforare */
@@ -388,15 +414,15 @@ tr.inc-live b{color:var(--bad)}
    si aprirebbe SOTTO la mappa nella pagina Mappa. */
 .scrim{position:fixed;inset:0;background:rgba(8,14,26,.5);backdrop-filter:blur(2px);z-index:var(--z-scrim);opacity:0;pointer-events:none;transition:.2s}
 .scrim.open{opacity:1;pointer-events:auto}
-.drawer{position:fixed;top:0;right:0;height:100vh;width:min(480px,100%);background:var(--surface);border-left:1px solid var(--line);
+.drawer{position:fixed;top:0;right:0;height:100vh;width:min(480px,100%);background:var(--surface);border-left:0;border-radius:var(--r-lg) 0 0 var(--r-lg);
   box-shadow:var(--sh-lg);z-index:var(--z-drawer);transform:translateX(100%);transition:transform .25s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column}
 .drawer.open{transform:none}
-.drawer .dh{padding:var(--s-16) var(--s-18);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+.drawer .dh{padding:var(--s-18) var(--s-20);border-bottom:1px solid var(--line-soft);display:flex;align-items:center;justify-content:space-between}
 .drawer .db{padding:var(--s-18);overflow:auto;flex:1}
 
 /* ---- toast ---- */
 #toasts{position:fixed;bottom:20px;right:20px;z-index:var(--z-toast);display:flex;flex-direction:column;gap:var(--s-10);max-width:360px}
-.toast{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--ink);border-radius:11px;
+.toast{background:var(--surface);border:0;border-left:4px solid var(--ink);border-radius:14px;
   padding:var(--s-12) var(--s-14);box-shadow:var(--sh-lg);display:flex;gap:var(--s-10);align-items:flex-start;animation:slidein .25s}
 .toast.ok{border-left-color:var(--ok)} .toast.bad{border-left-color:var(--bad)} .toast.warn{border-left-color:var(--warn)}
 .toast svg{width:18px;height:18px;flex:none}  /* UX fase 0: l'icona non dipende più dalla larghezza del contenitore */
@@ -512,67 +538,113 @@ tr.clk:focus-visible td{background:var(--bg2)}
 .cen-empty svg{width:28px;height:28px;margin-bottom:var(--s-8);color:var(--faint)}
 @media(min-width:1200px){
   .cen-split{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:var(--s-16);align-items:start}
-  .cen-detail{display:block;position:sticky;top:76px;max-height:calc(100vh - 96px);overflow:auto;background:var(--surface);
-    border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
-  /* accanto al dettaglio la coda resta leggibile senza scorrere: Sede e Riferimento sono nel pannello */
-  #incTable th:nth-child(3),#incTable td:nth-child(3),#incTable th:nth-child(7),#incTable td:nth-child(7){display:none}
+  .cen-detail{display:block;position:sticky;top:80px;max-height:calc(100vh - 100px);overflow:auto;background:var(--surface);
+    border:0;border-radius:var(--r-lg);box-shadow:0 0 0 1px var(--line-soft),var(--sh-lg)}
 }
-.cen-dh{display:flex;justify-content:space-between;align-items:center;gap:var(--s-10);padding:var(--s-12) var(--s-16);border-bottom:1px solid var(--line)}
-.cen-dh h2{font-size:var(--fs-lg)}
-.cen-db{padding:var(--s-16)}
-#incTable tr.sel td{background:var(--bg2)} #incTable tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
-.inc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s-12);margin-bottom:var(--s-10)}
+.cen-dh{display:flex;justify-content:space-between;align-items:center;gap:var(--s-10);padding:var(--s-14) var(--s-20);border-bottom:1px solid var(--line-soft)}
+.cen-dh h2{font-size:var(--fs-md);color:var(--mut);font-weight:600}
+.cen-db{padding:var(--s-20)}
+/* Grafica B: coda della Centrale a schede (incCard in app.html). Un allarme non preso in carico ha l'anello
+   rosso e lampeggia piano: resta la cosa piu' evidente della pagina, anche accanto a schede bianche. */
+.cen-filters{display:flex;align-items:center;gap:var(--s-12);flex-wrap:wrap;margin-bottom:var(--s-14)}
+.cen-filters .cen-q{flex:1 1 220px;max-width:360px;width:auto;border-radius:12px}
+.cen-filters .cen-tools{margin:0 0 0 auto}
+.inc-list{display:flex;flex-direction:column;gap:var(--s-10)}
+.inc-card{display:flex;align-items:center;gap:var(--s-14);background:var(--surface);border-radius:var(--r);padding:var(--s-16) var(--s-18);
+  box-shadow:var(--sh);cursor:pointer;transition:box-shadow .12s,background .12s;min-width:0}
+.inc-card:hover{box-shadow:0 0 0 1px var(--mut),var(--sh)}
+.inc-card:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.inc-card.calm{background:var(--surface2);box-shadow:0 0 0 1px var(--line-soft)}
+.inc-card.calm:hover{box-shadow:0 0 0 1px var(--mut)}
+.inc-card.urgent{box-shadow:0 0 0 2px var(--bad),var(--sh);animation:incBlink 1.4s ease-in-out infinite}
+.inc-card.sel{box-shadow:0 0 0 2px var(--ink),var(--sh-lg)}
+.inc-card.urgent.sel{box-shadow:0 0 0 2px var(--bad),0 0 0 4px var(--ink),var(--sh-lg)}
+@keyframes incBlink{0%,100%{background:var(--surface)}50%{background:var(--bad-soft)}}
+@media (prefers-reduced-motion:reduce){ .inc-card.urgent{animation:none;background:var(--bad-soft)} }
+.ic-ico{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none}
+.ic-ico svg{width:20px;height:20px}
+.ic-ico.t-bad{background:var(--bad-soft);color:var(--bad-ink)}
+.ic-ico.t-warn{background:var(--warn-soft);color:var(--warn)}
+.ic-ico.t-info{background:var(--info-soft);color:var(--info)}
+.ic-main{flex:1;min-width:0}
+.ic-t{font-weight:600;overflow-wrap:anywhere}
+.ic-warn{color:var(--warn)}
+.ic-s{font-size:var(--fs-sm);color:var(--mut);overflow-wrap:anywhere;margin-top:var(--s-2)}
+.ic-side{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s-4);flex:none;text-align:right}
+.ic-badges{display:flex;gap:var(--s-6);flex-wrap:wrap;justify-content:flex-end}
+.ic-time{font-family:var(--mono);font-size:var(--fs-lg);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.ic-time.hot{color:var(--bad-ink)}
+.ic-ref{font-family:var(--mono);font-size:var(--fs-xs);color:var(--mut)}
+.cen-pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--s-8);margin-top:var(--s-14)}
+#incEmpty{padding:var(--s-28) var(--s-8)}
+@media(max-width:640px){
+  .inc-card{flex-wrap:wrap;padding:var(--s-14);gap:var(--s-10) var(--s-12)}
+  .ic-side{flex-direction:row;align-items:center;justify-content:space-between;width:100%;padding-left:52px}
+  .ic-ref{display:none}
+  .cen-filters .cen-q{max-width:none}
+}
+/* dettaglio: chi, cosa, da quanto; azione principale a tutta larghezza; catena di avviso in un riquadro */
+.inc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s-12);margin-bottom:var(--s-16)}
+.ih-main{min-width:0}
+.ih-who{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.2;overflow-wrap:anywhere}
+.ih-sub{font-size:var(--fs-sm);color:var(--mut);margin-top:var(--s-2)}
+.ih-badges{gap:var(--s-6);margin-top:var(--s-8)}
+.inc-chain{background:var(--surface2);border-radius:14px;padding:var(--s-12) var(--s-14);margin-bottom:var(--s-12)}
+.inc-chain .ch-h{display:flex;gap:var(--s-6);align-items:center;font-weight:600;font-size:var(--fs-sm)}
+.inc-chain .ch-h svg{width:15px;height:15px}
+.esc-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s-4);margin:var(--s-8) 0}
+.esc-bar span{height:6px;border-radius:var(--r-pill);background:var(--line)}
+.esc-bar .done{background:var(--ink)} .esc-bar .now{background:var(--bad)}
 .inc-timer{text-align:right;flex:none}
 .inc-timer b{display:block;font-family:var(--mono);font-size:var(--fs-2xl);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
-.inc-timer.hot b{color:var(--bad)}
+.inc-timer.hot b{color:var(--bad-ink)}
 .inc-timer span{font-size:var(--fs-xs);color:var(--mut)}
 .inc-esc{display:flex;gap:var(--s-8);align-items:center;font-size:var(--fs-sm);color:var(--mut);margin-bottom:var(--s-12)}
 .inc-esc svg{width:16px;height:16px;flex:none}
-.inc-acts{display:flex;flex-wrap:wrap;gap:var(--s-8);margin-bottom:var(--s-14)}
+.inc-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s-8);margin-bottom:var(--s-14)}
+.inc-acts .btn{justify-content:center}
+.inc-acts .inc-main,.inc-acts>.chip{grid-column:1/-1}
 .inc-acts .btn svg{width:16px;height:16px}
-.inc-where{margin-bottom:var(--s-12);background:var(--bg2);border-left:4px solid var(--line)}
-.inc-where.hot{background:var(--bad-soft);border-left-color:var(--bad)}
+.inc-where{margin-bottom:var(--s-12);background:var(--surface2);box-shadow:none;border-radius:14px}
+.inc-where.hot{background:var(--bad-soft)}
 .inc-where b svg{width:15px;height:15px;vertical-align:-2px}
 .inc-kv{display:grid;grid-template-columns:auto 1fr;gap:var(--s-6) var(--s-14);font-size:var(--fs-sm);margin:var(--s-12) 0}
 .inc-kv dt{color:var(--mut)} .inc-kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .inc-sec{margin-top:var(--s-12)} .inc-sec h3{font-size:var(--fs-sm);margin-bottom:var(--s-4)}
-td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums}
 /* UX fase 3: «Assegnati a me» del reperibile. L'allarme più urgente in grande, azioni a portata di pollice */
-.alarm-hero{background:var(--bad);color:#fff;border-radius:var(--r);padding:var(--s-16);margin-bottom:var(--s-14);display:flex;flex-direction:column;gap:var(--s-6)}
+.alarm-hero{background:var(--surface);color:var(--fg);border-radius:var(--r-lg);padding:var(--s-20) 22px;margin-bottom:var(--s-16);
+  display:flex;flex-direction:column;gap:var(--s-6);box-shadow:0 0 0 2px var(--bad),var(--sh-lg)}
 .alarm-hero .ah-top{display:flex;justify-content:space-between;align-items:center;gap:var(--s-8)}
-.alarm-hero .ah-k{font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.alarm-hero .sev-b{background:#fff;color:var(--bad);box-shadow:none}
-.alarm-hero .ah-who{font-size:var(--fs-xl);font-weight:700}
-.alarm-hero .ah-where{font-size:var(--fs-sm);opacity:.95} .alarm-hero .mut{color:inherit;opacity:.9}
-.alarm-hero .ah-time{font-size:var(--fs-sm)} .alarm-hero .ah-time b{font-family:var(--mono);font-size:var(--fs-2xl);font-variant-numeric:tabular-nums;margin-right:var(--s-4)}
-.alarm-hero .ah-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--s-8);margin-top:var(--s-6)}
+.alarm-hero .ah-k{font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--bad-ink)}
+.alarm-hero .ah-who{font-size:22px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+.alarm-hero .ah-where{font-size:var(--fs-sm);color:var(--mut);overflow-wrap:anywhere}
+.alarm-hero .ah-time{font-size:var(--fs-sm);color:var(--mut)} .alarm-hero .ah-time b{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:600;font-variant-numeric:tabular-nums;margin-right:var(--s-4);color:var(--bad-ink)}
+.alarm-hero .ah-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--s-8);margin-top:var(--s-8)}
 .alarm-hero .ah-acts .btn{justify-content:center;min-height:48px}
-.alarm-hero .ah-acts .btn.ghost{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.55)}
-.alarm-hero .ah-acts .btn.ghost:hover{background:rgba(255,255,255,.26)}
-.alarm-hero .ah-acts .ah-main{background:#fff;color:#8e0d1d;grid-column:1/-1}
+.alarm-hero .ah-acts .ah-main{grid-column:1/-1}
 .alarm-hero .ah-acts .btn svg{width:18px;height:18px}
-:root[data-theme="dark"] .alarm-hero,:root.dark .alarm-hero{background:#8e1426}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .alarm-hero{background:#8e1426}}
-.miei-card{padding:var(--s-14);border-left:4px solid var(--line)}
-.miei-card.p-crit{border-left-color:var(--bad)} .miei-card.p-high{border-left-color:var(--warn)}
-/* Centrale sul telefono: schede al posto della tabella (visibili solo sotto i 640 px, regole più sotto).
-   Allarme non preso in carico = bordo rosso lampeggiante e tempo in rosso, come la riga della tabella. */
-.cen-cards{display:none;flex-direction:column;gap:var(--s-10);margin-top:var(--s-10)}
-.cen-card.inc-live{border-left-color:var(--bad);animation:cenBlink 1.15s ease-in-out infinite}
-@keyframes cenBlink{0%,100%{background:var(--surface)}50%{background:var(--bad-soft)}}
-.cen-card.inc-live>.spread b,.cen-card.inc-live .cen-since{color:var(--bad);font-weight:600}
-.cen-card.sel{box-shadow:inset 0 0 0 2px var(--ink)}
-.cen-card .spread{gap:var(--s-8);align-items:flex-start}
-.cen-tags{display:flex;gap:var(--s-6);flex:none;align-items:center}
-.cen-unc{color:var(--warn)} .cen-unc svg{width:14px;height:14px;vertical-align:-2px}
-.cen-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){ .cen-card.inc-live{animation:none;background:var(--bad-soft)} }
 .mt-2{margin-top:var(--s-2)} .mt-4{margin-top:var(--s-4)} .mb-10{margin-bottom:var(--s-10)} .right{text-align:right}
-/* UX fase 3: Panoramica, «Cosa fare adesso» come KPI cliccabili */
-.dash-h{font-size:var(--fs-sm);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 var(--s-8)}
-.dash-calm{margin-bottom:var(--s-12)}
-.dash-ok{width:36px;height:36px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:flex;align-items:center;justify-content:center;flex:none}
-.dash-ok svg{width:20px;height:20px}
+/* Grafica B: Panoramica (dashHero/dashChart in app.html). Saluto, frase, allarme piu' urgente con anello
+   rosso (la cosa piu' evidente della pagina), numeri cliccabili, grafico dei 14 giorni, poi i riquadri. */
+.dash-top{align-items:flex-start}
+.dash-top .dh-date{font-size:var(--fs-sm);color:var(--mut)}
+.dash-top h1{margin-top:var(--s-4)}
+.dh-sent{margin:var(--s-6) 0 0;color:var(--mut);font-size:15px;max-width:70ch}
+.dh-bad{color:var(--bad-ink);font-weight:600}
+.dash-alarm{display:flex;align-items:center;gap:var(--s-16);flex-wrap:wrap;background:var(--surface);border-radius:var(--r-lg);
+  padding:var(--s-18) var(--s-20);margin-bottom:var(--s-16);box-shadow:0 0 0 2px var(--bad),var(--sh-lg)}
+.da-ico{width:44px;height:44px;border-radius:14px;background:var(--bad-soft);color:var(--bad-ink);display:flex;align-items:center;justify-content:center;flex:none}
+.da-ico svg{width:22px;height:22px}
+.da-main{flex:1 1 240px;min-width:0}
+.da-t{font-weight:600;font-size:var(--fs-lg);overflow-wrap:anywhere}
+.da-s{color:var(--mut);font-size:var(--fs-sm);overflow-wrap:anywhere}
+.da-time{font-family:var(--mono);font-size:26px;font-weight:600;color:var(--bad-ink);font-variant-numeric:tabular-nums}
+.dash-kpis{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:var(--s-14);margin-bottom:var(--s-16)}
+.dash-chart-card{margin-bottom:var(--s-16)}
+.dash-chart{display:block;width:100%;height:120px}
+.dash-chart rect{fill:var(--line)} .dash-chart rect.max{fill:var(--info)} .dash-chart rect.today{fill:var(--bad)}
+.dash-chart-x{display:flex;justify-content:space-between;font-size:var(--fs-xs);color:var(--mut);margin-top:var(--s-6)}
+.dash-grid{gap:var(--s-16)}
 
 /* ---- UX fase 0 (01/12/2026): Centrale sul telefono del reperibile ----
    Prima il primo allarme compariva oltre gli 850 px: banner licenze, banner «consegna di prova», azioni
@@ -587,9 +659,6 @@ td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums
   body[data-page="centrale"] #view>.card:not(.delivery-banner){order:4}
   body[data-page="centrale"] #view>.delivery-banner{order:5;margin:var(--s-12) 0 0}
   body[data-page="centrale"] .cen-bulk,body[data-page="centrale"] #view .tbl-tools{display:none}
-  /* PO 01/12/2026: la tabella scorreva di lato; sul telefono la coda è fatta di schede (#incCards, cenRender) */
-  body[data-page="centrale"] .cen-tbl{display:none}
-  body[data-page="centrale"] .cen-cards{display:flex}
   /* l'assistente copriva la prima riga degli allarmi */
   body[data-page="centrale"] #fab{display:none}
 }
