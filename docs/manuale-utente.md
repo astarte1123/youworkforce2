@@ -783,6 +783,15 @@ subito sotto il titolo**: l'avviso di consegna di prova scende sotto l'elenco, l
 l'esportazione, le operazioni in blocco e il pulsante dell'assistente non compaiono, e la tabella
 mostra Tipo (chi e dove), Assegnato, Stato e Priorità; sede e riferimento sono nel dettaglio.
 
+**Priorità a parole.** La colonna Priorità mostra **Critica**, **Alta**, **Media** o **Bassa** con
+un'icona (prima erano pallini colorati): è la stessa scala delle Regole di sicurezza. Solo «Critica»
+è un'etichetta rossa piena.
+
+**Colori dei pulsanti.** In tutta la console il **rosso indica un pericolo**: i pulsanti delle azioni
+normali (Salva, Nuovo, Prendi in carico…) sono scuri; i pulsanti che eliminano o revocano qualcosa
+hanno il bordo rosso e, nella finestra di conferma, il tasto evidenziato è «Annulla». Nell'app del
+lavoratore l'unico pulsante rosso pieno è l'**SOS**.
+
 **Colori degli stati.** Ogni stato ha un colore che dice cosa fare: rosso pieno = critico o in
 escalation; rosso tenue = aperto da gestire, scaduto, non riuscito; arancione = in attesa, sospeso,
 da verificare; blu = preso in carico, in corso, pianificato; verde = chiuso, completato, attivo;

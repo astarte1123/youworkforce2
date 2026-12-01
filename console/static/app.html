@@ -98,7 +98,7 @@ const FIELD_MODS=['interventi','cantieri','giri','workforce','consuntivi'];
 const NAV = [
   {k:'dashboard', t:'Dashboard', ico:'home', roles:null, grp:'op'},
   // FE-8: una sola Centrale; «Assegnati a me» sostituisce «I miei allarmi» (reperibile e responsabile atterrano lì)
-  {k:'centrale', t:'Centrale allarmi', ico:'alert', grp:'op', hub:[['tutti','Tutti','centrale-tutti'],['assegnati','Assegnati a me','miei-allarmi']]},
+  {k:'centrale', t:'Centrale allarmi', ico:'bell', grp:'op', hub:[['tutti','Tutti','centrale-tutti'],['assegnati','Assegnati a me','miei-allarmi']]},
   // FE-7: una sola Mappa con livelli e una sola voce Piantine
   {k:'mappa', t:'Mappa', ico:'map', grp:'op', hub:[['allarmi','Allarmi','mappa-allarmi'],['dispositivi','Dispositivi','mappa-dispositivi'],['cantieri','Cantieri','mappa-cantieri']]},
   {k:'piantine', t:'Piantine indoor', ico:'floorplan', grp:'op', hub:[['indoor','Piantine','piantine-safety'],['indoor','Piantine','piantine-campo']]},
@@ -113,51 +113,51 @@ const NAV = [
   {hidden:true, k:'piantine-campo',  t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:FIELD_MODS, feat:'map_indoor', grp:'work'},
   // Mappa dispositivi: i device (es. Teltonika GH-5200) generano allarmi E sono asset di campo.
   {hidden:true, k:'mappa-dispositivi', t:'Mappa dispositivi', ico:'map', roles:['operatore','tenant_admin','auditor'], mod:DEVICE_MODS, /* collaudo 27/11: dati e aree solo con moduli a dispositivi */ feat:'map_outdoor', grp:'work'},
-  {k:'report',    t:'Report', ico:'receipt', roles:['operatore','tenant_admin','auditor','responsabile'], mod:['loneworker','gps'], grp:'safety'},
-  {k:'dispositivi',t:'Dispositivi e app', ico:'shield', roles:['tenant_admin'], cap:'devices.admin', mod:DEVICE_MODS, grp:'safety'},
+  {k:'report',    t:'Report', ico:'fileChart', roles:['operatore','tenant_admin','auditor','responsabile'], mod:['loneworker','gps'], grp:'safety'},
+  {k:'dispositivi',t:'Dispositivi e app', ico:'device', roles:['tenant_admin'], cap:'devices.admin', mod:DEVICE_MODS, grp:'safety'},
   {hidden:true, k:'trigger',   t:'Trigger di sicurezza', ico:'alert', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
   {hidden:true, k:'profili',   t:'Profili di protezione', ico:'shield', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker'], grp:'safety'},
   {k:'regole-sicurezza', t:'Regole di sicurezza', ico:'shield', grp:'safety', hub:[['trigger','Trigger','trigger'],['profili','Profili di protezione','profili']]},
-  {k:'gruppi',    t:'Escalation e reperibilità', ico:'users', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker','gps','iot','giri'], grp:'safety'},
+  {k:'gruppi',    t:'Escalation e reperibilità', ico:'phone', roles:['tenant_admin'], cap:'escalation.manage', mod:['loneworker','gps','iot','giri'], grp:'safety'},
   // --- IoT: monitoraggio flotta + alert di processo (soglia/offline/ripristino), VISTA SEPARATA ---
-  {k:'iot-monitor',t:'Monitoraggio IoT', ico:'home', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'iot'},
+  {k:'iot-monitor',t:'Monitoraggio IoT', ico:'activity', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'iot'},
   {k:'iot-alerts',t:'Alert IoT', ico:'alert', roles:['operatore','tenant_admin','auditor'], cap:'iot.manage', mod:['iot'], grp:'iot'},
   // FE-10: le regole dei sensori stanno con l'IoT (prima dentro «Collegamento dispositivi»)
-  {k:'regole-sensori', t:'Regole sensori', ico:'sliders', roles:['tenant_admin'], cap:['iot.manage','devices.admin'], mod:['iot'], grp:'iot'},
+  {k:'regole-sensori', t:'Regole sensori', ico:'gauge', roles:['tenant_admin'], cap:['iot.manage','devices.admin'], mod:['iot'], grp:'iot'},
   // --- Lavoro sul campo ---
-  {k:'ordini',    t:'Interventi', ico:'clipboard', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {k:'ordini',    t:'Interventi', ico:'wrench', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
   {k:'clienti',   t:'Clienti', ico:'building', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
   {k:'analisi',   t:'Analisi', ico:'chart', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all','costs.view'], mod:['analisi'], grp:'work'},
   {k:'meteo',     t:'Meteo', ico:'sun', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all'], mod:['meteo'], grp:'work'},
-  {k:'attivita',  t:'Tipi di attività', ico:'sliders', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'listino',   t:'Listino', ico:'receipt', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi','consuntivi'], grp:'work'},
+  {k:'attivita',  t:'Tipi di attività', ico:'tag', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {k:'listino',   t:'Listino', ico:'euro', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi','consuntivi'], grp:'work'},
   {hidden:true, k:'autoplan',  t:'Pianificazione automatica', ico:'calendar', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all'], mod:['pianificazione'], grp:'work'},
   {hidden:true, k:'dispatch',  t:'Agenda tecnici', ico:'calendar', roles:['pianificatore','tenant_admin'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'richieste', t:'Richieste', ico:'clipboard', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
-  {k:'contratti', t:'Contratti', ico:'receipt', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {k:'richieste', t:'Richieste', ico:'inbox', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {k:'contratti', t:'Contratti', ico:'doc', roles:['pianificatore','tenant_admin','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
   {k:'cantieri',  t:'Cantieri', ico:'hardhat', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['cantieri'], grp:'work'},
   {hidden:true, k:'mappa-cantieri', t:'Mappa cantieri', ico:'map', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['cantieri'], feat:'map_outdoor', grp:'work'},
   {hidden:true, k:'calendario',t:'Calendario', ico:'calendar', roles:['pianificatore','tenant_admin','lavoratore','reperibile','responsabile','auditor'], mod:['workforce','interventi','giri','cantieri'], grp:'work'},
   {k:'ronde',     t:'Ronde', ico:'route', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
-  {k:'vigilanza', t:'Cruscotto vigilanza', ico:'shield', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
+  {k:'vigilanza', t:'Cruscotto vigilanza', ico:'eye', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
   {k:'consuntivi',t:'Consuntivi', ico:'receipt', roles:['lavoratore','responsabile','tenant_admin','auditor'], cap:['approve','timesheets.view_all'], mod:['consuntivi'], grp:'work'},
   {k:'ore',       t:'Ore lavorate', ico:'clock', roles:['lavoratore','responsabile','pianificatore','tenant_admin','auditor'], cap:['approve','timesheets.view_all','plan'], mod:['consuntivi','workforce','cantieri','giri','interventi'], grp:'work'},
   {hidden:true, k:'turni',     t:'Turni', ico:'clipboard', roles:['pianificatore','tenant_admin','lavoratore','reperibile','auditor'], cap:'plan', mod:['workforce'], grp:'work'},
   // FE-9: pianificazione in un posto solo, con viste
   {k:'pianificazione', t:'Pianificazione', ico:'calendar', grp:'work', hub:[['calendario','Calendario','calendario'],['agenda','Agenda tecnici','dispatch'],['automatica','Automatica','autoplan'],['turni','Turni','turni']]},
   {k:'setup',     t:'Configurazione guidata', ico:'check', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
-  {k:'agente',    t:'Agente AI', ico:'sliders', roles:['operatore','tenant_admin','pianificatore','responsabile','lavoratore'], mod:['assistant'], aiFeat:'agent', grp:'op'},
+  {k:'agente',    t:'Agente AI', ico:'sparkles', roles:['operatore','tenant_admin','pianificatore','responsabile','lavoratore'], mod:['assistant'], aiFeat:'agent', grp:'op'},
   // --- Configurazione generale (non specifica del perimetro sicurezza) ---
-  {k:'connettori',t:'Collegamento dispositivi', ico:'sliders', roles:['tenant_admin'], cap:'devices.admin', mod:['gps','iot','loneworker'], grp:'cfg'},
-  {k:'utenti-ruoli',t:'Persone e permessi', ico:'shield', roles:['tenant_admin'], cap:'users.manage', grp:'cfg'},
-  {k:'anagrafiche',t:'Sedi e asset', ico:'receipt', roles:['tenant_admin','pianificatore'], cap:['sites.manage','users.manage'], grp:'cfg'},
-  {k:'integrazioni',t:'Integrazioni', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
+  {k:'connettori',t:'Collegamento dispositivi', ico:'link', roles:['tenant_admin'], cap:'devices.admin', mod:['gps','iot','loneworker'], grp:'cfg'},
+  {k:'utenti-ruoli',t:'Persone e permessi', ico:'userCog', roles:['tenant_admin'], cap:'users.manage', grp:'cfg'},
+  {k:'anagrafiche',t:'Sedi e asset', ico:'pin', roles:['tenant_admin','pianificatore'], cap:['sites.manage','users.manage'], grp:'cfg'},
+  {k:'integrazioni',t:'Integrazioni', ico:'plug', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
   {k:'parametri', t:'Parametri', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
-  {k:'privacy-audit',t:'Privacy e audit', ico:'shield', roles:['tenant_admin'], cap:['gdpr.manage','audit.view'], grp:'cfg'},
+  {k:'privacy-audit',t:'Privacy e audit', ico:'lock', roles:['tenant_admin'], cap:['gdpr.manage','audit.view'], grp:'cfg'},
   {hidden:true, k:'ai',        t:'AI · youworker.ai', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', mod:['assistant'], grp:'cfg'},
   {hidden:true, k:'moduli-base',    t:'Moduli', ico:'sliders', roles:['tenant_admin'], cap:'settings.manage', grp:'cfg'},
   // FE-17: un solo accesso alle impostazioni AI, insieme ai moduli
-  {k:'moduli', t:'Moduli e AI', ico:'sliders', grp:'cfg', hub:[['moduli','Moduli','moduli-base'],['ai','AI · youworker.ai','ai']]},
+  {k:'moduli', t:'Moduli e AI', ico:'grid', grp:'cfg', hub:[['moduli','Moduli','moduli-base'],['ai','AI · youworker.ai','ai']]},
 ];
 const NAV_GROUPS=[['op','Operatività'],['safety','Sicurezza Lavoratore'],['iot','IoT Dashboard'],['work','Lavoro sul campo'],['cfg','Configurazione']];
 // Cruscotti IoT attivi (ambienti/casi d'uso applicati al tenant): voci di menu dinamiche sotto
@@ -167,7 +167,7 @@ let SCENARIOS=[];
 // Senza modulo IoT attivo non devono vedersi né incidere sull'ambiente del tenant.
 function scenarioNavItems(){ if(!ACTIVE_MODS.has('iot')) return [];
   return (SCENARIOS||[]).map(s=>({
-    k:'scn_'+s.code, t:s.name, ico:'home', roles:['operatore','tenant_admin','auditor'], grp:'iot', scenario:s.code })); }
+    k:'scn_'+s.code, t:s.name, ico:'layout', roles:['operatore','tenant_admin','auditor'], grp:'iot', scenario:s.code })); }
 function allNav(){ return NAV.concat(scenarioNavItems()); }
 // nav raggruppata: intestazioni di sezione, salta i gruppi vuoti dopo i filtri ruolo/modulo.
 // ---- i18n (chrome): IT sorgente, EN opzionale. Le viste restano IT finché migrate. ----
@@ -487,25 +487,21 @@ function renderShell(){
       ${ME.impersonator?`<div style="background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px;display:flex;align-items:center;gap:var(--s-10)">
         <b>👤 Stai impersonando</b> ${brandName()} come <b>${esc(ME.email)}</b> · supporto superadmin (${esc(ME.impersonator)})
         <button class="btn ghost small" style="margin-left:auto" onclick="stopImpersonate()">Esci impersonazione</button></div>`:''}
-      ${ME.suspension_notice?`<div role="alert" style="background:var(--bad-soft);color:var(--fg);border-left:4px solid var(--bad);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
-        <b>⚠ Sospensione del servizio programmata il ${esc(new Date(ME.suspension_notice.suspend_at).toLocaleString(LANG==='en'?'en-GB':'it-IT',{dateStyle:'full',timeStyle:'short'}))}.</b>
-        Da quel momento la console si blocca e restano attivi solo gli allarmi salva-vita: SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto continuano ad arrivare ai reperibili e in Centrale, e i lavoratori possono usare l'app di sicurezza.
+      ${ME.suspension_notice?banner('bad',`Sospensione del servizio programmata il ${esc(new Date(ME.suspension_notice.suspend_at).toLocaleString(LANG==='en'?'en-GB':'it-IT',{dateStyle:'full',timeStyle:'short'}))}.`,
+        `Da quel momento la console si blocca e restano attivi solo gli allarmi salva-vita: SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto continuano ad arrivare ai reperibili e in Centrale, e i lavoratori possono usare l'app di sicurezza.
         ${ME.suspension_notice.note?`<div style="margin-top:var(--s-4)">Motivo: ${esc(ME.suspension_notice.note)}</div>`:''}
-        <div class="small" style="margin-top:var(--s-4)">Per evitarla contatta l'assistenza.</div></div>`:''}
-      ${ME.tenant_suspended?`<div role="alert" id="suspBanner" style="background:var(--bad-soft);color:var(--fg);border-left:4px solid var(--bad);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
-        <b>Accesso dell'azienda sospeso.</b> Restano attivi solo gli allarmi salva-vita (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): arrivano ai reperibili e qui in Centrale, dove puoi prenderli in carico e chiuderli con l'esito. Le altre funzioni sono bloccate: per riattivarle contatta l'assistenza.</div>`:''}
-      ${ME.password_limited&&!ME.tenant_suspended?`<div role="alert" id="pwLimBanner" class="small" style="background:var(--warn-soft);color:var(--fg);border-left:var(--s-4) solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);display:flex;align-items:center;gap:var(--s-10);flex-wrap:wrap">
-        <span class="grow"><b>Accesso con password: solo gestione degli allarmi.</b> In questa azienda chi amministra entra con Autentika (verifica in due passaggi). Con la password puoi prendere in carico e chiudere gli allarmi salva-vita qui in Centrale; per le altre funzioni esci ed entra con «Login con Autentika».</span>
-        <button class="btn ghost small" id="pwLimAut" onclick="reloginAutentika()">Entra con Autentika</button></div>`:''}
-      ${(ME.license_notice||[]).length?`<div role="status" class="lic-banner" style="background:var(--warn-soft);color:var(--fg);border-left:4px solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
-        <b>Licenze superate:</b> ${ME.license_notice.map(l=>`<span>${esc(l.label)}</span> ${l.used}/${l.limit}`).join(' · ')}.
-        <span>Il servizio continua a funzionare normalmente; contatta l'assistenza per adeguare le licenze.</span></div>`:''}
+        <div class="small" style="margin-top:var(--s-4)">Per evitarla contatta l'assistenza.</div>`):''}
+      ${ME.tenant_suspended?banner('bad',`Accesso dell'azienda sospeso.`,`Restano attivi solo gli allarmi salva-vita (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): arrivano ai reperibili e qui in Centrale, dove puoi prenderli in carico e chiuderli con l'esito. Le altre funzioni sono bloccate: per riattivarle contatta l'assistenza.`,{id:'suspBanner'}):''}
+      ${ME.password_limited&&!ME.tenant_suspended?banner('warn',`Accesso con password: solo gestione degli allarmi.`,`In questa azienda chi amministra entra con Autentika (verifica in due passaggi). Con la password puoi prendere in carico e chiudere gli allarmi salva-vita qui in Centrale; per le altre funzioni esci ed entra con «Login con Autentika».`,
+        {id:'pwLimBanner',action:`<button class="btn ghost small" id="pwLimAut" onclick="reloginAutentika()">Entra con Autentika</button>`}):''}
+      ${(ME.license_notice||[]).length&&ME.role==='tenant_admin'?banner('warn',`Licenze superate:`,`${ME.license_notice.map(l=>`<span>${esc(l.label)}</span> ${l.used}/${l.limit}`).join(' · ')}.
+        <span>Il servizio continua a funzionare normalmente; contatta l'assistenza per adeguare le licenze.</span>`,{cls:'lic-banner'}):''}
       <main class="content" id="main"><div id="subnav"></div><div id="view"></div></main>
     </div>
   </div>
   <button id="fab" class="hide" onclick="toggleAI()" title="Assistente" aria-label="Apri l’assistente"
     style="position:fixed;right:22px;bottom:22px;z-index:45;width:56px;height:56px;border-radius:50%;border:none;
-    background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;box-shadow:var(--sh-lg);cursor:pointer;font-size:22px">✦</button>
+    background:var(--ink);color:var(--ink-fg);box-shadow:var(--sh-lg);cursor:pointer;font-size:22px">✦</button>
   <div id="ai" class="card hide" style="position:fixed;right:22px;bottom:90px;z-index:46;width:min(400px,92vw);max-height:70vh;display:flex;flex-direction:column">
     <div class="card-h"><div class="row" style="gap:var(--s-8)"><b>Assistente</b><span class="tag sim">${AI_FEAT.assistant?'youworker.ai · sola lettura':'deterministico · sola lettura'}</span></div>
       <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente">✕</button></div>
@@ -554,10 +550,9 @@ async function deliveryBanner(k){
   for(let i=0;i<40 && !v.querySelector('.page-h'); i++) await new Promise(r=>setTimeout(r,50)); // vista ancora in caricamento
   if(location.hash.replace('#/','')!==k || v.querySelector('.delivery-banner')) return;
   const bad=DELIVERY.mode==='simulata';
-  const d=document.createElement('div'); d.className='card pad delivery-banner';
-  d.style.cssText=`margin-bottom:var(--s-12);border-left:4px solid var(--${bad?'bad':'warn'});background:var(--${bad?'bad':'warn'}-soft)`;
-  d.innerHTML=`<b>${bad?'⚠ Gli allarmi non arrivano ai reperibili':'⚠ Consegna degli allarmi di prova'}</b><div class="small" style="margin-top:var(--s-4)">${esc(DELIVERY.label)} Avvisa l'amministratore di sistema.</div>`;
-  v.prepend(d); }
+  const d=document.createElement('div');
+  d.innerHTML=banner(bad?'bad':'warn',bad?'Gli allarmi non arrivano ai reperibili.':'Consegna degli allarmi di prova.',`${esc(DELIVERY.label)} Avvisa l'amministratore di sistema.`,{inPage:true,cls:'delivery-banner'});
+  v.prepend(d.firstElementChild); }
 function route(){
   let [k,sub]=(location.hash.replace('#/','')||'dashboard').split('/');
   // vecchi link (#/miei-allarmi, #/dispatch, #/mappa-dispositivi, ...) -> hub e scheda giusti
@@ -890,10 +885,9 @@ const DASH_WIDGETS={
 };
 function dMut(){return '<div class="small mut" style="padding:var(--s-12)">non disponibile</div>';}
 function dTbl(inner){return `<table class="table"><tbody>${inner}</tbody></table>`;}
-function dKpi(ico,label,n,cls=''){return `<div class="row" style="align-items:center;gap:var(--s-12);padding:var(--s-2) var(--s-2) var(--s-10)">
-  <div class="ico">${ICON[ico]}</div>
-  <div><div class="n ${cls}" style="font-size:26px;font-weight:800;line-height:1">${esc(n)}</div>
-    <div class="small mut" style="text-transform:uppercase;letter-spacing:.4px;margin-top:var(--s-2)">${label}</div></div></div>`;}
+// UX fase 1: numero di un riquadro della dashboard, stesso stile del KPI unico (.kpi-inline in app.css)
+function dKpi(ico,label,n,cls=''){return `<div class="kpi-inline${cls==='pri3'?' alert':''}"><div class="ico">${icon(ico)}</div>
+  <div><div class="n">${esc(n)}</div><div class="l">${label}</div></div></div>`;}
 
 let DASH_EDIT=false, DASH_LAYOUT=[], DASH_CANEDIT=false, DASH_DRAG=null;
 // "Cosa fare adesso": azioni in sospeso tagliate sul ruolo (fonte: GET /api/home-tasks).
@@ -960,8 +954,7 @@ function bindDashDnD(v){
       const [m]=DASH_LAYOUT.splice(DASH_DRAG,1); DASH_LAYOUT.splice(to,0,m); DASH_DRAG=null; renderDash($('#view')); };
   });
 }
-function kpi(ico,label,n,cls='',small){return `<div class="kpi"><div class="ico">${ICON[ico]}</div>
-  <div class="n ${cls}" style="${small?'font-size:18px':''}">${esc(n)}</div><div class="l">${label}</div></div>`;}
+function kpi(ico,label,n,cls='',small){ const h=kpiTile({ico,n,label,alert:cls==='pri3'||cls==='bad'}); return small?h.replace('class="n"','class="n sm"'):h; }
 function card(title,inner,gotoK){return `<div class="card"><div class="card-h"><h2>${title}</h2>
   ${gotoK?`<a onclick="location.hash='#/${gotoK}'">apri →</a>`:''}</div>
   <table class="table"><tbody>${inner}</tbody></table></div>`;}
@@ -979,7 +972,7 @@ function bindRows(v){
 function sparkSvg(arr,w,hh){ w=w||120; hh=hh||28; if(!arr||arr.length<2) return '<span class="mut" style="font-size:12px">—</span>';
   const mn=Math.min(...arr), mx=Math.max(...arr), rg=(mx-mn)||1;
   const pts=arr.map((v,i)=>`${(i/(arr.length-1)*w).toFixed(1)},${(hh-2-((v-mn)/rg)*(hh-4)).toFixed(1)}`).join(' ');
-  return `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none" style="vertical-align:middle"><polyline points="${pts}" fill="none" stroke="#e2001a" stroke-width="1.5"/></svg>`; }
+  return `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none" style="vertical-align:middle"><polyline points="${pts}" fill="none" stroke="var(--series-1)" stroke-width="1.5"/></svg>`; }
 function iotAgo(s){ if(s==null) return 'mai'; if(s<60) return s+'s fa'; if(s<3600) return Math.floor(s/60)+'m fa'; if(s<86400) return Math.floor(s/3600)+'h fa'; return Math.floor(s/86400)+'g fa'; }
 // IO-36: durata leggibile (es. «1 giorno», «15 minuti») invece dei secondi grezzi
 function iotDur(sec){ sec=Math.max(0,Math.round(Number(sec)||0)); const en=(typeof LANG!=='undefined'&&LANG==='en');
@@ -994,9 +987,9 @@ async function vIotMonitor(v){
   const chip=(lab,val,col)=>`<span style="display:inline-block;padding:var(--s-4) var(--s-10);border-radius:10px;background:${col};color:#fff;font-size:13px;margin-right:var(--s-6)">${lab}: <b>${val}</b></span>`;
   const cards = devs.map(x=>{
     const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
-      : `<span style="color:var(--brand)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
+      : `<span style="color:var(--bad)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
     const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato">nessun controllo di silenzio impostato</span>';
-    const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--brand);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
+    const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--bad);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
     const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
     return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
@@ -1007,7 +1000,7 @@ async function vIotMonitor(v){
     </div>`;
   }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → ⚡ Attiva per un lavoro.</div>';
   v.innerHTML=`<div class="page-h"><div><h1>Monitoraggio IoT</h1><div class="mut">Stato dei dispositivi IoT, ultimi valori e tendenza · live</div></div>
-      <div class="row">${chip('Totali',sm.total||0,'#64748b')}${chip('Online',sm.online||0,'#16a34a')}${chip('Offline',sm.offline||0,'#e2001a')}${chip('Alert aperti',sm.open_alerts||0,'#b45309')}</div></div>
+      <div class="row">${chip('Totali',sm.total||0,'var(--off)')}${chip('Online',sm.online||0,'var(--ok)')}${chip('Offline',sm.offline||0,'var(--bad)')}${chip('Alert aperti',sm.open_alerts||0,'var(--warn)')}</div></div>
     <div class="small mut" style="margin-bottom:var(--s-10)">${sm.silence_default_s>0?`Un sensore senza una sua soglia di silenzio risulta offline, con un alert, dopo ${iotDur(sm.silence_default_s)} senza dati.`:'Per i sensori senza una loro soglia di silenzio l\'avviso predefinito è spento.'} Si cambia in Parametri → Sensori IoT.</div>
     <div class="row" style="flex-wrap:wrap;gap:var(--s-12);align-items:stretch">${cards}</div>`;
 }
@@ -1021,7 +1014,7 @@ const IOTA_KIND={soglia:'Soglia superata',offline:'Dispositivo offline',ripristi
 const IOTA_OP={'>=':'≥','<=':'≤','>':'>','<':'<','==':'=','!=':'≠'};
 function iotaMsg(m){ const x=/^scn:([a-z0-9_]+):([^:]+):([^:]+):(.+)$/.exec(m||''); if(!x) return m||'';
   return 'Scenario «'+humanizeCode(x[1])+'» · '+x[2]+' '+(IOTA_OP[x[3]]||x[3])+' '+x[4]; }
-const IOTA_SEV={critical:['Critico','#e2001a'],warning:['Attenzione','#b45309'],info:['Info','#64748b']};
+const IOTA_SEV={critical:['Critico','var(--bad)'],warning:['Attenzione','var(--warn)'],info:['Info','var(--off)']};
 // IO-36: numero con le convenzioni della lingua della console (1.200 / 1,200)
 function iotaNum(v){ return (v==null||isNaN(v))?'':Number(v).toLocaleString(UI_LOCALE(),{maximumFractionDigits:2}); }
 function iotaVal(v,u){ const n=iotaNum(v); return n===''?'':(u?n+' '+u:n); }
@@ -1046,7 +1039,7 @@ function iotaText(a){
   if(a.kind==='ripristino') return 'Ha ripreso a trasmettere';
   return iotaMsg(a.message);
 }
-function iotaSevBadge(s){ const m=IOTA_SEV[s]||[s||'?','#64748b']; return `<span style="display:inline-block;padding:var(--s-2) var(--s-8);border-radius:10px;font-size:12px;color:#fff;background:${m[1]}">${m[0]}</span>`; }
+function iotaSevBadge(s){ const m=IOTA_SEV[s]; return sevBadge(s==='critical'?'crit':s==='warning'?'high':'low', m?m[0]:(s||'?')); }
 // IO-39: voci della cronologia di un alert IoT
 const IOTA_EV={aperto:'Aperto',preso_in_carico:'Preso in carico',rientrato:'Rientrato: chiuso dal sistema',chiuso:'Chiuso'};
 async function vIotAlerts(v){
@@ -1174,7 +1167,7 @@ function cenRender(){
     <td><b>${esc(etLab(i.etype))}</b>${i.attribution_uncertain?' <span title="attribuzione lavoratore da verificare" style="color:var(--warn)">⚠</span>':''}
       <div class="small mut">${i.worker?('👤 '+esc(i.worker)+' · '):''}${incLoc(i)}</div></td>
     <td class="small">${esc(i.site||'—')}</td><td class="small">${esc(i.assignee||'—')}</td><td>${chip(i.state)}</td>
-    <td class="sev pri${i.priority}">${'●'.repeat(i.priority||0)}</td>
+    <td>${sevBadge(i.priority||0)}</td>
     <td class="mono small mut" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</td></tr>`).join('');
   empty.hidden = total>0;
   $$('#incBody [data-inc]').forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
@@ -1223,7 +1216,7 @@ async function incCloseAll(btn){ const o=await askPrompt('Esito di chiusura per 
   try{ const r=await api('/incidents/close-all',{method:'POST',body:JSON.stringify({outcome:o,include_life_safety:incl})});
     toast(r.closed+' chiusi'+(r.life_safety_kept_open?` · ${r.life_safety_kept_open} salva-vita lasciati aperti`:''),'ok'); route(); }catch(e){ toast(e,'bad'); } }
 async function aiCheckinAnomaly(btn){ const box=$('#aiCkOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="padding:0 var(--s-16) var(--s-8)">youworker.ai analizza i check-in…</div>';
-  try{ const r=await api('/checkin/ai-anomaly'); box.innerHTML=`<div class="card pad" style="margin:0 var(--s-16) var(--s-10);background:var(--brand-soft)"><div class="small mut">✦ youworker.ai (${r.count} mancati check-in / 14gg)</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`; }
+  try{ const r=await api('/checkin/ai-anomaly'); box.innerHTML=`<div class="card pad" style="margin:0 var(--s-16) var(--s-10);background:var(--info-soft)"><div class="small mut">✦ youworker.ai (${r.count} mancati check-in / 14gg)</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);padding:0 var(--s-16) var(--s-8)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Vista reperibile/responsabile: gli incidenti aperti che devono prendere in carico.
 // Il reperibile riceve l'escalation (SMS/voce) e qui vede e gestisce l'allarme.
@@ -1248,7 +1241,7 @@ async function vMieiAllarmi(v){
       <div class="spread"><b>${esc(etLab(i.etype))}</b>${chip(i.state)}</div>
       <div class="small mut" style="margin-top:var(--s-4)">${i.worker?('👤 '+esc(i.worker)+' · '):''}${incLoc(i)}</div>
       <div class="small mut" style="margin-top:var(--s-2)">${esc(i.site||'sede n/d')}${i.assignee?' · 🧑‍💼 '+esc(i.assignee):''}${i.assigned_to_me?' · <b>assegnato a te</b>':i.notified_me?' · <b>sei stato avvisato</b>':''}</div>
-      <div class="small" style="margin-top:var(--s-6);color:var(--brand)">Tocca per gestire →</div>
+      <div class="small" style="margin-top:var(--s-6);color:var(--link)">Tocca per gestire →</div>
     </div>`).join('')||`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`}</div>`;
   if(SSE && SSE.readyState===1){ const w=$('#liveWrap'); if(w) w.innerHTML='<span class="live on">live</span>'; }
   bindRows(v);
@@ -1276,7 +1269,7 @@ async function openIncident(id){
   drawer(`Incidente · ${esc(etypeLabel(i.etype))}`, `
     <div class="row" style="margin-bottom:var(--s-10)">${chip(i.state)}<span class="chip">prio ${i.priority}</span><span class="chip">${esc(i.site||'—')}</span>${i.assignee?`<span class="chip" title="operatore assegnato">🧑‍💼 ${esc(i.assignee)}</span>`:''}</div>
     ${(i.worker||i.device)?`<div class="row" style="gap:var(--s-6);margin-bottom:var(--s-10)">${i.worker?`<span class="chip" title="lavoratore (all'orario dell'evento)">👤 ${esc(i.worker)}</span>`:''}${i.device?`<span class="chip" title="dispositivo">📟 ${esc(i.device)}</span>`:''}</div>`:''}
-    <div class="card pad" style="margin-bottom:var(--s-12);border-left:4px solid ${i.priority>=3?'var(--bad)':'var(--warn)'};background:var(--brand-soft)">
+    <div class="card pad" style="margin-bottom:var(--s-12);border-left:4px solid ${i.priority>=3?'var(--bad)':'var(--warn)'};background:var(--bad-soft)">
       <b>📍 Dove si trova${i.worker?' '+esc(i.worker):' il lavoratore'}</b>
       <div style="margin-top:var(--s-4)">${incLoc(i)}</div>
       ${(i.floorplan_id||incMapsUrl(i))?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-8);flex-wrap:wrap">
@@ -1291,7 +1284,7 @@ async function openIncident(id){
     <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li><div class="t">${tlTitle(e.kind)}${e.at?` <span class="small mut" style="font-weight:400">· ${tlWhen(e.at)}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
 }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
-  try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--brand-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
+  try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Timeline leggibile per operatori non tecnici: etichette in italiano, niente JSON grezzo.
 const TL_LAB={
@@ -1637,7 +1630,7 @@ async function genSuggest(){
   box.textContent='✦ Calcolo proposta…'; box.style.color='var(--mut)';
   try{ const r=await api('/shift-plans/suggest',{method:'POST',body:JSON.stringify({from:a,to:z,days_mask:genMask(),cov_start:$('#gS').value,cov_end:$('#gE').value,min_people:Number($('#gN').value)||1,candidates:uids.length?uids:null})});
     const p=r.proposals||[]; window._genProps=p;
-    box.innerHTML=`<div class="card pad" style="background:var(--brand-soft);margin-top:var(--s-6)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div>${esc(r.summary)}</div></div>`+
+    box.innerHTML=`<div class="card pad" style="background:var(--info-soft);margin-top:var(--s-6)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div>${esc(r.summary)}</div></div>`+
       (p.length?`<div style="max-height:180px;overflow:auto;margin-top:var(--s-6)">${p.map(x=>`<div class="small">· ${x.date} — ${esc(x.email)}</div>`).join('')}</div>
         <button class="btn" style="margin-top:var(--s-8)" onclick="genApply()">Applica ${p.length} turni proposti</button>`:'<div class="small mut">Nessuna proposta valida.</div>');
   }catch(e){ box.textContent=friendlyError(e); box.style.color='var(--bad)'; }
@@ -1805,8 +1798,8 @@ let _alarmHi=null, _alarmHiT=null, _alarmTipM=null;
 function _selAlarmRow(id){
   try{ $$('#mapSide .alarm-row').forEach(r=>{ r.classList.remove('sel'); r.style.borderColor=''; r.style.boxShadow=''; r.style.background=''; });
     const el=document.querySelector('#mapSide .alarm-row[data-aid="'+id+'"]');
-    if(el){ el.classList.add('sel'); el.style.borderColor='var(--brand)'; el.style.boxShadow='0 0 0 2px var(--brand-soft)';
-      el.style.background='var(--brand-soft)'; el.scrollIntoView({block:'center',behavior:'smooth'}); }
+    if(el){ el.classList.add('sel'); el.style.borderColor='var(--ink)'; el.style.boxShadow='0 0 0 2px var(--ink-soft)';
+      el.style.background='var(--bg2)'; el.scrollIntoView({block:'center',behavior:'smooth'}); }
   }catch(e){}
 }
 // Click su una riga dell'elenco allarmi: centra la mappa, evidenzia il pin con un anello pulsante
@@ -2189,7 +2182,7 @@ function gfIsIndoor(id){ const g=gfFromCache(id); return !!(g && g.floorplan_id)
 function _selGfRow(id){
   try{ $$('#mapSide [data-gf]').forEach(r=>{ r.style.borderColor=''; r.style.boxShadow=''; r.style.background=''; });
     const el=document.querySelector('#mapSide [data-gf="'+id+'"]');
-    if(el){ el.style.borderColor='var(--brand)'; el.style.boxShadow='0 0 0 2px var(--brand-soft)'; el.style.background='var(--brand-soft)'; el.scrollIntoView({block:'nearest',behavior:'smooth'}); }
+    if(el){ el.style.borderColor='var(--ink)'; el.style.boxShadow='0 0 0 2px var(--ink-soft)'; el.style.background='var(--bg2)'; el.scrollIntoView({block:'nearest',behavior:'smooth'}); }
   }catch(e){}
 }
 let _gfHi=null, _gfHiOrig=null, _gfHiT=null;
@@ -2367,7 +2360,8 @@ function setupReplay(line){
 
 // ---------------- Ordini ----------------
 const PRI_LAB={1:'bassa',2:'media',3:'alta'};
-function priBadge(p){ const c=p>=3?'var(--bad,#c0392b)':p===2?'var(--warn,#b8860b)':'var(--mut)'; return `<span class="tag" style="color:${c}">${PRI_LAB[p]||'media'}</span>`; }
+// UX fase 1: priorità di un intervento con il componente unico (mai «Critica»: è lavoro, non pericolo)
+function priBadge(p){ return sevBadge(p>=3?'high':p===2?'med':'low',PRI_LAB[p]||'media'); }
 function schedLabel(o){ if(!o.scheduled_start)return'<span class="mut">—</span>';
   const a=new Date(o.scheduled_start), z=o.scheduled_end?new Date(o.scheduled_end):null;
   const d=a.toLocaleDateString(UI_LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit'});
@@ -2549,7 +2543,7 @@ async function vAnalisi(v){
   const W=Math.max(320,months.length*46), H=150, bw=22;
   const bars=months.map((m,i)=>{ const h=Math.round((H-40)*m.extra/mx), x=12+i*46, y=H-22-h;
     return `<g><title>${m.month}: ${m.extra} extra su ${m.total} interventi · ${m.requests} richieste · ${fmtMin(m.extra_minutes)} lavorati</title>
-      <rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" rx="4" fill="var(--brand)"></rect>
+      <rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" rx="4" fill="var(--series-1)"></rect>
       <text x="${x+bw/2}" y="${y-4}" text-anchor="middle" font-size="11" fill="var(--fg)">${m.extra}</text>
       <text x="${x+bw/2}" y="${H-6}" text-anchor="middle" font-size="10" fill="var(--mut)">${m.month.slice(5)}/${m.month.slice(2,4)}</text></g>`; }).join('');
   v.innerHTML=`<div class="page-h"><div><h1>Analisi</h1><div class="mut">durate reali, stime dallo storico, extra, ricorrenze e piano contro realtà · calcolate dai vostri interventi chiusi</div></div></div>
@@ -2686,7 +2680,7 @@ async function apSettings(){ const [S,sites]=await Promise.all([api('/planning/s
     <label class="small mut">Meteo sfavorevole<select id="psW"><option value="evita" ${S.weather_policy==='evita'?'selected':''}>evitalo (sposta di ora o di giorno)</option><option value="ignora" ${S.weather_policy==='ignora'?'selected':''}>ignoralo</option></select></label>
     <label class="small mut">Durata di un intervento senza stima (min)<input id="psDef" type="number" min="15" max="480" value="${S.default_minutes??60}"></label>
     <div class="small mut" style="margin-top:calc(-1 * var(--s-6))">Vale per gli interventi senza tipo di attività e senza orari. Con un tipo di attività la durata è quella stimata dal tipo.</div>
-    <div class="card pad" style="background:var(--brand-soft)"><div class="small" style="font-weight:600">Come sceglie il pianificatore</div>
+    <div class="card pad" style="background:var(--info-soft)"><div class="small" style="font-weight:600">Come sceglie il pianificatore</div>
       <div class="small mut" style="margin:var(--s-4) 0 var(--s-8)">Cerca il piano con meno strada. Questi valori dicono quanti minuti di strada in più accetta pur di evitare il resto. Esempio con i valori iniziali: per non spostare un intervento di un giorno accetta fino a 45 minuti di strada in più.</div>
       <div class="grid g2" style="gap:var(--s-8)">
       <label class="small mut" style="display:flex;flex-direction:column;justify-content:space-between">Ogni minuto di straordinario vale come minuti di strada<input id="psWo" type="number" min="1" max="10" value="${S.overtime_weight??2}"></label>
@@ -2724,7 +2718,7 @@ function pilotHtml(P,canEdit){
     <td class="small">${w.orders}</td><td class="small">${w.phase==='pilota'?`${w.from_plan} · ${num(w.accepted_pct,'%')}`:'—'}</td><td class="small">${num(w.travel_hours,'h')} <span class="mut">(${num(w.travel_min_per_order,'min')}/int.)</span></td>
     <td class="small">${w.overtime_minutes} min</td><td class="small">${w.sla_ok+w.sla_late?`${w.sla_ok}/${w.sla_ok+w.sla_late} · ${num(w.sla_pct,'%')}`:'—'}${w.sla_open?` <span class="mut">(+${w.sla_open} in corso)</span>`:''}</td>
     <td class="small">${w.phase==='pilota'?(canEdit&&w.state!=='da svolgere'?`<input type="number" min="0" max="168" step="0.5" style="width:80px" value="${w.planning_hours??''}" placeholder="ore" onchange="pilotHours('${P.id}','${w.week_start}',this.value)">`:num(w.planning_hours,'h')):'—'}</td></tr>`).join('');
-  return `<div class="card pad" style="margin-top:var(--s-16);border-color:var(--brand)">
+  return `<div class="card pad" style="margin-top:var(--s-16);border-color:var(--info)">
     <div class="spread"><h2>Pilota «${esc(P.name)}»</h2><span class="chip">${P.current_week?`settimana ${P.current_week} di ${P.weeks}`:'inizia il '+dd(P.starts_on)}</span></div>
     <div class="small mut" style="margin:var(--s-4) 0 var(--s-10)">Squadre: <b>${P.teams.map(esc).join(', ')}</b> · dal ${dd(P.starts_on)} per ${P.weeks} settimane · confronto con le ${P.baseline_weeks} settimane prima · SLA senza contratto ${P.default_sla_hours} ore</div>
     <table class="table"><thead><tr><th>Misura</th><th>Durante il pilota</th><th>Obiettivo</th><th>Esito</th></tr></thead><tbody>${ms}</tbody></table>
@@ -2779,7 +2773,7 @@ async function vMeteo(v){
   const dn=['dom','lun','mar','mer','gio','ven','sab'];
   const dt=t=>t?new Date(t).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
   const cell=d=>{ if(!d) return '<td class="small mut" style="text-align:center">—</td>';
-    const wet=(d.rain_mm||0)>=2; return `<td style="text-align:center;${wet?'background:var(--brand-soft)':''}" title="${esc(WX_LAB[d.condition]||d.condition||'')}">
+    const wet=(d.rain_mm||0)>=2; return `<td style="text-align:center;${wet?'background:var(--info-soft)':''}" title="${esc(WX_LAB[d.condition]||d.condition||'')}">
       <div style="font-size:1.2rem">${WX_ICO[d.condition]||'·'}</div>
       <div class="small"><b>${wxNum(d.rain_mm)} mm</b>${d.rain_prob!=null?` · ${d.rain_prob}%`:''}</div>
       <div class="small mut">${wxNum(d.temp_min)}/${wxNum(d.temp_max)} °C · ${d.wind_kmh!=null?Math.round(d.wind_kmh)+' km/h':'—'}</div></td>`; };
@@ -3793,7 +3787,7 @@ async function vDispatch(v){
     .sort((a,b)=>new Date(a.scheduled_start)-new Date(b.scheduled_start));
   const who=o=>o.group_name?'👥 '+esc(o.group_name):o.assignee?esc(o.assignee.split('@')[0]):'<span style="color:var(--bad)">da assegnare</span>';
   const weekCols=weekDays.map((d,i)=>{ const list=schedOn(d);
-    return `<div class="card pad" style="min-width:170px;flex:1;${d===today?'outline:2px solid var(--brand)':''}">
+    return `<div class="card pad" style="min-width:170px;flex:1;${d===today?'outline:2px solid var(--ink)':''}">
       <div class="spread"><span class="small" style="font-weight:600">${dnames[i]} ${d.slice(8,10)}/${d.slice(5,7)}</span><span class="chip">${list.length}</span></div>
       ${list.map(o=>`<div class="clk-card" data-ord="${o.id}" style="border:1px solid var(--line);border-radius:6px;padding:var(--s-4) var(--s-6);margin:var(--s-4) 0">
         <b class="small">${hm(o)} ${vioBadge(CHK[o.id])}</b>
@@ -4070,7 +4064,7 @@ async function ordSigSave(id){ const c=$('#ordSig'); if(!c)return;
     }catch(e){ toast(e,'bad'); } }, 'image/png');
 }
 async function aiOrderBrief(id,btn){ const box=$('#aiOrdOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
-  try{ const r=await api('/orders/'+id+'/ai-assist'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--brand-soft)"><div class="small mut">✦ youworker.ai — proposta d'aiuto</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.brief)}</div></div>`; }
+  try{ const r=await api('/orders/'+id+'/ai-assist'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai — proposta d'aiuto</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.brief)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function editOrder(o){
   const F=await orderFormData();
@@ -4099,7 +4093,7 @@ async function ordSuggestTech(id,v){
       <button class="btn ghost small" ${c.absent?'disabled':''} onclick="ordAssignTo('${id}',${v},'${c.user_id}')">assegna</button></div>`).join('')
       ||'<div class="small mut">Nessun tecnico.</div>';
     drawer('Suggerisci tecnico',`<div class="col" style="gap:var(--s-8)">
-      <div class="card pad" style="background:var(--brand-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · giorno ${esc(r.day)}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
+      <div class="card pad" style="background:var(--info-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · giorno ${esc(r.day)}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
       ${rows}</div>`);
   }catch(e){ drawer('Suggerisci tecnico',`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); }
 }
@@ -4170,7 +4164,7 @@ async function openTimesheet(id){
     ${AI_FEAT.consuntivi_summary?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-12)"><button class="btn ghost small" onclick="aiTsSummary('${id}',this)">✦ Sintesi AI</button></div><div id="aiTsOut"></div>`:''}`);
 }
 async function aiTsSummary(id,btn){ const box=$('#aiTsOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
-  try{ const r=await api('/timesheets/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--brand-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
+  try{ const r=await api('/timesheets/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function addLine(id){ const rate=$('#l_rate'); try{
   await api('/timesheets/'+id+'/lines',{method:'POST',body:JSON.stringify({activity:$('#l_act').value,work_date:$('#l_date').value,
@@ -5260,7 +5254,7 @@ async function agentRun(btn){
   const box=$('#agOut'); btn.disabled=true; box.innerHTML='<div class="small mut">L\'agente lavora (legge e scrive)…</div>';
   try{ const r=await api('/ai/agent',{method:'POST',body:JSON.stringify({goal})});
     let h='';
-    if(r.answer) h+=`<div class="card pad" style="background:var(--brand-soft);margin-bottom:var(--s-10)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.answer)}</div></div>`;
+    if(r.answer) h+=`<div class="card pad" style="background:var(--info-soft);margin-bottom:var(--s-10)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.answer)}</div></div>`;
     if((r.actions||[]).length){ h+=`<div class="small mut" style="margin:var(--s-6) 0">Azioni eseguite:</div>`+r.actions.map(a=>{
       const okw=a.error?`<span class="chip s-da_correggere">errore: ${esc(a.error)}</span>`:(a.wrote?'<span class="chip s-attivo">scritto su DB</span>':'<span class="chip">lettura</span>');
       const ar=agArgs(a.args); return `<div class="spread" style="padding:var(--s-4) 0;border-bottom:1px solid var(--line)"><span>${esc(agLab(a.name))}${ar?`<div class="small mut">${esc(ar)}</div>`:''}</span>${okw}</div>`;}).join(''); }
@@ -5294,7 +5288,7 @@ async function reportGen(btn){
   const prompt=$('#repPrompt').value.trim(); if(!prompt)return toast('Scrivi la richiesta del report','warn');
   const kind=$('#repKind').value; const box=$('#repOut'); btn.disabled=true; box.innerHTML='<div class="small mut">Genero e salvo…</div>';
   try{ const r=await api('/ai/reports/generate',{method:'POST',body:JSON.stringify({prompt,kind})});
-    box.innerHTML=`<div class="card pad" style="background:var(--brand-soft)"><b>${esc(r.title)}</b> <span class="chip">${esc(repKindLab(r.kind))}</span><div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.body)}</div></div>`;
+    box.innerHTML=`<div class="card pad" style="background:var(--info-soft)"><b>${esc(r.title)}</b> <span class="chip">${esc(repKindLab(r.kind))}</span><div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.body)}</div></div>`;
     loadReports();
   }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
@@ -5326,7 +5320,7 @@ let _sparkId=0;
 // ===== Widget kit (SVG inline, token, dark-safe) — qualità "scheda meteo" per i cruscotti =====
 function spark(series,color){ if(!series||series.length<2)return'';
   const vs=series.map(p=>typeof p.v==='number'?p.v:parseFloat(p.v)).filter(x=>!isNaN(x)); if(vs.length<2)return'';
-  const c=color||'var(--brand)'; const mn=Math.min(...vs),mx=Math.max(...vs),rg=(mx-mn)||1,W=220,H=42,id='sg'+(++_sparkId);
+  const c=color||'var(--series-1)'; const mn=Math.min(...vs),mx=Math.max(...vs),rg=(mx-mn)||1,W=220,H=42,id='sg'+(++_sparkId);
   const xy=vs.map((y,i)=>[((i/(vs.length-1))*W),(H-5-((y-mn)/rg)*(H-10))]);
   const line=xy.map((p,i)=>`${i?'L':'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
   const area=`M0,${H} `+xy.map(p=>`L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')+` L${W},${H} Z`;
@@ -5398,7 +5392,7 @@ function compass(w,num,col){
   return `<svg viewBox="0 0 140 150" width="100%" height="140" style="display:block;max-width:160px;margin:var(--s-4) auto 0">
     <circle cx="70" cy="70" r="56" fill="none" stroke="var(--line)" stroke-width="2"/>
     ${['N','E','S','O'].map(lab).join('')}
-    ${has?`<g transform="rotate(${deg} 70 70)"><path d="M70,20 L78,70 L70,63 L62,70 Z" fill="${col||'var(--brand)'}"/><path d="M70,120 L62,70 L70,77 L78,70 Z" fill="var(--mut)"/></g>`:''}
+    ${has?`<g transform="rotate(${deg} 70 70)"><path d="M70,20 L78,70 L70,63 L62,70 Z" fill="${col||'var(--series-1)'}"/><path d="M70,120 L62,70 L70,77 L78,70 Z" fill="var(--mut)"/></g>`:''}
     <circle cx="70" cy="70" r="4" fill="var(--ink,#555)"/></svg>`;
 }
 function dashWidget(w){
@@ -5411,7 +5405,7 @@ function dashWidget(w){
   const num=(typeof v==='number')?v:(v!=null&&!isNaN(parseFloat(v))?parseFloat(v):null);
   const thr=w.threshold;
   const tripped = num!=null&&thr!=null && ({'>=':num>=thr,'>':num>thr,'<=':num<=thr,'<':num<thr}[w.op]||false);
-  const col=tripped?'var(--bad)':(w.critical?'var(--ok)':'var(--brand)');
+  const col=tripped?'var(--bad)':(w.critical?'var(--ok)':'var(--series-1)');
   const tr=trendOf(w.series);
   const chip=`<span class="chip ${tripped?'s-critico':(w.critical?'s-attivo':'')}" style="margin-top:var(--s-8)">${num==null?'nessun dato':(tripped?'allarme':(w.critical?'ok':'live'))}</span>`;
   const cap=wCap(widgetCaption(w,num,tripped,tr));
@@ -5426,7 +5420,7 @@ function dashWidget(w){
     else if(isDir) vk='compass';
     else if(w.kind==='gauge' && isPct) vk='level';
   }
-  if(vk==='stat')  return wCard(wHead(w,tr)+wNum(num,'var(--brand)')+spark(w.series,'var(--brand)')+cap);
+  if(vk==='stat')  return wCard(wHead(w,tr)+wNum(num,'var(--series-1)')+spark(w.series,'var(--series-1)')+cap);
   if(vk==='line')  return wCard(wHead(w,tr)+wNum(num,col)+spark(w.series,col)+cap+chip);
   if(vk==='level') return wCard(wHead(w,tr)+wNum(num,col)+levelBar(w,num,col)+scale+cap+chip);
   if(vk==='donut') return wCard(wHead(w,tr)+donut(w,num,col)+cap+chip);
@@ -5435,12 +5429,11 @@ function dashWidget(w){
   return wCard(wHead(w,tr)+arcGauge(w,num,col)+scale+spark(w.series,col)+cap+chip);
 }
 let DASHMAP=null;
+// UX fase 1: KPI del cruscotto IoT con il componente unico (prima emoji e stili scritti a mano)
 function dashKpis(k){ if(!k)return'';
-  const tile=(ico,lab,val,bad)=>`<div style="${DASH_CARD};display:flex;align-items:center;gap:var(--s-12)">
-    <div style="width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:${bad?'var(--brand-soft)':'var(--surface2,var(--bg2,var(--surface2)))'}">${ico}</div>
-    <div><div style="font-size:24px;font-weight:800;color:${bad?'var(--bad)':'var(--ink,inherit)'};line-height:1">${val}</div><div class="small mut" style="margin-top:var(--s-2)">${lab}</div></div></div>`;
-  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s-12);margin-bottom:var(--s-14)">
-    ${tile('📟','Device',k.device_count)}${tile('📊','Metriche',k.metrics_tracked)}${tile('⚠️','Allarmi ora',k.alarms_now,k.alarms_now>0)}${tile('🚨','Incidenti aperti',k.open_incidents,k.open_incidents>0)}${tile('📈','Eventi 24h',k.events_24h)}</div>`;
+  return `<div class="kpi-grid">${kpiTile({ico:'device',n:k.device_count,label:'Dispositivi'})}${kpiTile({ico:'chart',n:k.metrics_tracked,label:'Metriche'})}
+    ${kpiTile({ico:'alert',n:k.alarms_now,label:'Allarmi ora',alert:k.alarms_now>0})}${kpiTile({ico:'bell',n:k.open_incidents,label:'Allarmi aperti',alert:k.open_incidents>0})}
+    ${kpiTile({ico:'activity',n:k.events_24h,label:'Eventi 24h'})}</div>`;
 }
 // Colore di una SERIE categorica: ordine FISSO dalla palette validata (mai ciclato).
 // Il chiamante deve limitare a 8 serie (oltre -> "+N altre" / small multiples).
@@ -5506,7 +5499,7 @@ function siloCard(code,s){
     <div style="display:flex;gap:var(--s-14);align-items:flex-end">
       <div style="width:46px" title="Livello cereale">
         <div style="height:118px;border:1px solid var(--line);border-radius:8px;position:relative;background:var(--surface2,var(--surface2));overflow:hidden">
-          <div style="position:absolute;bottom:0;left:0;right:0;height:${lvlPct}%;background:linear-gradient(0deg,var(--brand),var(--brand2,var(--brand)))"></div></div>
+          <div style="position:absolute;bottom:0;left:0;right:0;height:${lvlPct}%;background:linear-gradient(0deg,var(--series-1),var(--seq-300))"></div></div>
         <div class="small ${lvlBad?'':'mut'}" style="text-align:center;margin-top:var(--s-4);color:${lvlBad?'var(--bad)':''}">${lvl==null?'—':fmtNum(lvl)}%</div></div>
       <div style="flex:1">${arcGauge(tW,temp,tcol)}</div>
     </div>
@@ -5517,7 +5510,7 @@ function siloCard(code,s){
 function siloTrend(silos,label){
   const S=(silos||[]).filter(s=>(s.primary_series||[]).length>1);
   if(!S.length)return'';
-  const cols=['#e2001a','#2f7bd6','#19a974','#f39c12','#8e44ad','#ff6fa3'];
+  const cols=['var(--series-1)','var(--series-2)','var(--series-3)','var(--series-4)','var(--series-7)','var(--series-5)'];  // UX fase 1: palette dati validata
   const all=[].concat(...S.map(s=>s.primary_series.map(p=>+p.v))).filter(x=>!isNaN(x));
   const mn=Math.min(...all),mx=Math.max(...all),rg=(mx-mn)||1,W=600,H=140; let paths='',leg='';
   S.forEach((s,i)=>{ const vs=s.primary_series.map(p=>+p.v).filter(x=>!isNaN(x)); if(vs.length<2)return;
@@ -5544,7 +5537,7 @@ function renderGroupedDash(code,d){
   if(geo.length && typeof L!=='undefined'){ setTimeout(()=>{ try{
     DASHMAP=L.map('dashMap',{zoomControl:true}).setView([geo[0].lat,geo[0].lon],12);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(DASHMAP);
-    geo.forEach(x=>{ const col=x.alarm?'#e2001a':'#19a974';
+    geo.forEach(x=>{ const col=x.alarm?'#c81e3a':'#0b7a50';  // allarme = rosso di pericolo, non il marchio
       L.circleMarker([x.lat,x.lon],{radius:9,color:col,fillColor:col,fillOpacity:.8,weight:2}).addTo(DASHMAP)
        .bindPopup(`<b>${esc(x.label||x.external_id)}</b><br>${x.alarm?'allarme':'ok'} · aerazione ${x.aeration?'ON':'OFF'}`); });
   }catch(e){} },80); }
@@ -5557,14 +5550,14 @@ async function aerationToggle(code,devid,on){
 async function scnAiAnalysis(code,btn){
   const out=$('#scnAiOut'); if(!out)return; btn.disabled=true; out.innerHTML='<div class="small mut" style="margin-bottom:var(--s-10)">Analisi AI in corso…</div>';
   try{ const r=await api('/scenarios/'+code+'/ai-analysis',{method:'POST',body:JSON.stringify({save:true})});
-    out.innerHTML=`<div class="card pad" style="background:var(--brand-soft);margin-bottom:var(--s-12)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · ${esc(r.ai_focus||'')} ${r.report_id?'· salvato come report':''}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`;
+    out.innerHTML=`<div class="card pad" style="background:var(--info-soft);margin-bottom:var(--s-12)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · ${esc(r.ai_focus||'')} ${r.report_id?'· salvato come report':''}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`;
   }catch(e){ out.innerHTML=`<div class="small" style="color:var(--bad);margin-bottom:var(--s-10)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 async function aiSuggestRules(btn){
   const box=$('#srSuggest'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut">youworker.ai analizza la telemetria recente…</div>';
   try{ const r=await api('/sensor-rules/suggest',{method:'POST'});
-    box.innerHTML=`<div class="card pad" style="margin-bottom:var(--s-10);background:var(--brand-soft)"><div class="small mut">✦ Proposte da <b>youworker.ai</b> (su ${r.observed} campioni) — da valutare e creare manualmente:</div>
+    box.innerHTML=`<div class="card pad" style="margin-bottom:var(--s-10);background:var(--info-soft)"><div class="small mut">✦ Proposte da <b>youworker.ai</b> (su ${r.observed} campioni) — da valutare e creare manualmente:</div>
       <div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.suggestion)}</div></div>`;
   }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
@@ -5624,7 +5617,7 @@ async function vTrigger(v){
      <td>${badge(x.critical)}</td><td>${priCell(x)}</td></tr>`).join('');
   v.innerHTML=`<div class="page-h"><div><h1>${t('trigger_title','Trigger di sicurezza')}</h1>
       <div class="mut">quali eventi del lavoratore generano un allarme, e come sono configurati</div></div></div>
-    <div class="card pad" style="margin-bottom:var(--s-12);background:var(--brand-soft)"><div class="small">
+    <div class="card pad" style="margin-bottom:var(--s-12);background:var(--info-soft)"><div class="small">
       Questo è il <b>perimetro di sicurezza del lavoratore</b>: ogni trigger critico apre un incidente in <b>Centrale allarmi</b>
       e avvia l'<b>escalation</b> verso i reperibili. Quali eventi arrivano dipende dai dispositivi collegati (GPS/badge, app lavoratore, sensori IoT).</div></div>
     <div class="card pad" style="margin-bottom:var(--s-12)">
@@ -5728,7 +5721,7 @@ async function vProfili(v){
   v.innerHTML=`<div class="page-h"><div><h1>${t('profili_title','Profili di protezione')}</h1>
       <div class="mut">il punto unico di configurazione del perimetro: lavoratori + trigger + policy di escalation</div></div>
     <button class="btn" onclick="profNew()">+ Nuovo profilo</button></div>
-    <div class="card pad" style="margin-bottom:var(--s-12);background:var(--brand-soft)"><div class="small">
+    <div class="card pad" style="margin-bottom:var(--s-12);background:var(--info-soft)"><div class="small">
       Un <b>profilo di protezione</b> lega un gruppo di <b>lavoratori</b> a una <b>policy di escalation</b>, ai <b>trigger</b> attivi e al <b>check-in</b>.
       I <b>device coperti</b> sono quelli assegnati ai lavoratori del profilo. Se è impostato un gruppo, gli incidenti di quei lavoratori
       vengono instradati a <b>quel gruppo</b> con precedenza sul routing globale per-evento.</div></div>
@@ -5827,7 +5820,7 @@ async function vGruppi(v){
     <button class="seg-btn" data-et="monitor" onclick="escTab('monitor')">Monitor</button>
   </div>
   <div class="esc-tab" data-et="gruppi">
-  <div class="card pad" style="margin-bottom:var(--s-12);background:var(--brand-soft)"><div class="small">
+  <div class="card pad" style="margin-bottom:var(--s-12);background:var(--info-soft)"><div class="small">
     <b>I gruppi pilotano l'escalation.</b> Definisci gruppi, membri, rotazione di reperibilità e routing (evento→gruppo):
     <b>YouWorkforce</b> calcola chi è di turno e consegna direttamente le notifiche (SMS/voce/e-mail/Slack) con i passi e le ripetizioni della policy di ogni gruppo.</div></div>
   <div class="card pad" style="margin-bottom:var(--s-12)">
@@ -6480,7 +6473,7 @@ async function bookingsView(off){ off=off||0;
   const hm=t=>new Date(t).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
   const rows=A.filter(a=>a.status!=='dismesso').map(a=>`<tr><td><b class="small">${esc(a.name)}</b><div class="small mut">${esc(a.kind||'')}${a.status==='fermo'?' · <span style="color:var(--bad)">fermo</span>':''}</div></td>
     ${days.map(d=>{ const L=B.filter(b=>b.asset_id===a.id&&same(new Date(b.starts_at),d));
-      return `<td class="small" style="vertical-align:top">${L.map(b=>`<div title="${esc(b.order_title||b.note||'')}" style="border-left:3px solid var(--brand);padding-left:4px;margin:2px 0">${hm(b.starts_at)}–${hm(b.ends_at)}<div class="mut">${esc(b.group_name||((b.user||'').split('@')[0])||b.order_title||'')}</div></div>`).join('')}</td>`; }).join('')}</tr>`).join('');
+      return `<td class="small" style="vertical-align:top">${L.map(b=>`<div title="${esc(b.order_title||b.note||'')}" style="border-left:3px solid var(--info);padding-left:4px;margin:2px 0">${hm(b.starts_at)}–${hm(b.ends_at)}<div class="mut">${esc(b.group_name||((b.user||'').split('@')[0])||b.order_title||'')}</div></div>`).join('')}</td>`; }).join('')}</tr>`).join('');
   drawer('Prenotazioni mezzi', `<div class="spread" style="margin-bottom:var(--s-8)"><button class="btn ghost small" onclick="bookingsView(${off-1})">‹ settimana prima</button>
       <b>${days[0].toLocaleDateString(UI_LOCALE())} – ${days[6].toLocaleDateString(UI_LOCALE())}</b><button class="btn ghost small" onclick="bookingsView(${off+1})">settimana dopo ›</button></div>
     <div class="small mut" style="margin-bottom:var(--s-8)">I mezzi si prenotano dall'intervento (campo «Mezzi e attrezzature da prenotare»); le prenotazioni seguono gli spostamenti dell'intervento.</div>
@@ -7288,7 +7281,7 @@ async function spSubs(p){
       <button class="btn ghost small" onclick='spApplySub(${jattr(p)},${jattr(x.user_id)},${jattr(x.email)})'>assegna</button></div>`).join('')
       ||'<div class="small mut">Nessun sostituto idoneo (conflitti, assenze o competenza mancante).</div>';
     drawer('Sostituti per il turno',`<div class="col" style="gap:var(--s-8)">
-      <div class="card pad" style="background:var(--brand-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
+      <div class="card pad" style="background:var(--info-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
       ${rows}</div>`);
   }catch(e){ drawer('Sostituti',`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); }
 }
@@ -7324,7 +7317,7 @@ async function ocDel(id){ if(!await askConfirm('Eliminare?'))return; try{await a
 // ---------------- assistant ----------------
 function toggleAI(){ $('#ai').classList.toggle('hide'); if(!$('#ai').classList.contains('hide')) $('#aiQ').focus(); }
 function aiBubble(html,me){ const log=$('#aiLog');
-  log.append(el(`<div style="align-self:${me?'flex-end':'flex-start'};max-width:90%;background:${me?'var(--brand-soft)':'var(--surface2)'};
+  log.append(el(`<div style="align-self:${me?'flex-end':'flex-start'};max-width:90%;background:${me?'var(--info-soft)':'var(--surface2)'};
     border:1px solid var(--line);border-radius:12px;padding:var(--s-10) var(--s-12)">${html}</div>`));
   log.scrollTop=log.scrollHeight; }
 async function askAI(){
@@ -7351,25 +7344,25 @@ function closeDrawer(){ $('#drawer').classList.remove('open'); $('#scrim').class
   if(_drawerReturn&&_drawerReturn.focus){ try{_drawerReturn.focus();}catch(e){} } _drawerReturn=null; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#drawer')&&$('#drawer').classList.contains('open')) closeDrawer(); });
 // Conferma non-bloccante (window.confirm è bloccato in alcune webview): modale con Promise.
-function askConfirm(msg){ return new Promise(res=>{
-  const m=document.createElement('div');
-  m.style.cssText='position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)';
+// UX fase 1: azione distruttiva (elimina, revoca, chiudi tutti…, vedi isDangerMsg in app.js) = pulsante con
+// bordo rosso e fuoco su «Annulla». opts: {danger:true|false, ok:'Elimina'} per forzare tipo ed etichetta.
+function askConfirm(msg,opts){ opts=opts||{}; const danger=opts.danger!=null?!!opts.danger:isDangerMsg(msg); return new Promise(res=>{
+  const m=document.createElement('div'); m.className='dlg-ov';
   m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
-  m.innerHTML=`<div class="card pad" style="max-width:430px;width:92%"><div style="margin-bottom:var(--s-14)" id="_acMsg">${esc(msg)}</div>
-    <div class="row" style="gap:var(--s-8);justify-content:flex-end"><button class="btn ghost" data-no>Annulla</button><button class="btn" data-yes>Conferma</button></div></div>`;
+  m.innerHTML=`<div class="card pad dlg"><div style="margin-bottom:var(--s-14)" id="_acMsg">${esc(msg)}</div>
+    <div class="row" style="gap:var(--s-8);justify-content:flex-end"><button class="btn ghost" data-no>Annulla</button><button class="btn${danger?' danger':''}" data-yes>${esc(opts.ok||'Conferma')}</button></div></div>`;
   const done=v=>{ try{m.remove();}catch(e){} res(v); };
   m.addEventListener('click',e=>{ if(e.target===m) done(false); });
   m.querySelector('[data-no]').onclick=()=>done(false);
   m.querySelector('[data-yes]').onclick=()=>done(true);
   m.setAttribute('aria-describedby','_acMsg'); m.addEventListener('keydown',e=>{ if(e.key==='Escape') done(false); });
-  document.body.appendChild(m); const y=m.querySelector('[data-yes]'); if(y)y.focus();
+  document.body.appendChild(m); const f=m.querySelector(danger?'[data-no]':'[data-yes]'); if(f)f.focus();
 }); }
 // Prompt non-bloccante con un valore iniziale (per rinominare). Ritorna stringa o null.
 function askPrompt(msg,val){ return new Promise(res=>{
-  const m=document.createElement('div');
-  m.style.cssText='position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)';
+  const m=document.createElement('div'); m.className='dlg-ov';
   m.setAttribute('role','dialog'); m.setAttribute('aria-modal','true');
-  m.innerHTML=`<div class="card pad" style="max-width:430px;width:92%"><label for="_apIn" style="display:block;margin-bottom:var(--s-10)">${esc(msg)}</label>
+  m.innerHTML=`<div class="card pad dlg"><label for="_apIn" style="display:block;margin-bottom:var(--s-10)">${esc(msg)}</label>
     <input id="_apIn" value="${esc(val||'')}" style="width:100%;margin-bottom:var(--s-12)">
     <div class="row" style="gap:var(--s-8);justify-content:flex-end"><button class="btn ghost" data-no>Annulla</button><button class="btn" data-yes>OK</button></div></div>`;
   const done=v=>{ try{m.remove();}catch(e){} res(v); };

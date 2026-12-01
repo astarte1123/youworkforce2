@@ -35,8 +35,8 @@
   .count{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.02em}
   .act{display:flex;align-items:center;gap:var(--s-12);width:100%;padding:var(--s-16);border:1px solid var(--line);background:var(--surface);
     border-radius:var(--r);font:inherit;font-weight:600;cursor:pointer;color:var(--fg);text-align:left}
-  .act:active{background:var(--surface2)} .act svg{width:22px;height:22px;color:var(--brand-ink)}
-  .act .ic{width:42px;height:42px;border-radius:12px;background:var(--brand-soft);display:flex;align-items:center;justify-content:center;flex:none}
+  .act:active{background:var(--surface2)} .act svg{width:22px;height:22px;color:var(--fg)}
+  .act .ic{width:42px;height:42px;border-radius:12px;background:var(--bg2);display:flex;align-items:center;justify-content:center;flex:none}
   .tag.warn{background:var(--warn-soft);color:var(--warn)}
   .chip.warn{background:var(--warn-soft);color:var(--warn)}
   .modal{position:fixed;inset:0;z-index:1200;background:rgba(2,6,23,.55);display:flex;align-items:flex-end;justify-content:center}
@@ -100,7 +100,8 @@
   .pwrap{max-width:520px;margin:0 auto;padding:var(--s-14) var(--s-14) var(--s-20);display:flex;flex-direction:column;gap:var(--s-12)}
   .tcard{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:var(--s-16)}
   .wconfirm{position:fixed;inset:0;z-index:1300;display:flex;align-items:center;justify-content:center;padding:var(--s-16);background:rgba(0,0,0,.45)} .wconfirm .tcard{max-width:430px;width:100%}
-  .kicker{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--brand-ink);text-transform:uppercase}
+  .kicker{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
+  .kicker.done{color:var(--ok)}
   .wx{background:linear-gradient(160deg,#1d3a5f,#2f5d8a);color:#fff;border-radius:18px;padding:var(--s-14) var(--s-16)}
   .wx .t{font-size:30px;font-weight:800;line-height:1} .wx .t small{font-size:15px;font-weight:500;opacity:.85}
   .wx .c{font-size:13px;opacity:.92;margin-top:4px} .wx .z{font-size:11px;opacity:.85;text-align:right}
@@ -111,23 +112,24 @@
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--s-10)} .chips span{font-size:12px;background:var(--surface2);padding:5px 9px;border-radius:8px}
   .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-10);margin-top:var(--s-14)}
   .bigbtn{height:52px;border-radius:14px;font:inherit;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;cursor:pointer}
-  .bigbtn.pri{background:var(--brand);color:#fff;border:none} .bigbtn.sec{background:var(--surface);color:var(--fg);border:1.5px solid var(--line)}
-  .bigbtn.ok{background:#1f7a3a;color:#fff;border:none} .bigbtn svg{width:20px;height:20px}
+  /* UX fase 1: azioni in INCHIOSTRO; il rosso pieno resta solo all'SOS, così non si confonde con «Sono arrivato» */
+  .bigbtn.pri{background:var(--ink);color:var(--ink-fg);border:none} .bigbtn.sec{background:var(--surface);color:var(--fg);border:1.5px solid var(--line)}
+  .bigbtn.ok{background:var(--ok);color:#fff;border:none} .bigbtn svg{width:20px;height:20px}
   .seq{padding:var(--s-6) var(--s-16)} .seq .row1{display:flex;align-items:center;gap:var(--s-12);padding:var(--s-10) 0;cursor:pointer;background:none;border:none;width:100%;text-align:left;font:inherit;color:inherit}
   .seq .num{width:28px;height:28px;border-radius:50%;background:var(--surface2);color:var(--fg);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
-  .seq .num.cur{background:var(--brand);color:#fff} .seq .num.done{background:#1f7a3a;color:#fff}
+  .seq .num.cur{background:var(--ink);color:var(--ink-fg)} .seq .num.done{background:var(--ok);color:#fff}
   .seq .ti{font-size:14.5px;font-weight:600} .seq .su{font-size:12.5px;color:var(--mut)} .seq .su.w{color:var(--warn);font-weight:600}
   .seq .tr{font-size:11.5px;color:var(--mut);padding:2px 0 2px 40px} .seq .sep{border-top:1px solid var(--line)}
-  .banner{background:var(--warn-soft);color:var(--fg);border-radius:14px;padding:var(--s-10) var(--s-14);font-size:14px}
+  .banner{display:block;border:none;background:var(--warn-soft);color:var(--fg);border-radius:14px;padding:var(--s-10) var(--s-14);font-size:14px}
   .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:1100;background:var(--surface);border-top:1px solid var(--line);display:grid;
     padding:6px 6px calc(10px + env(safe-area-inset-bottom))}
   .tabbar button{background:none;border:none;font:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--mut);padding:6px 0;min-height:52px;cursor:pointer}
-  .tabbar button.on{color:var(--brand-ink);font-weight:700} .tabbar svg{width:24px;height:24px}
+  .tabbar button.on{color:var(--fg);font-weight:700} .tabbar svg{width:24px;height:24px}
   #mapBox{height:calc(100vh - 300px - env(safe-area-inset-bottom));min-height:300px;background:var(--surface2)}
   .msheet{background:var(--surface);border-radius:20px 20px 0 0;margin-top:-18px;position:relative;z-index:500;padding:var(--s-14) var(--s-16) var(--s-12);box-shadow:0 -4px 16px rgba(16,24,40,.12)}
   .msheet .grab{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto var(--s-10)}
   .mpin{width:30px;height:30px;border-radius:50%;background:#fff;border:2.5px solid #14161a;color:#14161a;font:700 14px Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
-  .mpin.cur{background:#e2001a;border-color:#fff;color:#fff} .mpin.dep{border-radius:8px;background:#14161a;color:#fff;border-color:#fff}
+  .mpin.cur{background:#1b2331;border-color:#fff;color:#fff} .mpin.dep{border-radius:8px;background:#14161a;color:#fff;border-color:#fff}
   .sheet{max-height:94vh}
   /* UX fase 0: con la barra in basso, avvisi e toast stanno SOPRA la barra (non la coprono e non ne sono coperti) */
   body.app2 .sos-pend{bottom:calc(84px + env(safe-area-inset-bottom))}
@@ -154,7 +156,7 @@
   .sos-st .acts{display:flex;gap:var(--s-8)} .sos-st .acts>*{flex:1}
   .sos-st .sos-call{background:var(--sos);color:#fff}
   /* FE-16: focus sempre visibile da tastiera / lettore di schermo */
-  .btn:focus-visible,.act:focus-visible,a:focus-visible,input[type=checkbox]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  .btn:focus-visible,.act:focus-visible,a:focus-visible,input[type=checkbox]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .sosbtn:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   .imm-ok:focus-visible,.sos-call:focus-visible{outline:3px solid #fff;outline-offset:3px}
 </style></head><body>
@@ -218,7 +220,7 @@ function login(){
       <button class="btn block lg" id="go">Accedi</button>
       <div class="small center msg-err" id="msg" role="alert"></div>
     </div></div>
-    <div class="small center mt-10">In pericolo e non riesci ad accedere? <a href="tel:${EMERGENCY_NUMBER}"><b>Chiama il ${EMERGENCY_NUMBER}</b></a></div></main>`;
+    <div class="small center mt-10">In pericolo e non riesci ad accedere? <a class="t-bad" href="tel:${EMERGENCY_NUMBER}"><b>Chiama il ${EMERGENCY_NUMBER}</b></a></div></main>`;
   $('#go').onclick=async()=>{ const want=$('#slug').value.trim().toLowerCase();
     if(store.slugFromHost && want && want!==store.slug){ // tenant dal sottodominio: si apre l'indirizzo dell'altra azienda
       if(!/^[a-z0-9][a-z0-9-]{0,39}$/.test(want)){ toast('Nome dell\'azienda non valido','bad'); return; }
@@ -755,7 +757,7 @@ function curOrder(D){ const L=(D.orders||[]); return L.find(o=>o.state==='in_cor
 function stateLabel(o){ return o.state==='completato'?'fatto':o.state==='in_corso'?'in corso':o.arrived_at?'sul posto':'da fare'; }
 function renderNow(D){ const box=$('#nowCard'); if(!box) return; const L=D.orders||[]; const o=curOrder(D);
   if(!L.length){ box.innerHTML=`<section class="tcard"><div class="kicker">Nessun intervento</div><div class="mt-6">Non hai interventi in programma${D.is_today?' oggi':''}.</div></section>`; return; }
-  if(!o){ box.innerHTML=`<section class="tcard"><div class="kicker" style="color:#1f7a3a">Giornata completata</div><div class="mt-6">Tutti i ${L.length} interventi sono fatti. Buon rientro.</div></section>`; return; }
+  if(!o){ box.innerHTML=`<section class="tcard"><div class="kicker done">Giornata completata</div><div class="mt-6">Tutti i ${L.length} interventi sono fatti. Buon rientro.</div></section>`; return; }
   const idx=L.indexOf(o)+1; const today=D.is_today;
   let act='';
   if(today){
@@ -816,7 +818,7 @@ function renderMap(){ const box=$('#mapBox'); if(!box||!window.L) { if(box) box.
     const c=(cur&&o.id===cur.id)?' cur':'';
     window.L.marker(ll,{icon:window.L.divIcon({className:'',html:`<div class="mpin${c}">${o.seq}</div>`,iconSize:[30,30],iconAnchor:[15,15]})}).on('click',()=>mapFocus(i)).addTo(WLAYER); });
   if(D.depot&&L.length) pts.push([D.depot.lat,D.depot.lon]);
-  if(pts.length>1) window.L.polyline(pts,{color:'#e2001a',weight:4,dashArray:'8 7',opacity:.9}).addTo(WLAYER);
+  if(pts.length>1) window.L.polyline(pts,{color:'#1b2331',weight:4,dashArray:'8 7',opacity:.9}).addTo(WLAYER);
   if(WME) window.L.circleMarker(WME,{radius:8,color:'#fff',weight:3,fillColor:'#2f6fd6',fillOpacity:1}).addTo(WLAYER);
   setTimeout(()=>{ WMAP.invalidateSize(); if(pts.length) WMAP.fitBounds(window.L.latLngBounds(pts).pad(.2)); else WMAP.setView([45.46,9.19],11); },50);
   const ci=cur?L.indexOf(cur):0; mapFocus(Math.max(0,Math.min(WSEL||ci,L.length-1)),true); }

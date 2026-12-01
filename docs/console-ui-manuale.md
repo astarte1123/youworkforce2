@@ -374,6 +374,42 @@ Prima fase dello studio UI/UX (ramo `feat/ux-fase0`). Cambia poco l'aspetto, mol
   testata quando il grande esce dallo schermo; toast in alto.
 - Controlli: `qa/state-tones-check.sh` (statico), `qa/sos-status-e2e.sh` (core).
 
+## 14. UX fase 1: fondamenta del design system (01/12/2026)
+
+Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchio resta al logo.
+- **Token v2** (app.css, chiaro e scuro): `--ink/--ink-hover/--ink-fg/--ink-soft` (azioni),
+  `--focus` e `--link` in blu (fuoco da tastiera e link: il rosso sembrava un errore), scala
+  tipografica `--fs-xs` 12 · `--fs-sm` 13 · `--fs-md` 14 (testo) · `--fs-lg` 16 · `--fs-xl` 18 ·
+  `--fs-2xl` 24 · `--fs-num` 30; pesi 400/500/600/700. `--brand` resta per logo, accesso e il
+  segno a sinistra della voce di menu attiva (unico uso in app.css, controllato da `ui-drift-check`).
+- **Bottoni**: `.btn` inchiostro (principale) · `.ghost` (secondaria) · `.danger` = `.bad` (distruttiva,
+  bordo rosso) · `.ok` (conferma di sicurezza) · `.sm` = `.small` · `.lg`. Nell'app del lavoratore
+  `.bigbtn.pri` è in inchiostro: il rosso pieno resta solo al pulsante SOS.
+- **Componenti in app.js** (usati da console, superadmin e app):
+  - `sevBadge(priorità|parola, etichetta?)` — gravità a parole con icona: Critica (piena), Alta,
+    Media, Bassa. Scala numerica del prodotto: 1 bassa · 2 media · 3 alta · 4-5 critica. Sostituisce
+    i pallini `●●●` della Centrale, `priBadge` (interventi: mai «Critica») e `iotaSevBadge`.
+  - `kpiTile({n,label,ico,sub,alert,href})` — KPI unico; `.kpi` con `.n/.l` o `.v/.k` (superadmin)
+    sta solo in app.css. `kpi()`, `dKpi()` (`.kpi-inline`) e `dashKpis()` lo usano.
+  - `banner(kind,title,body,{id,cls,action,inPage})` — avviso unico (info/warn/bad) con icona; usato
+    dai 4 avvisi della shell e dall'avviso di consegna di prova. L'avviso **licenze superate** si vede
+    solo all'amministratore (chi può agire).
+  - `icon(k)` — icona SVG decorativa con `aria-hidden`. **Un'icona diversa per voce di menu**
+    (nuove: bell, fileChart, device, phone, activity, gauge, wrench, tag, euro, inbox, eye, sparkles,
+    link, pin, plug, lock, layout, userCog).
+  - `isDangerMsg(msg)` — `askConfirm(msg,{danger,ok})` in console e superadmin: se il messaggio parla
+    di eliminare, revocare, rimuovere, disattivare, chiudere tutti… il pulsante è `.danger` e il
+    fuoco parte da «Annulla».
+- **Schede**: `.tabs/.tab` (con `role=tablist`) spostate dal superadmin in app.css; `.subnav` della
+  console ha lo stesso aspetto; `.seg` resta per i filtri della stessa lista.
+- Riquadri d'aiuto e risultati AI: tinta informazione (`--info-soft`) invece del rosa del marchio.
+  Grafici e widget: palette dati `--series-*` invece del rosso del marchio.
+- **Controllo**: `qa/ui-drift-check.sh` conta stili inline, colori esadecimali, emoji e font-size in
+  px nelle pagine, e `var(--brand)` in app.css; fallisce se un numero cresce oltre
+  `qa/ui-drift-baseline.json`. Quando una migrazione li fa scendere: `bash qa/ui-drift-check.sh --update`.
+- **Font**: Inter è nella pila ma non è servito localmente (nessun file in `vendor/`): finché non lo
+  si aggiunge si vede il carattere di sistema (Segoe UI / Roboto / San Francisco).
+
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.
 - Avvio console: dalla cartella `console/`, `./console.exe` (o `go run .`) → `:8081`,

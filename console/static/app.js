@@ -189,7 +189,57 @@ const ICON = {
   sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   calendar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
   logomark:'<img src="/youworkforce.webp" alt="YouWorkforce" style="width:100%;height:100%;object-fit:contain;display:block">',
+  // UX fase 1 (01/12/2026): un'icona DIVERSA per ogni voce di menu (prima «sliders» ×9, «shield» ×6,
+  // «receipt» ×5; Centrale e Alert IoT uguali). Stesso tratto 2px, stile Feather/Lucide.
+  bell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+  fileChart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"/></svg>',
+  device:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
+  phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>',
+  activity:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
+  gauge:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></svg>',
+  wrench:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>',
+  tag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/></svg>',
+  euro:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 7a7 7 0 1 0 0 10"/><path d="M4 10h10M4 14h10"/></svg>',
+  inbox:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>',
+  eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  sparkles:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
+  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+  pin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+  plug:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>',
+  lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  layout:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>',
+  userCog:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4"/><circle cx="18" cy="18" r="3"/><path d="M18 13v2M18 21v2M13 18h2M21 18h2"/></svg>',
 };
+// Icona decorativa: nascosta ai lettori di schermo (l'etichetta accanto dice già cosa è).
+function icon(k){ return (ICON[k]||'').replace('<svg','<svg aria-hidden="true" focusable="false"'); }
+
+/* ============ UX fase 1 (01/12/2026): componenti canonici ============
+   Un solo modo per gravità, KPI e avvisi in console, superadmin e app del lavoratore.
+   Le classi stanno in app.css (.sev-b, .kpi, .banner). */
+// Gravità: numero = priorità dell'allarme con la scala del prodotto (1 bassa · 2 media · 3 alta ·
+// 4-5 critica, come in Regole di sicurezza e nella ricerca della Centrale) oppure parola
+// (critical/warning/info, critica/alta/media/bassa).
+const SEV_LAB={crit:'Critica',high:'Alta',med:'Media',low:'Bassa'};
+function sevLevel(v){ if(v==null||v==='') return 'low';
+  if(typeof v==='number'||/^\d+$/.test(String(v))){ const n=Number(v); return n>=4?'crit':n===3?'high':n===2?'med':'low'; }
+  return {crit:'crit',critical:'crit',critico:'crit',critica:'crit',high:'high',alta:'high',alto:'high',warning:'high',attenzione:'high',
+    med:'med',medium:'med',media:'med',medio:'med',low:'low',bassa:'low',basso:'low',info:'low'}[String(v).toLowerCase()]||'low'; }
+// sevBadge(3) → «Critica» pieno con icona; label facoltativa sostituisce la parola (stesso colore).
+function sevBadge(v,label){ const k=sevLevel(v); const ic=k==='crit'||k==='high'?icon('alert'):k==='med'?icon('info'):'';
+  return `<span class="sev-b sev-${k}" title="Gravità: ${SEV_LAB[k]}">${ic}${esc(label||SEV_LAB[k])}</span>`; }
+// KPI unico. {n, label, ico?, sub?, alert?, href?} — alert: il numero chiede un'azione (bordo e cifra rossi).
+function kpiTile(o){ o=o||{}; const go=o.href?` onclick="location.hash='${esc(o.href)}'" onkeydown="if(event.key==='Enter')this.click()" role="link" tabindex="0"`:'';
+  return `<div class="kpi${o.alert?' alert':''}${o.href?' clk':''}"${go}>${o.ico?`<div class="ico">${icon(o.ico)}</div>`:''}
+    <div class="n">${esc(o.n==null?'—':o.n)}</div><div class="l">${o.label||''}</div>${o.sub?`<div class="s">${o.sub}</div>`:''}</div>`; }
+// Avviso unico. kind: info | warn | bad. title/body sono HTML già sicuro (il chiamante usa esc()).
+// opts: {id, cls, action (HTML), inPage}
+function banner(kind,title,body,opts){ opts=opts||{}; const k=['info','warn','bad'].includes(kind)?kind:'info';
+  return `<div class="banner ${k}${opts.inPage?' in-page':''}${opts.cls?' '+opts.cls:''}" role="${k==='bad'?'alert':'status'}"${opts.id?` id="${esc(opts.id)}"`:''}>
+    ${icon(k==='info'?'info':'alert')}<div class="b-body">${title?`<span class="b-t">${title}</span> `:''}${body||''}</div>${opts.action||''}</div>`; }
+// Conferma: l'azione distruttiva (elimina, revoca, rimuovi, chiudi tutti…) ha il pulsante con bordo rosso
+// e il fuoco parte da «Annulla». Usato da askConfirm() di console e superadmin.
+const DANGER_RE=/\b(elimin|cancell|rimuov|revoc|anonimizz|disattiv|svuot|scollega|resett|azzer|chiudi tutti|chiudere tutti|sospend|delete|remove|revoke)/i;
+function isDangerMsg(msg){ return DANGER_RE.test(String(msg||'')); }
 
 /* ============ Combo ricercabile su TUTTA la piattaforma (app + superadmin) ============
    Ogni <select> nativo viene potenziato con una casella di ricerca, mantenendo il <select> come
