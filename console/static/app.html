@@ -556,11 +556,13 @@ function toggleNav(force){
   const open = force===undefined ? !s.classList.contains('open') : !!force;
   s.classList.toggle('open',open); if(sc)sc.classList.toggle('open',open);
 }
-// Grafica B: menu a sole icone su desktop, scelta ricordata su questo browser (yw_nav_mini='1').
-function navMini(){ try{ return localStorage.getItem('yw_nav_mini')==='1'; }catch(e){ return false; } }
+// Grafica B: menu a sole icone su desktop. Scelta ricordata PER PERSONA su questo browser
+// (yw_nav_mini:<utente>='1'): in centrale la postazione è condivisa e ognuno ritrova il suo menu.
+function navMiniKey(){ const me=(typeof ME!=='undefined'&&ME)||{}; return 'yw_nav_mini:'+(me.user_id||me.id||me.email||''); }
+function navMini(){ try{ return localStorage.getItem(navMiniKey())==='1'; }catch(e){ return false; } }
 function applyNavMini(){ const on=navMini(); document.body.classList.toggle('nav-mini',on);
   const b=$('#navMiniBtn'); if(b){ const l=on?'Espandi il menu':'Riduci il menu'; b.setAttribute('aria-label',l); b.title=l; b.setAttribute('aria-expanded',String(!on)); const s=b.querySelector('.lbl'); if(s) s.textContent=l; } }
-function toggleNavMini(){ try{ localStorage.setItem('yw_nav_mini', navMini()?'0':'1'); }catch(e){} applyNavMini(); }
+function toggleNavMini(){ try{ localStorage.setItem(navMiniKey(), navMini()?'0':'1'); }catch(e){} applyNavMini(); }
 function rebuildNav(){ const n=$('#nav'); if(n) n.innerHTML=navHtml(); }
 function setActive(k){ $$('#nav a').forEach(a=>{ const on=a.dataset.k===k; a.classList.toggle('active',on); if(on) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   const n=allNav().find(x=>x.k===k); if(n&&$('#pageTitle'))$('#pageTitle').textContent=navLabel(n);
@@ -1058,7 +1060,7 @@ function dashHero(items, incidents, me, actions){
       <div class="da-main"><div class="da-t">${esc(top.worker||'Lavoratore non indicato')} · ${esc(etLab(top.etype))}</div>
         <div class="da-s">${incLoc(top)}${et?' · '+esc(et):''}</div></div>
       <div class="da-time"${top.opened_at?` data-since="${esc(top.opened_at)}"`:''} title="senza presa in carico">${sinceTxt(top.opened_at)}</div>
-      <button class="btn" onclick="dashOpenAlarm('${esc(top.id)}')">Apri</button></div>`:'';
+      <button class="btn" data-open-alarm="1" data-id="${esc(top.id)}">Apri</button></div>`:'';
   const its=(items||[]).filter(x=>safety||!(/^allarmi/i.test(x.title||'')||String(x.link||'').startsWith('centrale')));
   const tiles=its.map(i=>kpiTile({n:(i.n!=null?i.n:(parseInt(i.detail,10)||'•')), label:esc(i.title), sub:esc(i.detail), alert:i.tone==='bad', href:'#/'+i.link})).join('');
   return `<div class="page-h dash-top"><div><div class="dh-date">${esc(date)}</div><h1><span>${hi}</span>${name?', '+esc(name):''}</h1>
@@ -1110,6 +1112,7 @@ async function renderDash(v){
   }).join('');
   const acts=DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)"><button class="btn ghost" onclick="dashOrganize()">⚙ Organizza</button></div>`:'';
   v.innerHTML=dashHero((tasks&&tasks.items)||[], incs, ME, acts)+dashChart(incs)+`<div class="grid g2 dash-grid">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
+  v.querySelectorAll('[data-open-alarm]').forEach(b=>b.onclick=()=>dashOpenAlarm(b.dataset.id));
   bindRows(v);
 }
 function dashEditTile(w,i){ const def=DASH_WIDGETS[w.key]; if(!def)return '';
@@ -1354,9 +1357,12 @@ function cenRender(){
   if(CEN.page>pages)CEN.page=pages;
   const start=(CEN.page-1)*CEN.size, pageItems=list.slice(start,start+CEN.size);
   const body=$('#incList'), empty=$('#incEmpty'), pager=$('#incPager');
+  // l'aggiornamento live riscrive le schede: chi usa la tastiera resta sulla stessa scheda
+  const ae=document.activeElement, fid=(ae&&ae.closest&&ae.closest('#incList [data-inc]'))?ae.dataset.inc:null;
   body.innerHTML=pageItems.map(i=>incCard(i, CEN.sel===i.id)).join('');
   empty.hidden = total>0;
   bindIncCards(body);
+  if(fid){ const f=[...body.querySelectorAll('[data-inc]')].find(x=>x.dataset.inc===fid); if(f) try{ f.focus({preventScroll:true}); }catch(e){} }
   if(total===0){ pager.innerHTML=''; return; }
   const from=start+1, to=Math.min(start+CEN.size,total);
   pager.innerHTML=`<span class="small mut">${t('pager_showing','Mostra')} ${from}–${to} ${t('pager_of','di')} ${total}</span>
@@ -1376,7 +1382,7 @@ function incCard(i, selected){
   const meta=[i.site?esc(i.site):'', i.assignee?'in carico a '+esc(i.assignee):'',
     i.assigned_to_me?'<b>assegnato a te</b>':i.notified_me?'<b>sei stato avvisato</b>':''].filter(Boolean).join(' · ');
   return `<div class="inc-card${live?' urgent':' calm'}${selected?' sel':''}" role="button" tabindex="0" data-inc="${i.id}"
-      aria-label="${esc(etLab(i.etype))}${i.worker?' · '+esc(i.worker):''} · ${esc(stateLabel(i.state))}">
+      aria-label="${esc(etLab(i.etype))}${i.worker?' · '+esc(i.worker):''} · ${esc(SEV_LAB[sevLevel(i.priority||0)]||'')} · ${esc(stateLabel(i.state))}${i.opened_at?' · aperto da '+esc(sinceTxt(i.opened_at)):''}">
     <span class="ic-ico t-${tone}">${icon(etypeIcon(i.etype))}</span>
     <div class="ic-main">
       <div class="ic-t">${esc(etLab(i.etype))}${who?` <span class="ic-who">· ${who}</span>`:''}${i.attribution_uncertain?' <span class="ic-warn" title="attribuzione lavoratore da verificare">⚠</span>':''}</div>

@@ -164,8 +164,8 @@ pagina). Vedi solo le voci e le schede che il tuo ruolo e i moduli attivi permet
 senza voci per te non compare.
 
 **Menu ridotto.** In fondo al menu, **Riduci il menu** lo stringe alle sole icone (il nome compare
-passando sopra con il mouse); **Espandi il menu** lo riapre. La console ricorda la scelta su quel
-computer.
+passando sopra con il mouse); **Espandi il menu** lo riapre. La console ricorda la scelta per ogni persona, su quel computer:
+su una postazione condivisa ognuno ritrova il suo menu.
 
 | Gruppo | Voci (tra parentesi le schede) |
 |---|---|

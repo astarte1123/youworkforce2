@@ -20,7 +20,7 @@ function grab(name) {
   for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } }
   return null;
 }
-const names = ['alarmSentence', 'dashHero', 'dashChart', 'dashGreetName', 'dashOpenAlarm'];
+const names = ['alarmSentence', 'dashHero', 'dashChart', 'dashGreetName', 'dashOpenAlarm', 'incCard', 'navMiniKey'];
 const code = names.map(grab);
 names.forEach((n, i) => chk(code[i], `${n} non definita in app.html`));
 if (bad) { console.log(`FAIL  dash-hero: ${ok} ok, ${bad} problemi`); process.exit(1); }
@@ -31,6 +31,9 @@ const ctx = {
   incLoc: i => i.site || 'posizione non disponibile', escTxt: () => '', icon: k => `<svg data-i="${k}"></svg>`,
   UI_LOCALE: () => 'it-IT', t: (k, d) => d, Date, Math, Number, String, Array, Object, JSON, parseInt, isNaN,
   CEN: { tab: 'chiusi', q: 'mario', page: 3, sel: null }, location: { hash: '#/dashboard' },
+  SEV_LAB: { crit: 'Critica', high: 'Alta', med: 'Media', low: 'Bassa' }, sevLevel: v => v >= 4 ? 'crit' : v >= 3 ? 'high' : v >= 2 ? 'med' : 'low',
+  stateLabel: s => ({ aperto: 'Aperto', preso_in_carico: 'Preso in carico' }[s] || s), chip: s => `<span class="chip">${s}</span>`,
+  etypeIcon: () => 'alert', incRef: c => String(c || '').slice(0, 8), ME: { id: 'u-42', email: 'op@x' },
 };
 vm.createContext(ctx);
 vm.runInContext(code.join('\n'), ctx);
@@ -86,6 +89,19 @@ chk(ctx.CEN.sel === 'abc' && ctx.location.hash === '#/centrale', "Apri -> Centra
 chk(ctx.CEN.tab === 'aperti' && ctx.CEN.q === '' && ctx.CEN.page === 1, "Apri -> scheda Aperti, ricerca vuota, pagina 1 (altrimenti l'allarme può non essere in vista)");
 chk(ctx.CEN.openSel === true, 'Apri -> chiede di aprire il dettaglio anche su schermo stretto (CEN.openSel)');
 chk(/CEN\.openSel[\s\S]{0,200}openIncident\(CEN\.sel\)/.test(src), 'vCentrale apre il dettaglio di CEN.sel quando CEN.openSel è vero');
+
+// scheda allarme: il nome accessibile dice anche gravità e da quanto aspetta (prima solo tipo · lavoratore · stato)
+{ const c = ctx.incCard({ id: 'i1', etype: 'sos', worker: 'Mario Rossi', state: 'aperto', priority: 5, opened_at: new Date().toISOString() }, false);
+  const al = (c.match(/aria-label="([^"]*)"/) || [])[1] || '';
+  chk(/Critica/.test(al) && /02:14/.test(al), 'scheda allarme: aria-label con gravità e tempo: «' + al + '»'); }
+// «Apri» senza id dentro onclick: data-open-alarm + gestore collegato dopo il disegno
+{ const h2 = ctx.dashHero(A, inc, me); chk(!/onclick="dashOpenAlarm\(/.test(h2) && /data-open-alarm="1"/.test(h2), 'scheda allarme: «Apri» con data-open-alarm, senza id in onclick');
+  chk(/\[data-open-alarm\][\s\S]{0,160}dashOpenAlarm\(/.test(src), 'renderDash collega [data-open-alarm] a dashOpenAlarm'); }
+// Centrale: l'aggiornamento live non deve far perdere il fuoco della tastiera
+{ const cr = grab('cenRender') || ''; chk(/document\.activeElement/.test(cr) && /\.focus\(/.test(cr), 'cenRender ricorda e ripristina la scheda con il fuoco'); }
+// menu ridotto ricordato per persona (postazione condivisa in centrale)
+chk(ctx.navMiniKey() === 'yw_nav_mini:u-42', 'menu ridotto: chiave per utente (yw_nav_mini:<id>)');
+chk(!/localStorage\.(get|set)Item\('yw_nav_mini'/.test(src), 'menu ridotto: niente chiave unica per tutto il browser');
 
 // traduzioni inglesi dei testi nuovi (il traduttore lavora per nodo di testo e per attributo)
 { const ictx = { localStorage: { getItem: () => 'en' }, navigator: { language: 'en' }, document: { addEventListener() {}, readyState: 'loading' }, console };

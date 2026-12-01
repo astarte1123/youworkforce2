@@ -582,23 +582,25 @@ lo verifica `qa/look-b-check.sh`.
 - Testo di errore sempre `--bad-ink` (più scuro di `--bad`, leggibile su fondo bianco e rosa).
 - **Menu laterale** largo 232 px con icona e nome. **Menu ridotto**: pulsante `#navMiniBtn` in fondo al
   menu («Riduci il menu» / «Espandi il menu», `aria-expanded`), `body.nav-mini` porta il menu a 72 px con
-  le sole icone (il nome resta nel `title`); scelta salvata in `localStorage` `yw_nav_mini`
-  (`navMini()`, `applyNavMini()`, `toggleNavMini()`). Sotto 820 px vale il menu del telefono.
+  le sole icone (il nome resta nel `title`); scelta salvata per persona in `localStorage`
+  `yw_nav_mini:<utente>` (`navMiniKey()`, `navMini()`, `applyNavMini()`, `toggleNavMini()`). Sotto 820 px vale il menu del telefono.
 - Contenuto con margini 28/36 px, larghezza massima 1240, titolo pagina 28 px.
 
 **Centrale.** La coda è un elenco di **schede** (`incCard(i, selected)`, `bindIncCards(root)`), non più una
 tabella: icona del tipo (`etypeIcon`) nella tinta della gravità, tipo · lavoratore, posizione, sede e
 assegnazione, gravità + stato, tempo dall'apertura (`data-since`), riferimento. `.inc-card.urgent` (aperto,
 non preso in carico): anello rosso e lampeggio (fermo con `prefers-reduced-motion`); `.calm` su `--surface2`;
-`.sel` anello inchiostro. Tutta la scheda è un pulsante (`role`, `tabindex`, Invio/Spazio). Esportazione
+`.sel` anello inchiostro. Tutta la scheda è un pulsante (`role`, `tabindex`, Invio/Spazio); il nome
+accessibile dice tipo, lavoratore, gravità, stato e da quanto è aperto. L'aggiornamento live riscrive le
+schede ma rimette il fuoco della tastiera sulla stessa scheda. Esportazione
 dalla lista `#incList`. Dettaglio: nome del lavoratore in grande (`.ih-who`), tipo e ora di apertura, azione
 principale a tutta larghezza (`.inc-main`), «Catena di avviso» con `escBar(i)` (tre tratti fatto · in corso ·
 da fare). «Assegnati a me» usa le stesse schede; la scheda grande `.alarm-hero` è bianca con anello rosso.
 
 **Panoramica.** `dashHero(items, incidents, me, actions)` sostituisce «Cosa fare adesso»: data, saluto
 (`dashGreetName`), frase (`alarmSentence(items, safety)`, a pezzi `<span>` perché il traduttore lavora per
-nodo di testo), scheda dell'allarme aperto più urgente (`.dash-alarm`, **Apri** → `dashOpenAlarm(id)` che
-seleziona l'allarme in Centrale), KPI di `/api/home-tasks`. `/incidents` si chiede solo a chi vede la
+nodo di testo), scheda dell'allarme aperto più urgente (`.dash-alarm`, **Apri** `data-open-alarm` collegato dopo il disegno a
+`dashOpenAlarm(id)`, niente id dentro `onclick`), KPI di `/api/home-tasks`. `/incidents` si chiede solo a chi vede la
 Centrale (`incidents === null` = niente frasi sugli allarmi). **Apri** porta sugli aperti, senza ricerca, e
 apre il dettaglio anche sotto i 1200 px (`CEN.openSel`, consumato da `vCentrale`). `dashChart(list)`: barre
 dei 14 giorni, mostrato solo se almeno un allarme chiuso è più vecchio di 14 giorni (il core elenca gli ultimi
@@ -611,7 +613,9 @@ stato (`.pchip` separati da punto) e tempo al check-in a destra (`#protCI`, camp
 «Adesso» scura con variabili locali `--n-*` (grafite nel tema scuro); durate del check-in a pillola con
 `aria-label="N minuti"`; barra in basso flottante (margine 16, raggio 26, `--sh-lg`) con SOS da 60 px.
 L'SOS usa il rosso fisso `--sos` (non `--bad`: in scuro `--bad` è troppo chiaro per il testo bianco).
-Pulsanti dell'app alti 48 px; i contenitori vuoti di «Oggi» non lasciano spazi (`.pwrap>div:empty`).
+Pulsanti dell'app alti 48 px; i contenitori vuoti di «Oggi» non lasciano spazi (`.pwrap>div:empty`, tranne
+le regioni `aria-live`, che devono restare visibili per essere annunciate). «Avvia check-in» ha un
+contorno `--line` (in scuro il grigio si confondeva con la scheda).
 
 **Superadmin.** Stesse regole: righe tenant, schede di stato e riquadri con `--sh` invece dei bordi,
 raggi dai token, niente alone rosa dietro l'accesso.

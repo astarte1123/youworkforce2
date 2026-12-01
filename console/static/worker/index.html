@@ -100,7 +100,7 @@
   .sos-mini{background:var(--sos);border-color:var(--sos);color:#fff;font-weight:800;font-size:12px;width:auto;padding:0 10px}
   .pane{display:none} .pane.on{display:block}
   .pwrap{max-width:520px;margin:0 auto;padding:var(--s-6) var(--s-16) var(--s-20);display:flex;flex-direction:column;gap:var(--s-12)}
-  .pwrap>div:empty{display:none} /* contenitori vuoti (avvisi, meteo…) non lasciano buchi tra le schede */
+  .pwrap>div:empty:not([aria-live]){display:none} /* contenitori vuoti (avvisi, meteo…) non lasciano buchi tra le schede */
   .tcard{background:var(--surface);border:0;box-shadow:var(--sh);border-radius:var(--r-lg);padding:var(--s-16) var(--s-18)}
   .wconfirm{position:fixed;inset:0;z-index:1300;display:flex;align-items:center;justify-content:center;padding:var(--s-16);background:rgba(0,0,0,.45)} .wconfirm .tcard{max-width:430px;width:100%}
   .kicker{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
@@ -214,7 +214,7 @@
   .ci-opt.on{background:var(--ink);color:var(--ink-fg);border-color:var(--ink);font-weight:600}
   .ci-opt:focus-visible,.ci-more:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .ci-more{min-height:48px;background:none;border:none;padding:0 var(--s-4);font:inherit;font-weight:600;color:var(--link);text-decoration:underline;cursor:pointer}
-  .btn.ci-go{min-height:48px;background:var(--surface2);color:var(--fg);border:0}
+  .btn.ci-go{min-height:48px;background:var(--surface2);color:var(--fg);border:1px solid var(--line)}
   .ci-pend{background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:10px;padding:var(--s-10) var(--s-12);margin-bottom:var(--s-10);font-size:var(--fs-md)}
 </style></head><body>
 <div id="root"></div>
@@ -792,7 +792,7 @@ window.addEventListener('offline',renderProt);
 let CI_DEF={def:30,max:120}, CI_UNKNOWN=false;
 function renderCheckin(){
   const b=$('#ciBox');
-  if(!CI && CI_UNKNOWN){ b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
+  if(!CI && CI_UNKNOWN){ b.innerHTML=`<div class="spread mb-10"><b>Check-in di sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
     <div class="small mut">Verifica del check-in in corso… <button class="btn ghost small" onclick="restoreCI()">Riprova</button></div>`; return; }
   // UX fase 3: scelte rapide grandi (15/30/60/120 min, entro il massimo dell'azienda) + «Altro…» col campo
   // numerico. Il campo #min resta l'unica fonte dei minuti per startCI (invariato).

@@ -93,7 +93,10 @@ has('.btn.warn', /color:var\(--ink-fg\)/, 'testo --ink-fg (in scuro il bianco su
 { const html = fs.readFileSync('console/static/app.html', 'utf8'); const m = html.match(/class="alm-hd" style="([^"]*)"/);
   chk(m && /color:var\(--ink-fg\)/.test(m[1]), 'finestra «NUOVO ALLARME»: testata con testo var(--ink-fg) (in scuro il bianco su --bad non si legge)'); }
 { const w = fs.readFileSync('console/static/worker/index.html', 'utf8');
-  chk(/\.bigbtn\.ok\{background:var\(--ok\);color:var\(--ink-fg\)/.test(w), 'app: .bigbtn.ok con testo var(--ink-fg)'); }
+  chk(/\.bigbtn\.ok\{background:var\(--ok\);color:var\(--ink-fg\)/.test(w), 'app: .bigbtn.ok con testo var(--ink-fg)');
+  chk(/\.pwrap>div:empty:not\(\[aria-live\]\)/.test(w) && !/\.pwrap>div:empty\{/.test(w), 'app: i contenitori vuoti si nascondono ma non le regioni aria-live (#myday)');
+  chk(!/Check-in sicurezza</.test(w), 'app: titolo unico «Check-in di sicurezza» (anche durante la verifica)');
+  chk(/\.btn\.ci-go\{[^}]*border:1px solid var\(--line\)/.test(w), 'app: «Avvia check-in» con contorno (in scuro si confondeva con la scheda)'); }
 has('.table th', /color:var\(--mut\)/, 'intestazioni grigie');
 has('.table th', /text-transform:uppercase/, 'intestazioni maiuscole');
 has('.table td', /padding:(var\(--s-1[2-9]\)|1[2-9]px)/, 'righe alte (padding verticale >= 12px)');
