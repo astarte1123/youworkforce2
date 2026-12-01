@@ -235,11 +235,49 @@ testuale). I colori brand del tenant sono applicati come variabili CSS.
 ## Geolocalizzazione allarmi
 Ogni allarme porta con sé **dove si trova il lavoratore**, così l'operatore interviene subito.
 `GET /api/incidents` espone la posizione (join con l'evento e, per l'indoor, con il beacon/piantina):
-`indoor`, `zone`, `beacon_uid`, `floor`, `floorplan_name` (+ `fp_x/fp_y`), `lat/lon`, `accuracy_m`,
-`site`/`site_address`.
-- **Centrale allarmi**: ogni riga mostra lavoratore + posizione (📍 Interno — piantina/zona, oppure
-  🛰 coordinate/sede). Il **popup dettagli** ha un blocco «📍 Dove si trova» con i pulsanti *Apri
-  piantina* (indoor) / *Apri in mappa* (outdoor). La ricerca full-text include zona/piantina/beacon.
+`indoor`, `zone`, `beacon_uid`, `floor`, `floorplan_name` (+ `fp_x/fp_y`, e dal 01/12/2026 `fp_w/fp_h`,
+le dimensioni della piantina), `lat/lon`, `accuracy_m`, `site`/`site_address`. Anche
+`GET /api/alarms/map` espone `floorplan_id`, `fp_x/fp_y/fp_w/fp_h`, `floorplan_name`, `floor` del
+beacon (join con `tenant_id` esplicito).
+- **Centrale allarmi**: ogni riga mostra lavoratore + posizione a parole (📍 Interno — piantina/zona,
+  oppure 🛰 «Esterno, posizione GPS (precisione circa N m)»), mai le coordinate. Il dettaglio ha il
+  blocco «Dove si trova» con la **mappa o la piantina** (`posMap`, sotto) e *Apri piantina*. La
+  ricerca full-text include zona/piantina/beacon.
+
+### Posizioni su mappa e piantina — `posMap` / `posBtn` / `posPicker` (decisione PO 01/12/2026)
+Componente unico in `app.js` (console e app del lavoratore, che caricano entrambe Leaflet da `/vendor`):
+- `posMap(el, p)` disegna in `el` una mappa col segnaposto. `p = {lat, lon, acc, who, site, tone,
+  fp:{id,x,y,w,h,name,floor,zone,beacon}, area:{lat,lon,r,label}, trail:[[lat,lon],…]}`;
+  `posFromInc(i)` converte un allarme di `/incidents` o `/alarms/map`. Esterno: `ywTiles` (sfondo del
+  servizio impostato, altrimenti neutro con la nota UI-06), cerchio della precisione (`path.pm-acc`),
+  area di riferimento (`path.pm-area`), percorso (`path.pm-trail`), nome sul segnaposto (tooltip
+  permanente). Interno: `L.CRS.Simple` + immagine `/api/floorplans/:id/image` come in Piantine
+  (`latlng=[y,x]`), dimensioni da `fp_w/fp_h` o da `/floorplans`; con entrambe le posizioni si
+  apre la piantina con il commutatore «Piantina / Mappa esterna». Beacon non posizionato: avviso
+  `.pm-warn` con il nome del beacon, nessuna mappa.
+- **Pigro**: la mappa nasce solo quando il contenitore è visibile (`IntersectionObserver`),
+  `ResizeObserver` → `invalidateSize`; i controller vivi stanno in `_PMLIVE` e quelli il cui
+  elemento esce dalla pagina vengono distrutti (`map.remove()`, `revokeObjectURL`). Il testo è
+  sempre già a schermo: nel popup «NUOVO ALLARME» suono e «Prendi in carico» non aspettano mai la
+  mappa. Nessuna mappa nelle righe della Centrale.
+- Sotto la mappa: tipo e precisione, coordinate in piccolo (`.pm-coord`), **Copia coordinate**
+  sempre, **Mostra indirizzo** solo con `geoOn()` e solo al clic (geocodifica inversa dal browser
+  verso il servizio impostato), **Apri in mappa** solo con `mappe.link_esterno`.
+- Accessibilità: contenitore `role="region"`, `tabindex=0`, `aria-label` con chi/dove (aggiornato con
+  l'indirizzo quando richiesto); controlli Leaflet da tastiera; nessuno scorrimento orizzontale a 390 px.
+- `posBtn(p, {target, label})`: pulsante «Mostra sulla mappa / sulla piantina» che crea la mappa al
+  clic (righe, elenchi, tabelle). Con `target` la mappa è una sola, condivisa sotto la tabella
+  (soste del report Movimenti `#stopPos`, punzonature `#punchPos`, presenze `#presPos`). Il clic non
+  propaga alla riga.
+- `posPicker(el, latInput, lonInput, {r, center})`: scelta di un punto con segnaposto trascinabile e
+  clic sulla mappa, sincronizzato con i campi numerici (che restano sotto «Coordinate (avanzato)»);
+  `r` disegna il raggio. Usato per checkpoint GPS delle ronde, zone meteo, ancora esterna dei
+  beacon (sedi e cantieri avevano già il proprio).
+- Stili in `app.css` (`.pm*`), nessun colore o px nel markup. Dati dal core: `/incidents` e
+  `/alarms/map` (`fp_w/fp_h`), `GET /api/patrol-rounds/:id` (lat/lon della punzonatura),
+  `GET /api/commesse/:id` (lat/lon dell'entrata solo per le presenze «fuori area» e solo a chi
+  pianifica, permesso `plan` +
+  `presence_radius_m`).
 - **Mappa allarmi** e **Piantine**: cliccando un **pin** si **seleziona e scorre** al messaggio
   corrispondente nell'elenco a destra (e viceversa, la riga centra/apre il pin). La piantina ora
   elenca a destra gli allarmi indoor con beacon/zona.

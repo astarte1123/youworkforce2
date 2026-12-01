@@ -1108,7 +1108,7 @@ async function closeRound(){ try{ const r=await api('/patrol-rounds/'+PATROL_ROU
 let _exMat=[];
 // Navigazione verso il luogo (UI-06, review D5): nessun navigatore cablato. Il servizio è il parametro
 // della piattaforma «Pulsante Naviga» (Mappe e indirizzi), con le coordinate del luogo; vuoto
-// (predefinito) = nessun pulsante, la scheda mostra indirizzo e coordinate.
+// (predefinito) = nessun pulsante, la scheda mostra indirizzo e la mappa del luogo (con «Copia coordinate»).
 function navUrl(o){ return navTplUrl(o.site_lat,o.site_lon); }
 function openOrderExec(o){
   _exMat=(o.materials||[]).slice();
@@ -1118,8 +1118,9 @@ function openOrderExec(o){
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>${esc(o.title)}</b>${chip(o.state)}</div>
     <div class="small mut my-4">${esc(o.site||'—')}${o.site_address?' · '+esc(o.site_address):''}</div>
+    <div id="exPos"></div>
     ${navUrl(o)?`<a class="btn block my-4" href="${navUrl(o)}" target="_blank" rel="noopener"><span aria-hidden="true">🧭</span> Naviga verso il luogo</a>`
-      :(o.site_lat!=null&&o.site_lon!=null?`<button type="button" class="btn ghost block my-4" onclick="copyCoords(${Number(o.site_lat)},${Number(o.site_lon)})">Copia le coordinate del luogo</button>`:'')}
+      :''}
     ${o.site_access?`<div class="card pad access-note"><b class="small"><span aria-hidden="true">🔑</span> Accesso</b><div class="small">${esc(o.site_access)}</div></div>`:''}
     ${o.instructions?`<div class="small my-6"><b>Istruzioni:</b> ${esc(o.instructions)}</div>`:''}
     <div class="row gap-6 my-8">
@@ -1144,6 +1145,8 @@ function openOrderExec(o){
     `:''}
     <button class="btn ghost block mt-12" onclick="this.closest('.modal').remove()">Chiudi</button></div>`;
   document.body.appendChild(m); wDialog(m,'Intervento: '+(o.title||''),()=>m.remove()); if(exec){ exMatRender(); exAttLoad(o.id); }
+  // PO 01/12/2026: il luogo dell'intervento su mappa (nasce quando la scheda è visibile; senza rete solo testo)
+  if(posOk(o.site_lat,o.site_lon)){ const pe=m.querySelector('#exPos'); if(pe) posMap(pe,{lat:o.site_lat,lon:o.site_lon,who:o.site||o.title||'',tone:'info'}); }
 }
 async function oArrive(id){ try{ await api('/orders/'+id+'/arrive',{method:'POST',body:'{}'}); toast('Arrivo registrato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
 async function oStartExec(id,v){ try{ await api('/orders/'+id+'/start',{method:'POST',body:JSON.stringify({version:v})}); toast('Lavoro avviato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }

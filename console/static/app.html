@@ -918,7 +918,7 @@ function incidentAlert(d){
       <div class="alm-hd" style="background:var(--bad);color:#fff;padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
         🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad);border:none"></span></div>
       <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
-        <div id="almList" class="col" aria-live="assertive" style="gap:var(--s-8);max-height:48vh;overflow:auto"></div>
+        <div id="almList" class="col" aria-live="assertive" style="gap:var(--s-8);max-height:min(64vh,calc(100vh - 16rem));overflow:auto"></div>
         <div class="row" style="gap:var(--s-8);justify-content:flex-end;margin-top:var(--s-12)">
           <button class="btn ghost" onclick="almClose()">Chiudi</button>
           <button class="btn bad" onclick="location.hash='#/centrale';almClose()">Vai alla Centrale</button></div></div></div>`;
@@ -932,10 +932,16 @@ function incidentAlert(d){
   if(ls) row.dataset.ls='1';
   const when=new Date().toLocaleTimeString(UI_LOCALE());
   // UI-13 (audit 30/11/2026): chi e dove, come promette il manuale (lavoratore, sede, zona/posizione)
+  // PO 01/12/2026: sotto il testo la mappa (o la piantina) col punto in cui si trova il collega. Il testo
+  // arriva subito; la mappa nasce dopo (posMap, solo quando è visibile) e non rallenta né il suono né la
+  // presa in carico. Si apre da sola sul primo allarme con posizione; gli altri hanno «Mostra sulla mappa».
+  const body=document.createElement('div'), pos=document.createElement('div'); pos.className='alm-pos';
+  pos.dataset.seq=String(++ALM_SEQ); row.append(body,pos);
   const fill=i=>{ const taken=row.dataset.taken==='1';
-    row.innerHTML=`<b>${esc(label)}</b>${almWho(i)}<div class="small mut">rif. ${esc(incRef(i.correlation)||'—')} · ${when}</div>
+    body.innerHTML=`<b>${esc(label)}</b>${almWho(i)}<div class="small mut">rif. ${esc(incRef(i.correlation)||'—')} · ${when}</div>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-6);align-items:center"><span class="chip alm-taken" ${taken?'':'hidden'}>✓ preso in carico</span>
-      ${ls&&!taken?`<button class="btn bad small alm-ack" onclick='almAck(${jattr(d.incident_id)},this,event)'>🙋 Prendi in carico</button>`:''}</div>`; };
+      ${ls&&!taken?`<button class="btn bad small alm-ack" onclick='almAck(${jattr(d.incident_id)},this,event)'>🙋 Prendi in carico</button>`:''}</div>`;
+    almPos(pos,i); };
   fill(d);
   if(d.incident_id) row.onclick=()=>{ almClose(); openIncident(d.incident_id); };
   list.prepend(row);
@@ -946,7 +952,19 @@ function incidentAlert(d){
 }
 function almWho(i){ const w=i.worker?`👤 ${esc(i.worker)}`:`<span class="mut">lavoratore non indicato</span>`;
   const loc=(i.site||i.zone||i.floorplan_name||i.lat!=null)?incLoc(i):'';
-  return `<div class="small">${w}${loc?' · '+loc:''}</div>`; }
+  const site=(i.site&&(i.lat!=null||i.indoor||i.zone))?' · '+esc(i.site):'';
+  return `<div class="small">${w}${loc?' · '+loc:''}${site}</div>`; }
+// Mappa della posizione nella riga del popup: aperta da sola sull'allarme più RECENTE con posizione
+// (in cima), «Mostra sulla mappa» sugli altri: una sola mappa aperta da sola, il popup resta leggero.
+// Un beacon non posizionato mostra subito la spiegazione (solo testo, nessuna mappa).
+let ALM_SEQ=0;
+function almPos(slot,i){ if(!slot||slot._p) return; const p=posFromInc(i); if(!posHas(p)) return;
+  slot._p=p;
+  if(!posOk(p.lat,p.lon)&&!posFpOn(p)){ slot._pm=posMap(slot,p); return; }
+  const slots=[...document.querySelectorAll('#almList .alm-pos')].filter(s=>s._p&&(posOk(s._p.lat,s._p.lon)||posFpOn(s._p)));
+  const top=slots.reduce((a,s)=>(!a||Number(s.dataset.seq)>Number(a.dataset.seq))?s:a,null);
+  slots.forEach(s=>{ if(s===top){ if(!s._auto){ if(s._pm) s._pm.destroy(); s._pm=posMap(s,s._p); s._auto=true; } }
+    else if(s._auto||!s.innerHTML){ if(s._pm) s._pm.destroy(); s._pm=null; s._auto=false; s.innerHTML=posBtn(s._p); } }); }
 // «Chiudi» chiude solo la finestra: il suono dei salva-vita continua fino alla presa in carico
 function almClose(){ const m=document.getElementById('almModal'); if(m)m.remove(); }
 
@@ -1323,8 +1341,10 @@ function incLoc(i){
     if(i.zone)b.push('zona '+esc(i.zone)); else if(i.beacon_uid)b.push('beacon '+esc(i.beacon_uid));
     return '📍 Interno' + (b.length?(' — '+b.join(' · ')):'');
   }
-  if(i.lat!=null&&i.lon!=null){ const a=i.accuracy_m?' ±'+Math.round(i.accuracy_m)+'m':'';
-    return '🛰 '+(i.site?esc(i.site)+' · ':'')+Number(i.lat).toFixed(5)+', '+Number(i.lon).toFixed(5)+a; }
+  // PO 01/12/2026: niente coordinate nel testo (a una persona non dicono nulla): il punto si vede sulla
+  // mappa della scheda («Dove si trova») o col pulsante «Mostra sulla mappa»
+  if(i.lat!=null&&i.lon!=null){ const a=i.accuracy_m?Math.round(i.accuracy_m):null;
+    return '<span aria-hidden="true">🛰</span> <span>'+(a?`Esterno, posizione GPS (precisione circa ${a} m)`:'Esterno, posizione GPS')+'</span>'; }
   if(i.site) return '🏢 '+esc(i.site)+(i.site_address?(' · '+esc(i.site_address)):'');
   return '<span class="mut">posizione non disponibile</span>';
 }
@@ -1386,15 +1406,18 @@ async function vMieiAllarmi(v){
         ${hero.worker_phone?`<a class="btn ghost lg" href="tel:${esc(hero.worker_phone)}">${icon('phone')} Chiama</a>`:''}
         ${incDirUrl(hero)?`<a class="btn ghost lg" href="${esc(incDirUrl(hero))}" target="_blank" rel="noopener noreferrer">${icon('pin')} Indicazioni</a>`:''}
         <button class="btn ghost lg" onclick="openIncident('${hero.id}')">Dettagli</button>
-      </div></section>`:''}
+      </div><div id="heroPos"></div></section>`:''}
   <div class="col" style="gap:var(--s-10)">${list.filter(i=>i!==hero).map(i=>`
     <div class="card clk-card miei-card ${i.priority>=4?'p-crit':i.priority>=3?'p-high':''}" data-inc="${i.id}">
       <div class="spread"><b>${esc(etLab(i.etype))}</b><span class="row" style="gap:var(--s-6)">${sevBadge(i.priority||0)}${chip(i.state)}</span></div>
       <div class="small mut mt-4">${i.worker?(esc(i.worker)+' · '):''}${incLoc(i)}</div>
       <div class="small mut mt-2">${esc(i.site||'sede n/d')}${i.assignee?' · in carico a '+esc(i.assignee):''}${i.assigned_to_me?' · <b>assegnato a te</b>':i.notified_me?' · <b>sei stato avvisato</b>':''}${i.opened_at?` · da <span data-since="${esc(i.opened_at)}">${sinceTxt(i.opened_at)}</span>`:''}</div>
+      ${posBtn(posFromInc(i))}
     </div>`).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
   if(SSE && SSE.readyState===1){ const w=$('#liveWrap'); if(w) w.innerHTML='<span class="live on">live</span>'; }
   bindRows(v);
+  // PO 01/12/2026: l'allarme più urgente mostra subito dove si trova il collega (mappa o piantina)
+  if(hero){ const hp=posFromInc(hero), he=document.getElementById('heroPos'); if(he&&posHas(hp)) posMap(he,hp); }
 }
 async function openIncident(id){
   // UI-01 (audit 30/11): come il core, conta il permesso «gestione allarmi» (prima il responsabile, che
@@ -1431,11 +1454,10 @@ async function openIncident(id){
     <div class="inc-acts">${acts}</div>
     <div class="card pad inc-where${i.state==='aperto'?' hot':''}">
       <b>${icon('pin')} Dove si trova${i.worker?' '+esc(i.worker):' il lavoratore'}</b>
-      <div style="margin-top:var(--s-4)">${incLoc(i)}</div>
-      ${(i.floorplan_id||(i.lat!=null&&i.lon!=null))?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-8);flex-wrap:wrap">
-        ${i.floorplan_id?`<button class="btn ghost small" onclick="closeDrawer();location.hash='#/mappa/piantine'">Apri piantina</button>`:''}
-        ${(i.lat!=null&&i.lon!=null)?`<button class="btn ghost small" onclick="copyCoords(${Number(i.lat)},${Number(i.lon)})">Copia coordinate</button>`:''}
-        ${incMapsUrl(i)?`<a class="btn ghost small" href="${esc(incMapsUrl(i))}" target="_blank" rel="noopener noreferrer">Apri in mappa</a>`:''}</div>`:''}
+      <div style="margin-top:var(--s-4)">${incLoc(i)}${i.site?' · '+esc(i.site):''}</div>
+      <div id="incPos"></div>
+      ${i.floorplan_id?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-8);flex-wrap:wrap">
+        <button class="btn ghost small" onclick="closeDrawer();location.hash='#/mappa/piantine'">Apri piantina</button></div>`:''}
     </div>
     ${i.attribution_uncertain?banner('warn','Attribuzione da verificare.',esc(i.attribution_note||'Il lavoratore attribuito potrebbe non corrispondere a chi indossava il dispositivo al momento dell\'evento.'),{inPage:true}):''}
     <dl class="inc-kv">
@@ -1450,6 +1472,8 @@ async function openIncident(id){
     ${AI_FEAT.incident_summary?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-14)"><button class="btn ghost small" onclick="aiIncidentSummary('${id}',this)">${icon('sparkles')} Sintesi AI</button></div><div id="aiIncOut"></div>`:''}
     <h3 style="margin:var(--s-18) 0 var(--s-10)">Cronologia</h3>
     <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li><div class="t">${tlTitle(e.kind)}${e.at?` <span class="small mut" style="font-weight:400">· ${tlWhen(e.at)}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
+  // PO 01/12/2026: mappa (o piantina) col punto del collega nella scheda; nasce quando la scheda è visibile
+  const pe=document.getElementById('incPos'); const pp=posFromInc(i); if(pe&&posHas(pp)) posMap(pe,pp);
 }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
@@ -1654,7 +1678,7 @@ async function runMoveReport(){
   try{
     const [route,pres]=await Promise.all([api('/reports/route?device='+dev+'&'+rng),api('/reports/presence?'+rng)]);
     const km=(route.total_m/1000).toFixed(2);
-    const stops=(route.stops||[]).map(s=>`<tr><td class="small">${new Date(s.from).toLocaleString(UI_LOCALE())}</td><td class="small">${s.minutes} min</td><td class="small mono">${s.lat.toFixed(4)},${s.lon.toFixed(4)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">nessuna sosta</td></tr>';
+    const stops=(route.stops||[]).map(s=>`<tr><td class="small">${new Date(s.from).toLocaleString(UI_LOCALE())}</td><td class="small">${s.minutes} min</td><td class="small">${posBtn({lat:s.lat,lon:s.lon,who:`Sosta di ${s.minutes} min`,tone:'info'},{target:'#stopPos'})}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">nessuna sosta</td></tr>';
     const ev=(pres.events||[]).map(e=>`<tr><td class="small">${new Date(e.at).toLocaleString(UI_LOCALE())}</td><td>${e.inside?'🟢 ingresso':'🔴 uscita'}</td><td class="small">${esc(e.external_id)}</td><td class="small">${esc(e.geofence)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">nessun evento di presenza</td></tr>';
     out.innerHTML=`
       <div class="card"><div class="card-h"><h2>Percorso</h2>
@@ -1663,7 +1687,8 @@ async function runMoveReport(){
           ${kpi('home','Distanza',km+' km')}${kpi('clipboard','Punti',route.points)}${kpi('receipt','Durata',route.duration_min+' min')}${kpi('alert','Soste',(route.stops||[]).length)}</div>
           ${route.partial?'<div class="small" style="color:var(--warn);margin-top:var(--s-8)">⚠ Troppe posizioni nel periodo: il calcolo copre solo la prima parte. Riduci l’intervallo.</div>':''}
           <div class="small mut" style="margin-top:var(--s-6)">I salti di posizione impossibili (errori del GPS) non sono conteggiati nella distanza. Massimo 31 giorni per report.</div></div>
-        <table class="table"><thead><tr><th>Sosta dalle</th><th>Durata</th><th>Posizione</th></tr></thead><tbody>${stops}</tbody></table></div>
+        <table class="table"><thead><tr><th>Sosta dalle</th><th>Durata</th><th>Posizione</th></tr></thead><tbody>${stops}</tbody></table>
+        <div id="stopPos" class="card-inset-b" hidden></div></div>
       <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Presenza</h2>
         <button class="btn ghost small" onclick="downloadFile('/reports/presence.csv?${rng}','presenza.csv')">CSV</button></div>
         <table class="table"><thead><tr><th>Quando</th><th>Evento</th><th>Dispositivo</th><th>Geofence</th></tr></thead><tbody>${ev}</tbody></table></div>`;
@@ -1882,7 +1907,7 @@ const ALARM_LEGEND=`<div class="small mut" style="display:flex;gap:var(--s-14);a
 function alarmPopup(a){
   const where=a.indoor
     ? '🏭 <b>indoor</b> · '+esc(a.zone||'zona non mappata')+(a.beacon_uid?(' <span style="color:var(--mut)">['+esc(a.beacon_uid)+']</span>'):'')
-    : '📍 outdoor · '+(a.lat!=null?a.lat.toFixed(5)+', '+a.lon.toFixed(5):'posizione n/d');
+    : '📍 outdoor · '+(a.lat!=null?`${a.site?esc(a.site):'posizione GPS'}${a.accuracy_m?` · precisione circa ${Math.round(a.accuracy_m)} m`:''} · <a href="#" onclick="copyCoords(${Number(a.lat)},${Number(a.lon)});return false">Copia coordinate</a>`:'posizione n/d');
   return `<b>${esc(a.label)}</b><br>
     <span style="color:var(--mut)">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</span><br>
     ${where}<br>
@@ -1957,7 +1982,7 @@ async function loadAlarmsOnMap(){
       <div class="small">${a.indoor?'🏭 indoor · '+esc(a.zone||'zona non mappata'):'📍 outdoor'} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
       <div class="small mut">${a.device?('📟 '+esc(a.device)):''}${a.person?(' · 👤 '+esc(a.person)):''}</div></div>`;
     side.innerHTML=`<h2 style="margin-bottom:var(--s-4)">Allarmi (${al.length})</h2>${ALARM_LEGEND}
-      ${noGeo.length?`<div class="small" style="color:var(--bad);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div></div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
+      ${noGeo.length?`<div class="small" style="color:var(--bad);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div>${posFpOn(posFromInc(a))?posBtn(posFromInc(a)):''}</div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
       ${al.filter(a=>a.lat!=null).map(row).join('')||(noGeo.length?'':'<div class="small mut">Nessun allarme nel periodo.</div>')}
       ${window._alarmGfOn?geofencePanel(window._ALARM_GF||[], window._mapAdmin):''}`;
   }catch(err){ side.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(err))+'</div>'; }
@@ -2295,10 +2320,12 @@ async function configIndoor(){
         <label class="small mut">Beacon UID (id reale, es. 100-200)<input id="bkUid" placeholder="major-minor o UUID"></label>
         <label class="small mut">Zona<input id="bkZone" placeholder="Reparto verniciatura"></label>
         <label class="small mut">Sede<select id="bkSite">${siteOpts}</select></label>
-        <div class="row" style="gap:var(--s-8)">
-          <label class="small mut grow">Piano<input id="bkFloor"></label>
+        <label class="small mut">Piano<input id="bkFloor"></label>
+        <details class="pm-adv" id="bkAnc" ontoggle="bkAnchorMap(this)"><summary>Punto sulla mappa esterna (facoltativo): la posizione dell’edificio, per vedere l’allarme anche sulla mappa</summary>
+          <div id="bkMap"></div>
+          <div class="row" style="gap:var(--s-8)">
           <label class="small mut grow">Lat ancora (outdoor, opz.)<input id="bkLat" type="number" step="any"></label>
-          <label class="small mut grow">Lon ancora<input id="bkLon" type="number" step="any"></label></div>
+          <label class="small mut grow">Lon ancora<input id="bkLon" type="number" step="any"></label></div></details>
         <button class="btn" onclick="beaconSave()">Salva beacon</button>
       </div></div>`);
 }
@@ -2319,6 +2346,10 @@ async function fpRename(id){ const f=(await api('/floorplans').catch(()=>[])).fi
   try{ await api('/floorplans/'+id,{method:'POST',body:JSON.stringify({name})}); toast('Rinominata','ok'); configIndoor(); await refreshPiantine(id); }catch(e){ toast(e,'bad'); } }
 async function fpDel(id){ if(!await askConfirm('Eliminare questa piantina? I beacon restano registrati ma perdono la posizione.'))return;
   try{ await api('/floorplans/'+id,{method:'DELETE'}); toast('Piantina eliminata','ok'); configIndoor(); await refreshPiantine(); }catch(e){ toast(e,'bad'); } }
+// PO 01/12/2026: l'ancora esterna del beacon si sceglie sulla mappa (centrata sulla sede scelta)
+function bkAnchorMap(d){ const m=$('#bkMap'); if(!d.open||!m||m._pp) return;
+  const sid=$('#bkSite')&&$('#bkSite').value; const s=(window._cfgSites||[]).find(x=>x.id===sid);
+  m._pp=posPicker(m,$('#bkLat'),$('#bkLon'),{center:s&&posOk(s.lat,s.lon)?[s.lat,s.lon]:null}); }
 async function beaconSave(){
   const body={beacon_uid:$('#bkUid').value.trim(), zone_name:$('#bkZone').value.trim(),
     site_id:$('#bkSite').value||null, floor:$('#bkFloor').value.trim()||null,
@@ -2488,7 +2519,7 @@ async function addCircle(lat,lon){
 }
 function popupHtml(d){
   return `<b>${esc(d.label||d.external_id)}</b><br>
-    <span style="color:var(--mut)">${d.last_lat.toFixed(5)}, ${d.last_lon.toFixed(5)}</span><br>
+    <a href="#" onclick="copyCoords(${Number(d.last_lat)},${Number(d.last_lon)});return false">Copia coordinate</a><br>
     ${d.last_battery!=null?'🔋 '+Math.round(d.last_battery)+'% · ':''}${d.last_pos_at?new Date(d.last_pos_at).toLocaleString(UI_LOCALE()):''}<br>
     ${d.user_email?'👤 '+esc(d.user_email)+'<br>':''}
     <button id="trailBtn_${d.id}" style="margin-top:var(--s-6)">Percorso recente</button>`;
@@ -2587,7 +2618,7 @@ async function ronDel(id){ if(!await askConfirm('Eliminare il percorso? (ronde s
 async function ronCp(rid,rname){ const all=await api('/patrol-routes').catch(()=>[]); const r=all.find(x=>x.id===rid); if(!r)return;
   window._ronRoutes=all;
   drawer('Checkpoint — '+esc(rname), `<div class="col" style="gap:var(--s-8)">
-    ${r.checkpoints.map(c=>`<div class="spread" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-6)"><span>${c.position}. <b>${esc(c.name)}</b> <span class="chip">${esc(cpKindLab(c.kind))}</span> <span class="small mut">${c.kind==='gps'?((c.lat||'?')+','+(c.lon||'?')+' r'+c.radius_m+'m'):('codice <code>'+esc(c.code||'')+'</code>')}${c.max_min!=null?' · ⏱ max '+c.max_min+'min':''}</span></span><button class="btn-ico btn ghost" onclick="ronCpDel('${c.id}','${rid}',${jattr(rname)})">${ICON.x}</button></div>`).join('')||'<div class="small mut">nessun checkpoint</div>'}
+    ${r.checkpoints.map(c=>`<div style="border:1px solid var(--line);border-radius:8px;padding:var(--s-6)"><div class="spread"><span>${c.position}. <b>${esc(c.name)}</b> <span class="chip">${esc(cpKindLab(c.kind))}</span> <span class="small mut">${c.kind==='gps'?(posOk(c.lat,c.lon)?`raggio ${c.radius_m} m`:'posizione non impostata'):('codice <code>'+esc(c.code||'')+'</code>')}${c.max_min!=null?' · ⏱ max '+c.max_min+'min':''}</span></span><button class="btn-ico btn ghost" aria-label="Rimuovi checkpoint" onclick="ronCpDel('${c.id}','${rid}',${jattr(rname)})">${ICON.x}</button></div>${c.kind==='gps'?posBtn({lat:c.lat,lon:c.lon,who:c.name,tone:'info',area:{lat:c.lat,lon:c.lon,r:c.radius_m}}):''}</div>`).join('')||'<div class="small mut">nessun checkpoint</div>'}
     <hr><div class="small mut">Riusa un checkpoint esistente (altro percorso)</div>
     <div class="row" style="gap:var(--s-6)"><select id="cpImp" class="grow small"></select><button class="btn ghost small" onclick="ronCpImport('${rid}',${jattr(rname)})">↳ importa</button></div>
     <hr><div class="small mut">Nuovo checkpoint</div>
@@ -2595,7 +2626,10 @@ async function ronCp(rid,rname){ const all=await api('/patrol-routes').catch(()=
     <label class="small">Tipo<select id="cpK" onchange="ronCpKind()"><option value="qr">QR</option><option value="nfc">NFC</option><option value="beacon">Beacon</option><option value="gps">GPS</option></select></label>
     <div id="cpCode"><label class="small">Codice atteso<input id="cpC" placeholder="vuoto = generato dal sistema"></label>
       <div class="small mut">Lascia vuoto per QR e NFC: il sistema genera un codice casuale da stampare sull'etichetta o scrivere sul tag. Per il beacon indica il suo identificativo. Il codice non viene mai mostrato nell'app della guardia.</div></div>
-    <div id="cpGps" style="display:none"><div class="row" style="gap:var(--s-6)"><label class="small grow">Lat<input id="cpLat"></label><label class="small grow">Lon<input id="cpLon"></label><label class="small" style="width:90px">Raggio m<input id="cpR" value="50"></label></div></div>
+    <div id="cpGps" style="display:none"><div class="small mut">Fai clic sulla mappa sul punto del checkpoint o trascina il segnaposto: il cerchio è l'area in cui la punzonatura GPS è valida.</div>
+      <div id="cpMap"></div>
+      <div class="row" style="gap:var(--s-6)"><label class="small" style="width:90px">Raggio m<input id="cpR" type="number" min="5" value="50"></label></div>
+      <details class="pm-adv"><summary>Coordinate (avanzato)</summary><div class="row" style="gap:var(--s-6)"><label class="small grow">Lat<input id="cpLat" type="number" step="any"></label><label class="small grow">Lon<input id="cpLon" type="number" step="any"></label></div></details></div>
     <div class="row" style="gap:var(--s-6)"><label class="small grow">Tempo atteso dalla tappa prec. (min)<input id="cpExp" type="number" min="0"></label><label class="small grow">Tempo max (min, oltre = ritardo)<input id="cpMax" type="number" min="0"></label></div>
     <button class="btn" onclick="ronCpAdd('${rid}',${jattr(rname)})">+ aggiungi checkpoint</button></div>`);
   // popola il selettore di riuso con i checkpoint di TUTTI gli altri giri
@@ -2605,9 +2639,13 @@ async function ronCp(rid,rname){ const all=await api('/patrol-routes').catch(()=
 }
 async function ronCpImport(rid,rname){ const cid=$('#cpImp').value; if(!cid){toast('Nessun checkpoint da importare','warn');return;}
   try{await api('/patrol-routes/'+rid+'/checkpoints/import',{method:'POST',body:JSON.stringify({source_checkpoint_id:cid})}); toast('Checkpoint importato','ok'); closeDrawer&&closeDrawer(); ronCp(rid,rname);}catch(e){toast(e,'bad');} }
-function ronCpKind(){ const k=$('#cpK').value; $('#cpCode').style.display=(k==='gps')?'none':'block'; $('#cpGps').style.display=(k==='gps')?'block':'none'; }
+function ronCpKind(){ const k=$('#cpK').value; $('#cpCode').style.display=(k==='gps')?'none':'block'; $('#cpGps').style.display=(k==='gps')?'block':'none';
+  // PO 01/12/2026: il punto GPS si sceglie sulla mappa (le coordinate restano come opzione avanzata)
+  const m=$('#cpMap'); if(k==='gps'&&m&&!m._pp){ const c=((window._ronRoutes||[]).flatMap(r=>r.checkpoints||[]).find(x=>x.kind==='gps'&&posOk(x.lat,x.lon)));
+    m._pp=posPicker(m,$('#cpLat'),$('#cpLon'),{r:$('#cpR'),center:c?[c.lat,c.lon]:null}); } }
 async function ronCpAdd(rid,rname){ const k=$('#cpK').value; const body={name:$('#cpN').value,kind:k};
-  if(k==='gps'){ body.lat=parseFloat($('#cpLat').value); body.lon=parseFloat($('#cpLon').value); body.radius_m=parseInt($('#cpR').value||'50'); } else { body.code=$('#cpC').value; }
+  if(k==='gps'){ body.lat=parseFloat($('#cpLat').value); body.lon=parseFloat($('#cpLon').value); body.radius_m=parseInt($('#cpR').value||'50');
+    if(!posOk(body.lat,body.lon)||isNaN(body.lat)||isNaN(body.lon)){ toast('Scegli il punto del checkpoint sulla mappa','bad'); return; } } else { body.code=$('#cpC').value; }
   if($('#cpExp')&&$('#cpExp').value!=='') body.expected_min=parseInt($('#cpExp').value);
   if($('#cpMax')&&$('#cpMax').value!=='') body.max_min=parseInt($('#cpMax').value);
   try{ const r=await api('/patrol-routes/'+rid+'/checkpoints',{method:'POST',body:JSON.stringify(body)});
@@ -2621,8 +2659,9 @@ async function ronView(id){ const r=await api('/patrol-rounds/'+id).catch(()=>nu
     ${(r.anomalies&&r.anomalies.length)?`<div class="card pad" style="background:var(--bad-soft);border-left:3px solid var(--bad)"><b class="small">⚠ ${r.anomalies.length} anomalie</b>${r.anomalies.map(a=>`<div class="small">· <b>${esc(ANOM_LAB[a.kind]||humanizeCode(a.kind))}</b> — ${esc(a.detail||'')}</div>`).join('')}</div>`:'<div class="small" style="color:var(--ok,green)">✓ Nessuna anomalia</div>'}
     <table class="table" data-export="checkpoint"><thead><tr><th>#</th><th>Checkpoint</th><th>Tipo</th><th>Tempo max</th><th>Punzonatura</th></tr></thead>
     <tbody>${r.checkpoints.map(c=>{ const p=c.punched; return `<tr><td>${c.position}</td><td>${esc(c.name)}</td><td><span class="chip">${esc(cpKindLab(c.kind))}</span></td><td class="small mut">${c.max_min!=null?c.max_min+' min':'—'}</td>
-      <td>${p?(`<span class="chip ${p.ok?'ok':'bad'}">${p.ok?'riuscita':'non riuscita'}</span> <span class="small mut">${new Date(p.at).toLocaleTimeString()} · ${esc(PUNCH_ENTRY_LAB[p.entry]||'modo non registrato')}${p.distance_m!=null?' · a '+p.distance_m+' m dal punto':''}</span>`
+      <td>${p?(`<span class="chip ${p.ok?'ok':'bad'}">${p.ok?'riuscita':'non riuscita'}</span> <span class="small mut">${new Date(p.at).toLocaleTimeString()} · ${esc(PUNCH_ENTRY_LAB[p.entry]||'modo non registrato')}${p.distance_m!=null?' · a '+p.distance_m+' m dal punto':''}</span>${(c.kind==='gps'&&posOk(p.lat,p.lon))?' '+posBtn({lat:p.lat,lon:p.lon,who:r.user_email||'',tone:'info',area:posOk(c.lat,c.lon)?{lat:c.lat,lon:c.lon,r:c.radius_m,label:c.name}:null},{target:'#punchPos'}):''}`
         +((p.attempts>1||p.last_fail_reason)?`<div class="small mut">${p.attempts} tentativi${p.last_fail_reason?' · ultimo fallito: '+esc(p.last_fail_reason)+(p.last_fail_at?' ('+new Date(p.last_fail_at).toLocaleTimeString()+')':''):''}</div>`:'')):'<span class="small mut">—</span>'}</td></tr>`; }).join('')}</tbody></table>
+    <div id="punchPos" hidden></div>
   </div>`);
 }
 // ===== Vigilanza V2: cruscotto (live + ronde dovute) + pianificazione ronde =====
@@ -2986,14 +3025,18 @@ async function wxZoneForm(z){ z=z||{sites:[]}; const canEdit=can(['pianificatore
   drawer(z.id?'Zona meteo · '+esc(z.name):'Nuova zona meteo',`<div class="col" style="gap:var(--s-10)">
     <label class="small mut">Codice (lo usa il sistema meteo)<input id="wzCode" value="${esc(z.code||'')}" ${z.id?'disabled':''} placeholder="MI-NORD"></label>
     <label class="small mut">Nome<input id="wzName" value="${esc(z.name||'')}" placeholder="Milano Nord"></label>
-    <div class="row" style="gap:var(--s-8)"><label class="small mut grow">Latitudine<input id="wzLat" type="number" step="any" value="${z.lat??''}"></label>
-      <label class="small mut grow">Longitudine<input id="wzLon" type="number" step="any" value="${z.lon??''}"></label></div>
+    <div class="small mut">Posizione della zona: fai clic sulla mappa o trascina il segnaposto al centro della zona.</div>
+    <div id="wzMap"></div>
+    <details class="pm-adv"><summary>Coordinate (avanzato)</summary><div class="row" style="gap:var(--s-8)"><label class="small mut grow">Latitudine<input id="wzLat" type="number" step="any" value="${z.lat??''}"></label>
+      <label class="small mut grow">Longitudine<input id="wzLon" type="number" step="any" value="${z.lon??''}"></label></div></details>
     ${z.id?`<div><div class="small mut">Sedi che usano questa zona (${z.sites.length}): quelle spuntate sono fissate qui, le altre ci arrivano perché è la zona più vicina.</div>
       <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:var(--s-6)">${sites.map(s=>{ const here=(z.sites||[]).some(x=>x.id===s.id);
         return `<label class="row small" style="gap:var(--s-6)"><input type="checkbox" class="wzS" value="${s.id}" ${fixed.has(s.id)?'checked':''} ${canEdit?'':'disabled'}> ${esc(s.name)}${here&&!fixed.has(s.id)?' <span class="mut">(la più vicina)</span>':''}</label>`; }).join('')}</div></div>`:''}
-    ${canEdit?`<button class="btn" onclick="wxZoneSave('${z.id||''}')">${z.id?'Salva':'Crea'}</button>${z.id?` <button class="btn ghost" onclick="wxZoneDel('${z.id}')">${ICON.x} Elimina</button>`:''}`:''}<div class="cfg-msg small"></div></div>`); }
+    ${canEdit?`<button class="btn" onclick="wxZoneSave('${z.id||''}')">${z.id?'Salva':'Crea'}</button>${z.id?` <button class="btn ghost" onclick="wxZoneDel('${z.id}')">${ICON.x} Elimina</button>`:''}`:''}<div class="cfg-msg small"></div></div>`);
+  // PO 01/12/2026: la posizione della zona si sceglie sulla mappa; senza posizione si parte dalla prima sede che ne ha una
+  setTimeout(()=>{ const s0=(sites||[]).find(s=>posOk(s.lat,s.lon)); posPicker($('#wzMap'),$('#wzLat'),$('#wzLon'),{center:s0?[s0.lat,s0.lon]:null}); },60); }
 async function wxZoneSave(id){ const m=$('.cfg-msg'); const code=$('#wzCode').value.trim(), name=$('#wzName').value.trim(), lat=parseFloat($('#wzLat').value), lon=parseFloat($('#wzLon').value);
-  if(!code||!name||isNaN(lat)||isNaN(lon)){ m.textContent='codice, nome e posizione richiesti'; m.style.color='var(--bad)'; return; }
+  if(!code||!name||isNaN(lat)||isNaN(lon)){ m.textContent='codice, nome e posizione richiesti (fai clic sulla mappa)'; m.style.color='var(--bad)'; return; }
   try{ const r=await api('/integration/weather/zones/'+encodeURIComponent(code),{method:'PUT',body:JSON.stringify({name,lat,lon})});
     if(id) await api('/weather/zones/'+id+'/sites',{method:'POST',body:JSON.stringify({site_ids:[...document.querySelectorAll('.wzS:checked')].map(x=>x.value)})});
     toast('Zona meteo salvata','ok'); closeDrawer(); route(); }
@@ -3472,13 +3515,14 @@ async function openCommessa(id){
   const squadreSection=`<div><h3 style="margin:0">Squadre assegnate</h3>
     <div class="col" style="gap:var(--s-6);margin-top:var(--s-8)">${teamRows}</div>${teamAssign}</div>`;
   // C1 — presenze (timbrature)
-  const presRows=(c.presenze||[]).map(p=>`<tr><td class="small">${esc(p.email)}</td><td class="small">${dtLocal(p.clock_in)}</td><td class="small">${p.auto_closed?'<span class="chip s-da_correggere" title="Uscita mai registrata: chiusa automaticamente dopo il limite impostato nei Parametri, senza ore conteggiate">chiusa d\'ufficio · da verificare</span>':(p.clock_out?dtLocal(p.clock_out):'<span style="color:var(--ok,green)">in cantiere</span>')}${p.outside_area?` <span class="chip s-da_correggere" title="All&#39;entrata il telefono era a ${Math.round(p.distance_m)} m dalla sede della commessa">fuori area · da verificare</span>`:''}</td></tr>`).join('')
+  const presRows=(c.presenze||[]).map(p=>`<tr><td class="small">${esc(p.email)}</td><td class="small">${dtLocal(p.clock_in)}</td><td class="small">${p.auto_closed?'<span class="chip s-da_correggere" title="Uscita mai registrata: chiusa automaticamente dopo il limite impostato nei Parametri, senza ore conteggiate">chiusa d\'ufficio · da verificare</span>':(p.clock_out?dtLocal(p.clock_out):'<span style="color:var(--ok,green)">in cantiere</span>')}${p.outside_area?` <span class="chip s-da_correggere" title="All&#39;entrata il telefono era a ${Math.round(p.distance_m)} m dalla sede della commessa">fuori area · da verificare</span>`:''}${(p.outside_area&&posOk(p.lat,p.lon))?' '+posBtn({lat:p.lat,lon:p.lon,who:p.email,tone:'info',area:posOk(c.lat??c.site_lat,c.lon??c.site_lon)?{lat:c.lat??c.site_lat,lon:c.lon??c.site_lon,r:c.presence_radius_m||200,label:c.name}:null},{target:'#presPos',label:'Mostra dove'}):''}</td></tr>`).join('')
     ||`<tr><td colspan="3" class="empty">Nessuna presenza</td></tr>`;
   const clockBtn=c.my_open
     ? `<button class="btn ok small" onclick="comClock('${id}','out')">Timbra uscita</button>`
     : `<button class="btn small" onclick="comClock('${id}','in')">Timbra entrata</button>`;
   const presenzeSection=`<div><div class="spread"><h3 style="margin:0">Presenze in cantiere</h3>${clockBtn}</div>
-    <table class="table" style="margin-top:var(--s-6)"><thead><tr><th>Persona</th><th>Entrata</th><th>Uscita</th></tr></thead><tbody>${presRows}</tbody></table></div>`;
+    <table class="table" style="margin-top:var(--s-6)"><thead><tr><th>Persona</th><th>Entrata</th><th>Uscita</th></tr></thead><tbody>${presRows}</tbody></table>
+    <div id="presPos" hidden></div></div>`;
   // C3 — costi vs budget
   const cs=c.cost||{}; const costiRows=(c.costi||[]).map(k=>`<tr><td class="small">${esc(k.description)}<div class="small mut">${esc(COSTO_CAT[k.category]||humanizeCode(k.category))} · ${esc(k.cost_date)}</div></td><td style="text-align:right">${eur(k.amount)}</td><td style="text-align:right">${pl?`<button class="btn-ico btn ghost" aria-label="Elimina costo" onclick="costoDel('${id}','${k.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">Nessun costo</td></tr>`;
   const vClass=cs.variance==null?'':(cs.variance>=0?'color:var(--ok,#16a34a)':'color:var(--bad)');
@@ -4866,12 +4910,10 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
   const posBlock = (!isNew && d.last_lat!=null && d.last_lon!=null) ? `
     <div class="card pad" style="margin-bottom:var(--s-12)">
       <div class="spread"><b>Ultima posizione</b>${d.last_battery!=null?`<span class="tag">🔋 ${Math.round(d.last_battery)}%</span>`:''}</div>
-      <div class="small mut" style="margin:var(--s-4) 0">${d.last_lat.toFixed(5)}, ${d.last_lon.toFixed(5)}${d.last_pos_at?' · '+new Date(d.last_pos_at).toLocaleString(UI_LOCALE()):''}</div>
-      <div id="addr" class="small" style="margin:var(--s-2) 0"></div>
+      ${d.last_pos_at?`<div class="small mut mt-4">Aggiornata il ${new Date(d.last_pos_at).toLocaleString(UI_LOCALE())}</div>`:''}
+      <div id="devPos"></div>
       ${attrChips(d.last_attributes)}
       <div class="row" style="gap:var(--s-8);margin-top:var(--s-6)">
-        <button class="btn ghost small" onclick="copyCoords(${Number(d.last_lat)},${Number(d.last_lon)})">📋 Copia coordinate</button>
-        ${extMapUrl(d.last_lat,d.last_lon)?`<a class="btn ghost small" href="${esc(extMapUrl(d.last_lat,d.last_lon))}" target="_blank" rel="noopener noreferrer">Apri in mappa</a>`:''}
         <button class="btn ghost small" onclick="devTrail('${d.id}')">Percorso recente</button></div>
       <div id="trail" class="small mut" style="margin-top:var(--s-8)"></div>
     </div>` : '';
@@ -4927,7 +4969,9 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
          <div class="small mut" style="margin-top:var(--s-2)">Richiede il dispositivo collegato via edge TCP nativo. Attende la risposta (max 5s).</div>
          <div id="gprsOut" class="small" style="margin-top:var(--s-4)"></div></div></div>`:''}
     <div class="cfg-msg small"></div></div>`);
-  if(!isNew && d.last_lat!=null && d.last_lon!=null) addrButton(d.last_lat,d.last_lon);
+  // PO 01/12/2026: l'ultima posizione su mappa (indirizzo su richiesta, solo col servizio impostato)
+  if(!isNew && d.last_lat!=null && d.last_lon!=null){ const pe=document.getElementById('devPos');
+    if(pe) DEVPOS=posMap(pe,{lat:d.last_lat, lon:d.last_lon, who:d.label||d.external_id||'', site:d.site||'', tone:'info'}); }
   if(!isNew && d.source==='gps'){ devCmds(d.id); devCmdTypes(d.id); }
   if(!isNew && d.id) devReadiness(d.id);
   if(!isNew && d.id) devTelem(d.id);
@@ -5123,17 +5167,7 @@ async function devReport(id,kind){ const out=$('#devRepOut'); if(!out)return; ou
 function devReportCsv(id,kind){ const r=_repRange();
   window.open('/api/devices/'+id+'/report/'+kind+'?from='+r.from+'&to='+r.to+'&csv=true','_blank'); }
 // TA-15 / UI-06: l'indirizzo lo chiede il BROWSER al servizio di ricerca indirizzi impostato dal
-// superadmin, solo su richiesta dell'operatore (il server YouWorkforce non invia posizioni a nessuno).
-// Predefinito: nessun servizio, pulsante spento con la spiegazione.
-async function addrButton(lat,lon){ const el=$('#addr'); if(!el)return; await mapServices();
-  el.innerHTML=geoBtn(`loadAddr(${Number(lat)},${Number(lon)})`,'📍 Mostra indirizzo'); }
-async function loadAddr(lat,lon){ const el=$('#addr'); if(!el)return;
-  el.innerHTML='📍 <span class="mut">cerco l’indirizzo…</span>';
-  const u=geoReverseUrl(lat,lon); if(!u){ el.innerHTML='<span class="small mut">'+esc(GEO_OFF)+'</span>'; return; }
-  try{ const r=await fetch(u,{headers:{'Accept':'application/json','Accept-Language':'it'},referrerPolicy:'no-referrer',credentials:'omit'});
-    const d=r.ok?await r.json():null;
-    el.innerHTML='📍 '+(d&&d.display_name?esc(d.display_name):'<span class="mut">indirizzo non disponibile</span>'); }
-  catch(e){ el.innerHTML='📍 <span class="mut">indirizzo non disponibile: servizio di ricerca indirizzi non raggiungibile da questo browser</span>'; } }
+// superadmin, solo su richiesta dell'operatore (pulsante «Mostra indirizzo» della mappa, posMap in app.js).
 // GP-03: modello del GPS/badge dal catalogo
 let DEVM={code:null};
 function devModelShow(){ const b=$('#dModelBox'); if(b) b.style.display=$('#dSrc').value==='gps'?'':'none'; }
@@ -5178,10 +5212,18 @@ function attrChips(a){ if(!a||typeof a!=='object')return '';
     `<span class="tag" title="${lab}">${ic} ${esc(String(fmt(a[k])))}</span>`);
   return out.length?`<div class="row" style="flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-6)">${out.join('')}</div>`:'';
 }
+// Percorso recente: le ultime posizioni disegnate sulla mappa della scheda (linea) + l'elenco degli orari;
+// un clic su un orario sposta il segnaposto (PO 01/12/2026: niente coordinate in elenco)
+let DEVPOS=null, DEVTRAIL=[];
 async function devTrail(id){ const el=$('#trail'); if(!el)return; el.textContent='…';
-  try{ const P=await api('/devices/'+id+'/positions?limit=10');
-    el.innerHTML = P.length? P.map(p=>`<div>${new Date(p.fixed_at).toLocaleString(UI_LOCALE())} · ${p.lat.toFixed(5)},${p.lon.toFixed(5)}${p.battery!=null?' · 🔋'+Math.round(p.battery)+'%':''}</div>`).join('')
-      : 'nessuna posizione'; }catch(e){ el.textContent=friendlyError(e); } }
+  try{ const P=await api('/devices/'+id+'/positions?limit=10'); DEVTRAIL=P||[];
+    if(!P.length){ el.textContent='nessuna posizione'; return; }
+    const pe=document.getElementById('devPos'), d0=P[0];
+    if(pe){ if(DEVPOS) DEVPOS.destroy(); DEVPOS=posMap(pe,{lat:d0.lat, lon:d0.lon, tone:'info', trail:P.map(p=>[p.lat,p.lon]).reverse()}); }
+    el.innerHTML = `<div class="small mut">Le ultime posizioni sono la linea sulla mappa: scegli un orario per vedere dov’era.</div>`
+      + P.map((p,k)=>`<button type="button" class="btn ghost small mt-4" onclick="devTrailAt(${k})">${new Date(p.fixed_at).toLocaleString(UI_LOCALE())}${p.battery!=null?' · 🔋'+Math.round(p.battery)+'%':''}</button>`).join(' '); }
+  catch(e){ el.textContent=friendlyError(e); } }
+function devTrailAt(k){ const p=DEVTRAIL[k]; if(p&&DEVPOS&&DEVPOS.move) DEVPOS.move(p.lat,p.lon); }
 
 // ---------------- Collegamento dispositivi ----------------
 // Come i dispositivi parlano con YouWorkforce (tutto nativo: nessun server esterno), soglia di

@@ -1097,12 +1097,17 @@ pub async fn alarms_map(State(st): State<AppState>, h: HeaderMap,
         "SELECT i.id,i.etype,i.state,i.opened_at,i.site_id,
                 e.lat,e.lon,e.accuracy_m,e.indoor,e.zone,e.beacon_uid,
                 d.label AS device_label, d.external_id AS device_ext,
-                u.email AS person, s.name AS site
+                u.email AS person, s.name AS site,
+                -- PO 01/12/2026: posizione sulla piantina (beacon posizionato) per il segnaposto indoor
+                b.zone_name, b.floor, b.floorplan_id, b.x AS fp_x, b.y AS fp_y,
+                fp.name AS floorplan_name, fp.width AS fp_w, fp.height AS fp_h
          FROM app.incidents i
          JOIN app.events e ON e.id=i.event_id
          LEFT JOIN app.devices d ON d.id=e.device_id
          LEFT JOIN app.users u ON u.id=d.assigned_user
          LEFT JOIN app.sites s ON s.id=i.site_id
+         LEFT JOIN app.beacons b ON b.beacon_uid=e.beacon_uid AND b.tenant_id=i.tenant_id
+         LEFT JOIN app.floorplans fp ON fp.id=b.floorplan_id AND fp.tenant_id=i.tenant_id
          WHERE i.opened_at BETWEEN $1 AND $2
            AND ($3::text IS NULL OR i.etype=$3)
            AND i.state='aperto'   -- mappa: SOLO allarmi non gestiti; gestiti/chiusi restano nello storico/report
@@ -1120,8 +1125,13 @@ pub async fn alarms_map(State(st): State<AppState>, h: HeaderMap,
             "lat": r.try_get::<f64,_>("lat").ok(), "lon": r.try_get::<f64,_>("lon").ok(),
             "accuracy_m": r.try_get::<f64,_>("accuracy_m").ok(),
             "indoor": r.try_get::<bool,_>("indoor").unwrap_or(false),
-            "zone": r.try_get::<String,_>("zone").ok(),
+            "zone": r.try_get::<String,_>("zone").ok().or_else(|| r.try_get::<String,_>("zone_name").ok()),
             "beacon_uid": r.try_get::<String,_>("beacon_uid").ok(),
+            "floor": r.try_get::<String,_>("floor").ok(),
+            "floorplan_id": r.try_get::<Uuid,_>("floorplan_id").ok(),
+            "floorplan_name": r.try_get::<String,_>("floorplan_name").ok(),
+            "fp_x": r.try_get::<f64,_>("fp_x").ok(), "fp_y": r.try_get::<f64,_>("fp_y").ok(),
+            "fp_w": r.try_get::<i32,_>("fp_w").ok(), "fp_h": r.try_get::<i32,_>("fp_h").ok(),
             "device": r.try_get::<String,_>("device_label").ok()
                 .or_else(|| r.try_get::<String,_>("device_ext").ok()),
             "person": r.try_get::<String,_>("person").ok(),

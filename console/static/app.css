@@ -578,3 +578,41 @@ td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums
   /* l'assistente copriva la prima riga degli allarmi */
   body[data-page="centrale"] #fab{display:none}
 }
+
+/* PO 01/12/2026: posizione su mappa o piantina invece delle sole coordinate (posMap/posBtn/posPicker in app.js) */
+.pm{display:flex;flex-direction:column;gap:var(--s-6);margin-top:var(--s-8);min-width:0;max-width:100%}
+.pm-map{position:relative;height:clamp(180px,30vh,260px);width:100%;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;background:var(--surface2);color:var(--fg)}
+.pm-map:focus-visible,.pm-pick:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.pm-load{display:flex;align-items:center;justify-content:center;height:100%;padding:var(--s-12);text-align:center}
+.pm-zone{font-size:var(--fs-md);line-height:1.35}
+.pm-zone b{font-size:var(--fs-lg)}
+.pm-warn{background:var(--warn-soft);border-left:3px solid var(--warn);padding:var(--s-6) var(--s-8);border-radius:var(--r-sm);color:var(--fg)}
+.pm-foot{display:flex;flex-wrap:wrap;gap:var(--s-4) var(--s-8);align-items:center;min-width:0}
+.pm-coord{font-size:var(--fs-xs);color:var(--mut);overflow-wrap:anywhere}
+.pm-acts{display:flex;flex-wrap:wrap;gap:var(--s-6)}
+.pm-addr{flex-basis:100%;overflow-wrap:anywhere}
+.pm-seg{align-self:flex-start}
+.pm-slot{margin-top:var(--s-4)}
+.pm-btn svg{width:14px;height:14px;vertical-align:-2px}
+.pm-pick{height:clamp(200px,32vh,280px);width:100%;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden}
+.pm-adv>summary{cursor:pointer;color:var(--mut);font-size:var(--fs-sm);padding:var(--s-4) 0}
+.pm-adv[open]>summary{margin-bottom:var(--s-6)}
+.leaflet-marker-icon.pm-pin{background:none;border:none}
+.pm-dot{position:relative;display:block;width:var(--s-20);height:var(--s-20);margin:var(--s-5);border-radius:50%;background:var(--bad);border:3px solid var(--surface);box-shadow:0 0 0 2px var(--bad),0 2px 6px rgba(0,0,0,.45)}
+.pm-dot.info{background:var(--info);box-shadow:0 0 0 2px var(--info),0 2px 6px rgba(0,0,0,.45)}
+.pm-dot::after{content:"";position:absolute;inset:-9px;border-radius:50%;border:3px solid var(--bad);opacity:0;animation:pm-ring 1.8s ease-out infinite}
+.pm-dot.info::after{display:none}
+@keyframes pm-ring{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.6);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pm-dot::after{animation:none;opacity:.5}}
+.leaflet-container path.pm-acc{stroke:var(--info);fill:var(--info);fill-opacity:.14;stroke-width:1}
+.leaflet-container path.pm-area{stroke:var(--ok);fill:var(--ok);fill-opacity:.1;stroke-width:2;stroke-dasharray:6 4}
+.leaflet-container path.pm-trail{stroke:var(--info);stroke-width:3;fill:none;stroke-opacity:.85}
+.leaflet-tooltip.pm-tip{font-weight:700;font-size:var(--fs-sm)}
+/* mappa dentro il riquadro rosso dell'allarme più urgente («Allarmi assegnati a me»): su fondo chiaro */
+.alarm-hero .pm{background:var(--surface);color:var(--fg);border-radius:var(--r-sm);padding:var(--s-8)}
+.alarm-hero .pm .mut{color:var(--mut);opacity:1}
+/* popup NUOVO ALLARME: mappa più bassa, il testo e «Prendi in carico» restano in vista */
+#almList .pm-map{height:clamp(150px,24vh,210px)}
+/* «Assegnati a me»: la mappa sta sotto «Prendo io» (prima la presa in carico), più bassa sul telefono */
+.alarm-hero .pm-map{height:clamp(160px,28vh,240px)}
+.table .pm-btn{white-space:normal;text-align:left;max-width:100%}

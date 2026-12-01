@@ -13,6 +13,7 @@ C=$(curl -s -o /dev/null -w '%{http_code}' -b "$JO" -H 'x-tenant-slug: acme' "$B
   && ok "cache degli indirizzi eliminata dal database" || no "cache" "-"
 # UI-06 (decisione PO 30/11/2026): nessun servizio cablato (prima OpenStreetMap): lo imposta il superadmin
 # in Parametri della piattaforma, predefinito nessuno (prova completa in qa/console-po-e2e.sh)
-grep -q "geoReverseUrl(lat,lon)" console/static/app.html && grep -q "Mostra indirizzo" console/static/app.html && ! grep -q "nominatim.openstreetmap.org" console/static/app.html \
+# PO 01/12/2026: la richiesta parte dal pulsante «Mostra indirizzo» della mappa della posizione (posMap, app.js)
+grep -q "geoReverseUrl(p.lat,p.lon)" console/static/app.js && grep -q "Mostra indirizzo" console/static/app.js && ! grep -q "nominatim.openstreetmap.org" console/static/app.html console/static/app.js \
   && ok "la console chiede l'indirizzo dal browser, su richiesta, al servizio impostato (nessuno cablato)" || no "console" "-"
 echo "== $PASS passed, $FAIL failed =="; exit $FAIL

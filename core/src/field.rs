@@ -1642,7 +1642,7 @@ pub(crate) async fn round_view(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, r
         .bind(rid).fetch_optional(&mut **tx).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND,"ronda inesistente"))?;
     let route_id: Uuid = r.get("route_id");
     let cps = sqlx::query("SELECT id,name,position,kind,code,lat,lon,radius_m,expected_min,max_min,dwell_max_min FROM app.patrol_checkpoints WHERE route_id=$1 ORDER BY position,name").bind(route_id).fetch_all(&mut **tx).await.map_err(ise)?;
-    let punches = sqlx::query("SELECT checkpoint_id,method,entry,punched_at,ok,note,attempts,last_fail_at,last_fail_reason,distance_m FROM app.patrol_punches WHERE round_id=$1").bind(rid).fetch_all(&mut **tx).await.map_err(ise)?;
+    let punches = sqlx::query("SELECT checkpoint_id,method,entry,punched_at,ok,note,attempts,last_fail_at,last_fail_reason,distance_m,lat,lon FROM app.patrol_punches WHERE round_id=$1").bind(rid).fetch_all(&mut **tx).await.map_err(ise)?;
     let cpv: Vec<Value> = cps.iter().map(|c| {
         let cid: Uuid = c.get("id");
         let p = punches.iter().find(|p| p.get::<Uuid,_>("checkpoint_id")==cid);
@@ -1653,7 +1653,9 @@ pub(crate) async fn round_view(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, r
                 "at":p.get::<chrono::DateTime<chrono::Utc>,_>("punched_at").to_rfc3339(),"ok":p.get::<bool,_>("ok"),"note":p.try_get::<String,_>("note").ok(),
                 "attempts":p.try_get::<i32,_>("attempts").unwrap_or(1),
                 "last_fail_at":p.try_get::<chrono::DateTime<chrono::Utc>,_>("last_fail_at").ok().map(|d| d.to_rfc3339()),
-                "last_fail_reason":p.try_get::<String,_>("last_fail_reason").ok(),"distance_m":p.try_get::<i32,_>("distance_m").ok()}))})
+                "last_fail_reason":p.try_get::<String,_>("last_fail_reason").ok(),"distance_m":p.try_get::<i32,_>("distance_m").ok(),
+                // PO 01/12/2026: dove era il telefono alla punzonatura GPS (mappa col punto e il raggio)
+                "lat":p.try_get::<f64,_>("lat").ok(),"lon":p.try_get::<f64,_>("lon").ok()}))})
     }).collect();
     let anoms = sqlx::query("SELECT kind,detail,checkpoint_id,created_at FROM app.patrol_anomalies WHERE round_id=$1 ORDER BY created_at").bind(rid).fetch_all(&mut **tx).await.map_err(ise)?;
     let anom_v: Vec<Value> = anoms.iter().map(|a| json!({"kind":a.get::<String,_>("kind"),"detail":a.try_get::<String,_>("detail").ok(),
@@ -3102,7 +3104,7 @@ pub async fn get_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     let sal = sqlx::query("SELECT s.id,s.sal_date,s.pct,s.amount::float8 AS amount,s.note,s.created_at,u.email AS author FROM app.commessa_sal s LEFT JOIN app.users u ON u.id=s.created_by WHERE s.commessa_id=$1 ORDER BY s.sal_date DESC,s.created_at DESC").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
     let shifts = sqlx::query("SELECT p.id,p.starts_at,p.ends_at,p.state,u.email FROM app.shift_plans p JOIN app.users u ON u.id=p.user_id WHERE p.commessa_id=$1 AND p.state<>'annullato' ORDER BY p.starts_at").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
     let teams = sqlx::query("SELECT t.id,t.name,(SELECT count(*) FROM app.user_group_members m WHERE m.group_id=t.id)::int AS members FROM app.commessa_groups ct JOIN app.user_groups t ON t.id=ct.group_id WHERE ct.commessa_id=$1 ORDER BY t.name").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
-    let pres = sqlx::query("SELECT p.id,p.clock_in,p.clock_out,p.auto_closed,p.distance_m,p.outside_area,u.email FROM app.commessa_presenze p JOIN app.users u ON u.id=p.user_id WHERE p.commessa_id=$1 ORDER BY p.clock_in DESC LIMIT 50").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
+    let pres = sqlx::query("SELECT p.id,p.clock_in,p.clock_out,p.auto_closed,p.distance_m,p.outside_area,p.lat,p.lon,u.email FROM app.commessa_presenze p JOIN app.users u ON u.id=p.user_id WHERE p.commessa_id=$1 ORDER BY p.clock_in DESC LIMIT 50").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
     let my_open: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.commessa_presenze WHERE commessa_id=$1 AND user_id=$2 AND clock_out IS NULL").bind(id).bind(s.user_id).fetch_optional(&mut *tx).await.map_err(ise)?;
     // C3 — costi: voci (materiali/noli/...) + ore di presenza chiuse valorizzate al costo orario
     let costi = sqlx::query("SELECT k.id,k.description,k.category,k.amount::float8 AS amount,k.cost_date,u.email AS author FROM app.commessa_costi k LEFT JOIN app.users u ON u.id=k.created_by WHERE k.commessa_id=$1 ORDER BY k.cost_date DESC,k.created_at DESC").bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
@@ -3145,13 +3147,18 @@ pub async fn get_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
         "amount":r.get::<f64,_>("amount"),"cost_date":r.get::<chrono::NaiveDate,_>("cost_date").to_string(),
         "author":r.try_get::<String,_>("author").ok() })).collect();
     let team_out: Vec<Value> = teams.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"name":r.get::<String,_>("name"),"members":r.get::<i32,_>("members")})).collect();
+    let pres_pos = is_planner(&s);
     let pres_out: Vec<Value> = pres.iter().map(|r| json!({
         "id":r.get::<Uuid,_>("id"),"email":r.get::<String,_>("email"),
         "clock_in":r.get::<chrono::DateTime<chrono::Utc>,_>("clock_in"),
         "clock_out":r.try_get::<chrono::DateTime<chrono::Utc>,_>("clock_out").ok(),
         "auto_closed":r.try_get::<bool,_>("auto_closed").unwrap_or(false),
         "distance_m":r.try_get::<Option<f64>,_>("distance_m").ok().flatten().map(|d| d.round()),
-        "outside_area":r.try_get::<Option<bool>,_>("outside_area").ok().flatten() })).collect();
+        "outside_area":r.try_get::<Option<bool>,_>("outside_area").ok().flatten(),
+        // PO 01/12/2026: la posizione dell'entrata solo per le presenze «fuori area», da verificare su mappa
+        // e solo a chi pianifica (chi le verifica): il resto della squadra vede l'etichetta, non il punto
+        "lat":if pres_pos && r.try_get::<Option<bool>,_>("outside_area").ok().flatten()==Some(true) { r.try_get::<Option<f64>,_>("lat").ok().flatten() } else { None },
+        "lon":if pres_pos && r.try_get::<Option<bool>,_>("outside_area").ok().flatten()==Some(true) { r.try_get::<Option<f64>,_>("lon").ok().flatten() } else { None } })).collect();
     let mut deps_map: std::collections::HashMap<Uuid,Vec<Uuid>> = std::collections::HashMap::new();
     for r in &deprows { deps_map.entry(r.get::<Uuid,_>("lav_id")).or_default().push(r.get::<Uuid,_>("depends_on_id")); }
     let lav_out: Vec<Value> = lav.iter().map(|r| { let lid=r.get::<Uuid,_>("id"); json!({
@@ -3184,6 +3191,7 @@ pub async fn get_commessa(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
         "progress":c.get::<i32,_>("progress"),
         "lavorazioni":lav_out,"sal":sal_out,"shifts":sh_out,
         "teams":team_out,"presenze":pres_out,"my_open":my_open.is_some(),
+        "presence_radius_m":crate::settings::tenant_int(&st, tid, "cantieri.presence_radius_m").await,
         "labor_rate":labor_rate,"costi":costi_out,
         "cost":{"labor_hours":(labor_hours*100.0).round()/100.0,"labor_hours_unverified":(labor_hours_unverified*100.0).round()/100.0,"labor_cost":labor_cost,"materials_cost":materials_cost,
                 "total_cost":total_cost,"budget":budget_v,"variance":variance},
