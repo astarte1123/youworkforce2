@@ -1,4 +1,9 @@
 /* YouWorkforce design system — one stylesheet for console + PWA. Light/dark. */
+/* UX fase 1 (01/12/2026): Inter 4.1 servito dal nostro server (vendor/inter, licenza OFL, nessun servizio
+   esterno). Un solo file variabile per tutti i pesi 100-900; swap = il testo si vede subito con il
+   carattere di sistema e passa a Inter appena il file è caricato. */
+@font-face{font-family:"Inter";src:url("/vendor/inter/4.1/InterVariable.woff2") format("woff2");
+  font-weight:100 900;font-style:normal;font-display:swap}
 :root{
   --bg:#f5f7fb; --bg2:#eef1f7; --surface:#ffffff; --surface2:#f8fafc;
   /* UX fase 0 (01/12/2026): --faint/--ok/--warn/--info scuriti per il contrasto AA (>=4.5:1) del

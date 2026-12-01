@@ -410,8 +410,14 @@ Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchi
 - **Controllo**: `qa/ui-drift-check.sh` conta stili inline, colori esadecimali, emoji e font-size in
   px nelle pagine, e `var(--brand)` in app.css; fallisce se un numero cresce oltre
   `qa/ui-drift-baseline.json`. Quando una migrazione li fa scendere: `bash qa/ui-drift-check.sh --update`.
-- **Font**: Inter è nella pila ma non è servito localmente (nessun file in `vendor/`): finché non lo
-  si aggiunge si vede il carattere di sistema (Segoe UI / Roboto / San Francisco).
+- **Font** (01/12/2026): **Inter 4.1** servito dal nostro server, `vendor/inter/4.1/InterVariable.woff2`
+  (un file variabile per i pesi 100-900, 352 KB) con la licenza OFL accanto; `@font-face` in testa ad
+  app.css con `font-display:swap`. Origine e impronte in `vendor/SOURCES.txt` (blob git verificato
+  contro il tag `v4.1` di rsms/inter). Nessun servizio esterno.
+- **Cache dei file della console** (`console/main.go`, `noCacheHTML`): HTML `no-store`; `/vendor/`
+  `max-age` di un anno, `immutable` (cartelle con versione); tutto il resto (app.css, app.js, i18n,
+  sw.js) `no-cache`, cioè il browser chiede sempre se il file è cambiato. Prima CSS e JS non avevano
+  indicazioni e il browser poteva mostrare per ore la vecchia interfaccia dopo un aggiornamento.
 
 ## 15. UX fase 2: menu per lavoro, pagina d'arrivo per ruolo, glossario (01/12/2026)
 

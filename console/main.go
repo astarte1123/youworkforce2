@@ -173,10 +173,23 @@ func securityHeaders(h http.Handler) http.Handler {
 }
 
 // Avoid caching HTML during the pilot so UI changes show immediately.
+// UX (01/12/2026): prima solo l'HTML aveva un'indicazione di cache; per app.css/app.js il browser
+// usava una copia vecchia anche per ore (cache «euristica») e dopo un aggiornamento mostrava la
+// vecchia interfaccia. Ora:
+//   - pagine HTML: no-store (mai in cache);
+//   - /vendor/: cartelle con il numero di versione → in cache a lungo, immutabili;
+//   - tutto il resto (app.css, app.js, i18n, sw.js, icone): no-cache = il browser chiede sempre se
+//     il file è cambiato (risposta 304 se uguale, quindi costo minimo).
 func noCacheHTML(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, ".html") || r.URL.Path == "/" {
+		p := r.URL.Path
+		switch {
+		case strings.HasSuffix(p, ".html") || p == "/" || strings.HasSuffix(p, "/"):
 			w.Header().Set("Cache-Control", "no-store")
+		case strings.HasPrefix(p, "/vendor/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		h.ServeHTTP(w, r)
 	})
