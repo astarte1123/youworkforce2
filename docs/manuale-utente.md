@@ -162,6 +162,10 @@ riga, la voce **Impostazioni**. Alcune voci hanno **schede** (una barra sotto il
 pagina). Vedi solo le voci e le schede che il tuo ruolo e i moduli attivi permettono: un gruppo
 senza voci per te non compare.
 
+**Menu ridotto.** In fondo al menu, **Riduci il menu** lo stringe alle sole icone (il nome compare
+passando sopra con il mouse); **Espandi il menu** lo riapre. La console ricorda la scelta su quel
+computer.
+
 | Gruppo | Voci (tra parentesi le schede) |
 |---|---|
 | **Operatività** | Panoramica · Centrale allarmi (Tutti gli allarmi · Assegnati a me · Allarmi IoT) · Mappa (Allarmi · Dispositivi · Cantieri · Piantine) |
@@ -340,10 +344,19 @@ I passi dipendono dai moduli attivi:
 La **Dashboard** mostra riquadri (widget) secondo i tuoi permessi e i moduli attivi: allarmi aperti,
 dispositivi IoT (in linea, che non comunicano, allarmi aperti), interventi, ronde, turni,
 consuntivi e altro. Un riquadro compare se hai il permesso per quello che mostra: per esempio,
-dando a un ruolo il permesso di vedere la Centrale compare anche il riquadro degli allarmi. In cima, **Cosa fare adesso** mostra in
-numeri grandi le azioni in sospeso per te (allarmi da prendere in carico, allarmi critici, consuntivi
-da approvare, interventi da gestire, turni da confermare, i tuoi interventi): un clic su un numero
-apre la lista che lo contiene. Il rosso è solo per gli allarmi da gestire. Il riquadro **Scadenze** (moduli Qualifiche o Mezzi) elenca patentini delle persone e
+dando a un ruolo il permesso di vedere la Centrale compare anche il riquadro degli allarmi. In cima
+c'è il saluto con la data e **una frase che dice cosa c'è da fare**, per esempio «Ci sono 3 allarmi da
+gestire, uno critico. Poi: 7 consuntivi da approvare» oppure «Nessuna azione urgente per il tuo ruolo
+in questo momento». Chi non vede la Centrale non trova frasi sugli allarmi. Sotto:
+- l'**allarme più urgente non ancora preso in carico**, in una scheda con il bordo rosso, il
+  lavoratore, dove si trova e da quanto aspetta; **Apri** porta in Centrale con quell'allarme già
+  aperto;
+- in numeri grandi le azioni in sospeso per te (allarmi da prendere in carico, allarmi critici,
+  consuntivi da approvare, interventi da gestire, turni da confermare, i tuoi interventi): un clic su
+  un numero apre la lista che lo contiene. Il rosso è solo per gli allarmi da gestire;
+- **Allarmi negli ultimi 14 giorni**: un grafico a barre (oggi in rosso). Compare solo quando i dati
+  coprono davvero i 14 giorni: con moltissimi allarmi la Centrale elenca solo gli ultimi 300 chiusi e
+  il conteggio non sarebbe giusto, quindi il grafico non si mostra. Il riquadro **Scadenze** (moduli Qualifiche o Mezzi) elenca patentini delle persone e
 scadenze dei mezzi già scaduti o in scadenza nei prossimi giorni: quanti lo decide l'amministratore
 in **Parametri → Scadenze** («Scadenze mostrate in anticipo», iniziale 60 giorni; «Preavviso in
 evidenza», iniziale 30 giorni: entro il preavviso la scadenza è arancione, scaduta è rossa). Chi ha il permesso «Dashboard · Organizzare» può scegliere, ordinare e
@@ -780,8 +793,14 @@ Menu **Operatività → Centrale allarmi**.
 - **Ricerca** su tipo, sede, assegnato, stato, priorità, zona, piantina, beacon, riferimento.
 - 25 allarmi per pagina. La pagina ricorda scheda e ricerca.
 - In alto: chi è **di turno** in questo momento, i check-in in corso e scaduti.
-- Ogni riga mostra il lavoratore e la posizione: *Interno* (piantina e zona) oppure coordinate o
-  sede. Gli allarmi aperti e non ancora presi in carico **lampeggiano** in rosso.
+- Ogni allarme è una **scheda**: a sinistra l'icona del tipo (rossa se critico, arancione se alta),
+  poi tipo e lavoratore, la posizione (*Interno* con piantina e zona, oppure coordinate o sede), la
+  sede e chi l'ha in carico; a destra gravità, stato, **da quanto** è aperto e il riferimento. Un
+  clic (o Invio dalla tastiera) apre il dettaglio. Gli allarmi aperti e non ancora presi in carico
+  hanno il **bordo rosso e lampeggiano**; quelli già in carico sono su fondo grigio chiaro.
+- Nel dettaglio, in alto, il **nome del lavoratore** in grande, il tipo e l'ora di apertura; sotto il
+  pulsante principale (**Prendi in carico** o **Chiudi con esito**) e la **Catena di avviso**: una
+  barra in tre tratti (fatto · in corso · da fare) con il passo esatto scritto accanto.
 - In alto a destra **live** indica che gli allarmi arrivano in tempo reale (con suono e finestra).
   Se compare «flusso interrotto · riprovo» la console si ricollega da sola e, appena collegata,
   mostra gli allarmi arrivati nel frattempo; finché non è collegata controlla ogni 30 secondi. Chi
@@ -936,23 +955,25 @@ L'app mostra solo le funzioni dei moduli attivi.
 | Assistente AI sul campo, dettatura AI | se l'amministratore ha attivato quelle funzioni AI |
 
 ### Barra «Sei protetto»
-In cima alla schermata Oggi (con il modulo Lone Worker) una barra dice in un colpo d'occhio se la
+In cima alla schermata Oggi (con il modulo Lone Worker) una scheda dice in un colpo d'occhio se la
 centrale ti può aiutare:
-- **Sei protetto** (verde): la posizione arriva e c'è rete;
-- **Protezione incompleta** (arancione): manca qualcosa, e una riga dice cosa fare, per esempio
+- **Sei protetto** (cerchio verde con lo scudo): la posizione arriva e c'è rete;
+- **Protezione incompleta** (cerchio e bordo arancioni): manca qualcosa, e una riga dice cosa fare, per esempio
   «Attiva la condivisione posizione: tocca qui», «Consenti la posizione a questa app nelle
   impostazioni del telefono», «In attesa del segnale GPS» o «Senza rete la centrale non riceve
   posizione e check-in».
 
-Sotto il titolo ci sono delle piccole etichette:
+Sotto il titolo una riga grigia riassume, separati da un punto (in colore quando c'è un problema):
 - posizione: **GPS ±8 m** (con la precisione), **GPS in attesa**, **GPS negato** o **Posizione
   spenta**;
 - rete: **Rete ok** o **Senza rete**;
 - batteria: **Batteria 64%**, in arancione sotto il 20% se il telefono non è in carica (solo sui
   telefoni che la comunicano al browser, per esempio Android con Chrome; su iPhone e con Firefox non
   compare);
-- check-in: **Check-in tra 12:40** mentre è attivo (rosso nell'ultimo minuto), **Conferma in attesa
-  di rete** se la conferma aspetta il segnale.
+- **Conferma in attesa di rete** se la conferma di un check-in aspetta il segnale.
+
+A destra, mentre un check-in è attivo, il **tempo che manca** (per esempio **12:40 al check-in**;
+rosso nell'ultimo minuto).
 
 La barra si aggiorna da sola. Toccandola l'app scorre al riquadro che serve: Condivisione posizione
 se manca la posizione, altrimenti Check-in.
@@ -1007,8 +1028,8 @@ condivisione** la ferma. Serve il permesso di posizione del telefono. L'etichett
 - **spenta** (arancione) — la condivisione non è attiva.
 
 ### Check-in
-1. Nel riquadro **Check-in sicurezza** scegli entro quanto confermerai che stai bene con uno dei
-   pulsanti grandi **15**, **30**, **60**, **120** minuti (compaiono solo quelli entro il massimo
+1. Nel riquadro **Check-in di sicurezza** scegli entro quanto confermerai che stai bene con uno dei
+   pulsanti arrotondati **15**, **30**, **60**, **120** (sono minuti, scritto in alto a destra) (compaiono solo quelli entro il massimo
    deciso dall'azienda; è già scelto il valore predefinito dell'azienda). Per un altro valore tocca
    **Altro…** e scrivi i minuti.
 2. Premi **Avvia check-in · 30 min** (il pulsante ripete i minuti scelti).
@@ -1068,9 +1089,11 @@ L'app si compone da sola secondo i moduli attivi dell'azienda.
 | **Ronde** | Ronde e vigilanza |
 | **Note** | Forza lavoro e turni o Interventi |
 
-Con l'SOS attivo, al centro della barra c'è il pulsante rotondo rosso **SOS**.
+La barra è **staccata dai bordi** dello schermo e arrotondata. Con l'SOS attivo, al centro c'è il
+pulsante rotondo rosso **SOS** (60 px).
 
-**In alto:** iniziali, data e saluto, la tua squadra e il menu (lingua, tema chiaro/scuro, esci).
+**In alto:** la data, **Ciao, nome**, la tua squadra, le tue iniziali e il menu (lingua, tema
+chiaro/scuro, esci).
 Quando **non** c'è la barra in basso, nella testata compare anche il pulsante **SOS** piccolo appena
 quello grande di «Oggi» esce dallo schermo scorrendo.
 
@@ -1081,11 +1104,12 @@ Dall'alto in basso, solo i blocchi dei moduli attivi:
 - **Meteo** (modulo Meteo): temperatura, condizioni, pioggia, vento e la striscia oraria per la zona
   della squadra. È sempre il meteo di oggi;
 - **Turno** (Forza lavoro e turni): inizia e termina;
-- **Adesso** (Interventi): il prossimo intervento in grande, con
+- **Adesso** (Interventi): il prossimo intervento in una scheda scura (grafite nel tema scuro), con
   - orario, lavoro e luogo;
   - quantità, mezzi, accesso e meteo a quell'ora, con gli avvisi;
-  - **Naviga**, poi il pulsante del passo successivo: **Sono arrivato** → **Inizia il lavoro** →
-    **Completa**. **Apri la scheda dell'intervento** apre tutti i dettagli;
+  - il pulsante del passo successivo, largo e bianco: **Sono arrivato** → **Inizia il lavoro** →
+    **Completa**; accanto, più piccolo, **Naviga**. **Apri la scheda dell'intervento** apre tutti i
+    dettagli;
 - **La giornata**:
   - la sequenza delle tappe in ordine, con il tempo di viaggio tra una e l'altra;
   - in rosso la tappa attuale, in verde le fatte, in arancione i tempi stretti («si sovrappone al

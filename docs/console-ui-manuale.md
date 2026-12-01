@@ -472,6 +472,67 @@ Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchi
 - **Notifiche push della console al reperibile: non fatte.** La regola del prodotto ammette la push
   solo per il «Stai bene?» del lavoratore: serve una decisione (`docs/dubbi-po.md`, UX-F3-1).
 
+## 17. Grafica «Essenziale» (B) (01/12/2026)
+
+Direzione scelta dall'utente tra tre proposte (spec `docs/superpowers/specs/2026-12-01-grafica-essenziale-design.md`,
+piano `docs/superpowers/plans/2026-12-01-grafica-essenziale.md`). Stesse pagine e stessi flussi: cambia l'aspetto.
+Ogni parte è stata mostrata all'utente e approvata prima di andare avanti (4 controlli con schermate).
+
+**Token (`app.css`, chiaro / scuro).** Fondo `--bg` #F6F6F7 / #0E1015; superfici `--surface` #FFF / #171A21,
+`--surface2` #F0F1F4 / #1F232C; linee `--line` #E6E7EB / #2A2F3A e `--line-soft` #ECEDF0 / #232833; testo
+`--fg`/`--ink` #111318 / #ECEEF2, secondario `--mut` #646979 / #A3A9B6. Stati: pericolo `--bad` #D92D3F
+(testo `--bad-ink` #C2203A) / #FF6B78, attenzione `--warn` #8A4B00 / #F2B866, ok `--ok` #0F7B4F / #4FCF9C,
+informazione e focus `--info` #2459D6 / #7FA6F5. Marchio `--brand` #E2001A / #FF4257 **solo** nel logo,
+nella voce di menu attiva e nel menu ridotto. Raggi `--r` 16, `--r-sm` 10, `--r-lg` 20, `--r-pill` 999.
+Ombre `--sh` (leggera + anello `--line-soft`, al posto dei bordi grigi) e `--sh-lg`. `color-scheme` per
+tema, così anche le barre di scorrimento seguono il tema. Ogni coppia testo/fondo passa WCAG AA (≥ 4,5:1):
+lo verifica `qa/look-b-check.sh`.
+
+**Componenti.**
+- Pulsanti `.btn` in inchiostro (`--ink`, mai rosso marchio), alti 40 px, raggio 12; `.btn.sm` 32,
+  `.btn.lg` 48; icone dei pulsanti a 20 px. Campi alti 40 px, raggio `--r-sm`.
+- Schede, KPI e toast senza bordo, con `--sh`; finestre con `--r-lg`. Tabelle: intestazioni grigie
+  maiuscole, righe separate da `--line-soft`, celle con almeno 12 px di respiro.
+- Filtri (`.seg`/`.seg-btn`, `.chip`, `.gsub-b`) a pillola; scelta attiva piena in inchiostro.
+- Testo di errore sempre `--bad-ink` (più scuro di `--bad`, leggibile su fondo bianco e rosa).
+- **Menu laterale** largo 232 px con icona e nome. **Menu ridotto**: pulsante `#navMiniBtn` in fondo al
+  menu («Riduci il menu» / «Espandi il menu», `aria-expanded`), `body.nav-mini` porta il menu a 72 px con
+  le sole icone (il nome resta nel `title`); scelta salvata in `localStorage` `yw_nav_mini`
+  (`navMini()`, `applyNavMini()`, `toggleNavMini()`). Sotto 820 px vale il menu del telefono.
+- Contenuto con margini 28/36 px, larghezza massima 1240, titolo pagina 28 px.
+
+**Centrale.** La coda è un elenco di **schede** (`incCard(i, selected)`, `bindIncCards(root)`), non più una
+tabella: icona del tipo (`etypeIcon`) nella tinta della gravità, tipo · lavoratore, posizione, sede e
+assegnazione, gravità + stato, tempo dall'apertura (`data-since`), riferimento. `.inc-card.urgent` (aperto,
+non preso in carico): anello rosso e lampeggio (fermo con `prefers-reduced-motion`); `.calm` su `--surface2`;
+`.sel` anello inchiostro. Tutta la scheda è un pulsante (`role`, `tabindex`, Invio/Spazio). Esportazione
+dalla lista `#incList`. Dettaglio: nome del lavoratore in grande (`.ih-who`), tipo e ora di apertura, azione
+principale a tutta larghezza (`.inc-main`), «Catena di avviso» con `escBar(i)` (tre tratti fatto · in corso ·
+da fare). «Assegnati a me» usa le stesse schede; la scheda grande `.alarm-hero` è bianca con anello rosso.
+
+**Panoramica.** `dashHero(items, incidents, me, actions)` sostituisce «Cosa fare adesso»: data, saluto
+(`dashGreetName`), frase (`alarmSentence(items, safety)`, a pezzi `<span>` perché il traduttore lavora per
+nodo di testo), scheda dell'allarme aperto più urgente (`.dash-alarm`, **Apri** → `dashOpenAlarm(id)` che
+seleziona l'allarme in Centrale), KPI di `/api/home-tasks`. `/incidents` si chiede solo a chi vede la
+Centrale (`incidents === null` = niente frasi sugli allarmi). `dashChart(list)`: barre dei 14 giorni,
+nascosto se l'elenco è troncato (≥ 300 chiusi senza arrivare a 14 giorni fa). **Nessun dato inventato**:
+niente «presa in carico media», «lavoratori protetti», «squadre sul campo» finché il core non li calcola.
+
+**App del lavoratore** (`console/static/worker/index.html`). Testata sul fondo pagina (data, «Ciao, nome»
+24 px, avatar a destra); «Sei protetto» come scheda con cerchio verde/arancio (`.p-ico`), riga grigia di
+stato (`.pchip` separati da punto) e tempo al check-in a destra (`#protCI`, campo `ci` di `protState()`);
+«Adesso» scura con variabili locali `--n-*` (grafite nel tema scuro); durate del check-in a pillola con
+`aria-label="N minuti"`; barra in basso flottante (margine 16, raggio 26, `--sh-lg`) con SOS da 60 px.
+L'SOS usa il rosso fisso `--sos` (non `--bad`: in scuro `--bad` è troppo chiaro per il testo bianco).
+Pulsanti dell'app alti 48 px; i contenitori vuoti di «Oggi» non lasciano spazi (`.pwrap>div:empty`).
+
+**Superadmin.** Stesse regole: righe tenant, schede di stato e riquadri con `--sh` invece dei bordi,
+raggi dai token, niente alone rosa dietro l'accesso.
+
+**Controlli.** `qa/look-b-check.sh` (token chiaro/scuro, contrasti AA, regole dei componenti in `app.css`)
+e `qa/dash-hero-check.sh` (frasi della testata, niente dati inventati, troncamento del grafico) sono nel
+gruppo `core` di `qa/run-all.sh`.
+
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.
 - Avvio console: dalla cartella `console/`, `./console.exe` (o `go run .`) → `:8081`,
