@@ -97,6 +97,21 @@ has('.btn.warn', /color:var\(--ink-fg\)/, 'testo --ink-fg (in scuro il bianco su
   chk(/\.pwrap>div:empty:not\(\[aria-live\]\)/.test(w) && !/\.pwrap>div:empty\{/.test(w), 'app: i contenitori vuoti si nascondono ma non le regioni aria-live (#myday)');
   chk(!/Check-in sicurezza</.test(w), 'app: titolo unico «Check-in di sicurezza» (anche durante la verifica)');
   chk(/\.btn\.ci-go\{[^}]*border:1px solid var\(--line\)/.test(w), 'app: «Avvia check-in» con contorno (in scuro si confondeva con la scheda)'); }
+// --- tutte le pagine (02/12/2026): niente vecchio stile scritto a mano nelle pagine già convertite ---
+{ const html = fs.readFileSync('console/static/app.html', 'utf8');
+  // riquadri con bordo grigio: ammessi solo firma (canvas), miniature (img) e selettore colore (input)
+  const boxes = [...html.matchAll(/<(\w+)[^<>]*style="[^"]*border:1px solid var\(--line\);border-radius:\d+px[^"]*"/g)].filter(m => !['canvas', 'img', 'input'].includes(m[1]));
+  chk(boxes.length === 0, `riquadri con bordo grigio scritti a mano: ${boxes.length} (usa .b-box) — ${boxes.slice(0, 3).map(m => m[0].slice(0, 70)).join(' | ')}`);
+  const notes = html.match(/class="card pad[^"]*"[^>]*style="[^"]*border(?:-left)?(?:-color)?:\s*(?:\d+px solid )?var\(--(?:bad|warn|info|ok)/g) || [];
+  chk(notes.length === 0, `avvisi con bordo colorato: ${notes.length} (usa .card.note bad|warn|info|ok)`);
+  const grab = name => { const i = html.search(new RegExp('(?:async )?function ' + name + '\\(')); if (i < 0) return '';
+    let j = html.indexOf('{', i), d = 0; for (let k = j; k < html.length; k++) { if (html[k] === '{') d++; else if (html[k] === '}') { d--; if (!d) return html.slice(i, k + 1); } } return ''; };
+  const EMO = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B06}\u{2B07}\u{2B50}]/u;
+  // aree convertite: Lavoro sul campo (pagine e schede di dettaglio)
+  const FIELD = ['vRichieste', 'vOrdini', 'vCalendario', 'vDispatch', 'vTurni', 'renderTurni', 'vAutoplan', 'apRunHtml', 'pilotHtml', 'vMeteo', 'vRonde', 'ronView',
+    'vVigilanza', 'vConsuntivi', 'openTimesheet', 'vOre', 'vClienti', 'vContratti', 'vCantieri', 'openCommessa', 'vListino', 'openOrder', 'vioHtml', 'vioBadge', 'genTurni', 'spSubs'];
+  for (const f of FIELD) { const b = grab(f); chk(b, `funzione ${f} non trovata`); const e = b && b.match(EMO);
+    chk(!e, `${f}: emoji usata come icona «${e && e[0]}» (usa icon()/ii())`); } }
 has('.table th', /color:var\(--mut\)/, 'intestazioni grigie');
 has('.table th', /text-transform:uppercase/, 'intestazioni maiuscole');
 has('.table td', /padding:(var\(--s-1[2-9]\)|1[2-9]px)/, 'righe alte (padding verticale >= 12px)');

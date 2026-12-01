@@ -41,6 +41,7 @@ def good(s):
 
 phr, tpl = set(), set()
 DYN = re.compile(r"\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}")
+ICO = re.compile(r"\$\{(?:icon|ii|wxSvg)\([^{}]*\)\}")
 
 
 def add_tpl(t):
@@ -58,7 +59,8 @@ for f in PAGES:
     src = open(os.path.join(ROOT, f), encoding='utf-8').read()
     cands = []
     for m in re.finditer(r">([^<>`]{2,400})<", src):
-        seg = m.group(1); parts = DYN.split(seg); cands.extend(parts)
+        # le icone dentro il testo (${icon('x')}, ${ii('x')}, ${wxSvg(...)}) non sono testo: si tolgono
+        seg = ICO.sub('', m.group(1)); parts = DYN.split(seg); cands.extend(parts)
         if len(parts) > 1:
             t = numbered(seg, DYN)
             if '$' not in t: add_tpl(t)
