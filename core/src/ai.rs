@@ -1151,21 +1151,32 @@ pub(crate) fn ai_feature_default(feature: &str, configured: bool) -> bool { conf
 #[derive(Clone)]
 pub struct AiConn { pub provider: String, pub base_url: String, pub api_key: String, pub model: String, pub chat_path: String, pub stt_path: String,
     /// AI-12: il superadmin ha dichiarato che il server AI sta nella rete interna (on-prem)
-    pub onprem: bool }
+    pub onprem: bool,
+    /// azienda a cui appartiene la connessione (per registrare l'esito della trascrizione)
+    pub tenant_id: Uuid,
+    /// Lotto 0 (01/12/2026): esito del controllo reale della trascrizione (None = non verificata)
+    pub stt_ok: Option<bool>, pub stt_detail: Option<String> }
 impl AiConn {
     /// L'adattatore da usare: anthropic nativo, altrimenti OpenAI-compatibile (youworker/openai/deepseek/custom).
     pub fn is_anthropic(&self) -> bool { self.provider.eq_ignore_ascii_case("anthropic") }
     /// AI-16: la trascrizione vocale esiste solo sui fornitori OpenAI-compatibili con un percorso
     /// di trascrizione impostato. Anthropic non la offre.
-    pub fn supports_stt(&self) -> bool { !self.is_anthropic() && !self.stt_path.trim().is_empty() }
+    /// Lotto 0 (01/12/2026): e il server, provato davvero, non ha risposto che non la sa fare.
+    pub fn supports_stt(&self) -> bool { !self.is_anthropic() && !self.stt_path.trim().is_empty() && self.stt_ok != Some(false) }
 }
 /// AI-16: processi che il fornitore configurato non può svolgere, con il motivo in parole.
 pub(crate) fn ai_unsupported(c: &AiConn) -> serde_json::Map<String, Value> {
     let mut m = serde_json::Map::new();
     if !c.supports_stt() {
         m.insert("voice_diary".into(), json!(if c.is_anthropic() {
-            "Il fornitore AI scelto (Anthropic) non offre la trascrizione vocale: la nota vocale non è disponibile."
-        } else { "Nella connessione AI manca il percorso per la trascrizione vocale: la nota vocale non è disponibile." }));
+            "Il fornitore AI scelto (Anthropic) non offre la trascrizione vocale: la nota vocale non è disponibile.".to_string()
+        } else if c.stt_path.trim().is_empty() {
+            "Nella connessione AI manca il percorso per la trascrizione vocale: la nota vocale non è disponibile.".to_string()
+        } else {
+            // Lotto 0: il server AI, provato davvero, non trascrive
+            format!("Il server AI non offre la trascrizione vocale ({}): la nota vocale non è disponibile. Il gestore della piattaforma può ripetere «Verifica collegamento» dopo averla attivata sul server.",
+                c.stt_detail.as_deref().unwrap_or("controllo della trascrizione non superato"))
+        }));
     }
     m
 }
@@ -1173,7 +1184,7 @@ pub const AI_PROVIDERS: &[&str] = &["youworker","openai","deepseek","anthropic",
 
 /// Connessione AI del tenant (API key decifrata a riposo). None se non configurata.
 pub async fn ai_conn(st: &AppState, tid: Uuid) -> Option<AiConn> {
-    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path,onprem_declared,onprem_legacy_check FROM app.ai_connections WHERE tenant_id=$1")
+    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path,onprem_declared,onprem_legacy_check,stt_available,stt_detail FROM app.ai_connections WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten()?;
     let key: String = r.get("api_key");
     // chiave dei segreti bloccata: il testo cifrato NON va mai mandato al provider come chiave
@@ -1185,7 +1196,9 @@ pub async fn ai_conn(st: &AppState, tid: Uuid) -> Option<AiConn> {
         onprem = ai_legacy_onprem(st, tid, &base_url).await;
     }
     Some(AiConn{ provider: r.get("provider"), base_url, api_key,
-        model: r.get("model"), chat_path: r.get("chat_path"), stt_path: r.get("stt_path"), onprem })
+        model: r.get("model"), chat_path: r.get("chat_path"), stt_path: r.get("stt_path"), onprem, tenant_id: tid,
+        stt_ok: r.try_get::<Option<bool>,_>("stt_available").ok().flatten(),
+        stt_detail: r.try_get::<Option<String>,_>("stt_detail").ok().flatten() })
 }
 /// AI-12 (revisione D4), aggiornamento: una connessione AI salvata PRIMA della regola con un nome di
 /// server (la migrazione non può risolverlo) che punta a una rete interna viene dichiarata on-prem
@@ -1383,20 +1396,85 @@ pub(crate) fn anthropic_text(v: &Value) -> Option<String> {
     if out.is_empty() { None } else { Some(out) }
 }
 
-/// Speech-to-text youworker.ai (diario vocale lato server). Audio multipart -> testo.
-pub async fn ai_stt(_st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, mime: &str) -> Result<String, String> {
-    if !c.supports_stt() { return Err("il fornitore AI configurato non offre la trascrizione vocale".into()); }
-    let http = ai_endpoint_guard(c).await?; // AI-12: indirizzi controllati e fissati
+/// Lotto 0 (01/12/2026): risposte con cui un server dice che la trascrizione lì non esiste
+/// (percorso assente, metodo non previsto, funzione non implementata: llama.cpp risponde 501).
+pub(crate) fn stt_status_unsupported(code: u16) -> bool { matches!(code, 404 | 405 | 501) }
+
+/// Chiamata di trascrizione: Ok(testo) oppure Err((codice HTTP se c'è stata risposta, messaggio)).
+async fn ai_stt_call(c: &AiConn, audio: Vec<u8>, filename: &str, mime: &str, secs: u64) -> Result<String, (Option<u16>, String)> {
+    let http = ai_endpoint_guard(c).await.map_err(|e| (None, e))?; // AI-12: indirizzi controllati e fissati
     let url = ai_url(&c.base_url, &c.stt_path);
     let part = reqwest::multipart::Part::bytes(audio).file_name(filename.to_string())
-        .mime_str(mime).map_err(|e| format!("audio non valido: {e}"))?;
+        .mime_str(mime).map_err(|e| (None, format!("audio non valido: {e}")))?;
     let form = reqwest::multipart::Form::new().text("model", c.model.clone()).part("file", part);
-    let resp = http.post(&url).timeout(std::time::Duration::from_secs(120)).bearer_auth(&c.api_key).multipart(form).send().await
-        .map_err(|e| format!("servizio di trascrizione AI irraggiungibile: {e}"))?;
-    if !resp.status().is_success() { return Err(format!("trascrizione AI: il fornitore ha risposto HTTP {}", resp.status())); }
-    let v: Value = resp.json().await.map_err(|e| format!("risposta non valida: {e}"))?;
+    let resp = http.post(&url).timeout(std::time::Duration::from_secs(secs)).bearer_auth(&c.api_key).multipart(form).send().await
+        .map_err(|e| (None, format!("servizio di trascrizione AI irraggiungibile: {e}")))?;
+    let code = resp.status().as_u16();
+    if !resp.status().is_success() { return Err((Some(code), format!("trascrizione AI: il fornitore ha risposto HTTP {}", resp.status()))); }
+    let v: Value = resp.json().await.map_err(|e| (Some(code), format!("risposta non valida: {e}")))?;
     v.get("text").and_then(|t| t.as_str()).map(|s| s.trim().to_string())
-        .ok_or_else(|| "trascrizione AI: nessun testo nella risposta".to_string())
+        .ok_or_else(|| (Some(code), "trascrizione AI: nessun testo nella risposta".to_string()))
+}
+
+/// Lotto 0: salva l'esito del controllo della trascrizione sulla connessione dell'azienda
+/// (orologio del database, come updated_at: è l'ora di una prova verso un servizio esterno).
+pub(crate) async fn ai_stt_record(st: &AppState, tid: Uuid, ok: bool, detail: &str) {
+    let _ = sqlx::query("UPDATE app.ai_connections SET stt_available=$2, stt_checked_at=now(), stt_detail=$3 WHERE tenant_id=$1")
+        .bind(tid).bind(ok).bind(detail).execute(&st.owner_pool).await;
+}
+
+/// Speech-to-text youworker.ai (diario vocale lato server). Audio multipart -> testo.
+/// Lotto 0: se il server risponde che la trascrizione non esiste (404/405/501) lo si registra sulla
+/// connessione, così la nota vocale smette di essere offerta (fino alla prossima verifica).
+pub async fn ai_stt(st: &AppState, c: &AiConn, audio: Vec<u8>, filename: &str, mime: &str) -> Result<String, String> {
+    if !c.supports_stt() { return Err("il fornitore AI configurato non offre la trascrizione vocale".into()); }
+    match ai_stt_call(c, audio, filename, mime, 120).await {
+        Ok(t) => {
+            if c.stt_ok.is_none() { ai_stt_record(st, c.tenant_id, true, "trascrizione disponibile").await; }
+            Ok(t)
+        }
+        Err((Some(code), e)) if stt_status_unsupported(code) => {
+            ai_stt_record(st, c.tenant_id, false, &format!("il server risponde HTTP {code} al percorso {}", c.stt_path)).await;
+            Err(format!("{e}: il server AI non offre la trascrizione vocale, la nota vocale non sarà più proposta"))
+        }
+        Err((_, e)) => Err(e),
+    }
+}
+
+/// Lotto 0: audio di prova per la verifica della trascrizione: WAV PCM 16 bit, mono, 16 kHz,
+/// mezzo secondo di tono a 440 Hz a volume basso (valido per qualsiasi server Whisper-compatibile).
+pub(crate) fn stt_probe_wav() -> Vec<u8> {
+    let rate: u32 = 16_000; let n: u32 = rate / 2;
+    let data_len = n * 2;
+    let mut w = Vec::with_capacity(44 + data_len as usize);
+    w.extend_from_slice(b"RIFF"); w.extend_from_slice(&(36 + data_len).to_le_bytes()); w.extend_from_slice(b"WAVE");
+    w.extend_from_slice(b"fmt "); w.extend_from_slice(&16u32.to_le_bytes()); w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); w.extend_from_slice(&rate.to_le_bytes()); w.extend_from_slice(&(rate * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes()); w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data"); w.extend_from_slice(&data_len.to_le_bytes());
+    for i in 0..n {
+        let x = (2.0 * std::f64::consts::PI * 440.0 * i as f64 / rate as f64).sin() * 3000.0;
+        w.extend_from_slice(&(x as i16).to_le_bytes());
+    }
+    w
+}
+
+/// Lotto 0: prova REALE della trascrizione con l'audio di prova. Restituisce (disponibile, esito in
+/// parole) e lo salva sulla connessione. Un server che non la offre (404/405/501) e qualsiasi altro
+/// errore spengono la nota vocale fino alla prossima verifica: meglio non offrirla che farla fallire
+/// al lavoratore.
+pub(crate) async fn ai_stt_probe(st: &AppState, c: &AiConn) -> (bool, String) {
+    if c.is_anthropic() { return (false, "il fornitore (Anthropic) non offre la trascrizione vocale".into()); }
+    if c.stt_path.trim().is_empty() { return (false, "nessun percorso di trascrizione nella connessione".into()); }
+    let (ok, detail) = match ai_stt_call(c, stt_probe_wav(), "prova.wav", "audio/wav", 30).await {
+        Ok(_) => (true, "trascrizione disponibile".to_string()),
+        Err((Some(code), _)) if stt_status_unsupported(code) =>
+            (false, format!("trascrizione non disponibile: il server risponde HTTP {code} al percorso {}", c.stt_path)),
+        Err((Some(code), e)) => (false, format!("trascrizione non disponibile: l'audio di prova è stato rifiutato (HTTP {code}; {e})")),
+        Err((None, e)) => (false, format!("trascrizione non verificata: {e}")),
+    };
+    ai_stt_record(st, c.tenant_id, ok, &detail).await;
+    (ok, detail)
 }
 
 // ---- Connessione youworker.ai: set/get mascherato/verifica (superadmin) ----
@@ -1425,7 +1503,7 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
     let (dm, dc, ds) = ai_provider_defaults(&provider);
     let base = b.base_url.trim().trim_end_matches('/').to_string();
     // connessione precedente: dichiarazione on-prem (AI-12) e fornitore/server (AI-07)
-    let prev = sqlx::query("SELECT provider, base_url, onprem_declared FROM app.ai_connections WHERE tenant_id=$1")
+    let prev = sqlx::query("SELECT provider, base_url, onprem_declared, model, stt_path FROM app.ai_connections WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
     let prev_onprem = prev.as_ref().map(|r| r.get::<bool,_>("onprem_declared")).unwrap_or(false);
     let onprem = b.onprem.unwrap_or(prev_onprem);
@@ -1451,6 +1529,15 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
     // prima della regola» (niente dichiarazione d'ufficio al primo uso)
     sqlx::query("UPDATE app.ai_connections SET onprem_legacy_check=false WHERE tenant_id=$1 AND onprem_legacy_check")
         .bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    // Lotto 0 (01/12/2026): l'esito della prova di trascrizione vale per la connessione provata; se
+    // cambiano fornitore, indirizzo, chiave, modello o percorso torna «non verificata» (la console
+    // ripete subito la verifica dopo il salvataggio)
+    let same_conn = prev.as_ref().is_some_and(|p| key.is_empty() && p.get::<String,_>("provider") == provider
+        && p.get::<String,_>("base_url") == base && p.get::<String,_>("model") == model && p.get::<String,_>("stt_path") == stt);
+    if !same_conn {
+        sqlx::query("UPDATE app.ai_connections SET stt_available=NULL, stt_checked_at=NULL, stt_detail=NULL WHERE tenant_id=$1")
+            .bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    }
     let actor = format!("superadmin:{}", sa_.email);
     if onprem != prev_onprem || (onprem && b.onprem == Some(true)) {
         sqlx::query("UPDATE app.ai_connections SET onprem_declared=$2, onprem_declared_by=CASE WHEN $2 THEN $3 ELSE NULL END,
@@ -1487,7 +1574,7 @@ pub async fn super_set_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
 
 pub async fn super_get_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>) -> R {
     require_super(&st, &h).await?;
-    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path,onprem_declared,onprem_declared_by FROM app.ai_connections WHERE tenant_id=$1")
+    let r = sqlx::query("SELECT provider,base_url,api_key,model,chat_path,stt_path,onprem_declared,onprem_declared_by,stt_available,stt_checked_at,stt_detail FROM app.ai_connections WHERE tenant_id=$1")
         .bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
     // AI-10: consumi dell'azienda (richieste e chiamate al fornitore) e limite giornaliero
     let u = sqlx::query("SELECT count(*) FILTER (WHERE at > now()-interval '1 day') AS r1, coalesce(sum(calls) FILTER (WHERE at > now()-interval '1 day'),0)::bigint AS c1,
@@ -1500,19 +1587,32 @@ pub async fn super_get_ai(State(st): State<AppState>, h: HeaderMap, Path(tid): P
         Some(r) => Ok(Json(json!({"configured":true,"provider":r.get::<String,_>("provider"),"base_url":r.get::<String,_>("base_url"),
             "model":r.get::<String,_>("model"),"chat_path":r.get::<String,_>("chat_path"),
             "stt_path":r.get::<String,_>("stt_path"),"has_api_key":!r.get::<String,_>("api_key").is_empty(),"usage":usage,
-            "onprem":r.get::<bool,_>("onprem_declared"),"onprem_declared_by":r.try_get::<Option<String>,_>("onprem_declared_by").ok().flatten()}))),
+            "onprem":r.get::<bool,_>("onprem_declared"),"onprem_declared_by":r.try_get::<Option<String>,_>("onprem_declared_by").ok().flatten(),
+            // Lotto 0: esito dell'ultima prova reale della trascrizione (null = non ancora verificata)
+            "stt_available":r.try_get::<Option<bool>,_>("stt_available").ok().flatten(),
+            "stt_checked_at":r.try_get::<Option<Dt>,_>("stt_checked_at").ok().flatten().map(|d| d.to_rfc3339()),
+            "stt_detail":r.try_get::<Option<String>,_>("stt_detail").ok().flatten()}))),
         None => Ok(Json(json!({"configured":false,"provider":"youworker","model":"youworker-1","chat_path":"/v1/chat/completions","stt_path":"/v1/audio/transcriptions","providers":AI_PROVIDERS,"usage":usage}))),
     }
 }
 
 /// Verifica collegamento youworker.ai: ping chat minimale, reachable-aware.
+/// Lotto 0 (01/12/2026): prova anche la trascrizione vocale con un audio di prova e ne salva l'esito
+/// (la nota vocale del diario è offerta solo se il server trascrive davvero).
 pub async fn ai_verify(State(st): State<AppState>, h: HeaderMap, Path(tid): Path<Uuid>) -> R {
     let sa_ = require_super(&st, &h).await?;
     let c = ai_conn(&st, tid).await.ok_or_else(|| err(StatusCode::BAD_REQUEST, "connessione youworker.ai non configurata"))?;
-    match ai_chat(&st, &c, "Rispondi con una sola parola: ok.", "ping").await {
-        Ok(ans) => { audit(&st, tid, &format!("superadmin:{}", sa_.email), "ai_verify", json!({"model":c.model})).await;
-            Ok(Json(json!({"reachable":true,"verdict":"collegato","sample":ans.chars().take(40).collect::<String>()}))) }
-        Err(e) => Ok(Json(json!({"reachable":false,"verdict":e}))),
+    let chat = ai_chat(&st, &c, "Rispondi con una sola parola: ok.", "ping").await;
+    let (stt_ok, stt_detail) = ai_stt_probe(&st, &c).await;
+    let stt_line = if stt_ok { "trascrizione vocale disponibile".to_string() }
+        else { format!("{stt_detail}; la nota vocale del diario resta spenta") };
+    audit(&st, tid, &format!("superadmin:{}", sa_.email), "ai_verify", json!({"model":c.model,
+        "chat": chat.is_ok(), "trascrizione": stt_ok, "esito_trascrizione": stt_detail})).await;
+    let stt = json!({"available":stt_ok,"detail":stt_detail});
+    match chat {
+        Ok(ans) => Ok(Json(json!({"reachable":true,"verdict":format!("collegato · {stt_line}"),
+            "sample":ans.chars().take(40).collect::<String>(),"stt":stt}))),
+        Err(e) => Ok(Json(json!({"reachable":false,"verdict":format!("{e} · {stt_line}"),"stt":stt}))),
     }
 }
 
@@ -1660,6 +1760,27 @@ mod ai_net_tests {
         assert_eq!(ai_host("http://10.20.10.24:8080/v1"), "10.20.10.24:8080");
         assert_eq!(ai_host("https://API.OpenAI.com"), "api.openai.com");
         assert_eq!(ai_host("https://x.example?q=1"), "x.example");
+    }
+    #[test]
+    fn lotto0_stt_probe_and_capability() {
+        // audio di prova: WAV valido (intestazione RIFF/WAVE, 16 kHz mono 16 bit, mezzo secondo)
+        let w = stt_probe_wav();
+        assert_eq!(&w[0..4], b"RIFF"); assert_eq!(&w[8..12], b"WAVE"); assert_eq!(&w[36..40], b"data");
+        assert_eq!(w.len(), 44 + 16_000);
+        assert_eq!(u32::from_le_bytes([w[4],w[5],w[6],w[7]]) as usize, w.len() - 8);
+        // risposte «la trascrizione qui non esiste»
+        assert!(stt_status_unsupported(501) && stt_status_unsupported(404) && stt_status_unsupported(405));
+        assert!(!stt_status_unsupported(200) && !stt_status_unsupported(500) && !stt_status_unsupported(401));
+        // la nota vocale è offerta solo se la prova non è fallita (None = non ancora verificata)
+        let mut c = AiConn{ provider:"youworker".into(), base_url:"http://10.20.10.24:8080/v1".into(), api_key:"k".into(),
+            model:"m".into(), chat_path:"/v1/chat/completions".into(), stt_path:"/v1/audio/transcriptions".into(), onprem:true,
+            tenant_id: Uuid::nil(), stt_ok: None, stt_detail: None };
+        assert!(c.supports_stt() && !ai_unsupported(&c).contains_key("voice_diary"));
+        c.stt_ok = Some(true); assert!(c.supports_stt());
+        c.stt_ok = Some(false); c.stt_detail = Some("HTTP 501".into());
+        assert!(!c.supports_stt());
+        let why = ai_unsupported(&c); let why = why.get("voice_diary").and_then(|v| v.as_str()).unwrap_or("");
+        assert!(why.contains("(HTTP 501)") && why.contains("Verifica collegamento"));
     }
 }
 

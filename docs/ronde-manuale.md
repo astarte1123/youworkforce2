@@ -50,6 +50,13 @@ Una punzonatura deve provare che la guardia **era sul posto**. Regole:
 - **Un tentativo fallito non cancella un OK** (CA-3). Ogni tentativo incrementa `attempts`;
   l'ultimo fallimento resta in `last_fail_at`/`last_fail_reason`. Il dettaglio ronda in console
   mostra modo di punzonatura, distanza, numero di tentativi e motivo dell'ultimo fallito.
+- **Su mappa, non a coordinate** (decisione PO 01/12/2026). Il dettaglio della ronda espone la
+  posizione della punzonatura GPS (`punched.lat/lon` in `GET /api/patrol-rounds/:id`) e la console
+  la mostra con **Mostra sulla mappa**: il punto del telefono e il cerchio tratteggiato del raggio
+  del checkpoint. Nell'elenco dei checkpoint di un percorso i punti GPS dicono il raggio e hanno
+  la mappa invece delle coordinate; un nuovo punto GPS si sceglie con un clic sulla mappa o
+  trascinando il segnaposto (il cerchio segue il raggio), con le coordinate sotto «Coordinate
+  (avanzato)».
 
 Limite noto: un QR stampato fotografato una volta può essere riscansionato altrove. La distanza
 registrata e l'anomalia «lontano dal punto» lo rendono visibile; per i punti critici usare NFC o

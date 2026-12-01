@@ -235,11 +235,49 @@ testuale). I colori brand del tenant sono applicati come variabili CSS.
 ## Geolocalizzazione allarmi
 Ogni allarme porta con sé **dove si trova il lavoratore**, così l'operatore interviene subito.
 `GET /api/incidents` espone la posizione (join con l'evento e, per l'indoor, con il beacon/piantina):
-`indoor`, `zone`, `beacon_uid`, `floor`, `floorplan_name` (+ `fp_x/fp_y`), `lat/lon`, `accuracy_m`,
-`site`/`site_address`.
-- **Centrale allarmi**: ogni riga mostra lavoratore + posizione (📍 Interno — piantina/zona, oppure
-  🛰 coordinate/sede). Il **popup dettagli** ha un blocco «📍 Dove si trova» con i pulsanti *Apri
-  piantina* (indoor) / *Apri in mappa* (outdoor). La ricerca full-text include zona/piantina/beacon.
+`indoor`, `zone`, `beacon_uid`, `floor`, `floorplan_name` (+ `fp_x/fp_y`, e dal 01/12/2026 `fp_w/fp_h`,
+le dimensioni della piantina), `lat/lon`, `accuracy_m`, `site`/`site_address`. Anche
+`GET /api/alarms/map` espone `floorplan_id`, `fp_x/fp_y/fp_w/fp_h`, `floorplan_name`, `floor` del
+beacon (join con `tenant_id` esplicito).
+- **Centrale allarmi**: ogni riga mostra lavoratore + posizione a parole (📍 Interno — piantina/zona,
+  oppure 🛰 «Esterno, posizione GPS (precisione circa N m)»), mai le coordinate. Il dettaglio ha il
+  blocco «Dove si trova» con la **mappa o la piantina** (`posMap`, sotto) e *Apri piantina*. La
+  ricerca full-text include zona/piantina/beacon.
+
+### Posizioni su mappa e piantina — `posMap` / `posBtn` / `posPicker` (decisione PO 01/12/2026)
+Componente unico in `app.js` (console e app del lavoratore, che caricano entrambe Leaflet da `/vendor`):
+- `posMap(el, p)` disegna in `el` una mappa col segnaposto. `p = {lat, lon, acc, who, site, tone,
+  fp:{id,x,y,w,h,name,floor,zone,beacon}, area:{lat,lon,r,label}, trail:[[lat,lon],…]}`;
+  `posFromInc(i)` converte un allarme di `/incidents` o `/alarms/map`. Esterno: `ywTiles` (sfondo del
+  servizio impostato, altrimenti neutro con la nota UI-06), cerchio della precisione (`path.pm-acc`),
+  area di riferimento (`path.pm-area`), percorso (`path.pm-trail`), nome sul segnaposto (tooltip
+  permanente). Interno: `L.CRS.Simple` + immagine `/api/floorplans/:id/image` come in Piantine
+  (`latlng=[y,x]`), dimensioni da `fp_w/fp_h` o da `/floorplans`; con entrambe le posizioni si
+  apre la piantina con il commutatore «Piantina / Mappa esterna». Beacon non posizionato: avviso
+  `.pm-warn` con il nome del beacon, nessuna mappa.
+- **Pigro**: la mappa nasce solo quando il contenitore è visibile (`IntersectionObserver`),
+  `ResizeObserver` → `invalidateSize`; i controller vivi stanno in `_PMLIVE` e quelli il cui
+  elemento esce dalla pagina vengono distrutti (`map.remove()`, `revokeObjectURL`). Il testo è
+  sempre già a schermo: nel popup «NUOVO ALLARME» suono e «Prendi in carico» non aspettano mai la
+  mappa. Nessuna mappa nelle righe della Centrale.
+- Sotto la mappa: tipo e precisione, coordinate in piccolo (`.pm-coord`), **Copia coordinate**
+  sempre, **Mostra indirizzo** solo con `geoOn()` e solo al clic (geocodifica inversa dal browser
+  verso il servizio impostato), **Apri in mappa** solo con `mappe.link_esterno`.
+- Accessibilità: contenitore `role="region"`, `tabindex=0`, `aria-label` con chi/dove (aggiornato con
+  l'indirizzo quando richiesto); controlli Leaflet da tastiera; nessuno scorrimento orizzontale a 390 px.
+- `posBtn(p, {target, label})`: pulsante «Mostra sulla mappa / sulla piantina» che crea la mappa al
+  clic (righe, elenchi, tabelle). Con `target` la mappa è una sola, condivisa sotto la tabella
+  (soste del report Movimenti `#stopPos`, punzonature `#punchPos`, presenze `#presPos`). Il clic non
+  propaga alla riga.
+- `posPicker(el, latInput, lonInput, {r, center})`: scelta di un punto con segnaposto trascinabile e
+  clic sulla mappa, sincronizzato con i campi numerici (che restano sotto «Coordinate (avanzato)»);
+  `r` disegna il raggio. Usato per checkpoint GPS delle ronde, zone meteo, ancora esterna dei
+  beacon (sedi e cantieri avevano già il proprio).
+- Stili in `app.css` (`.pm*`), nessun colore o px nel markup. Dati dal core: `/incidents` e
+  `/alarms/map` (`fp_w/fp_h`), `GET /api/patrol-rounds/:id` (lat/lon della punzonatura),
+  `GET /api/commesse/:id` (lat/lon dell'entrata solo per le presenze «fuori area» e solo a chi
+  pianifica, permesso `plan` +
+  `presence_radius_m`).
 - **Mappa allarmi** e **Piantine**: cliccando un **pin** si **seleziona e scorre** al messaggio
   corrispondente nell'elenco a destra (e viceversa, la riga centra/apre il pin). La piantina ora
   elenca a destra gli allarmi indoor con beacon/zona.
@@ -369,7 +407,12 @@ Prima fase dello studio UI/UX (ramo `feat/ux-fase0`). Cambia poco l'aspetto, mol
 - **Filigrane di sezione tolte**: stavano sopra i contenuti e su telefono coprivano metà Centrale.
 - **Centrale sul telefono** (`body[data-page="centrale"]`, ≤640 px): allarmi subito sotto il titolo;
   avviso di consegna dopo l'elenco; niente avviso licenze, esportazione, operazioni in blocco,
-  pulsante assistente; tabella senza Sede e Riferimento. `setActive()` scrive `data-page`.
+  pulsante assistente. `setActive()` scrive `data-page`. Dal 01/12/2026 (PO) la tabella `.cen-tbl`
+  è nascosta e la coda è fatta di schede `#incCards` (`.miei-card.cen-card`, come «Assegnati a me»):
+  `cenRender()` scrive righe e schede dagli stessi `pageItems`, il CSS ne mostra una sola (schede
+  solo ≤640 px). Scheda = `role="button"`, Invio/Spazio aprono l'allarme; non preso in carico =
+  `.inc-live` (bordo rosso lampeggiante `cenBlink`, fermo con *riduci movimento*); aperta = `.sel`.
+  Collaudo cliccato a 390 e 360 px: nessuno scorrimento orizzontale.
 - **App del lavoratore**: SOS con conto alla rovescia di 3 s (Annulla / Invia subito, posizione letta
   in parallelo); stato dell'SOS persistente da `GET /api/worker/sos/:id` (solo il proprio SOS, solo
   nel proprio tenant: ricevuto → preso in carico da *nome* → chiuso); stato reale della posizione
@@ -472,7 +515,47 @@ Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchi
 - **Notifiche push della console al reperibile: non fatte.** La regola del prodotto ammette la push
   solo per il «Stai bene?» del lavoratore: serve una decisione (`docs/dubbi-po.md`, UX-F3-1).
 
-## 17. Grafica «Essenziale» (B) (01/12/2026)
+## 17. Comandi adatti al telefono: pulsanti veri al posto dei link (PO 01/12/2026)
+
+Richiesta del PO: «i link come "← torna all'elenco" su telefono non si usano e sono brutti».
+Regole (valgono per console, superadmin e app del lavoratore):
+- **Azione = `<button type="button">`** con le varianti di §14 (`.btn` principale, `.ghost` secondaria,
+  `.danger` distruttiva, `.sm` per le secondarie discrete). Mai `<a onclick>` senza indirizzo, mai
+  `href="#"` con `onclick`, mai `<span>/<b>/<small>` cliccabili. Invio e Spazio funzionano da soli.
+- **Tornare all'elenco = `backBtn(etichetta, onclick, cls?)`** (app.js): `.btn.ghost.btn-back` con la
+  freccia `icon('chevL')`, in alto nel dettaglio. Etichetta con il nome della lista
+  («Torna all'elenco dei cantieri»).
+- **Pannello di dettaglio** (`drawer()`): sotto 820 px il pannello copre lo schermo e l'intestazione (che
+  non scorre) mostra **‹ Indietro** (`.dh-back`) a sinistra al posto della ✕ (`.dh-x`), che resta sul
+  computer. Esc chiude sempre.
+- **Andare a un'altra pagina = `goLink('#/indirizzo', etichetta)`**: `<a class="go-link" href>` con la
+  freccia `icon('chevR')`, anche dentro una frase («le persone sono in Persone e permessi ›»).
+- **Togliere da un'etichetta = `xBtn(onclick, 'Togli …')`**: `.btn-x` con l'icona ✕ e `aria-label`;
+  piccola a vista, bersaglio 44×44 al tocco (margini negativi: l'etichetta non si allarga).
+- **Pager**: `‹ Prec` / `Succ ›` (`t('pager_prev')`/`t('pager_next')`) con `aria-label` «Pagina
+  precedente/successiva» in tutte le liste (Centrale, tabelle, audit, privacy).
+- **Popup delle mappe** (allarme, dispositivo, beacon, area): azioni in `.pop-acts` come `.btn.sm`
+  («Apri allarme», «Copia coordinate», «Rinomina», «Elimina» in `.danger`…).
+- **Bersaglio minimo** `--tap: 44px` (token in app.css). Con `@media (max-width:820px), (pointer:coarse)`
+  hanno almeno `--tap` di altezza `.btn` (e di larghezza), `.btn-ico`, `.btn-back`, `.go-link`,
+  `.seg-btn`, `.tab`, `.subnav a`, le voci del menu, le chip cliccabili, i pulsanti zoom e la ✕ dei
+  popup Leaflet. Barra in alto del telefono: icone 44×44. App del lavoratore: `.btn`, `.btn.mini`,
+  `.icobtn`, `.nav-link`, voci delle liste a 44.
+- **Testi**: «sede n/d» → «Sede non indicata»; in «Assegnati a me» il tempo è a parole
+  («Aperto da 25 min», `sinceWords()`, `data-since-fmt="words"`) perché «da 25:18» sembrava un orario;
+  la colonna «Da quanto» della Centrale e il timer grande restano mm:ss. La posizione interna
+  («Interno — piantina · piano … · zona …») e «Dove si trova …» ora si traducono in inglese (ogni parte
+  nel suo elemento; i nomi delle piantine sono dati, `data-noi18n`).
+- **Controllo**: `qa/touch-targets-check.sh` (in `qa/run-all.sh` dopo `ui-drift-check.sh`).
+  Statico: fallisce su `<a onclick>` senza indirizzo vero, elementi di testo cliccabili e «← torna».
+  Con console e core accesi (e playwright-core + Chrome) crea un tenant usa-e-getta e misura a
+  390×844 con tocco: Centrale, scheda allarme, Assegnati a me, Dispositivi e scheda dispositivo,
+  Interventi e scheda intervento, Mappa cantieri (dettaglio), app del lavoratore (Oggi, Interventi,
+  Mappa); ogni comando visibile deve essere ≥ 44×44. Eccezioni documentate: link dentro una frase
+  (`<a>` inline con testo accanto, WCAG 2.5.8) e segnaposto/attribuzione delle mappe. Verifica anche
+  «Indietro» al tocco e «Torna all'elenco» con Invio.
+
+## 18. Grafica «Essenziale» (B) (01/12/2026)
 
 Direzione scelta dall'utente tra tre proposte (spec `docs/superpowers/specs/2026-12-01-grafica-essenziale-design.md`,
 piano `docs/superpowers/plans/2026-12-01-grafica-essenziale.md`). Stesse pagine e stessi flussi: cambia l'aspetto.

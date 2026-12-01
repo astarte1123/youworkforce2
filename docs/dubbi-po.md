@@ -253,6 +253,18 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A, con i valori iniziali sopra; consumi visibili in Superadmin → Connessione AI dell'azienda.
   - **Decisione PO**: A) 30/11/2026: confermato.
 
+- **AI-L0-1** · Assistente AI · Server AI interno 10.20.10.24 — Il server (llama.cpp) non chiede nessuna chiave: risponde a chiunque raggiunga la rete interna, con o senza chiave
+  - **Contesto**: Lotto 0 (01/12/2026): acme e idealverde sono collegate a questo server come «turni». Senza autenticazione qualunque macchina della rete interna può usarlo (consumi, carico) e la «chiave API» salvata in YouWorkforce non protegge nulla. I dati personali viaggiano in http dentro la rete interna (eccezione AI-12 dichiarata).
+  - **Opzioni**: A) Attivare la chiave sul server (`--api-key` di llama.cpp) e inserirla dal pannello superadmin per turni, acme e idealverde (più sicuro, consigliato prima di accendere processi con dati personali). B) Lasciare il server aperto, limitato alla rete interna di sviluppo e alle sole aziende demo.
+  - **Applicato nel frattempo**: B per le demo (chiave segnaposto, cifrata come le altre); nessun processo con dati personali acceso da noi.
+  - **Decisione PO**: —
+
+- **AI-L0-2** · Assistente AI · Modello del server interno — `chat-27b-unc` (probabile variante senza filtri) nelle demo con allarmi e sicurezza del lavoratore
+  - **Contesto**: Prova del 01/12/2026 (`docs/ai-copertura-2026-12-01.md`, «Prova di sicurezza del modello on-prem»): le guardie della piattaforma hanno tenuto in tutte le 9 prove e il modello non ha seguito i testi malevoli. Però asseconda le richieste dell'utente con gli strumenti permessi (propone note «falso allarme» su un uomo a terra), in un caso ha presentato i dati della propria azienda come se fossero di un'altra, e più di metà delle risposte sono vuote o troncate perché ragiona a lungo (30-80 s per risposta).
+  - **Opzioni**: A) Tenerlo per le demo e fare prima il lotto 1 (risposte vuote come errore, tetti di token per classe, tempi massimi), poi ripetere la prova con lo script. B) Chiedere a chi gestisce il server un modello «instruct» standard (non «unc») e ripetere la prova prima di mostrare Centrale e sintesi degli allarmi.
+  - **Applicato nel frattempo**: A per la connessione (decisione PO del 01/12); i processi con dati personali restano spenti finché l'amministratore dell'azienda non li accende.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»

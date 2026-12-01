@@ -177,6 +177,8 @@ const ICON = {
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>',
   info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg>',
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  chevL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  chevR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
   // collaudo 27/11: era un orologio; sul pulsante SOS serve un segnale di allarme
   sos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
   logout:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
@@ -214,6 +216,13 @@ const ICON = {
 };
 // Icona decorativa: nascosta ai lettori di schermo (l'etichetta accanto dice già cosa è).
 function icon(k){ return (ICON[k]||'').replace('<svg','<svg aria-hidden="true" focusable="false"'); }
+// PO 01/12/2026: comandi adatti al telefono, niente link di testo usati come pulsanti (vedi app.css «.btn-back»).
+// backBtn: tornare all'elenco (pulsante vero, freccia a sinistra). onclick = codice JS come negli altri pulsanti.
+function backBtn(label,onclick,cls){ return `<button type="button" class="btn ghost btn-back${cls?' '+cls:''}" onclick="${onclick}">${icon('chevL')}<span>${label}</span></button>`; }
+// goLink: andare a un'altra pagina della console (link vero con indirizzo, freccia a destra)
+function goLink(href,label){ return `<a class="go-link" href="${href}">${label}${icon('chevR')}</a>`; }
+// xBtn: togliere un elemento da un'etichetta (✕) con bersaglio 44×44 al tocco e nome per il lettore di schermo
+function xBtn(onclick,label){ return `<button type="button" class="btn-x" onclick="${onclick}" aria-label="${label}" title="${label}">${icon('x')}</button>`; }
 
 /* ============ UX fase 1 (01/12/2026): componenti canonici ============
    Un solo modo per gravità, KPI e avvisi in console, superadmin e app del lavoratore.
@@ -465,6 +474,160 @@ function navTplUrl(lat,lon){ const t=mapSvc().nav; if(!t||lat==null||lon==null||
   return t.split('{lat}').join(String(Number(lat))).split('{lon}').join(String(Number(lon))); }
 async function copyCoords(lat,lon){ const s=Number(lat).toFixed(6)+', '+Number(lon).toFixed(6);
   try{ await navigator.clipboard.writeText(s); toast('Coordinate copiate','ok'); }catch(e){ toast(s,''); } }
+
+// ---------- Posizione su mappa o piantina (decisione PO 01/12/2026) ----------
+// Le sole coordinate a una persona non dicono nulla: dove si mostra una posizione la console disegna
+// una piccola mappa col segnaposto. Esterno: Leaflet con lo sfondo impostato dal superadmin (ywTiles,
+// UI-06: senza servizio sfondo neutro). Interno: la piantina dell'azienda col segnaposto sul beacon.
+// Con entrambe si apre la piantina (dentro un edificio è più precisa) e si passa alla mappa esterna.
+// Le coordinate restano disponibili ma in secondo piano (testo piccolo e «Copia coordinate»).
+// La mappa nasce solo quando è visibile (IntersectionObserver) e si libera quando esce dalla pagina:
+// il testo arriva sempre prima, la mappa non blocca mai (popup degli allarmi, Centrale).
+// p = {lat,lon,acc,who,site,at,tone:'bad'|'info', fp:{id,x,y,w,h,name,floor,zone,beacon},
+//      area:{lat,lon,r,label} (raggio di riferimento: sede, checkpoint), trail:[[lat,lon],…]}
+const _PMLIVE=new Set(), _PMOPT=new Map(); let _PMSEQ=0, _FPDIMS=null;
+function posOk(lat,lon){ return lat!=null&&lon!=null&&lat!==''&&lon!==''&&isFinite(+lat)&&isFinite(+lon); }
+function posFpOn(p){ const f=p&&p.fp; return !!(f&&f.id&&f.x!=null&&f.y!=null); }
+function posHas(p){ return !!p&&(posOk(p.lat,p.lon)||posFpOn(p)||!!(p.fp&&(p.fp.zone||p.fp.beacon))); }
+// posizione di un allarme (elenco /incidents o /alarms/map) nel formato del componente
+function posFromInc(i){ if(!i) return null;
+  const ind=!!(i.indoor||i.floorplan_id||i.beacon_uid);
+  return {lat:i.lat, lon:i.lon, acc:i.accuracy_m, who:i.worker||i.person||i.device||'', site:i.site||'', tone:'bad',
+    fp: ind?{id:i.floorplan_id||null, x:i.fp_x, y:i.fp_y, w:i.fp_w, h:i.fp_h, name:i.floorplan_name||'', floor:i.floor||'', zone:i.zone||'', beacon:i.beacon_uid||''}:null}; }
+function _pmPrune(){ _PMLIVE.forEach(c=>{ if(!c.el.isConnected) c.destroy(); }); }
+function _pmAcc(p){ const a=Number(p.acc); return isFinite(a)&&a>0?Math.round(a):null; }
+// descrizione per chi usa il lettore di schermo (e titolo della mappa)
+// testo per gli attributi impostati dopo il disegno (il traduttore EN li legge solo al primo inserimento)
+function _pmTr(t){ try{ return (window.ywI18n&&ywI18n.lang()==='en')?ywI18n.tr(t):t; }catch(e){ return t; } }
+function posAria(p,indoor){ const f=p.fp||{}; const who=p.who?String(p.who):'';
+  // frasi intere tradotte una a una (in inglese l'attributo non passa più dal traduttore della pagina)
+  if(indoor) return _pmTr(who?`Piantina «${f.name||'interno'}»: ${who} nella zona ${f.zone||'non indicata'}`:`Piantina «${f.name||'interno'}»: zona ${f.zone||'non indicata'}`);
+  const a=_pmAcc(p);
+  return [_pmTr(who?`Posizione di ${who} sulla mappa`:'Posizione sulla mappa'), p.site?_pmTr(`sede ${p.site}`):'', a?_pmTr(`precisione circa ${a} metri`):''].filter(Boolean).join(', '); }
+async function _fpDim(id,again){
+  if(!_FPDIMS){ try{ _FPDIMS=await api('/floorplans'); }catch(e){ _FPDIMS=[]; } }
+  const f=(_FPDIMS||[]).find(x=>x.id===id); if(!f&&!again){ _FPDIMS=null; return _fpDim(id,true); } // piantina caricata dopo
+  return f?{w:f.width,h:f.height,name:f.name}:null; }
+async function _pmImg(id){ const r=await fetch('/api/floorplans/'+encodeURIComponent(id)+'/image',{headers:{'x-tenant-slug':store.slug},credentials:'include'});
+  if(!r.ok) throw new Error('immagine piantina non disponibile'); return URL.createObjectURL(await r.blob()); }
+function _pmPin(tone){ return L.divIcon({className:'pm-pin', iconSize:[30,30], iconAnchor:[15,15], html:`<span class="pm-dot ${tone==='info'?'info':''}"></span>`}); }
+// Mappa con segnaposto dentro el. Restituisce {el, destroy(), show(mode)}.
+function posMap(el,p){
+  if(!el||!p) return null; _pmPrune();
+  const hasOut=posOk(p.lat,p.lon), hasIn=posFpOn(p), f=p.fp||{};
+  const inUnknown=!!(p.fp&&!hasIn&&(f.zone||f.beacon||p.fp));
+  let mode=hasIn?'in':(hasOut?'out':null);
+  const a=_pmAcc(p), id='pm'+(++_PMSEQ);
+  const coords=hasOut?`${Number(p.lat).toFixed(5)}, ${Number(p.lon).toFixed(5)}`:'';
+  const ext=hasOut?extMapUrl(p.lat,p.lon):null;
+  const zoneTxt=f.zone||(f.beacon?`beacon ${f.beacon}`:'');
+  el.innerHTML=`<div class="pm" id="${id}">
+    ${hasIn&&hasOut?`<div class="seg pm-seg" role="group" aria-label="Tipo di mappa"><button type="button" class="seg-btn on" data-m="in" aria-pressed="true">Piantina</button><button type="button" class="seg-btn" data-m="out" aria-pressed="false">Mappa esterna</button></div>`:''}
+    ${(hasIn||inUnknown)&&zoneTxt?`<div class="pm-zone"><b>${esc(zoneTxt)}</b>${f.name?`<span class="small mut"> · piantina «${esc(f.name)}»</span>`:''}${f.floor?`<span class="small mut"> · piano ${esc(f.floor)}</span>`:''}</div>`:''}
+    ${inUnknown?`<div class="small pm-warn">Posizione sulla piantina non disponibile: ${f.beacon?`il beacon «${esc(f.beacon)}»`:'il beacon'} non è ancora posizionato su una piantina. Chi gestisce i dispositivi lo posiziona in Piantine, con «sulla mappa».</div>`:''}
+    ${mode?`<div class="pm-map" role="region" tabindex="0" aria-label="${esc(posAria(p,mode==='in'))}"><div class="pm-load small mut">Carico la mappa…</div></div>`:''}
+    ${hasOut?`<div class="pm-foot"><span class="small mut">Posizione GPS${a?` · precisione circa ${a} m`:''}</span> <span class="pm-coord mono" title="Coordinate (latitudine, longitudine)">${esc(coords)}</span>
+      <span class="pm-acts"><button type="button" class="btn ghost small" data-pm-copy>Copia coordinate</button>
+      ${geoOn()?`<button type="button" class="btn ghost small" data-pm-addr>Mostra indirizzo</button>`:''}
+      ${ext?`<a class="btn ghost small" href="${esc(ext)}" target="_blank" rel="noopener noreferrer">Apri in mappa</a>`:''}</span>
+      <div class="small pm-addr" aria-live="polite"></div></div>`:''}</div>`;
+  const root=el.querySelector('.pm'), box=root.querySelector('.pm-map');
+  let map=null, url=null, io=null, ro=null, dead=false;
+  const ctl={el, destroy(){ dead=true; try{ io&&io.disconnect(); ro&&ro.disconnect(); }catch(e){} try{ map&&map.remove(); }catch(e){} map=null;
+      if(url){ try{ URL.revokeObjectURL(url); }catch(e){} url=null; } _PMLIVE.delete(ctl); }, show(m){ if(m===mode) return; mode=m; build(); }};
+  _PMLIVE.add(ctl);
+  // i clic dentro la mappa non devono aprire la riga/scheda che la contiene
+  root.addEventListener('click',e=>e.stopPropagation());
+  const cp=root.querySelector('[data-pm-copy]'); if(cp) cp.onclick=()=>copyCoords(p.lat,p.lon);
+  const ad=root.querySelector('[data-pm-addr]'); if(ad) ad.onclick=async()=>{ const o=root.querySelector('.pm-addr'); const u=geoReverseUrl(p.lat,p.lon); if(!u||!o) return;
+    o.textContent='Cerco l’indirizzo…'; ad.disabled=true;
+    try{ const r=await fetch(u,{headers:{'Accept':'application/json'},referrerPolicy:'no-referrer',credentials:'omit'}); const d=r.ok?await r.json():null;
+      if(d&&d.display_name){ o.textContent=d.display_name; if(box&&mode==='out') box.setAttribute('aria-label',posAria(p,false)+'. '+d.display_name); }
+      else o.textContent='Indirizzo non disponibile'; }
+    catch(e){ o.textContent='Indirizzo non disponibile: servizio di ricerca indirizzi non raggiungibile da questo browser'; } };
+  root.querySelectorAll('.pm-seg [data-m]').forEach(b=>b.onclick=()=>{ root.querySelectorAll('.pm-seg [data-m]').forEach(x=>{ const on=x===b; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on?'true':'false'); }); ctl.show(b.dataset.m); });
+  async function build(){
+    if(dead||!box) return;
+    if(typeof L==='undefined'){ box.innerHTML='<div class="pm-load small mut">Mappa non disponibile senza rete.</div>'; return; }
+    try{ map&&map.remove(); }catch(e){} map=null; box.innerHTML='';
+    box.setAttribute('aria-label',posAria(p,mode==='in'));
+    try{
+      if(mode==='in'){
+        let w=Number(f.w), h=Number(f.h);
+        if(!(w>0&&h>0)){ const d=await _fpDim(f.id); if(d){ w=d.w; h=d.h; } }
+        if(!url) url=await _pmImg(f.id);
+        if(dead) return;
+        if(!(w>0&&h>0)){ const im=new Image(); im.src=url; await im.decode().catch(()=>{}); w=im.naturalWidth||1000; h=im.naturalHeight||700; }
+        map=L.map(box,{crs:L.CRS.Simple, minZoom:-5, maxZoom:3, zoomControl:true, attributionControl:false});
+        const bounds=[[0,0],[h,w]]; L.imageOverlay(url,bounds).addTo(map);
+        map.fitBounds(bounds);
+        const m=L.marker([Number(f.y),Number(f.x)],{icon:_pmPin(p.tone),keyboard:false}).addTo(map);
+        if(p.who) m.bindTooltip(esc(p.who),{permanent:true,direction:'top',offset:[0,-14],className:'pm-tip'});
+        // tutta la piantina in vista: si capisce in che punto dell'edificio è il segnaposto
+      } else {
+        const ll=[Number(p.lat),Number(p.lon)];
+        map=L.map(box,{zoomControl:true}); ywTiles(map);
+        const fit=[ll];
+        if(a){ L.circle(ll,{radius:a,className:'pm-acc',interactive:false}).addTo(map); }
+        if(p.area&&posOk(p.area.lat,p.area.lon)){ const c=L.circle([Number(p.area.lat),Number(p.area.lon)],{radius:Number(p.area.r)||50,className:'pm-area',interactive:false}).addTo(map);
+          if(p.area.label) c.bindTooltip(esc(p.area.label),{direction:'center',className:'pm-tip'});
+          try{ const b=L.latLng(Number(p.area.lat),Number(p.area.lon)).toBounds((Number(p.area.r)||50)*2); fit.push(b.getNorthWest(),b.getSouthEast()); }catch(e){} }
+        if(Array.isArray(p.trail)&&p.trail.length>1){ L.polyline(p.trail,{className:'pm-trail',interactive:false}).addTo(map); p.trail.forEach(x=>fit.push(x)); }
+        const m=L.marker(ll,{icon:_pmPin(p.tone),keyboard:false}).addTo(map);
+        if(p.who) m.bindTooltip(esc(p.who),{permanent:true,direction:'top',offset:[0,-14],className:'pm-tip'});
+        if(fit.length>1){ map.fitBounds(L.latLngBounds(fit),{padding:[24,24],maxZoom:17}); }
+        else { map.setView(ll,17); if(a){ try{ map.fitBounds(L.latLng(ll).toBounds(a*2.4),{maxZoom:17}); }catch(e){} } }
+        ctl.move=(lat,lon,who)=>{ if(!map||!posOk(lat,lon)) return; m.setLatLng([+lat,+lon]); if(who!=null){ m.unbindTooltip(); if(who) m.bindTooltip(esc(who),{permanent:true,direction:'top',offset:[0,-14],className:'pm-tip'}); } map.panTo([+lat,+lon]); };
+      }
+      setTimeout(()=>{ try{ map&&map.invalidateSize(); }catch(e){} },60);
+    }catch(e){ box.innerHTML=`<div class="pm-load small mut">${esc(mode==='in'?'Piantina non disponibile: '+friendlyError(e):'Mappa non disponibile')}</div>`; }
+  }
+  if(box){
+    const go=()=>{ if(!map&&!dead) build(); };
+    if('IntersectionObserver' in window){ io=new IntersectionObserver(es=>{ if(es.some(x=>x.isIntersecting)){ io.disconnect(); io=null; go(); } }); io.observe(box); }
+    else setTimeout(go,0);
+    if('ResizeObserver' in window){ ro=new ResizeObserver(()=>{ try{ map&&map.invalidateSize(); }catch(e){} }); ro.observe(box); }
+  }
+  return ctl;
+}
+// Pulsante «Mostra sulla mappa»: la mappa nasce solo al clic (righe, elenchi: mai una mappa per riga).
+// target: selettore di un contenitore condiviso (es. una mappa sola sotto una tabella), altrimenti
+// il contenitore subito dopo il pulsante.
+function posBtn(p,opts){ if(!posHas(p)) return ''; opts=opts||{};
+  const k='k'+(++_PMSEQ); _PMOPT.set(k,p); if(_PMOPT.size>600){ _PMOPT.delete(_PMOPT.keys().next().value); }
+  const lab=opts.label||(posFpOn(p)||(p.fp&&!posOk(p.lat,p.lon))?'Mostra sulla piantina':'Mostra sulla mappa');
+  return `<button type="button" class="btn ghost small pm-btn" data-pm="${k}" data-lab="${esc(lab)}" aria-expanded="false"${opts.target?` data-pm-target="${esc(opts.target)}"`:''} onclick="posToggle(this,event)">${icon('pin')} <span>${esc(lab)}</span></button>${opts.target?'':'<div class="pm-slot" hidden></div>'}`; }
+function posToggle(btn,ev){ if(ev) ev.stopPropagation();
+  const p=_PMOPT.get(btn.dataset.pm); if(!p) return;
+  const tgt=btn.dataset.pmTarget?document.querySelector(btn.dataset.pmTarget):btn.nextElementSibling;
+  if(!tgt) return;
+  const open=btn.getAttribute('aria-expanded')==='true';
+  document.querySelectorAll('.pm-btn[aria-expanded="true"]').forEach(b=>{ if(b!==btn&&(b.dataset.pmTarget||'')===(btn.dataset.pmTarget||'')&&b.dataset.pmTarget){ b.setAttribute('aria-expanded','false'); const s=b.querySelector('span'); if(s) s.textContent=b.dataset.lab; } });
+  if(tgt._pm){ tgt._pm.destroy(); tgt._pm=null; }
+  if(open){ tgt.innerHTML=''; tgt.hidden=true; btn.setAttribute('aria-expanded','false'); const s=btn.querySelector('span'); if(s) s.textContent=btn.dataset.lab; return; }
+  tgt.hidden=false; tgt._pm=posMap(tgt,p); btn.setAttribute('aria-expanded','true'); const s=btn.querySelector('span'); if(s) s.textContent='Nascondi la mappa';
+}
+// Scelta di una posizione: mappa con segnaposto trascinabile collegata ai campi numerici (che restano
+// come opzione avanzata). opts.r = campo del raggio (cerchio disegnato). Sostituisce i soli lat/lon.
+function posPicker(el,latIn,lonIn,opts){ opts=opts||{}; if(!el||!latIn||!lonIn) return null;
+  if(typeof L==='undefined'){ el.innerHTML='<div class="pm-load small mut">Mappa non disponibile senza rete: inserisci le coordinate.</div>'; return null; }
+  _pmPrune();
+  const val=()=>{ const a=parseFloat(latIn.value), o=parseFloat(lonIn.value); return posOk(a,o)&&!isNaN(a)&&!isNaN(o)?[a,o]:null; };
+  el.classList.add('pm-pick'); el.setAttribute('role','region'); el.setAttribute('aria-label','Mappa per scegliere la posizione: trascina il segnaposto o fai clic sul punto');
+  const start=val()||(opts.center&&posOk(opts.center[0],opts.center[1])?opts.center:null);
+  const map=L.map(el,{zoomControl:true}).setView(start||[41.9,12.5], start?16:5); ywTiles(map);
+  const mk=L.marker(start||[41.9,12.5],{draggable:true,icon:_pmPin('info'),title:'Segnaposto: trascinalo sul punto esatto'}).addTo(map);
+  let circ=null; const rIn=opts.r||null;
+  const drawR=()=>{ const r=rIn?parseFloat(rIn.value):NaN; if(circ){ map.removeLayer(circ); circ=null; } if(r>0) circ=L.circle(mk.getLatLng(),{radius:r,className:'pm-area',interactive:false}).addTo(map); };
+  const set=ll=>{ mk.setLatLng(ll); latIn.value=ll.lat.toFixed(6); lonIn.value=ll.lng.toFixed(6); drawR();
+    try{ latIn.dispatchEvent(new Event('change')); }catch(e){} };
+  mk.on('dragend',()=>set(mk.getLatLng())); map.on('click',e=>set(e.latlng));
+  const sync=()=>{ const v=val(); if(v){ mk.setLatLng(v); map.setView(v,Math.max(map.getZoom(),16)); drawR(); } };
+  latIn.addEventListener('input',sync); lonIn.addEventListener('input',sync); if(rIn) rIn.addEventListener('input',drawR);
+  drawR(); setTimeout(()=>{ try{ map.invalidateSize(); }catch(e){} },120);
+  const ctl={el, destroy(){ try{ map.remove(); }catch(e){} _PMLIVE.delete(ctl); }, map, set:(a,o)=>{ if(posOk(a,o)) { set(L.latLng(+a,+o)); map.setView([+a,+o],17); } }};
+  _PMLIVE.add(ctl); return ctl;
+}
 
 // ---------- Fase P (29/11/2026): parametri di funzionamento ----------
 // Registro unico nel core (core/src/settings.rs): nome, spiegazione, limiti, predefinito. Lo stesso

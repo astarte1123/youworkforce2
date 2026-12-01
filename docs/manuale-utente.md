@@ -36,6 +36,7 @@ Aggiornato al 26/11/2026. I nomi di pagine e menu sono quelli del menu attuale.
    - [Reperibilità](#cap3-escalation)
    - [Rete di ultima istanza](#cap3-ultima)
    - [Centrale allarmi](#cap3-centrale)
+   - [Posizioni su mappa e piantina](#cap3-posizioni)
    - [Cosa succede quando scatta un allarme](#cap3-scatta)
    - [Consegna reale, di prova o simulata](#cap3-consegna)
    - [Mappa e report](#cap3-report)
@@ -201,6 +202,12 @@ I vecchi link salvati (per esempio a «I miei allarmi», «Alert IoT», «Consun
   date e importi. I dati restano come sono stati scritti (nomi di sedi, persone, note).
 - La console si usa anche da tastiera: «Vai al contenuto», Tab per spostarsi, Invio o Spazio per
   attivare, Esc per chiudere pannelli e finestre.
+- **Dal telefono**: ogni comando è un pulsante grande abbastanza per il dito (almeno 44×44 px). Le
+  schede di dettaglio (un allarme, un dispositivo, un intervento…) coprono lo schermo e in alto a
+  sinistra hanno il pulsante **‹ Indietro**, che torna all'elenco; dal computer si chiudono con la **✕**
+  in alto a destra o con Esc. Nella Mappa dei cantieri il dettaglio di un cantiere ha in alto
+  **‹ Torna all'elenco dei cantieri**. I rimandi ad altre pagine hanno la freccia **›** (per esempio
+  «Persone e permessi ›»).
 - Dopo un aggiornamento del sistema, se qualcosa sembra strano, ricarica la pagina con
   `Ctrl+Shift+R`.
 
@@ -249,7 +256,10 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
    si fa con l'esito dalla console o dall'app.
 2. In console la Centrale si apre sulla scheda **Assegnati a me**: in alto, in grande, l'allarme più
    urgente con il tempo d'attesa e i pulsanti **Prendo io**, **Chiama** (il lavoratore) e **Indicazioni**;
-   sotto gli altri, nello stesso ordine della Centrale.
+   subito sotto i pulsanti, la **mappa o la piantina** con il punto in cui si trova il collega (vedi
+   [Posizioni su mappa e piantina](#cap3-posizioni)); sotto gli altri allarmi, nello stesso ordine
+   della Centrale, ognuno con **Mostra sulla mappa**, la sede («Sede non indicata» se manca) e da quanto
+   è aperto, a parole («Aperto da 25 min»).
 3. Verifica il tuo telefono in Sicurezza → Reperibilità (lo fa l'amministratore con te).
 
 **Responsabile**
@@ -445,11 +455,14 @@ Il gruppo scelto nell'onboarding vale solo per quel lavoratore: non cambia l'ins
 allarmi del resto dell'azienda.
 
 **Scheda del dispositivo** (clic sulla riga):
-- **Ultima posizione** con batteria, **Copia coordinate** e **Mostra indirizzo**. L'indirizzo lo
-  chiede il tuo browser, solo quando premi il pulsante, al servizio di ricerca indirizzi impostato
-  dal superadmin; di base non ce n'è nessuno e il pulsante è spento con la spiegazione. Il server
-  non invia le posizioni all'esterno. *Apri in mappa* c'è solo se il superadmin ha impostato una
-  mappa esterna.
+- **Ultima posizione** su una piccola **mappa con il segnaposto** (nome del dispositivo sul
+  segnaposto), con batteria e ora dell'ultimo aggiornamento. Sotto la mappa, in piccolo, le
+  coordinate e i pulsanti **Copia coordinate**, **Mostra indirizzo** (solo se il superadmin ha
+  impostato il servizio di ricerca indirizzi: lo chiede il tuo browser, solo quando premi il
+  pulsante; il server non invia le posizioni all'esterno) e *Apri in mappa* (solo se il superadmin
+  ha impostato una mappa esterna). **Percorso recente** disegna le ultime posizioni come una linea
+  sulla stessa mappa ed elenca gli orari: un clic su un orario sposta il segnaposto dov'era il
+  dispositivo in quel momento.
 - **Stato / readiness**: cosa manca perché il dispositivo protegga davvero il lavoratore, e
   **SOS di prova**, che manda un SOS lungo il percorso reale: controlla che compaia in Centrale.
   Il SOS di prova verifica la catena di allarme, non il pulsante del badge: il segnale resta «da
@@ -793,11 +806,13 @@ Menu **Operatività → Centrale allarmi**.
 - **Ricerca** su tipo, sede, assegnato, stato, priorità, zona, piantina, beacon, riferimento.
 - 25 allarmi per pagina. La pagina ricorda scheda e ricerca.
 - In alto: chi è **di turno** in questo momento, i check-in in corso e scaduti.
-- Ogni allarme è una **scheda**: a sinistra l'icona del tipo (rossa se critico, arancione se alta),
-  poi tipo e lavoratore, la posizione (*Interno* con piantina e zona, oppure coordinate o sede), la
-  sede e chi l'ha in carico; a destra gravità, stato, **da quanto** è aperto e il riferimento. Un
-  clic (o Invio dalla tastiera) apre il dettaglio. Gli allarmi aperti e non ancora presi in carico
-  hanno il **bordo rosso e lampeggiano**; quelli già in carico sono su fondo grigio chiaro.
+- Ogni allarme è una **scheda**, sul computer come sul telefono (niente scorrimento di lato): a
+  sinistra l'icona del tipo (rossa se critico, arancione se alta), poi tipo e lavoratore, la posizione
+  a parole (*Interno* con piantina e zona, oppure *Esterno, posizione GPS* con la precisione, oppure
+  la sede; niente coordinate: il punto si vede sulla mappa del dettaglio), la sede e chi l'ha in
+  carico; a destra gravità, stato, **da quanto** è aperto e il riferimento. Un clic (o Invio dalla
+  tastiera) apre il dettaglio. Gli allarmi aperti e non ancora presi in carico hanno il **bordo rosso
+  e lampeggiano**; quelli già in carico sono su fondo grigio chiaro.
 - Nel dettaglio, in alto, il **nome del lavoratore** in grande, il tipo e l'ora di apertura; sotto il
   pulsante principale (**Prendi in carico** o **Chiudi con esito**) e la **Catena di avviso**: una
   barra in tre tratti (fatto · in corso · da fare) con il passo esatto scritto accanto.
@@ -810,7 +825,10 @@ Menu **Operatività → Centrale allarmi**.
 
 **Allarme in arrivo.** Da qualunque pagina della console: suono a tre impulsi, finestra rossa
 «NUOVO ALLARME» (accumula più allarmi) con tipo, lavoratore, sede e zona o posizione, riferimento
-e ora; riga lampeggiante. La Centrale si aggiorna da sola a ogni allarme nuovo, preso in carico o
+e ora; riga lampeggiante. Sotto il testo dell'allarme più recente compare da sola la **mappa o la
+piantina** con il punto in cui si trova il collega; gli altri allarmi della finestra hanno
+**Mostra sulla mappa**. Il testo e il suono arrivano subito, la mappa subito dopo: non rallenta mai
+la presa in carico. La Centrale si aggiorna da sola a ogni allarme nuovo, preso in carico o
 chiuso, senza perdere la ricerca, la scheda e la pagina che stai guardando.
 - **Allarmi salva-vita** (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): il
   suono **si ripete** ogni 10 secondi (Parametri dell'azienda → *Suono dell'allarme salva-vita in
@@ -841,8 +859,11 @@ destra. In alto trovi, nell'ordine:
 - le azioni: **Prendi in carico** (ferma l'escalation) o **Chiudi con esito**, **Chiama** il
   lavoratore (se il suo telefono è registrato in Persone e permessi) e **Indicazioni** stradali fino
   alla sua posizione (solo se il superadmin ha impostato un navigatore);
-- **Dove si trova**: *Apri piantina* (interno); all'esterno **Copia coordinate** (da dettare ai
-  soccorsi) e *Apri in mappa* solo se il superadmin ha impostato una mappa esterna;
+- **Dove si trova**: la **piantina** (interno) o la **mappa** (esterno) con il segnaposto e il nome
+  del collega, il cerchio della precisione del GPS, sotto in piccolo le coordinate con **Copia
+  coordinate** (da dettare ai soccorsi), *Mostra indirizzo* e *Apri in mappa* quando il superadmin
+  li ha impostati; *Apri piantina* porta alla pagina Piantine (vedi
+  [Posizioni su mappa e piantina](#cap3-posizioni));
 - lavoratore, telefono, dispositivo, sede, assegnatario, riferimento, e chi è **reperibile adesso**;
 - **Assegna** a un collega, **aggiungi una nota**;
 - **Chiudi** con l'esito (es. «risolto sul posto»);
@@ -875,6 +896,45 @@ appena (non diventa più rosa: il rosa è riservato agli allarmi aperti).
 **Operazioni in blocco** (operatore, amministratore, solo da computer): **Prendi in carico tutti** e **Chiudi
 tutti**. «Chiudi tutti» lascia aperti i salva-vita; per chiudere anche quelli serve una seconda
 conferma: «ho verificato che ogni persona è al sicuro».
+
+<a id="cap3-posizioni"></a>
+### Posizioni su mappa e piantina
+
+Le sole coordinate («45,48495, 9,20455») a una persona non dicono nulla. Per questo, dove la console
+mostra una posizione, la disegna su una piccola mappa con il segnaposto:
+- **All'esterno** (GPS): la mappa con lo sfondo impostato dal superadmin (senza servizio delle mappe
+  lo sfondo è neutro a griglia, ma il punto è comunque esatto), il **segnaposto** con il nome del
+  collega o del dispositivo e un **cerchio** che mostra la precisione del GPS (più è grande, meno
+  è precisa la posizione). Quando c'è un riferimento, si vede anche la sua area tratteggiata in
+  verde: il raggio della commessa per una presenza «fuori area», il raggio del checkpoint per una
+  punzonatura GPS.
+- **All'interno** (beacon): la **piantina** dell'edificio con il segnaposto sul beacon e, in grande,
+  il **nome della zona** (es. *Magazzino ricambi*), la piantina e il piano. Dentro un edificio la
+  piantina è più precisa del GPS: se l'allarme ha entrambe le posizioni si apre la piantina e il
+  pulsante **Mappa esterna** passa all'altra.
+- Se il beacon non è ancora stato messo su una piantina, al posto della piantina c'è la spiegazione
+  «Posizione sulla piantina non disponibile» con il nome del beacon: chi gestisce i dispositivi lo
+  posiziona in **Mappa → Piantine**, con *sulla mappa*.
+- Le **coordinate** restano disponibili, in piccolo sotto la mappa, con **Copia coordinate** (da
+  dettare ai soccorsi o da incollare in un navigatore). **Mostra indirizzo** c'è solo se il
+  superadmin ha impostato il servizio di ricerca indirizzi e la richiesta parte solo quando lo
+  premi; **Apri in mappa** solo se ha impostato una mappa esterna.
+- La mappa si usa anche da tastiera (Tab per raggiungerla, frecce per spostarla, + e − per lo
+  zoom) e il lettore di schermo legge chi è e dove (es. «Piantina «Capannone A»: Mario Rossi nella
+  zona Magazzino ricambi»).
+
+Dove la trovi: finestra **NUOVO ALLARME**, dettaglio dell'allarme in **Centrale** («Dove si trova»),
+**Assegnati a me** (aperta sull'allarme più urgente, *Mostra sulla mappa* sugli altri), elenco della
+**Mappa allarmi** (*Mostra sulla piantina* per gli allarmi interni senza GPS), **scheda del
+dispositivo** (ultima posizione e percorso recente), **Report sicurezza → Movimenti** (*Mostra sulla
+mappa* su ogni sosta), **ronde** (checkpoint GPS e punzonature GPS), **presenze «fuori area»** della
+commessa (*Mostra dove*) e, nell'app del lavoratore, la **scheda dell'intervento** (luogo del lavoro).
+Le liste lunghe non disegnano una mappa per riga: la mappa nasce solo quando la apri.
+
+**Scegliere una posizione.** Dove si inserisce un punto (sede, cantiere, zona meteo, checkpoint GPS
+delle ronde, punto esterno di un beacon) si fa clic sulla mappa o si trascina il segnaposto; per il
+checkpoint il cerchio mostra il raggio in cui la punzonatura è valida. Le caselle di latitudine e
+longitudine restano sotto **Coordinate (avanzato)** per chi le ha già.
 
 <a id="cap3-scatta"></a>
 ### Cosa succede quando scatta un allarme
@@ -922,7 +982,9 @@ Centrale in console continua comunque a mostrare gli allarmi.
 **Mappa** (Operatività), con le schede:
 - **Allarmi**: allarmi con posizione, interni ed esterni, filtrabili per periodo e tipo. Un clic
   su una riga dell'elenco centra la mappa sul segnaposto con un anello pulsante e un riepilogo;
-  gli allarmi senza coordinate aprono direttamente l'allarme.
+  gli allarmi senza coordinate aprono direttamente l'allarme; quelli interni con il beacon su una
+  piantina hanno **Mostra sulla piantina**. Il riepilogo di un segnaposto dice la sede e la
+  precisione, con **Copia coordinate**.
 - **Dispositivi**: posizioni in tempo reale, aree, presenza nelle aree.
 - **Cantieri**: i cantieri sulla mappa (modulo Cantieri).
 
@@ -1145,10 +1207,11 @@ Sotto, **Tutti gli interventi aperti** assegnati a te.
 ### Interventi del giorno
 Da «Oggi», dalla mappa o da **Tutti gli interventi aperti**:
 1. **Apri intervento**. In evidenza le **indicazioni di accesso** (es. «chiave in portineria»).
-2. **Naviga verso il luogo** apre il navigatore impostato dal superadmin verso le coordinate della
-   sede. Di base nessun navigatore esterno è impostato: il pulsante non c'è e trovi **Copia le
-   coordinate del luogo**, da incollare nel navigatore che preferisci. Anche **Naviga** in «Oggi» e
-   sulla mappa compare solo con un navigatore impostato.
+2. La scheda mostra il **luogo su una mappa** con il segnaposto e, sotto, **Copia coordinate** (da
+   incollare nel navigatore che preferisci). **Naviga verso il luogo** apre il navigatore impostato
+   dal superadmin verso le coordinate della sede; di base nessun navigatore esterno è impostato e
+   il pulsante non c'è. Anche **Naviga** in «Oggi» e sulla mappa compare solo con un navigatore
+   impostato.
 3. **Registra arrivo**, poi **Avvia lavoro**.
 4. Spunta la **checklist**, scrivi note e report, i minuti lavorati e i **materiali**.
 5. Carica le **foto** (serve la rete: le foto non si salvano offline).
@@ -1472,6 +1535,8 @@ La scheda della commessa ha quattro schede:
 - Se al cantiere sono assegnate squadre, timbra solo chi ne fa parte (chi pianifica sempre).
 - All'entrata YW confronta la posizione del telefono con quella del cantiere: oltre 500 metri la
   presenza vale ma è segnata **«fuori area · da verificare»**. Senza posizione non si verifica.
+  Per chi pianifica, **Mostra dove** accanto all'etichetta apre sotto l'elenco la mappa con il punto dell'entrata e il
+  raggio tratteggiato del cantiere: si vede subito di quanto e da che parte si era fuori.
 - Una presenza dimenticata aperta oltre 16 ore viene chiusa d'ufficio **a durata zero** e segnata
   «chiusa d'ufficio · da verificare»: nessuna ora o costo inventato.
 - I costi della commessa valorizzano ogni presenza con la tariffa della persona dal listino.
@@ -2256,13 +2321,13 @@ console, non da variabili d'ambiente.
     posizioni, aree e percorsi restano esatti. **Crediti dello sfondo**: il testo chiesto dalla
     licenza del servizio (es. «© OpenStreetMap contributors»).
   - **Servizio di ricerca degli indirizzi**: indirizzo https di un servizio compatibile con
-    Nominatim. Vuoto = **Trova sulla mappa dall'indirizzo** (sedi, cantieri) e **Mostra indirizzo**
-    (dispositivi) spenti con la spiegazione.
+    Nominatim. Vuoto = **Trova sulla mappa dall'indirizzo** (sedi, cantieri) spento con la
+    spiegazione e **Mostra indirizzo** assente sotto le mappe delle posizioni.
   - **Pulsante «Apri in mappa»**: indirizzo di una mappa esterna con `{lat}` e `{lon}`. Vuoto = il
     pulsante non c'è; resta **Copia coordinate**.
   - **Pulsante «Naviga» dell'app del lavoratore**: indirizzo del navigatore con `{lat}` e `{lon}`
     al posto della destinazione. Vuoto = nell'app niente **Naviga**; nella scheda dell'intervento
-    c'è **Copia le coordinate del luogo**.
+    restano la mappa del luogo e **Copia coordinate**.
   - **Percorso della giornata nell'app del lavoratore**: indirizzo del navigatore con `{tappe}`
     (deposito, tappe, ritorno al deposito, scritte `lat,lon` e separate da «/»). Vuoto = niente
     **Apri il percorso della giornata nel navigatore**.

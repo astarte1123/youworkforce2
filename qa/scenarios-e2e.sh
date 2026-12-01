@@ -85,12 +85,13 @@ echo "$DASH" | jv 'd["devices"][0]["lat"]' | grep -qE '[0-9]' && ok "cruscotto: 
 echo "$DASH" | grep -q '"ai_focus"' && ok "cruscotto: preset AI focus presente" || no "ai_focus assente" "$DASH"
 
 # 5d) analisi AI dello scenario (mock provider) -> salva report
-HADAI=$(sql "SELECT count(*) FROM app.ai_connections WHERE tenant_id=$TIDQ")
+# Lotto 0 AI (01/12/2026): fotografia della configurazione AI di acme, ripristinata esattamente
+. "$(dirname "$0")/lib/ai-snapshot.sh"
+FPAI=$(ai_snap_fingerprint acme); ai_snap_save acme; trap ai_snap_restore EXIT
 sapi -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/ai" -d '{"provider":"openai","base_url":"http://127.0.0.1:9093","api_key":"sk-mock"}' >/dev/null
 REP0=$(sql "SELECT count(*) FROM app.ai_reports WHERE tenant_id=$TIDQ AND kind='$SCN'")
 # IO-27 (audit 30/11/2026): l'analisi passa dall'interruttore AI dell'azienda («Analisi dei
 # cruscotti IoT», spenta di base): spenta -> 403; accesa (con conferma privacy) -> analisi
-PREVF=$(sql "SELECT enabled FROM app.ai_features WHERE tenant_id=$TIDQ AND feature='scenario_analysis'")
 sql "DELETE FROM app.ai_features WHERE tenant_id=$TIDQ AND feature='scenario_analysis'" >/dev/null
 C=$(aapi -o /dev/null -w "%{http_code}" -H 'content-type: application/json' -X POST "$BASE/api/scenarios/$SCN/ai-analysis" -d '{"save":true}')
 [ "$C" = "403" ] && ok "IO-27 analisi AI con la funzione spenta dall'azienda: 403" || no "analisi AI con funzione spenta" "$C"
@@ -99,9 +100,8 @@ AN=$(aapi -H 'content-type: application/json' -X POST "$BASE/api/scenarios/$SCN/
 echo "$AN" | grep -q '"analysis"' && ok "analisi AI scenario (grounding sui dati)" || no "analisi AI fallita" "$AN"
 echo "$AN" | grep -q '"report_id"' && [ "$(sql "SELECT count(*) FROM app.ai_reports WHERE tenant_id=$TIDQ AND kind='$SCN'")" -gt "$REP0" ] && ok "analisi AI salvata come report" || no "report analisi non salvato" "$AN"
 sql "DELETE FROM app.ai_reports WHERE tenant_id=$TIDQ AND kind='$SCN'" >/dev/null
-[ "$HADAI" = "0" ] && sql "DELETE FROM app.ai_connections WHERE tenant_id=$TIDQ" >/dev/null
-if [ -z "$PREVF" ]; then sql "DELETE FROM app.ai_features WHERE tenant_id=$TIDQ AND feature='scenario_analysis'" >/dev/null
-else sql "UPDATE app.ai_features SET enabled=$PREVF WHERE tenant_id=$TIDQ AND feature='scenario_analysis'" >/dev/null; fi
+ai_snap_restore
+[ "$(ai_snap_fingerprint acme)" = "$FPAI" ] && ok "acme: connessione e processi AI ripristinati esattamente come prima" || no "acme AI non ripristinata" "-"
 
 # 6) rimozione pulita
 R3=$(sapi -X DELETE "$BASE/api/superadmin/tenants/$TID/scenarios/$SCN")

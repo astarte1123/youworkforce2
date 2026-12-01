@@ -2019,6 +2019,8 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
                 e.indoor, e.beacon_uid, e.zone AS ev_zone, e.accuracy_m,
                 COALESCE(e.lat, b.lat) AS lat, COALESCE(e.lon, b.lon) AS lon,
                 b.zone_name, b.floor, b.floorplan_id, b.x AS fp_x, b.y AS fp_y, fp.name AS floorplan_name,
+                -- PO 01/12/2026: dimensioni della piantina per disegnarla col segnaposto (Centrale, popup, reperibile)
+                fp.width AS fp_w, fp.height AS fp_h,
                 -- FE-1: l'utente corrente è stato avvisato per questo incidente (telefono, email o recapito)
                 EXISTS (SELECT 1 FROM app.esc_delivery_log l
                          WHERE l.tenant_id=i.tenant_id AND l.incident_id=i.id
@@ -2073,6 +2075,7 @@ pub async fn list_incidents(State(st): State<AppState>, h: HeaderMap) -> R {
         "floorplan_id": r.try_get::<Uuid,_>("floorplan_id").ok(),
         "floorplan_name": r.try_get::<String,_>("floorplan_name").ok(),
         "fp_x": r.try_get::<f64,_>("fp_x").ok(), "fp_y": r.try_get::<f64,_>("fp_y").ok(),
+        "fp_w": r.try_get::<i32,_>("fp_w").ok(), "fp_h": r.try_get::<i32,_>("fp_h").ok(),
         "lat": r.try_get::<f64,_>("lat").ok(), "lon": r.try_get::<f64,_>("lon").ok(),
         "accuracy_m": r.try_get::<f64,_>("accuracy_m").ok(),
         "attribution_uncertain": r.try_get::<bool,_>("attribution_uncertain").unwrap_or(false),

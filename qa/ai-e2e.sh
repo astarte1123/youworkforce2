@@ -16,7 +16,10 @@ SC=$(awk '$6=="yw_csrf"{print $7}' "$SJ" | tail -1)
 sapi(){ curl -s -b "$SJ" -H "x-csrf-token: $SC" "$@"; }
 TID=$(sapi "$BASE/api/superadmin/tenants" | jv '[t["id"] for t in d if t["slug"]=="acme"][0]')
 TIDQ="(SELECT id FROM app.tenants WHERE slug='acme')"
-HAD=$(sql "SELECT count(*) FROM app.ai_connections WHERE tenant_id=$TIDQ")
+# Lotto 0 AI (01/12/2026): acme è un'azienda demo collegata al server AI interno; la suite la porta sul
+# server finto e alla fine ripristina ESATTAMENTE connessione e processi AI di prima (anche se fallisce)
+. "$(dirname "$0")/lib/ai-snapshot.sh"
+FP0=$(ai_snap_fingerprint acme); ai_snap_save acme; trap ai_snap_restore EXIT
 
 # --- tenant sessions ---
 login(){ local jar=$1 email=$2; curl -s -o /dev/null -c "$jar" -X POST "$BASE/api/login" -H 'content-type: application/json' -H 'x-tenant-slug: acme' -d "{\"email\":\"$email\",\"password\":\"demo\"}"; }
@@ -90,8 +93,8 @@ if [ -n "$IID" ]; then
   [ "$R" = "502" ] && ok "sintesi incidente feature ON, AI giu' -> 502 (onesto)" || no "sintesi non 502" "$R"
 fi
 
-# ripristino: cancella le righe feature create dal test (così tornano al default-ON del prodotto)
-sql "DELETE FROM app.ai_features WHERE tenant_id=$TIDQ AND feature IN ('assistant','incident_summary')" >/dev/null
-[ "$HAD" = "0" ] && sql "DELETE FROM app.ai_connections WHERE tenant_id=$TIDQ" >/dev/null
+# ripristino esatto della connessione e dei processi AI di acme (Lotto 0)
+ai_snap_restore
+[ "$(ai_snap_fingerprint acme)" = "$FP0" ] && ok "acme: connessione e processi AI ripristinati esattamente come prima" || no "acme non ripristinata" "-"
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

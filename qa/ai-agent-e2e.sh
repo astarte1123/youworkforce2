@@ -48,7 +48,9 @@ SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$SJ"|tail -1)
 sapi(){ curl -s -b "$SJ" -H "x-csrf-token: $SC" "$@"; }
 TID=$(sapi "$BASE/api/superadmin/tenants" | jv '[t["id"] for t in d if t["slug"]=="acme"][0]')
-HADC=$(sql "SELECT count(*) FROM app.ai_connections WHERE tenant_id=$TIDQ")
+# Lotto 0 AI (01/12/2026): fotografia della configurazione AI di acme, ripristinata esattamente alla fine
+. "$(dirname "$0")/lib/ai-snapshot.sh"
+FP0=$(ai_snap_fingerprint acme); ai_snap_save acme; trap 'kill $MOCK 2>/dev/null; ai_snap_restore' EXIT
 sapi -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/ai" \
   -d '{"provider":"openai","base_url":"http://127.0.0.1:9097","api_key":"sk-mock","chat_path":"/v1/chat/completions"}' >/dev/null
 [ "$(sapi "$BASE/api/superadmin/tenants/$TID/ai" | jv 'd["provider"]')" = "openai" ] && ok "provider selezionabile (openai)" || no "provider non impostato" "-"
@@ -108,12 +110,12 @@ RID=$(echo "$G" | jv 'd["id"]')
 aapi "$BASE/api/ai/reports/$RID" | grep -q '"body"' && ok "report consultabile (get by id)" || no "report non leggibile" "-"
 aapi "$BASE/api/ai/reports" | grep -q "$RID" && ok "report in elenco" || no "report non in elenco" "-"
 
-# cleanup: cancella la riga feature creata (torna al default), regola/diario/report, connessione se non c'era
-sql "DELETE FROM app.ai_features WHERE tenant_id=$TIDQ AND feature='agent'" >/dev/null
+# cleanup: regola/diario/report creati; connessione e processi AI ripristinati esattamente (Lotto 0)
 sql "DELETE FROM app.sensor_rules WHERE tenant_id=$TIDQ AND metric='gas' AND label='AI agent'" >/dev/null
 sql "DELETE FROM app.diary_entries WHERE tenant_id=$TIDQ AND source='ai'" >/dev/null
 sql "DELETE FROM app.ai_reports WHERE id='$RID'" >/dev/null
-[ "$HADC" = "0" ] && sql "DELETE FROM app.ai_connections WHERE tenant_id=$TIDQ" >/dev/null
+ai_snap_restore
+[ "$(ai_snap_fingerprint acme)" = "$FP0" ] && ok "acme: connessione e processi AI ripristinati esattamente come prima" || no "acme non ripristinata" "-"
 kill $MOCK 2>/dev/null
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]
