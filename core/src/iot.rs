@@ -2001,18 +2001,20 @@ pub async fn scenario_ai_analysis(State(st): State<AppState>, h: HeaderMap, Path
     let c = ai_gate(&st, tid, "scenario_analysis").await?;
     ai_admit(&st, &s, "scenario_analysis", "").await?; // AI-10
     let facts = scenario_dash_json(&st, tid, scn).await?;
-    let sys = format!("Sei un analista IoT di YouWorkforce per lo scenario «{}» (settore {}). {} \
+    // Lotto 1 (P1-6): lingua di chi chiede, orari nel fuso dell'azienda, codici in parole, niente email
+    let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
+    let sys = cx.sys(&format!("Sei un analista IoT di YouWorkforce per lo scenario «{}» (settore {}). {} \
         Usa SOLO i fatti forniti (widget con valori/serie, KPI, incidenti). Non inventare numeri. \
-        Rispondi in italiano, breve e strutturato (stato, anomalie, azioni consigliate). Non agire \
-        sulla catena di sicurezza: resta manuale.", scn.name, scn.sector, scn.focus());
-    let user = format!("Dati cruscotto: {}", serde_json::to_string(&facts).unwrap_or_default());
-    let analysis = ai_chat(&st, &c, &sys, &user).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+        Rispondi breve e strutturato (stato, anomalie, azioni consigliate). Non agire \
+        sulla catena di sicurezza: resta manuale.", scn.name, scn.sector, scn.focus()));
+    let user = format!("Dati cruscotto: {}", cx.facts(&facts));
+    let analysis = ai_chat(&st, &c, AiClass::Button, &sys, &user).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
     let mut report_id: Option<Uuid> = None;
     if b.save.unwrap_or(false) {
         let title = format!("Analisi {} — {}", scn.name, st.clock.now().format("%Y-%m-%d %H:%M"));
         report_id = Some(ai_report_save(&st, &s, &scn.code, &title, &analysis, json!({"scenario":scn.code})).await?);
     }
     audit(&st, tid, &s.email, "scenario_ai_analysis", json!({"code":scn.code,"saved":report_id.is_some()})).await;
-    Ok(Json(json!({"provider":c.provider,"analysis":analysis,"ai_focus":scn.focus(),"report_id":report_id})))
+    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"analysis":analysis,"ai_focus":scn.focus(),"report_id":report_id})))
 }
 

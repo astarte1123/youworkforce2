@@ -747,3 +747,10 @@ tr.clk:focus-visible td{background:var(--bg2)}
 }
 button.go-link{appearance:none;border:0;background:none;font:inherit;font-weight:600;cursor:pointer;text-align:left}
 button.chip{font:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer}
+/* Lotto 1 AI (P1-6): risposte dell'AI nelle pagine (attesa, testo, errore in parole, nota) */
+.ai-card{margin-top:var(--s-6);padding:var(--s-12) var(--s-14);background:var(--info-soft);border-radius:var(--r-sm)}
+.ai-text{white-space:pre-wrap;margin-top:var(--s-4)}
+.ai-wait{margin-top:var(--s-6)}
+.ai-err{margin-top:var(--s-6);color:var(--bad-ink)}
+.ai-note{margin-top:var(--s-6)}
+.ai-off{margin-top:var(--s-4);color:var(--warn)}

@@ -18,7 +18,8 @@ const store = {
 // tenant slug header is needed only at /api/login; everything else uses the cookie.
 function csrfToken(){ const m=document.cookie.match(/(?:^|;\s*)yw_csrf=([^;]+)/); return m?decodeURIComponent(m[1]):''; }
 async function api(path, opts={}){
-  const headers = {'content-type':'application/json','x-tenant-slug':store.slug, ...(opts.headers||{})};
+  // Lotto 1 AI (P1-6): lingua dell'interfaccia (IT/EN) per le risposte dell'AI
+  const headers = {'content-type':'application/json','x-tenant-slug':store.slug,'x-yw-lang':((window.ywI18n&&ywI18n.lang())||'it'), ...(opts.headers||{})};
   const method=(opts.method||'GET').toUpperCase();
   if(!['GET','HEAD','OPTIONS'].includes(method)){ const t=csrfToken(); if(t) headers['x-csrf-token']=t; }
   let r;
@@ -57,6 +58,26 @@ function jattr(o){ return esc(JSON.stringify(o)); }
 // Ripiego per codici tecnici senza etichetta (regola PO: mai codici grezzi in UI):
 // «order_complete» → «Order complete». Le pagine usano prima le proprie mappe *_LABELS.
 function humanizeCode(k){ const t=String(k??'').replace(/[_.:-]+/g,' ').replace(/\s+/g,' ').trim(); return t?t.charAt(0).toUpperCase()+t.slice(1):''; }
+// Lotto 1 AI (P1-6, 01/12/2026): risposte dell'AI nelle pagine. Il nome è quello reale del fornitore
+// (provider_label del core, es. «server interno 10.20.10.24»); errore o risposta vuota = messaggio in
+// parole, mai un riquadro vuoto. Classi in app.css (.ai-card/.ai-text/.ai-err/.ai-wait/.ai-note).
+const AI_PROV_LAB={youworker:'youworker.ai (YouCo)',openai:'OpenAI',deepseek:'DeepSeek',anthropic:'Anthropic (Claude)',custom:'fornitore personalizzato',
+  SIMULATO:'risposta calcolata senza AI',deterministico:'senza AI (regole fisse)',none:'senza AI (regole fisse)'};
+function aiProvLab(r){ const p=(r&&typeof r==='object')?r.provider:r; return (r&&typeof r==='object'&&r.provider_label)||AI_PROV_LAB[p]||humanizeCode(p)||'AI'; }
+const AI_EMPTY='L’AI non ha restituito una risposta: riprova tra poco.';
+function aiWaitHtml(t){ return `<div class="ai-wait small mut" role="status">${esc(t||'Attendo la risposta dell’AI…')}</div>`; }
+// Gli errori dei processi AI (502/504) sono già frasi in parole del core («risposta vuota», «troncata»,
+// «non ha risposto entro N secondi»): si mostrano così, non come «Errore del server» generico.
+function aiErrText(e){ if(typeof e==='string') return e; const st=Number(e&&e.status)||0, m=String((e&&e.message)||'').trim();
+  return ((st===502||st===504)&&!looksTechnical(m))?_cap(m):friendlyError(e); }
+function aiErrHtml(e){ return `<div class="ai-err small" role="alert">${esc(aiErrText(e))}</div>`; }
+function aiNoteHtml(n){ return n?`<div class="ai-note small mut">${esc(n)}</div>`:''; }
+function aiCardHtml(head,text,extra){ const t=String(text??'').trim(); if(!t) return aiErrHtml(AI_EMPTY);
+  return `<div class="ai-card"><div class="small mut">✦ ${esc(head)}</div><div class="ai-text">${esc(t)}</div>${extra||''}</div>`; }
+// Esegue una richiesta AI da un pulsante: attesa, poi risposta (campo `field`) o errore in parole.
+async function aiRun(btn,box,path,opts,field,head){ if(!box) return null; if(btn) btn.disabled=true; box.innerHTML=aiWaitHtml();
+  try{ const r=await api(path,opts); box.innerHTML=aiCardHtml(head?head(r):aiProvLab(r), r&&r[field]); return r; }
+  catch(e){ box.innerHTML=aiErrHtml(e); return null; } finally{ if(btn) btn.disabled=false; } }
 
 // FE-11: errori comprensibili. Il testo del server si mostra solo se è già una frase leggibile
 // (ha spazi, nessun SQL/stack/sigla tecnica); altrimenti si traduce per codice HTTP.

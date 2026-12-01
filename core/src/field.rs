@@ -288,17 +288,11 @@ pub async fn suggest_order_tech(State(st): State<AppState>, h: HeaderMap, Path(i
             None => "Nessun tecnico disponibile quel giorno (tutti assenti).".to_string(),
         }
     };
-    let mut summary = det.clone();
-    // AI-10: la frase AI è un di più; oltre i limiti di richieste resta il consiglio calcolato
-    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await
-        && ai_admit(&st, &s, "assistant", "").await.is_ok() {
-        if let Some(c) = ai_conn(&st, tid).await {
-            let sys = "Assistente dispatch YouWorkforce. In UNA frase consiglia il tecnico migliore usando SOLO i fatti (carico, assenze). Italiano, conciso.";
-            let ctx = format!("Intervento: {}. Candidati: {}", ord.get::<String,_>("title"), serde_json::to_string(&out).unwrap_or_default());
-            if let Ok(ans) = ai_chat(&st, &c, sys, &ctx).await { if !ans.trim().is_empty() { summary = ans; } }
-        }
-    }
-    Ok(Json(json!({"day":day.to_string(),"candidates":out,"summary":summary,"provider": if summary==det {"deterministico"} else {"youworker.ai"}})))
+    // Lotto 1 (P1-6): frase AI di classe «pagina» (attesa breve da Parametri, poi resta il consiglio
+    // calcolato); al fornitore i nomi delle persone, mai le email; lingua di chi chiede
+    let ph = ai_page_phrase(&st, &s, &h, det, "Assistente dispatch YouWorkforce. In UNA frase consiglia il tecnico migliore usando SOLO i fatti (carico, assenze). Conciso.",
+        &format!("Intervento: {}. Candidati: ", ord.get::<String,_>("title")), &json!(out.clone())).await;
+    Ok(Json(json!({"day":day.to_string(),"candidates":out,"summary":ph.text,"provider":ph.provider,"provider_label":ph.label,"ai_note":ph.note})))
 }
 // ===== Interventi A4: contratti/SLA + piani di manutenzione ricorrente =====
 #[derive(Deserialize)]
@@ -2752,19 +2746,13 @@ pub async fn shift_substitutes(State(st): State<AppState>, h: HeaderMap, Path(id
             em, (hrs*10.0).round()/10.0, if vs.is_empty() {", nessun avviso"} else {", con avvisi"}, cands.len()),
         None => "Nessun sostituto idoneo (tutti in conflitto, assenti o senza la competenza richiesta).".into(),
     };
-    let mut summary = det.clone();
-    // AI-10: la frase AI è un di più; oltre i limiti di richieste resta il consiglio calcolato
-    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await
-        && ai_admit(&st, &s, "assistant", "").await.is_ok() {
-        if let Some(c) = ai_conn(&st, tid).await {
-            let sys = "Sei l'assistente di pianificazione turni di YouWorkforce. In UNA frase, consiglia il \
-                sostituto migliore usando SOLO i fatti forniti (equità=meno ore, nessun avviso meglio). Italiano, conciso.";
-            let ctx = format!("Candidati idonei (già filtrati dal motore regole): {}", serde_json::to_string(&candidates).unwrap_or_default());
-            if let Ok(ans) = ai_chat(&st, &c, sys, &ctx).await { if !ans.trim().is_empty() { summary = ans; } }
-        }
-    }
-    Ok(Json(json!({"shift_id":id,"candidates":candidates,"summary":summary,
-        "provider": if summary==det {"deterministico"} else {"youworker.ai"}})))
+    // Lotto 1 (P1-6): frase AI di classe «pagina» (prima poteva bloccare la risposta fino a 120 s); al
+    // fornitore i nomi delle persone, mai le email; lingua di chi chiede
+    let ph = ai_page_phrase(&st, &s, &h, det, "Sei l'assistente di pianificazione turni di YouWorkforce. In UNA frase, consiglia il \
+        sostituto migliore usando SOLO i fatti forniti (equità=meno ore, nessun avviso meglio). Conciso.",
+        "Candidati idonei (già filtrati dal motore regole): ", &json!(candidates.clone())).await;
+    Ok(Json(json!({"shift_id":id,"candidates":candidates,"summary":ph.text,
+        "provider":ph.provider,"provider_label":ph.label,"ai_note":ph.note})))
 }
 pub(crate) fn violations_json(vs: &[crate::scheduling::Violation]) -> Value {
     json!(vs.iter().map(|v| json!({"code":v.code,"hard":v.hard,"message":v.message})).collect::<Vec<_>>())
@@ -2910,17 +2898,10 @@ pub async fn shift_suggest(State(st): State<AppState>, h: HeaderMap, Json(b): Js
     }
     let det = format!("{} assegnazioni proposte su {}–{} ({} persone/giorno), bilanciate per equità.",
         proposals.len(), b.from, b.to, need);
-    let mut summary = det.clone();
-    // AI-10: la frase AI è un di più; oltre i limiti di richieste resta il consiglio calcolato
-    if module_active(&st, tid, "assistant").await && ai_feature_on(&st, tid, "assistant").await
-        && ai_admit(&st, &s, "assistant", "").await.is_ok() {
-        if let Some(c) = ai_conn(&st, tid).await {
-            let sys = "Assistente pianificazione turni YouWorkforce. In UNA frase riassumi la proposta usando SOLO i fatti. Italiano, conciso.";
-            let ctx = format!("Proposte: {}", serde_json::to_string(&proposals).unwrap_or_default());
-            if let Ok(ans) = ai_chat(&st, &c, sys, &ctx).await { if !ans.trim().is_empty() { summary = ans; } }
-        }
-    }
-    Ok(Json(json!({"proposals":proposals,"summary":summary,"provider": if summary==det {"deterministico"} else {"youworker.ai"}})))
+    // Lotto 1 (P1-6): frase AI di classe «pagina», nomi e non email, lingua di chi chiede
+    let ph = ai_page_phrase(&st, &s, &h, det, "Assistente pianificazione turni YouWorkforce. In UNA frase riassumi la proposta usando SOLO i fatti. Conciso.",
+        "Proposte: ", &json!(proposals.clone())).await;
+    Ok(Json(json!({"proposals":proposals,"summary":ph.text,"provider":ph.provider,"provider_label":ph.label,"ai_note":ph.note})))
 }
 
 #[derive(Deserialize)] pub struct ColorReq { pub color: Option<String> }

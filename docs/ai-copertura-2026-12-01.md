@@ -13,6 +13,9 @@ interrogati solo i server AI interni già configurati.
 - Al 01/12 l'AI non funzionava in nessuna azienda (vedi «Problemi operativi»). Lotto 0 fatto lo stesso
   giorno: acme e idealverde collegate al server interno, trascrizione provata davvero, suite che
   ripristinano acme (vedi «Lotto 0 · Operativo: fatto»).
+- Lotto 1 «Fondamenta» fatto lo stesso giorno: etichette, fuso, lingua, nome reale del fornitore,
+  risposte vuote o troncate come errore, tempi e token per classe nei Parametri, `dispatch_hint`, art. 9,
+  sedi negli strumenti IoT e nel brief, niente email al fornitore (vedi «Lotto 1 · Fondamenta: fatto»).
 
 ## A. Copertura attuale (area → AI oggi → problemi → cosa manca)
 
@@ -94,7 +97,7 @@ locale; test con fornitore finto locale più casi di riferimento sul contenuto e
 | Lotto | Contenuto |
 |---|---|
 | 0 · Operativo (**fatto 01/12**) | connessioni di acme e idealverde sul server interno; ripristino corretto in `qa/ai-e2e.sh`; controllo reale della trascrizione nella verifica |
-| 1 · Fondamenta | P1-6; sede negli strumenti IoT e nel brief |
+| 1 · Fondamenta (**fatto 01/12**) | P1-6; sede negli strumenti IoT e nel brief |
 | 2 · Centrale | P1-1 smistamento arricchito; P1-3 passaggio di consegne |
 | 3 · Documenti | P1-2 rapporto post-incidente; report per ambito |
 | 4 · Strumenti dell'agente | strumenti di lettura per turni, reperibilità, ronde, consuntivi, qualifiche, mezzi, meteo, piano; P1-5 assistente sopra l'agente |
@@ -193,3 +196,43 @@ scritture distingue la scrittura a basso rischio chiesta direttamente dall'utent
 quella fatta dopo aver letto dati (vietata); il primo giro contava anche le righe del motore di
 escalation, che ora sono escluse. Dubbi per il PO: AI-L0-1 (server senza autenticazione) e AI-L0-2
 (scelta del modello) in `docs/dubbi-po.md`.
+
+## Lotto 1 · Fondamenta: fatto (01/12/2026)
+
+Codice in `core/src/ai.rs` (sezione «Lotto 1»), `core/src/settings.rs`, `core/src/field.rs`,
+`core/src/iot.rs`, console (`app.js`, `app.html`, `app.css`, app del lavoratore). Nessuna migrazione: i
+nuovi valori sono Parametri della piattaforma.
+
+| # | Voce | Com'è ora |
+|---|---|---|
+| 1 | Etichette leggibili | al fornitore e in UI tipi di allarme dal catalogo, stati, priorità (alta/media/bassa), ruoli, gravità e tipo degli alert IoT, voci della cronologia in parole (`AiCtx::facts`); «Ultimo incidente: Uomo a terra (Aperto)…» nell'assistente |
+| 2 | Fuso dell'azienda | orari in ora locale (`app.tenants.timezone`, come i turni; predefinito Europe/Rome) e «adesso» da `st.clock` nelle istruzioni |
+| 3 | Lingua dell'utente | `x-yw-lang` dalla console e dall'app (IT/EN), poi `Accept-Language`; predefinito italiano; tolti i «rispondi in italiano» fissi |
+| 4 | Nome reale del fornitore | `provider_label`: «server interno 10.20.10.24» per un server dichiarato in sede, altrimenti «OpenAI», «Anthropic»…; pagina AI, avviso privacy («al server AI interno dell'azienda (10.20.10.24:8080)»), riquadri delle risposte, verifica collegamento |
+| 5 | Vuote/troncate = errore | contenuto vuoto, `finish_reason` length/max_tokens, solo `reasoning_content` o `<think>` → 502 in parole; agente e verifica collegamento compresi; in console mai riquadri vuoti |
+| 6 | Tempi e token per classe | Parametri della piattaforma: pagina 20 s/2 048 token con ripiego (le frasi di turni, sostituti e tecnico suggerito non bloccano più fino a 120 s), pulsante 60 s/4 096, agente 60 s per passo + 180 s in tutto/4 096 |
+| 7 | `dispatch_hint` | dichiarato (dati personali, art. 9), spento di base, descritto con i dati che manderà |
+| 8 | Art. 9 | con fornitore esterno: smistamento spento e non attivabile con il motivo; «Sintesi AI» di uomo a terra/immobilità rifiutata (403, nessun dato al fornitore, nessun consumo) e pulsante disattivato in Centrale con il motivo; con server in sede tutto consentito. Anomalie check-in: non riguardano quei tipi, invariate |
+| 9 | Sedi | `query_iot_alerts` e `iot_device_telemetry` con le sedi dell'utente (come il Monitoraggio IoT); «Brief AI» con la regola della scheda dell'intervento (`order_view_allowed`) |
+| 10 | Niente email | `query_checkins` manda il nome o «Persona N»; ogni fatto e ogni risultato degli strumenti passa da `scrub_emails` (cronologia, frasi di pianificazione comprese) |
+| 11 | Niente «14gg» | la console scrive «N mancati check-in negli ultimi X giorni» con il periodo restituito dal core |
+
+**Verifiche (01/12/2026):** nuova suite `qa/ai-foundations-e2e.sh` 42/42 (finto fornitore locale che
+registra le richieste; in run-all); unità `ai::lotto1_tests` 3/3 (con `ai_net_tests` e `settings` 10/10);
+`ai-e2e` 20/20, `ai-agent-e2e` 20/20, `ai-guards-e2e` 53/53 (il controllo del report ora cerca il tipo
+in parole), `ai-onboard-guard-e2e` 4/4, `scenarios-e2e` 30/30, `settings-params-e2e` 19/19,
+`loneworker-e2e` 15/15, `life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `dispatch-e2e` 6/6,
+`substitutes-e2e` 4/4, `field-guards-e2e` 52/52, `iot-guards-e2e` 55/55; gate `console-syntax`,
+`handler-guards`, `i18n-gate`, `ui-drift-check` (stili in linea scesi da 1360 a 1327),
+`glossary-check`, `state-tones-check`, `owner-pool-audit` verdi. Giro cliccato con Chrome senza finestra
+su un'azienda usa-e-getta (16/16): pagina AI «Fornitore AI: OpenAI · server 127.0.0.1:9088»,
+smistamento spento e non attivabile con il motivo art. 9, «Sintesi AI» di un uomo a terra disattivata con
+il motivo; sintesi di un SOS con risposta vuota → «L'AI ha restituito una risposta vuota: riprova tra
+poco», troncata → «La risposta dell'AI si è interrotta a metà…», buona → riquadro «✦ OpenAI»; anomalie
+check-in «✦ OpenAI · 0 mancati check-in negli ultimi 14 giorni»; dopo la dichiarazione in sede: «server
+interno 127.0.0.1 … nella rete interna dell'azienda», smistamento attivabile, avviso privacy «al server AI
+interno dell'azienda (127.0.0.1:9088)», sintesi dell'uomo a terra consentita. Prova reale finale (una
+sola chiamata, «Verifica collegamento» di acme): «collegato a server interno 10.20.10.24», risposta «ok» in
+1,8 s con il tetto di 4 096 token, trascrizione ancora HTTP 501. Dubbi per il PO: AI-L1-1
+(60 s con il server interno lento), AI-L1-2 (art. 9 in agente, report e assistente), AI-L1-3
+(smistamento visibile prima del lotto 2) in `docs/dubbi-po.md`.

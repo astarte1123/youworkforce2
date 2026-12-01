@@ -265,6 +265,24 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A per la connessione (decisione PO del 01/12); i processi con dati personali restano spenti finché l'amministratore dell'azienda non li accende.
   - **Decisione PO**: —
 
+- **AI-L1-1** · Assistente AI · Tempo massimo dei pulsanti AI con il server interno — 60 secondi (piano approvato) contro un modello che ragiona 30-80 secondi
+  - **Contesto**: Lotto 1 (01/12/2026): i tempi e le lunghezze sono ora Parametri della piattaforma (pulsanti 60 s e 4 096 token, frasi nelle pagine 20 s e 2 048 token, agente 60 s per passo e 180 s in tutto). Il modello `chat-27b-unc` del server 10.20.10.24 produce circa 30 token al secondo e ragiona a lungo: in 60 secondi scrive al massimo circa 1 800 token, quindi parte delle sintesi può finire in «il fornitore AI non ha risposto entro 60 secondi» (ora un errore in parole, prima una risposta vuota data per buona). Le frasi nelle pagine (20 s) con questo modello useranno quasi sempre il consiglio calcolato.
+  - **Opzioni**: A) Tenere 60/20 s (valori del piano) e alzare i tempi dai Parametri solo dove serve. B) Alzare subito «Pulsanti AI: attesa massima» a 120-180 s per tutta la piattaforma finché si usa il server interno. C) Chiedere a chi gestisce il server un modello senza ragionamento lungo (o il ragionamento spento) e tenere 60 s.
+  - **Applicato nel frattempo**: A (valori del piano, modificabili da Superadmin → Parametri → Assistente AI).
+  - **Decisione PO**: —
+
+- **AI-L1-2** · Assistente AI · Art. 9 oltre sintesi e smistamento — Con un fornitore esterno, agente, report e assistente possono ancora citare «uomo a terra» e «immobilità» (tipo, sede, ora)
+  - **Contesto**: Decisione PO 01/12/2026: i processi su dati possibilmente sanitari solo con fornitori dichiarati in sede. Il lotto 1 applica il minimo richiesto: la «Sintesi AI» di un uomo a terra o di un'immobilità è rifiutata con il motivo (nessun dato parte) e lo «Smistamento degli allarmi» è spento e non attivabile. Restano lo strumento dell'agente «Letto: allarmi», il report AI e l'assistente («ricostruisci l'ultimo allarme»), che con un fornitore esterno mandano anche il tipo di questi allarmi (senza note né cronologia dettagliata, salvo la cronologia dell'assistente).
+  - **Opzioni**: A) Con un fornitore esterno togliere quegli allarmi (o il loro tipo, sostituito da «allarme salva-vita») anche da agente, report e assistente. B) Lasciare così: tipo, sede e ora non sono di per sé un dato sanitario; il dettaglio (note, cronologia) passa solo dalla sintesi, già bloccata.
+  - **Applicato nel frattempo**: B (nessun cambio oltre il minimo, come chiesto per il lotto 1).
+  - **Decisione PO**: —
+
+- **AI-L1-3** · Assistente AI · «Smistamento degli allarmi» visibile prima del lotto 2 — Il processo `dispatch_hint` è dichiarato ma non fa ancora nulla
+  - **Contesto**: Il lotto 1 dichiara il processo (dati inviati, art. 9, spento di base) per preparare il lotto 2. La pagina AI lo mostra come «Smistamento degli allarmi (in preparazione)»: con un server interno l'amministratore può già accenderlo, ma nessuna pagina lo usa.
+  - **Opzioni**: A) Lasciarlo visibile «in preparazione» (l'amministratore può decidere prima; applicato). B) Nasconderlo in console finché il lotto 2 non è pronto.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»
