@@ -883,3 +883,18 @@ i.ic-dot-ok{background:var(--ok)} i.ic-dot-bad{background:var(--bad)}
 .row>select:not(.grow){width:auto}
 i.fab-i{width:22px;height:22px;margin:0}
 .tbl-tools.in-card .tbl-qw{flex:1 1 150px;min-width:140px}
+/* Monitoraggio IoT: schede dei sensori in griglia (grafica B) */
+.iot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--s-12)}
+.iot-card{padding:var(--s-16);display:flex;flex-direction:column;gap:var(--s-6);min-width:0}
+.iot-h{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-8)}
+.iot-n{min-width:0;overflow-wrap:anywhere}
+.iot-h .chip{flex:none}
+.iot-meta{font-size:var(--fs-xs);color:var(--mut)} .iot-meta .go-link{font-size:var(--fs-xs);color:var(--bad-ink)}
+.iot-ms{display:flex;flex-direction:column;gap:var(--s-2);margin-top:var(--s-4)}
+.iot-m{display:flex;justify-content:space-between;gap:var(--s-10);font-size:var(--fs-sm)} .iot-m span{color:var(--mut)}
+.iot-sp{display:flex;align-items:center;gap:var(--s-8);margin-top:auto;padding-top:var(--s-6);font-size:var(--fs-xs);color:var(--mut)}
+.w-num{font-size:32px;font-weight:700;letter-spacing:-.02em;margin:var(--s-2) 0;line-height:1.02;font-variant-numeric:tabular-nums}
+.w-flag{width:46px;height:46px;border-radius:var(--r-sm);display:flex;align-items:center;justify-content:center;background:var(--surface2);color:var(--mut);flex:none}
+.w-flag.ok{background:var(--ok-soft);color:var(--ok)} .w-flag.bad{background:var(--bad-soft);color:var(--bad-ink)}
+.w-flag-t{font-weight:600;font-size:var(--fs-lg)}
+.w-flag i[class^="ic-"]{width:22px;height:22px;margin:0}

@@ -1158,7 +1158,7 @@ function bindRows(v){
 }
 
 // ---------------- Monitoraggio IoT (stato flotta + ultimi valori + trend) ----------------
-function sparkSvg(arr,w,hh){ w=w||120; hh=hh||28; if(!arr||arr.length<2) return '<span class="mut" style="font-size:12px">—</span>';
+function sparkSvg(arr,w,hh){ w=w||120; hh=hh||28; if(!arr||arr.length<2) return '<span class="small mut">—</span>';
   const mn=Math.min(...arr), mx=Math.max(...arr), rg=(mx-mn)||1;
   const pts=arr.map((v,i)=>`${(i/(arr.length-1)*w).toFixed(1)},${(hh-2-((v-mn)/rg)*(hh-4)).toFixed(1)}`).join(' ');
   return `<svg width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none" style="vertical-align:middle"><polyline points="${pts}" fill="none" stroke="var(--series-1)" stroke-width="1.5"/></svg>`; }
@@ -1174,24 +1174,25 @@ async function vIotMonitor(v){
   let d; try{ d=await api('/iot/monitor'); }catch(e){ v.innerHTML='<div class="card pad">Impossibile caricare il monitoraggio IoT.</div>'; return; }
   const sm=d.summary||{}; const devs=d.devices||[];
   const cards = devs.map(x=>{
-    const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
-      : `<span style="color:var(--bad-ink)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
-    const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato">nessun controllo di silenzio impostato</span>';
-    const al = x.open_alerts>0 ? `<a class="go-link" href="#/centrale/iot" style="color:var(--bad-ink)">${x.open_alerts===1?'1 allarme IoT':x.open_alerts+' allarmi IoT'}${icon('chevR')}</a>` : '<span class="mut" style="font-size:12px">nessun allarme IoT</span>';
-    const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
+    const stat = x.online ? '<span class="chip ok"><i class=ic-dot-ok></i>Online</span>'
+      : `<span class="chip bad"><i class=ic-dot-bad></i>Offline · ${iotAgo(x.seconds_since)}</span>`;
+    const wd = x.has_watchdog ? '' : '<div class="iot-meta" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato"><i class=ic-alert></i>nessun controllo di silenzio impostato</div>';
+    const al = x.open_alerts>0 ? `<a class="go-link" href="#/centrale/iot" style="color:var(--bad-ink)">${x.open_alerts===1?'1 allarme IoT':x.open_alerts+' allarmi IoT'}${icon('chevR')}</a>` : '<span>nessun allarme IoT</span>';
+    const vals = (x.metrics||[]).map(m=>`<div class="iot-m"><span>${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="iot-meta">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
-    return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
-      <div class="row" style="justify-content:space-between;gap:var(--s-6)"><b style="min-width:0;overflow-wrap:anywhere">${(x.name||x.external_id||'').replace(/</g,'&lt;')}</b><span style="flex:none">${stat}${wd}</span></div>
-      <div class="mut" style="font-size:12px;margin:var(--s-2) 0 var(--s-8)">${x.site?('<i class=ic-pin></i>'+esc(x.site)):'&nbsp;'} · ${al}</div>
-      ${vals}
-      <div style="margin-top:var(--s-8)">${sparkSvg(x.spark)} <span class="mut" style="font-size:11px">${primLab?esc(primLab.label||x.primary):''} (trend)</span></div>
+    // grafica B: una scheda per sensore, stato come chip, misure in righe, tendenza in fondo
+    return `<div class="card iot-card">
+      <div class="iot-h"><b class="iot-n">${esc(x.name||x.external_id||'')}</b>${stat}</div>
+      <div class="iot-meta">${x.site?('<i class=ic-pin></i>'+esc(x.site)+' · '):''}${al}</div>${wd}
+      <div class="iot-ms">${vals}</div>
+      <div class="iot-sp">${sparkSvg(x.spark)}<span>${primLab?esc(primLab.label||x.primary)+' · ':''}tendenza</span></div>
     </div>`;
   }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → <i class=ic-bolt></i>Attiva per un lavoro.</div>';
   v.innerHTML=`<div class="page-h"><div><h1>Monitoraggio IoT</h1><div class="mut">Stato dei dispositivi IoT, ultimi valori e tendenza · live</div></div>
       </div>
     <div class="kpi-grid fill">${kpiTile({n:sm.total||0,label:'Totali',ico:'device'})}${kpiTile({n:sm.online||0,label:'Online',ico:'signal'})}${kpiTile({n:sm.offline||0,label:'Offline',ico:'alert',alert:(sm.offline||0)>0})}${kpiTile({n:sm.open_alerts||0,label:'Allarmi aperti',ico:'bell',alert:(sm.open_alerts||0)>0,href:'#/centrale/iot'})}</div>
     <div class="small mut" style="margin-bottom:var(--s-10)">${sm.silence_default_s>0?`Un sensore senza una sua soglia di silenzio risulta offline, con un allarme IoT, dopo ${iotDur(sm.silence_default_s)} senza dati.`:'Per i sensori senza una loro soglia di silenzio l\'avviso predefinito è spento.'} Si cambia in Parametri → Sensori IoT.</div>
-    <div class="row" style="flex-wrap:wrap;gap:var(--s-12);align-items:stretch">${cards}</div>`;
+    <div class="iot-grid">${cards}</div>`;
 }
 
 // ---------------- Alert IoT (vista separata dalla Centrale sicurezza) ----------------
@@ -1236,7 +1237,7 @@ async function vIotAlerts(v){
   let list=[], sum={open:0,critical:0,warning:0,info:0,unacked:0};
   try{ sum=await api('/iot/alerts/summary'); }catch(e){}
   try{ list=await api('/iot/alerts'+(state?('?state='+state):'')); }catch(e){ return pageLoadError(v, 'Allarmi IoT', e); }
-  const tab=(k,lab)=>`<button class="btn ${IOTA.tab===k?'':'ghost'}" onclick="IOTA.tab='${k}';route()">${lab}</button>`;
+  const tab=(k,lab)=>`<button class="seg-btn${IOTA.tab===k?' on':''}" onclick="IOTA.tab='${k}';route()">${lab}</button>`;
   const rows = list.map(a=>{
     const kind=IOTA_KIND[a.kind]||humanizeCode(a.kind);
     const when=new Date(a.opened_at).toLocaleString(UI_LOCALE());
@@ -1248,15 +1249,15 @@ async function vIotAlerts(v){
     const hist = ev.length ? `<details class="small" style="margin-top:var(--s-4)"><summary class="mut" style="cursor:pointer">Cronologia (${ev.length})</summary>${ev.map(e=>`<div class="mut">${new Date(e.at).toLocaleString(UI_LOCALE())} · ${esc(IOTA_EV[e.kind]||humanizeCode(e.kind))}${e.actor&&e.actor!=='sistema'?' · '+esc(e.actor):''}${e.kind==='rientrato'&&e.detail&&e.detail.misure_nella_norma?' · dopo '+e.detail.misure_nella_norma+' misure nella norma':''}</div>`).join('')}</details>` : '';
     return `<tr>
       <td>${iotaSevBadge(a.severity)}</td>
-      <td><b>${kind}</b>${occ}<div class="mut" style="font-size:12px">${esc(iotaText(a))}</div>${hist}</td>
+      <td><b>${kind}</b>${occ}<div class="small mut">${esc(iotaText(a))}</div>${hist}</td>
       <td>${(a.device_name||'').replace(/</g,'&lt;')}</td>
-      <td class="mut" style="font-size:12px">${when}</td>
+      <td class="small mut">${when}</td>
       <td style="text-align:right">${act}</td></tr>`;
   }).join('') || `<tr><td colspan="5" class="mut" style="padding:var(--s-16)">Nessun allarme IoT in questa vista.</td></tr>`;
   v.innerHTML=`<div class="page-h"><div><h1>Allarmi IoT</h1>
       <div class="mut small">Un allarme di soglia che torna nella norma per alcune misure di fila passa a «rientrato»; un nuovo superamento apre un alert nuovo.</div>
       <div class="mut">Allarmi di processo dei dispositivi (soglia, offline, ripristino) — separati dalla Centrale sicurezza. ${sum.open} aperti · ${sum.critical} critici · ${sum.unacked} da prendere in carico · live</div></div>
-      <div class="row" style="gap:var(--s-6)">${tab('aperti','Aperti')}${tab('presi','Presi in carico')}${tab('tutti','Tutti')}</div></div>
+      <div class="seg">${tab('aperti','Aperti')}${tab('presi','Presi in carico')}${tab('tutti','Tutti')}</div></div>
     <div class="card" style="overflow-x:auto"><table class="table" data-export="alert-iot"><thead><tr><th>Gravità</th><th>Allarme</th><th>Dispositivo</th><th>Aperto</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 // IO-28: applica subito la conservazione (oltre al giro automatico), con conferma
@@ -5701,7 +5702,7 @@ function wCard(inner){ return `<div style="${DASH_CARD}">${inner}</div>`; }
 function wHead(w,tr){ return `<div class="spread" style="margin-bottom:var(--s-4)">
   <span class="small mut" style="font-weight:700;text-transform:uppercase;letter-spacing:.5px;overflow:hidden;text-overflow:ellipsis">${esc(w.label)}</span>
   <span class="row" style="gap:var(--s-6);align-items:center">${tr?trendChip(tr):''}${w.unit?`<span class="small mut">${esc(w.unit)}</span>`:''}</span></div>`; }
-function wNum(num,col){ return `<div style="font-size:32px;font-weight:800;color:${col};margin:var(--s-2) 0;line-height:1.02">${num==null?'<span class="mut">—</span>':fmtNum(num)}</div>`; }
+function wNum(num,col){ return `<div class="w-num" style="color:${col}">${num==null?'<span class="mut">—</span>':fmtNum(num)}</div>`; }
 function wCap(txt){ return `<div class="small mut" style="margin-top:var(--s-6)">${txt}</div>`; }
 // Barra di livello (0..max): batteria/umidità/riempimento. Fill + tacca soglia.
 function levelBar(w,num,col){
@@ -5735,8 +5736,8 @@ function dashWidget(w){
   const v=w.value;
   if(w.kind==='status'){ const on=(v===true||v==='true');
     return wCard(wHead(w)+`<div style="display:flex;align-items:center;gap:var(--s-10);margin-top:var(--s-6)">
-      <div style="width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:22px;background:${v==null?'var(--line)':(on?'var(--bad)':'var(--ok)')};color:#fff">${v==null?'·':(on?'!':'<i class=ic-check></i>')}</div>
-      <div><div style="font-weight:800;font-size:17px">${v==null?'—':(on?'Allarme':'Normale')}</div><div class="small mut">${v==null?'nessun dato':(on?'intervento richiesto':'tutto regolare')}</div></div></div>`);
+      <div class="w-flag ${v==null?'':(on?'bad':'ok')}">${v==null?'·':(on?'<i class=ic-alert></i>':'<i class=ic-check></i>')}</div>
+      <div><div class="w-flag-t">${v==null?'—':(on?'Allarme':'Normale')}</div><div class="small mut">${v==null?'nessun dato':(on?'intervento richiesto':'tutto regolare')}</div></div></div>`);
   }
   const num=(typeof v==='number')?v:(v!=null&&!isNaN(parseFloat(v))?parseFloat(v):null);
   const thr=w.threshold;
@@ -5767,7 +5768,7 @@ function dashWidget(w){
 let DASHMAP=null;
 // UX fase 1: KPI del cruscotto IoT con il componente unico (prima emoji e stili scritti a mano)
 function dashKpis(k){ if(!k)return'';
-  return `<div class="kpi-grid">${kpiTile({ico:'device',n:k.device_count,label:'Dispositivi'})}${kpiTile({ico:'chart',n:k.metrics_tracked,label:'Metriche'})}
+  return `<div class="kpi-grid fill">${kpiTile({ico:'device',n:k.device_count,label:'Dispositivi'})}${kpiTile({ico:'chart',n:k.metrics_tracked,label:'Metriche'})}
     ${kpiTile({ico:'alert',n:k.alarms_now,label:'Allarmi ora',alert:k.alarms_now>0})}${kpiTile({ico:'bell',n:k.open_incidents,label:'Allarmi aperti',alert:k.open_incidents>0})}
     ${kpiTile({ico:'activity',n:k.events_24h,label:'Eventi 24h'})}</div>`;
 }
