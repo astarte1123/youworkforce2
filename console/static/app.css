@@ -489,7 +489,8 @@ tr.clk:focus-visible td{background:var(--bg2)}
   .subnav{overflow-x:auto;flex-wrap:nowrap}
   .subnav a{white-space:nowrap}
   #mapCtl{flex-wrap:wrap}
-  .btn,.btn-ico{min-height:var(--tap)}
+  /* anche i pulsanti piccoli della grafica B (32 px sul computer) arrivano a --tap al tocco */
+  .btn,.btn-ico,.btn.sm,.btn.small{min-height:var(--tap)}
 }
 /* FE-15: nelle griglie una colonna non si allarga oltre lo schermo per un contenuto largo
    (tabelle, barre di esportazione): la scheda scorre al suo interno */
@@ -574,6 +575,7 @@ tr.clk:focus-visible td{background:var(--bg2)}
 .ic-badges{display:flex;gap:var(--s-6);flex-wrap:wrap;justify-content:flex-end}
 .ic-time{font-family:var(--mono);font-size:var(--fs-lg);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
 .ic-time.hot{color:var(--bad-ink)}
+.ic-time.ic-words{font-family:inherit;font-size:var(--fs-sm);white-space:nowrap}
 .ic-ref{font-family:var(--mono);font-size:var(--fs-xs);color:var(--mut)}
 .cen-pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--s-8);margin-top:var(--s-14)}
 #incEmpty{padding:var(--s-28) var(--s-8)}

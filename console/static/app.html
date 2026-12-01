@@ -1376,7 +1376,8 @@ function cenRender(){
 // tempo dall'apertura (rosso finché nessuno lo prende in carico). Tutta la scheda apre il dettaglio.
 const ETYPE_ICON={sos:'sos',man_down:'activity',immobilita:'activity',mancato_checkin:'clock',perdita_contatto:'phone'};
 function etypeIcon(e){ e=String(e||''); return ETYPE_ICON[e] || (e.startsWith('geofence')?'pin':'alert'); }
-function incCard(i, selected){
+// words=true («Assegnati a me»): tempo a parole, «Aperto da 25 min» (mm:ss sembrava un orario)
+function incCard(i, selected, words){
   const lv=sevLevel(i.priority||0), tone=lv==='crit'?'bad':lv==='high'?'warn':'info', live=i.state==='aperto';
   const who=i.worker?esc(i.worker):'';
   const meta=[i.site?esc(i.site):'', i.assignee?'in carico a '+esc(i.assignee):'',
@@ -1391,7 +1392,8 @@ function incCard(i, selected){
     </div>
     <div class="ic-side">
       <div class="ic-badges">${sevBadge(i.priority||0)}${chip(i.state)}</div>
-      <div class="ic-time${live?' hot':''}" ${i.opened_at?`data-since="${esc(i.opened_at)}"`:''} title="Tempo dall'apertura dell'allarme">${sinceTxt(i.opened_at)}</div>
+      ${words&&i.opened_at?`<div class="ic-time ic-words${live?' hot':''}"><span>Aperto da</span> <span data-since="${esc(i.opened_at)}" data-since-fmt="words">${sinceWords(i.opened_at)}</span></div>`
+        :`<div class="ic-time${live?' hot':''}" ${i.opened_at?`data-since="${esc(i.opened_at)}"`:''} title="Tempo dall'apertura dell'allarme">${sinceTxt(i.opened_at)}</div>`}
       <div class="ic-ref" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</div>
     </div></div>`; }
 function bindIncCards(root){ $$('[data-inc]',root).forEach(r=>{ r.onclick=()=>openIncident(r.dataset.inc);
@@ -1504,7 +1506,7 @@ async function vMieiAllarmi(v){
         ${incDirUrl(hero)?`<a class="btn ghost lg" href="${esc(incDirUrl(hero))}" target="_blank" rel="noopener noreferrer">${icon('pin')} Indicazioni</a>`:''}
         <button class="btn ghost lg" onclick="openIncident('${hero.id}')">Dettagli</button>
       </div><div id="heroPos"></div></section>`:''}
-  <div class="inc-list">${list.filter(i=>i!==hero).map(i=>incCard(i,false)).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
+  <div class="inc-list">${list.filter(i=>i!==hero).map(i=>incCard(i,false,true)).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
   if(SSE && SSE.readyState===1){ const w=$('#liveWrap'); if(w) w.innerHTML='<span class="live on">live</span>'; }
   bindIncCards(v);
   // PO 01/12/2026: l'allarme più urgente mostra subito dove si trova il collega (mappa o piantina)

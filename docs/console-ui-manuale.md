@@ -572,8 +572,8 @@ tema, così anche le barre di scorrimento seguono il tema. Ogni coppia testo/fon
 lo verifica `qa/look-b-check.sh`.
 
 **Componenti.**
-- Pulsanti `.btn` in inchiostro (`--ink`, mai rosso marchio), alti 40 px, raggio 12; `.btn.sm` 32,
-  `.btn.lg` 48; icone dei pulsanti a 20 px. Campi alti 40 px, raggio `--r-sm`.
+- Pulsanti `.btn` in inchiostro (`--ink`, mai rosso marchio), alti 40 px, raggio 12; `.btn.sm` 32 sul
+  computer (al tocco anche loro arrivano a `--tap`, §17), `.btn.lg` 48; icone dei pulsanti a 20 px. Campi alti 40 px, raggio `--r-sm`.
 - Schede, KPI e toast con bordo 1 px **trasparente** (gli avvisi che colorano `border-color` restano
   visibili) e `--sh`; finestre con `--r-lg`. Pulsanti pieni verde/arancio e testata «NUOVO ALLARME» con
   testo `--ink-fg` (bianco in chiaro, scuro in scuro: in scuro il bianco su verde/rosso chiaro non passa AA). Tabelle: intestazioni grigie
@@ -595,7 +595,7 @@ accessibile dice tipo, lavoratore, gravità, stato e da quanto è aperto. L'aggi
 schede ma rimette il fuoco della tastiera sulla stessa scheda. Esportazione
 dalla lista `#incList`. Dettaglio: nome del lavoratore in grande (`.ih-who`), tipo e ora di apertura, azione
 principale a tutta larghezza (`.inc-main`), «Catena di avviso» con `escBar(i)` (tre tratti fatto · in corso ·
-da fare). «Assegnati a me» usa le stesse schede; la scheda grande `.alarm-hero` è bianca con anello rosso.
+da fare). «Assegnati a me» usa le stesse schede, con il tempo a parole («Aperto da 25 min», `incCard(i, sel, true)`, §17); la scheda grande `.alarm-hero` è bianca con anello rosso.
 
 **Panoramica.** `dashHero(items, incidents, me, actions)` sostituisce «Cosa fare adesso»: data, saluto
 (`dashGreetName`), frase (`alarmSentence(items, safety)`, a pezzi `<span>` perché il traduttore lavora per
