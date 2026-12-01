@@ -1543,47 +1543,7 @@ pub(crate) async fn ag_safety_scope(st: &AppState, s: &Session, mods: &[&str]) -
     Ok(allowed_sites(st, s).await)
 }
 
-// ---- Report AI: generazione + persistenza + consultazione ----
-#[derive(Deserialize)]
-pub struct GenReportReq { pub prompt: String, pub kind: Option<String> }
-pub async fn ai_report_generate(State(st): State<AppState>, h: HeaderMap, Json(b): Json<GenReportReq>) -> R {
-    let s = require_tenant(&st, &h).await?;
-    let tid = s.tenant_id.unwrap();
-    let c = ai_gate(&st, tid, "agent").await?;
-    if b.prompt.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "richiesta vuota")); }
-    ai_admit(&st, &s, "report", &b.prompt).await?; // AI-10: lunghezza e limiti di richieste
-    // AI-14 / AI-15: periodo da Parametri, dall'orologio di dominio
-    let rep_days = crate::settings::tenant_int(&st, tid, "ai.report_giorni").await.clamp(1, 365);
-    let rep_since = st.clock.now() - chrono::Duration::days(rep_days);
-    // grounding: snapshot operativo del tenant (RLS). IO-3: solo ciò che l'utente può vedere
-    // (permesso allarmi + modulo + sedi consentite); altrimenti il report non li contiene.
-    let inc_acl = ag_safety_scope(&st, &s, ESCALATION_MODS).await.ok();
-    let ck_ok = ag_safety_scope(&st, &s, &["loneworker"]).await.is_ok() && allowed_sites(&st, &s).await.is_none();
-    let mut t = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let inc = if let Some(acl) = &inc_acl {
-        sqlx::query("SELECT etype,state,priority,opened_at,site_id FROM app.incidents WHERE opened_at > $1 ORDER BY opened_at DESC LIMIT 100")
-            .bind(rep_since).fetch_all(&mut *t).await.map_err(ise)?.into_iter().filter(|r| site_allowed(acl, r.try_get::<Uuid,_>("site_id").ok())).collect()
-    } else { Vec::new() };
-    let ck = if ck_ok { sqlx::query("SELECT state,count(*) AS n FROM app.checkins GROUP BY state").fetch_all(&mut *t).await.map_err(ise)? } else { Vec::new() };
-    t.commit().await.ok();
-    let facts = json!({
-        "periodo_giorni": rep_days,
-        "incidenti_periodo": inc.iter().map(|r| json!({"etype":r.get::<String,_>("etype"),"stato":r.get::<String,_>("state"),
-            "priorita":r.get::<i32,_>("priority"),"aperto":r.get::<Dt,_>("opened_at").to_rfc3339()})).collect::<Vec<_>>(),
-        "checkin_per_stato": ck.iter().map(|r| json!({"stato":r.get::<String,_>("state"),"n":r.get::<i64,_>("n")})).collect::<Vec<_>>(),
-    });
-    // Lotto 1: lingua di chi chiede, orari locali, tipi e stati in parole
-    let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
-    let sys = cx.sys("Sei un analista di YouWorkforce. Scrivi un report chiaro e strutturato (titolo breve, \
-        poi corpo con sezioni e numeri) usando SOLO i fatti forniti. Non inventare. Non proporre azioni sulla catena di sicurezza.");
-    let user = format!("Richiesta: {}\n\nFatti (grounding): {}", cx.text(&b.prompt), cx.facts(&facts));
-    let body = ai_chat(&st, &c, AiClass::Button, &sys, &user).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
-    let kind = b.kind.unwrap_or_else(|| "generico".into());
-    let title = b.prompt.chars().take(80).collect::<String>();
-    let id = ai_report_save(&st, &s, &kind, &title, &body, json!({"prompt":b.prompt})).await?;
-    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"id":id,"title":title,"kind":kind,"body":body,
-        "period":format!("ultimi {rep_days} giorni")})))
-}
+// ---- Report AI: consultazione (la generazione per ambito è in ai_documenti.rs, lotto 3) ----
 pub async fn ai_reports_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
@@ -1601,13 +1561,19 @@ pub async fn ai_report_get(State(st): State<AppState>, h: HeaderMap, Path(id): P
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
     let mut t = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let r = sqlx::query("SELECT id,kind,title,body,created_by,created_at FROM app.ai_reports WHERE id=$1 AND ($2 OR created_by_user=$4 OR (created_by_user IS NULL AND created_by=$3))")
+    let r = sqlx::query("SELECT id,kind,title,body,params,created_by,created_at FROM app.ai_reports WHERE id=$1 AND ($2 OR created_by_user=$4 OR (created_by_user IS NULL AND created_by=$3))")
         .bind(id).bind(has_cap(&s, "audit.view")).bind(&s.email).bind(s.user_id).fetch_optional(&mut *t).await.map_err(ise)?;
     t.commit().await.ok();
     let r = r.ok_or_else(|| err(StatusCode::NOT_FOUND, "report non trovato"))?;
+    // lotto 3: i report per ambito tengono le cifre calcolate dal sistema, il periodo, la sede, il fornitore e
+    // i numeri del commento da verificare (mostrati accanto al testo anche quando si riapre il report)
+    let p = r.try_get::<Option<Value>,_>("params").ok().flatten().unwrap_or(Value::Null);
+    let pick = |k: &str| p.get(k).cloned().unwrap_or(Value::Null);
     Ok(Json(json!({"id":r.get::<Uuid,_>("id"),"kind":r.get::<String,_>("kind"),"title":r.get::<String,_>("title"),
         "body":r.get::<String,_>("body"),"created_by":r.get::<String,_>("created_by"),
-        "created_at":r.get::<Dt,_>("created_at").to_rfc3339()})))
+        "created_at":r.get::<Dt,_>("created_at").to_rfc3339(),"facts":pick("facts"),"flagged_numbers":pick("flagged_numbers"),
+        "art9_excluded":pick("art9_excluded"),"provider_label":pick("provider_label"),"scope_label":pick("scope_label"),
+        "period":json!({"from":pick("from"),"to":pick("to"),"days":pick("days")}),"site":pick("site")})))
 }
 
 
@@ -1628,7 +1594,9 @@ pub async fn ai_report_get(State(st): State<AppState>, h: HeaderMap, Path(id): P
 /// dal lotto 2 (01/12/2026, ai_centrale.rs). Lotto 2: `handover_summary` (bozza in parole del passaggio di
 /// consegne della Centrale). Entrambi: dati personali e possibilmente sanitari (art. 9), quindi spenti di
 /// base e solo con un server AI interno.
-pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary"];
+/// Lotto 3 (01/12/2026): `incident_report` (bozza del rapporto post-incidente, ai_documenti.rs): dati personali;
+/// art. 9 per allarme (uomo a terra, cadute, immobilità, misure sanitarie solo con un server AI interno).
+pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary","incident_report"];
 /// IO-15 (decisione PO 25/11/2026): processi che mandano al provider AI dati personali (nomi,
 /// email, posizioni, note, audio). Partono SPENTI e si accendono solo con conferma dell'avviso
 /// privacy da parte dell'admin del tenant (registrata nell'audit). `sensor_suggest` lavora sui
@@ -1636,7 +1604,7 @@ pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","senso
 /// IO-27 (audit 30/11/2026): `scenario_analysis` (analisi AI del cruscotto di uno scenario) manda al
 /// provider valori, posizioni dei dispositivi e allarmi, che in scenari come health_care riguardano
 /// persone: per prudenza parte SPENTA e si accende con la conferma privacy (dubbio PO aperto).
-pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary"];
+pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary","incident_report"];
 pub(crate) fn ai_feature_default(feature: &str, configured: bool) -> bool { configured && !AI_PERSONAL_FEATURES.contains(&feature) }
 
 #[derive(Clone)]

@@ -58,6 +58,7 @@ pub async fn gdpr_export(State(st): State<AppState>, h: HeaderMap, Path(uid): Pa
         .bind(tid).bind(&email).fetch_all(&st.owner_pool).await.unwrap_or_default();
     extra.insert("azioni_registrate".into(), json!(acts));
     extra.insert("consegne_centrale".into(), handover_export(&st, tid, uid).await);
+    extra.insert("rapporti_post_incidente".into(), report_export(&st, tid, uid).await);
     audit(&st, tid, &s.email, "gdpr_export", json!({"user":uid})).await;
     Ok(Json(json!({
         "profile": profile,
@@ -210,6 +211,17 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
     }
     for ident in [old_email.as_str()] {
         sqlx::query("UPDATE app.centrale_handovers SET prose=replace(prose,$2,$3), notes=replace(notes,$2,$3) WHERE tenant_id=$1 AND (strpos(coalesce(prose,''),$2)>0 OR strpos(coalesce(notes,''),$2)>0)")
+            .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    }
+    // lotto 3 AI: rapporti post-incidente. Il rapporto resta (è il documento dell'azienda), ma il nome e l'email
+    // della persona spariscono da fatti, sezioni e firma (chi ha firmato resta come id, il nome si ricava alla
+    // lettura: dopo l'anonimizzazione «persona anonimizzata»)
+    sqlx::query("UPDATE app.incident_reports SET signer_name='' WHERE tenant_id=$1 AND signed_by=$2")
+        .bind(tid).bind(uid).execute(&mut *tx).await.map_err(ise)?;
+    for ident in old_name.iter().filter(|n| n.chars().count() >= 3).map(|n| n.as_str()).chain([old_email.as_str()]) {
+        sqlx::query("UPDATE app.incident_reports SET facts=replace(facts::text, trim(both '\"' from to_json($2::text)::text), $3)::jsonb,
+                       sections=replace(sections::text, trim(both '\"' from to_json($2::text)::text), $3)::jsonb
+                     WHERE tenant_id=$1 AND (strpos(facts::text,$2)>0 OR strpos(sections::text,$2)>0)")
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
     }
     // email/telefono in chiaro in audit, log di consegna e comandi: sostituiti
@@ -515,6 +527,29 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
         tracing::info!("conservazione: azienda {tid}, oltre {days} giorni cancellati {n_inc} allarmi chiusi, {n_ev} segnalazioni, {n_tel} misure, {n_al} alert IoT chiusi, {n_cmd} comandi conclusi");
     }
     json!({"incidents":n_inc,"events":n_ev,"telemetry":n_tel,"iot_alerts":n_al,"iot_commands":n_cmd,"ai_reports":n_ai,"audit":n_aud})
+}
+
+/// Lotto 3 AI (01/12/2026): export GDPR dei rapporti post-incidente. Solo ciò che riguarda la persona: i
+/// rapporti che ha firmato (allarme, versione, data, le sezioni in parole che ha convalidato) e, negli altri, il
+/// solo ruolo che ha avuto nell'allarme (lavoratore, ha preso in carico, …); mai i dati degli altri colleghi.
+pub(crate) async fn report_export(st: &AppState, tid: Uuid, uid: Uuid) -> Value {
+    let rows = sqlx::query("SELECT id, incident_id, version, signed_at, signed_by, sections, facts->'persone_coinvolte' AS pp, facts->'fonti' AS fonti
+          FROM app.incident_reports WHERE tenant_id=$1 AND (signed_by=$2 OR strpos(facts::text, $3) > 0) ORDER BY signed_at DESC LIMIT 1000")
+        .bind(tid).bind(uid).bind(uid.to_string()).fetch_all(&st.owner_pool).await.unwrap_or_default();
+    let me = json!(uid.to_string());
+    let mut out = vec![];
+    for r in rows {
+        let signed = r.try_get::<Option<Uuid>,_>("signed_by").ok().flatten() == Some(uid);
+        // il riferimento P… della persona (fonti salvate con l'id) e il suo ruolo nell'allarme
+        let fonti: Value = r.try_get("fonti").unwrap_or(Value::Null);
+        let rf = fonti.as_array().and_then(|a| a.iter().find(|s| s["id"] == me).map(|s| s["ref"].clone()));
+        let ruolo = rf.and_then(|rf| r.try_get::<Value,_>("pp").ok().and_then(|pp| pp.as_array().and_then(|a| a.iter().find(|p| p["rif"] == rf).map(|p| p["ruolo_nell_allarme"].clone()))));
+        if !signed && ruolo.is_none() { continue; }
+        out.push(json!({"rapporto": r.get::<Uuid,_>("id"), "allarme": r.get::<Uuid,_>("incident_id"), "versione": r.get::<i32,_>("version"),
+            "firmato_il": r.get::<chrono::DateTime<chrono::Utc>,_>("signed_at"), "firmato_dalla_persona": signed, "ruolo_nell_allarme": ruolo,
+            "sezioni_convalidate": if signed { r.try_get::<Value,_>("sections").ok() } else { None }}));
+    }
+    json!(out)
 }
 
 /// Revisione lotto 2 AI (01/12/2026): export GDPR delle consegne della Centrale. Solo ciò che riguarda la

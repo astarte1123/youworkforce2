@@ -1569,10 +1569,12 @@ async function openIncident(id){
     </dl>
     ${oncall}${assignBox}${noteBox}
     ${aiIncBox({id,etype:i.etype},canResp)}
+    ${repIncBox(id,i,canResp)}
     <h3 style="margin:var(--s-18) 0 var(--s-10)">Cronologia</h3>
     <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li${e.id?` id="tl-${esc(e.id)}"`:''}><div class="t">${tlTitle(e.kind,e.detail)}${e.at?` <span class="small mut" style="font-weight:400">· ${tlWhen(e.at)}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
   // PO 01/12/2026: mappa (o piantina) col punto del collega nella scheda; nasce quando la scheda è visibile
   const pe=document.getElementById('incPos'); const pp=posFromInc(i); if(pe&&posHas(pp)) posMap(pe,pp);
+  repIncLoad(id);
 }
 // ---- Lotto 2 AI «Centrale» (01/12/2026): sintesi arricchita, suggerimento di smistamento, «Aggiungi come nota» ----
 // Le richieste all'AI partono SOLO dal pulsante: la scheda, il popup, il suono, la mappa e «Prendi in carico» non le
@@ -1677,7 +1679,8 @@ const CH_LAB={sms:'SMS',voice:'chiamata',email:'email',slack:'Slack'};
 // lotto 2 AI: la nota con un testo dell'AI (salvata da una persona con «Aggiungi come nota») si riconosce già dal titolo
 function tlTitle(k,d){ if((k==='nota'||k==='note')&&d&&d.ai) return `${icon('sparkles')} Nota con testo dell’AI`;
   if(k==='nota') return TL_LAB.note; return TL_LAB[k] || esc(humanizeCode(k)); }
-const TL_PLAIN=k=>String(TL_LAB[k==='nota'?'note':k]||humanizeCode(k)).replace(/^[^\p{L}]+/u,'');
+// lotto 3: senza l'icona (<i class=…>) in testa, che prima restava nel testo semplice delle fonti e del rapporto
+const TL_PLAIN=k=>String(TL_LAB[k==='nota'?'note':k]||humanizeCode(k)).replace(/<[^>]*>/g,'').replace(/^[^\p{L}]+/u,'');
 function fmtDetail(k,d){ if(!d) return '';
   switch(k){
     case 'notify_requested':
@@ -1813,6 +1816,135 @@ async function hoView(id){ try{ const h=await api('/centrale/handovers/'+id), d=
     ${h.prose?`<section class="ho-sec"><h3>Bozza in parole</h3>${h.prose_ai_provider?hoProseHtml({prose:h.prose,refs:d.prose_refs||{},prov:h.prose_ai_provider,edited:h.prose_ai_edited},d):`<div class="ai-text">${esc(h.prose)}</div>`}</section>`:''}
     ${h.notes?`<section class="ho-sec"><h3>Note per il turno successivo</h3><div class="ai-text">${esc(h.notes)}</div></section>`:''}`); }
   catch(e){ toast(e,'bad'); } }
+
+// ---- Lotto 3 AI «Documenti» (P1-2, 01/12/2026): rapporto post-incidente (D.Lgs 81/08) ----
+// I fatti (orari, durate, chi ha preso in carico e chiuso, catena di avviso, persone coinvolte, cronologia) li
+// calcola il sistema e non si modificano; l'AI (processo «incident_report», facoltativo) scrive solo la bozza
+// delle sezioni in parole, ogni frase con le sue fonti, «DA COMPILARE» dove i dati non bastano. Firma e salva solo
+// una persona: ogni salvataggio è una nuova versione, mai sovrascritta. Il testo dell'AI resta marcato.
+const REP_TODO='DA COMPILARE';
+const REP_SEC=[['accaduto','Cosa è successo'],['esito','Esito'],['fattori','Fattori contributivi'],['azioni','Azioni correttive']];
+let REP=null, REP_VIEW=null; const REP_SAVED={};
+function repIncBox(id,i){ if(i.state==='aperto'||!(hasCap('incidents.view')||hasCap('incidents.handle'))) return '';
+  return `<div class="inc-sec rep-inc"><h3>Rapporto sull’allarme</h3><div id="repInc">${aiWaitHtml('Carico i rapporti…')}</div></div>`; }
+async function repIncLoad(id){ const el=$('#repInc'); if(!el) return;
+  try{ const L=await api('/incidents/'+id+'/reports'); if(!document.body.contains(el)) return; REP_SAVED[id]=L||[];
+    el.innerHTML=((L||[]).map(r=>`<button type="button" class="ho-item" onclick="repShow('${esc(id)}',${Number(r.version)})"><span class="ho-t"><span>Versione ${esc(String(r.version))}</span> · ${esc(r.signer)}</span>
+        <span class="small mut">${esc(fmtDT(r.signed_at))}${r.ai_sections?(r.ai_edited?' · <span>con testo dell’AI modificato da chi firma</span>':' · <span>con testo dell’AI</span>'):''}</span></button>`).join('')
+        ||'<div class="small mut">Nessun rapporto firmato.</div>')
+      +(hasCap('incidents.handle')?`<div class="ai-acts"><button type="button" class="btn ghost small" onclick="repOpen('${esc(id)}')">${icon('clipboard')} ${(L||[]).length?'Nuova versione del rapporto':'Prepara il rapporto'}</button></div>`:''); }
+  catch(e){ if(document.body.contains(el)) el.innerHTML=aiErrHtml(e); } }
+// fonte citata: nome breve sul pulsante, descrizione completa nel titolo
+function repSrcShort(s){ return s.kind==='timeline'?`Cronologia · ${tlWhen(s.at)}`:(s.name||'Fonte'); }
+function repSrcLong(s){ return s.kind==='timeline'?`Voce della cronologia «${TL_PLAIN(s.tl_kind)}» delle ${tlWhen(s.at)}`
+  :s.kind==='device'?`Dispositivo ${s.name||''}`:`${s.name||''}${(s.roles||[]).length?': '+s.roles.join(', '):''}`; }
+function repCiteBtn(src,pfx,ref){ const s=(src||[]).find(x=>x.ref===ref); if(!s) return '';
+  return `<button type="button" class="ai-src" onclick="repGo('${pfx}','${esc(ref)}')" title="${esc(repSrcLong(s))}">${esc(repSrcShort(s))}</button>`; }
+function repGo(pfx,ref){ aiFlash(document.getElementById('rep'+pfx+'-'+ref)); }
+function repFactsHtml(f,pfx){ f=f||{}; const a=f.allarme||{}, o=f.orari||{}, du=f.durate||{}, c=f.catena_di_avviso||{};
+  const who=x=>x&&typeof x==='object'?x.nome:x, kv=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`;
+  const tm=(t,by)=>t?esc(fmtDT(t))+(by?` · ${esc(by)}`:''):'<span class="mut">—</span>', tx=v=>v==null||v===''?'<span class="mut">—</span>':esc(String(v));
+  return `<section class="rep-sec"><h3>Dati calcolati dal sistema</h3><dl class="inc-kv rep-kv">
+    ${kv('Tipo',esc(etypeLabel(a.tipo_allarme))+(a.salva_vita==='sì'?' · <b>salva-vita</b>':''))}${kv('Lavoratore',tx(who(a.lavoratore)))}
+    ${kv('Dispositivo',a.dispositivo&&typeof a.dispositivo==='object'?`<span id="rep${pfx}-D1">${esc(a.dispositivo.nome)}</span>`:tx(a.dispositivo))}
+    ${kv('Sede',tx(a.sede))}${kv('Dove si trovava',tx(a.posizione))}
+    ${kv('Aperto',tm(o.aperto_il))}${kv('Primo avviso',tm(o.primo_avviso_il))}${kv('Preso in carico',tm(o.preso_in_carico_il,o.preso_in_carico_da))}${kv('Chiuso',tm(o.chiuso_il,o.chiuso_da))}
+    ${kv('Dall’apertura alla presa in carico',tx(du.dall_apertura_alla_presa_in_carico))}${kv('Dal primo avviso alla presa in carico',tx(du.dal_primo_avviso_alla_presa_in_carico))}
+    ${kv('Dall’apertura alla chiusura',tx(du.dall_apertura_alla_chiusura))}${kv('Catena di avviso',tx(c.situazione))}
+    ${kv('Passi avvisati',tx(c.passi_avvisati))}${kv('Avvisi inviati',tx(c.avvisi_inviati))}${kv('Avvisi non riusciti',tx(c.avvisi_non_riusciti))}
+    ${kv('Rete di ultima istanza',tx(c.rete_di_ultima_istanza))}${kv('Esito',tx(f.esito))}</dl></section>
+  <section class="rep-sec"><h3>Cronologia della risposta</h3><ol class="rep-tl">${(f.cronologia||[]).map(x=>`<li id="rep${pfx}-${esc(x.rif)}"><b>${esc(fmtDT(x.quando))}</b> · ${esc(TL_PLAIN(x.evento_cronologia))}${x.dettaglio?` · <span class="mut">${esc(x.dettaglio)}</span>`:''}</li>`).join('')||'<li class="mut">—</li>'}</ol>
+    ${f.cronologia_nota?`<div class="small mut">${esc(f.cronologia_nota)}</div>`:''}</section>
+  <section class="rep-sec"><h3>Persone coinvolte</h3><ul class="rep-people">${(f.persone_coinvolte||[]).map(x=>`<li id="rep${pfx}-${esc(x.rif)}"><b>${esc(x.nome)}</b> · ${esc(x.ruolo_nell_allarme)}</li>`).join('')||'<li class="mut">Nessuna persona registrata.</li>'}</ul></section>`; }
+async function repOpen(id){ drawer('Rapporto sull’allarme',`<div id="repBox">${aiWaitHtml('Calcolo i dati del rapporto…')}</div>`);
+  try{ const d=await api('/incidents/'+id+'/report'); const box=$('#repBox'); if(!box) return;
+    if(!d.can_report){ box.innerHTML=`<div class="ai-off small">${esc(d.state_note||'')}</div>`; return; }
+    REP={id,d,ai:null,secs:{}}; REP_SEC.forEach(([k])=>REP.secs[k]={text:REP_TODO,ai:null,draft:null,numbers:[]}); repRender(); }
+  catch(e){ const b=$('#repBox'); if(b) b.innerHTML=aiErrHtml(e); } }
+function repSync(){ if(REP) REP_SEC.forEach(([k])=>{ const ta=$('#repS-'+k); if(ta) REP.secs[k].text=ta.value; }); }
+const repIsTodo=v=>{ const t=String(v||'').trim(); return !t||t.toUpperCase().replace(/[^A-Z ]/g,'').trim()===REP_TODO; };
+function repRender(){ const box=$('#repBox'); if(!box||!REP) return; const d=REP.d, a=d.ai||{};
+  const aiBtn=a.on?`<button type="button" class="btn ghost small" onclick="repAi(this)">${icon('sparkles')} Scrivi la bozza con l’AI</button>`
+    :a.off_reason?`<button type="button" class="btn ghost small" disabled>${icon('sparkles')} Scrivi la bozza con l’AI</button><div class="ai-off small">${esc(a.off_reason)}</div>`
+    :a.provider_label?'<div class="small mut">La bozza dell’AI è spenta: la accende l’amministratore nella pagina AI.</div>':'';
+  box.innerHTML=`<div class="rep-doc"><div class="rep-top"><span class="chip s-bozza">BOZZA</span><span class="small mut">Da rileggere, correggere e firmare. I dati calcolati dal sistema non si modificano; le sezioni in parole sì.</span></div>
+    ${d.latest_version?`<div class="small mut"><span>Ultima versione firmata:</span> ${esc(String(d.latest_version))}</div>`:''}
+    ${repFactsHtml(d.facts,'')}
+    ${aiBtn?`<section class="rep-sec"><h3>Bozza dell’AI</h3>${aiBtn}<div id="repAiOut">${REP.ai?`<div class="small mut">${icon('sparkles')} <span>${esc(REP.ai.prov)}</span>${REP.ai.dropped?` · <span>tolti ${esc(String(REP.ai.dropped))} riferimenti che non esistono nei dati</span>`:''}${REP.ai.kept?' · <span>le sezioni che avevi già scritto restano tue</span>':''}</div>`:''}</div>
+      <div class="small mut ai-hint">Solo una bozza da verificare: l’AI non cambia l’allarme e non firma.</div></section>`:''}
+    ${REP_SEC.map(([k,t])=>`<section class="rep-sec"><h3><label for="repS-${k}">${t}</label> <span id="repM-${k}"></span></h3>
+      <textarea id="repS-${k}" rows="4" maxlength="4000" class="rep-ta" oninput="repMark('${k}')"></textarea><div id="repC-${k}" class="rep-cites"></div></section>`).join('')}
+    <div class="ho-acts"><button type="button" class="btn" onclick="repSave(this)">Firma e salva</button>
+      <button type="button" class="btn ghost" onclick="repCopy(null)">Copia il testo</button><button type="button" class="btn ghost" onclick="repPrint(null)">Stampa</button></div>
+    <div id="repCopyBox"></div></div>`;
+  REP_SEC.forEach(([k])=>{ const ta=$('#repS-'+k); if(ta) ta.value=REP.secs[k].text; repMark(k); }); }
+// marchio della sezione: da compilare, testo dell'AI, testo dell'AI modificato; fonti citate e numeri da verificare
+function repMark(k){ const ta=$('#repS-'+k), m=$('#repM-'+k), c=$('#repC-'+k); if(!ta||!REP) return; const s=REP.secs[k], v=ta.value.trim();
+  const mine=s.ai&&v===s.ai.trim();
+  if(m) m.innerHTML=repIsTodo(v)?'<span class="chip s-bozza">Da compilare</span>':s.ai?`<span class="chip">${icon('sparkles')} ${mine?'Testo dell’AI':'Testo dell’AI modificato da te'}</span>`:'';
+  if(!c) return; const src={}; (REP.d.sources||[]).forEach(x=>src[x.ref]=x);
+  const refs=[...new Set((v.match(/\[([TPD]\d{1,3})\]/g)||[]).map(x=>x.slice(1,-1)))], ok=refs.filter(r=>src[r]), bad=refs.filter(r=>!src[r]);
+  const nosrc=s.ai?v.split('\n').map(x=>x.trim()).filter(x=>x&&!repIsTodo(x)&&!/\[[TPD]\d{1,3}\]/.test(x)).length:0;
+  c.innerHTML=(ok.length?`<span class="small mut">Fonti:</span> ${ok.map(r=>repCiteBtn(REP.d.sources,'',r)).join('')}`:'')
+    +(nosrc?`<div class="ai-nosrc small"><span>Frasi senza fonte, da verificare:</span> ${esc(String(nosrc))}</div>`:'')
+    +(bad.length?`<div class="ai-nosrc small"><span>Riferimenti che non esistono nei dati (saranno tolti):</span> ${esc(bad.join(', '))}</div>`:'')
+    +(mine&&(s.numbers||[]).length?`<div class="ai-warn small"><span>Numeri da verificare (non sono nei dati calcolati dal sistema):</span> ${esc(s.numbers.join(', '))}</div>`:''); }
+async function repAi(btn){ const out=$('#repAiOut'); if(!REP||!out) return; repSync(); if(btn) btn.disabled=true; out.innerHTML=aiWaitHtml();
+  try{ const r=await api('/incidents/'+REP.id+'/report/ai',{method:'POST'}); if(!document.body.contains(out)) return;
+    let kept=false;
+    // l'AI riempie solo le sezioni ancora da compilare (o con un suo testo non toccato): quello che la persona ha scritto resta suo
+    (r.sections||[]).forEach(x=>{ const s=REP.secs[x.key]; if(!s||x.todo) return;
+      if(repIsTodo(s.text)||(s.ai&&s.text.trim()===s.ai.trim())){ s.text=x.text; s.ai=x.text; s.draft=x.draft_id||null; s.numbers=x.numbers_to_check||[]; } else kept=true; });
+    REP.ai={prov:aiProvLab(r),dropped:r.dropped_refs||0,kept}; repRender(); }
+  catch(e){ if(document.body.contains(out)) out.innerHTML=aiErrHtml(e); }
+  finally{ if(btn&&document.body.contains(btn)) btn.disabled=false; } }
+async function repSave(btn){ if(!REP) return; repSync(); const n=(REP.d.latest_version||0)+1;
+  if(!await askConfirm(`Firmare e salvare il rapporto come versione ${n}? Porta il tuo nome come persona che lo convalida e non si modifica più: per correggerlo si salva una nuova versione.`,{danger:false,ok:'Firma e salva'})) return;
+  if(btn) btn.disabled=true;
+  try{ const r=await api('/incidents/'+REP.id+'/reports',{method:'POST',body:JSON.stringify({expected_version:REP.d.latest_version||0,
+      sections:REP_SEC.map(([k])=>({key:k,text:REP.secs[k].text,draft_id:REP.secs[k].ai?REP.secs[k].draft:null}))})});
+    toast('Rapporto firmato e salvato','ok'); const id=REP.id; REP=null; if(r&&r.report) repViewShow(id,r.report); repIncLoad(id); }
+  catch(e){ toast(e,'bad'); if(btn&&document.body.contains(btn)) btn.disabled=false; } }
+function repShow(id,ver){ const r=(REP_SAVED[id]||[]).find(x=>x.version===ver); if(r) repViewShow(id,r); }
+function repViewShow(id,r){ REP_VIEW={id,r};
+  drawer('Rapporto sull’allarme',repDocHtml(r,'v')+`<div class="ho-acts"><button type="button" class="btn ghost" onclick="repCopy(REP_VIEW.r)">Copia il testo</button>
+    <button type="button" class="btn ghost" onclick="repPrint(REP_VIEW.r)">Stampa</button><button type="button" class="btn ghost" onclick="closeDrawer();openIncident('${esc(id)}')">Torna all’allarme</button></div><div id="repCopyBox"></div>`); }
+// bozza non firmata nella stessa forma di un rapporto salvato (per stampa e copia)
+function repDraftDoc(){ repSync(); return {version:null,facts:Object.assign({},REP.d.facts,{fonti:REP.d.sources}),sections:REP_SEC.map(([k,t])=>{ const s=REP.secs[k], v=s.text.trim(), todo=repIsTodo(v);
+  return {key:k,title:t,todo,ai:s.ai?{provider:REP.ai?REP.ai.prov:'',edited:v!==s.ai.trim()}:null,numbers_to_check:[],
+    lines:todo?[]:v.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>({text:x.replace(/\s*\[[TPD]\d{1,3}\]/g,'').trim(),refs:(x.match(/\[([TPD]\d{1,3})\]/g)||[]).map(y=>y.slice(1,-1))}))}; })}; }
+function repDocHtml(r,pfx){ const f=r.facts||{}, src=f.fonti||[];
+  const head=r.version?`<span class="chip s-attivo">Firmato</span><span class="small"><span>Versione ${esc(String(r.version))}</span> · <span>Firmato da</span> <b>${esc(r.signer)}</b>${r.signer_role?' ('+esc(r.signer_role)+')':''} · ${esc(fmtDT(r.signed_at))}</span>`
+    :'<span class="chip s-bozza">BOZZA</span><span class="small mut">Non ancora firmato.</span>';
+  return `<div class="rep-doc"><div class="rep-top">${head}</div>${repFactsHtml(f,pfx)}
+    ${(r.sections||[]).map(s=>`<section class="rep-sec"><h3>${esc(s.title)} ${s.todo?'<span class="chip s-bozza">Da compilare</span>':s.ai?`<span class="chip">${icon('sparkles')} ${s.ai.edited?'Testo dell’AI modificato da chi firma':'Testo dell’AI'} · ${esc(s.ai.provider||'')}</span>`:''}</h3>
+      ${s.todo?`<div class="mut">${REP_TODO}</div>`:`<div class="rep-lines">${(s.lines||[]).map(l=>`<p>${esc(l.text)} ${(l.refs||[]).map(x=>repCiteBtn(src,pfx,x)).join('')}</p>`).join('')}</div>`}
+      ${(s.numbers_to_check||[]).length?`<div class="ai-warn small"><span>Numeri da verificare (non sono nei dati calcolati dal sistema):</span> ${esc(s.numbers_to_check.join(', '))}</div>`:''}</section>`).join('')}</div>`; }
+function repText(r){ const f=r.facts||{}, a=f.allarme||{}, o=f.orari||{}, du=f.durate||{}, c=f.catena_di_avviso||{}, src=f.fonti||[], L=[];
+  const who=x=>x&&typeof x==='object'?x.nome:x, t=(v,by)=>v?fmtDT(v)+(by?' · '+by:''):'—';
+  const cite=x=>{ const s=src.find(y=>y.ref===x); return s?repSrcShort(s):x; };
+  L.push('Rapporto sull’allarme'+(r.version?` · versione ${r.version} · firmato da ${r.signer} · ${fmtDT(r.signed_at)}`:' · BOZZA non firmata'));
+  L.push(`Tipo: ${etypeLabel(a.tipo_allarme)}`,`Lavoratore: ${who(a.lavoratore)||'—'}`,`Sede: ${a.sede||'—'}`,`Dove si trovava: ${a.posizione||'—'}`,
+    `Aperto: ${t(o.aperto_il)}`,`Primo avviso: ${t(o.primo_avviso_il)}`,`Preso in carico: ${t(o.preso_in_carico_il,o.preso_in_carico_da)}`,`Chiuso: ${t(o.chiuso_il,o.chiuso_da)}`,
+    `Dall’apertura alla presa in carico: ${du.dall_apertura_alla_presa_in_carico||'—'}`,`Dall’apertura alla chiusura: ${du.dall_apertura_alla_chiusura||'—'}`,
+    `Catena di avviso: ${c.situazione||'—'}`,`Esito: ${f.esito||'—'}`,'','Cronologia della risposta:');
+  (f.cronologia||[]).forEach(x=>L.push(`- ${fmtDT(x.quando)} · ${TL_PLAIN(x.evento_cronologia)}${x.dettaglio?' · '+x.dettaglio:''}`));
+  L.push('','Persone coinvolte:'); (f.persone_coinvolte||[]).forEach(x=>L.push(`- ${x.nome}: ${x.ruolo_nell_allarme}`));
+  (r.sections||[]).forEach(s=>{ L.push('',`${s.title}${s.ai?(s.ai.edited?' (testo dell’AI modificato da chi firma)':' (testo dell’AI)'):''}:`);
+    if(s.todo) L.push(REP_TODO); else (s.lines||[]).forEach(l=>L.push(l.text+((l.refs||[]).length?` (fonti: ${l.refs.map(cite).join(', ')})`:''))); });
+  return L.join('\n'); }
+async function repCopy(r){ const txt=repText(r||repDraftDoc());
+  try{ await navigator.clipboard.writeText(txt); toast('Testo copiato','ok'); }
+  catch(e){ const b=$('#repCopyBox'); if(!b) return;
+    b.innerHTML=`<textarea class="ho-copy" rows="10" readonly aria-label="Testo del rapporto da copiare"></textarea><div class="small mut">Seleziona e copia il testo qui sopra.</div>`;
+    const ta=b.querySelector('textarea'); ta.value=txt; ta.focus(); ta.select(); } }
+// stampa (o PDF dal browser): solo il rapporto, con gli stili di stampa di app.css (body.printing)
+function repPrint(r){ const doc=r||repDraftDoc(); let p=document.getElementById('printDoc');
+  if(!p){ p=document.createElement('div'); p.id='printDoc'; p.className='print-doc'; document.body.appendChild(p); }
+  p.innerHTML=`<h1>Rapporto sull’allarme</h1>${repDocHtml(doc,'p')}<div class="small mut">Generato da YouWorkforce · ${esc(fmtDT(new Date()))}</div>`;
+  document.body.classList.add('printing');
+  const done=()=>{ document.body.classList.remove('printing'); window.removeEventListener('afterprint',done); };
+  window.addEventListener('afterprint',done); window.print(); }
 
 // ---------------- Report (module-aware) ----------------
 // Il tipo di report dipende dai moduli attivi: col modulo allarmi il report
@@ -5671,7 +5803,7 @@ async function ruleDel(id){ if(!await askConfirm('Eliminare la regola?'))return;
 // ---------------- AI (impostazioni per processo; il fornitore lo sceglie il gestore della piattaforma) ----------------
 const AI_FEAT_LAB={
   assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (pulsante dell’assistente in basso a destra). Senza AI resta il piano deterministico. Scrive anche le frasi di consiglio in pianificazione (tecnico suggerito, sostituti, proposta di turni): al fornitore vanno nomi delle persone e carichi di lavoro, mai le email.'],
-  agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata.'],
+  agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata. Comprende i «Report AI per ambito» della pagina Agente: al fornitore vanno solo le cifre calcolate dal sistema (conteggi, durate, classifiche per tipo, sede, percorso o attività), mai nomi, email, telefoni o coordinate; con un fornitore esterno gli allarmi che possono rivelare dati sulla salute non ci sono.'],
   incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (pulsante «Sintesi AI» nella scheda dell’allarme in Centrale). Al fornitore AI vanno tipo, stato e sede dell’allarme, da quanto è aperto, il lavoratore (nome e ruolo, mai l’email), il dispositivo con batteria e ultimo contatto, la posizione in parole (mai le coordinate), il passo della catena di avviso, i reperibili di turno (nomi), la cronologia recente con le note e gli allarmi precedenti della stessa persona o dello stesso dispositivo (quanti e di che tipo). Con un fornitore esterno uomo a terra, cadute e immobilità non sono mai inclusi.'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
   checkin_anomaly:['Anomalie check-in','Pattern e anomalie sui mancati check-in (in Centrale).'],
@@ -5681,8 +5813,9 @@ const AI_FEAT_LAB={
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
   dispatch_hint:['Suggerimento di smistamento','Pulsante «Suggerimento di smistamento» nella scheda di un allarme in Centrale: un elenco numerato di cosa fare adesso (chi chiamare, cosa controllare, quando chiamare i soccorsi), con la fonte di ogni passo. Al fornitore AI vanno gli stessi dati della «Sintesi allarmi» più i colleghi in servizio nella stessa sede (nomi) e le indicazioni del gruppo di reperibilità. Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda. È solo un suggerimento: non prende mai in carico, non chiude, non avvisa nessuno.'],
   handover_summary:['Bozza del passaggio di consegne','Pulsante «Scrivi la bozza con l’AI» nel «Passaggio di consegne» della Centrale: un testo in parole per chi entra in turno. I conteggi e gli elenchi li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno gli allarmi del periodo (tipo, sede, orari, lavoratore e chi li ha in carico per nome, esiti), i check-in scaduti, le anomalie della catena di avviso, i nomi dei reperibili e di chi ha il numero in STOP, le note di passaggio turno. Elenca anche uomo a terra e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda.'],
+  incident_report:['Bozza del rapporto sull’allarme','Pulsante «Scrivi la bozza con l’AI» nel «Rapporto sull’allarme» (D.Lgs 81/08) di un allarme preso in carico o chiuso (scheda dell’allarme): l’AI scrive in parole cosa è successo, l’esito, i fattori contributivi e le azioni correttive, ogni frase con le fonti; dove i dati non bastano scrive «DA COMPILARE». Orari, durate, chi ha preso in carico e chiuso, catena di avviso e persone coinvolte li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno tipo, priorità e sede dell’allarme, la posizione in parole (mai le coordinate), i nomi delle persone coinvolte (mai email o telefoni), gli orari e la cronologia con le note. Per uomo a terra, cadute, immobilità e allarmi nati da misure sanitarie (art. 9 GDPR) si usa solo con un server AI interno: con un fornitore esterno il pulsante è spento e non parte nulla. Il rapporto lo firma sempre una persona.'],
 };
-const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis','dispatch_hint','handover_summary'];
+const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis','dispatch_hint','handover_summary','incident_report'];
 async function vAI(v){ AI_VIEW=v;
   let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
@@ -5747,7 +5880,9 @@ function agArgs(a){ if(!a||typeof a!=='object') return '';
     if(typeof v==='object') return null;
     return String(v); };
   return Object.entries(a).map(([k,v])=>{ const x=val(k,v); return x==null?null:(AG_ARG_LAB[k]||humanizeCode(k))+': '+x; }).filter(Boolean).slice(0,5).join(' · '); }
-const REP_KIND_LAB={generico:'Generico',incidenti:'Allarmi',consuntivi:'Consuntivi',sensori:'Sensori',turni:'Turni'};
+// lotto 3: gli ambiti dei report (le chiavi vecchie restano per i report già salvati)
+const REP_KIND_LAB={generico:'Generico',incidenti:'Allarmi',consuntivi:'Ore e spese',sensori:'Sensori',turni:'Turni',allarmi:'Allarmi e sicurezza',checkin:'Check-in',
+  escalation:'Escalation e consegna degli avvisi',ronde:'Ronde',interventi:'Interventi',iot:'IoT',dispositivi:'Dispositivi'};
 function repKindLab(k){ return REP_KIND_LAB[k]||humanizeCode(k)||'Generico'; }
 async function vAgente(v){
   v.innerHTML=`<div class="page-h"><div><h1>Agente AI</h1><div class="mut">l'AI analizza i dati e registra informazioni; le azioni sensibili le confermi tu. La catena di sicurezza resta manuale.</div></div></div>
@@ -5756,14 +5891,18 @@ async function vAgente(v){
       <textarea id="agGoal" rows="3" placeholder="es. «controlla i check-in scaduti e registra una nota di diario», «riepiloga gli allarmi aperti del sito Milano in un report»"></textarea></div>
     <button class="btn" onclick="agentRun(this)"><i class=ic-sparkles></i>Esegui</button>
     <div id="agOut" style="margin-top:var(--s-12)"></div></div>
-  <div class="card pad" style="margin-top:var(--s-16)"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Report AI</h2></div>
-    <div class="row" style="gap:var(--s-6);align-items:flex-end;flex-wrap:wrap">
-      <label class="small mut grow">Richiesta report<input id="repPrompt" placeholder="es. report allarmi ultimi 30 giorni"></label>
-      <label class="small mut">Tipo<select id="repKind">${['generico','incidenti','consuntivi','sensori','turni'].map(k=>`<option value="${k}">${REP_KIND_LAB[k]}</option>`).join('')}</select></label>
+  <div class="card pad rep-card"><div class="card-h rep-card-h"><h2>Report AI per ambito</h2></div>
+    <div class="small mut">Scegli l’ambito: il sistema calcola le cifre del periodo con i tuoi permessi e le tue sedi, l’AI scrive solo il commento.</div>
+    <div class="rep-form">
+      <label class="small mut">Ambito<select id="repScope" onchange="repWhat()"><option value="">Carico gli ambiti…</option></select></label>
+      <label class="small mut">Ultimi giorni<input id="repDays" type="number" min="1" max="365" inputmode="numeric"></label>
+      <label class="small mut">Sede<select id="repSite"><option value="">Tutte le sedi che vedi</option></select></label>
+      <label class="small mut grow">Cosa vuoi sapere (facoltativo)<input id="repPrompt" placeholder="es. dove si perde più tempo"></label>
       <button class="btn" onclick="reportGen(this)">Genera e salva</button></div>
-    <div id="repOut" style="margin-top:var(--s-10)"></div>
-    <div id="repList" style="margin-top:var(--s-10)"></div></div>`;
-  loadReports();
+    <div id="repWhat" class="small mut"></div>
+    <div id="repOut" class="rep-out"></div>
+    <div id="repList" class="rep-out"></div></div>`;
+  repScopesLoad(); loadReports();
 }
 async function agentRun(btn){
   const goal=$('#agGoal').value.trim(); if(!goal)return toast('Scrivi una richiesta','warn');
@@ -5801,15 +5940,34 @@ async function agentConfirm(btn,i){ const p=AG_PENDING[i]; if(!p) return; btn.di
       if(x.token) dokKitShow(x,true);
     } else toast('Azione eseguita','ok'); const row=btn.closest('.spread'); if(row){ row.innerHTML=`<span>${esc(agLab(p.name))}</span><span class="chip s-attivo">scritto su DB</span>`; }
   }catch(e){ btn.disabled=false; toast(e,'bad'); } }
-async function reportGen(btn){
-  const prompt=$('#repPrompt').value.trim(); if(!prompt)return toast('Scrivi la richiesta del report','warn');
-  const kind=$('#repKind').value; const box=$('#repOut'); btn.disabled=true; box.innerHTML='<div class="small mut">Genero e salvo…</div>';
-  try{ const r=await api('/ai/reports/generate',{method:'POST',body:JSON.stringify({prompt,kind})});
-    box.innerHTML=aiCardHtml(`${r.title} · ${repKindLab(r.kind)} · ${aiProvLab(r)}${r.period?' · '+r.period:''}`,r.body);
-    loadReports();
-  }catch(e){ box.innerHTML=aiErrHtml(e); }
-  finally{ btn.disabled=false; }
-}
+// ---- Lotto 3 AI: report per ambito. L'ambito sceglie i dati (solo i moduli attivi e i permessi della pagina); le cifre
+// le calcola il sistema e si vedono accanto al commento dell'AI; i numeri del commento che non sono nelle cifre sono segnalati.
+let REP_SC=null;
+async function repScopesLoad(){ const sel=$('#repScope'); if(!sel) return;
+  try{ REP_SC=await api('/ai/report-scopes'); }catch(e){ REP_SC={scopes:[],sites:[],days:30}; }
+  if(!document.body.contains(sel)) return; const S=REP_SC.scopes||[];
+  sel.innerHTML=S.map(x=>`<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('')||'<option value="">Nessun ambito disponibile</option>';
+  const si=$('#repSite'); if(si) si.innerHTML='<option value="">Tutte le sedi che vedi</option>'+(REP_SC.sites||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  const dd=$('#repDays'); if(dd) dd.value=REP_SC.days||30; repWhat(); }
+function repWhat(){ const k=($('#repScope')||{}).value, x=((REP_SC||{}).scopes||[]).find(s=>s.key===k), el=$('#repWhat'); if(!el) return;
+  el.innerHTML=x?`<span>Cifre del report:</span> <span>${esc(x.what)}</span>`:'<span>Nessun ambito disponibile: servono un modulo attivo e il permesso di vederne i dati.</span>'; }
+async function reportGen(btn){ const scope=($('#repScope')||{}).value; if(!scope) return toast('Nessun ambito disponibile','warn');
+  const body={scope,days:Number($('#repDays').value)||null,site_id:$('#repSite').value||null,prompt:$('#repPrompt').value.trim()||null};
+  const box=$('#repOut'); btn.disabled=true; box.innerHTML=aiWaitHtml('Calcolo le cifre e attendo il commento dell’AI…');
+  try{ const r=await api('/ai/reports/generate',{method:'POST',body:JSON.stringify(body)}); box.innerHTML=repScopeHtml(r); loadReports(); }
+  catch(e){ box.innerHTML=aiErrHtml(e); }
+  finally{ btn.disabled=false; } }
+function repScopeHtml(r){ const f=r.facts||{}, p=r.period||{}, fl=r.flagged_numbers||[];
+  const tiles=(f.cifre||[]).map(x=>`<div class="ho-n${typeof x.valore==='number'?'':' txt'}"><b>${esc(String(x.valore))}</b><span>${esc(x.voce)}</span></div>`).join('');
+  const cls=(f.classifiche||[]).map(c=>`<section class="ho-sec"><h3>${esc(c.titolo)}</h3>${(c.voci||[]).map(v=>`<div class="ho-line rep-row"><span>${esc(v.voce)}</span><b>${esc(String(v.valore))}</b></div>`).join('')}</section>`).join('');
+  return `<div class="ai-card"><div class="small mut ai-head">${icon('sparkles')} <span>${esc(r.title||'')}</span> · <span>${esc(r.provider_label||aiProvLab(r))}</span></div>
+      ${p.from?`<div class="small mut"><span>Periodo:</span> ${esc(fmtDT(p.from))} – ${esc(fmtDT(p.to))} · ${esc(r.site||'')}</div>`:''}
+      <div class="ai-text">${esc(String(r.body||'').trim())}</div>
+      ${fl.length?`<div class="ai-warn small"><span>Numeri del commento che non sono nelle cifre del sistema (valgono le cifre):</span> ${esc(fl.join(', '))}</div>`:''}
+      <div class="ai-note small mut">Commento scritto dall’AI, da rileggere. Le cifre qui sotto le calcola il sistema.</div></div>
+    ${tiles?`<section class="ho-sec"><h3>Cifre calcolate dal sistema</h3><div class="ho-counts">${tiles}</div></section>`:''}${cls}
+    ${(f.avvertenze||[]).map(a=>`<div class="ai-off small">${esc(a)}</div>`).join('')}
+    ${r.art9_excluded?`<div class="ai-off small"><span>Allarmi esclusi dal report per l’art. 9 (dati sulla salute, fornitore AI esterno):</span> ${esc(String(r.art9_excluded))}</div>`:''}`; }
 async function loadReports(){ const box=$('#repList'); if(!box)return;
   let L=[]; try{ L=await api('/ai/reports'); }catch(e){}
   box.innerHTML=`<table class="table" data-export="report-ai"><thead><tr><th>Titolo</th><th>Tipo</th><th>Autore</th><th>Data</th></tr></thead>
@@ -5818,8 +5976,8 @@ async function loadReports(){ const box=$('#repList'); if(!box)return;
       ||'<tr><td colspan="4" class="empty">nessun report salvato</td></tr>'}</tbody></table>`;
 }
 async function reportOpen(id){ try{ const r=await api('/ai/reports/'+id);
-  drawer('Report · '+esc(r.title), `<div class="row" style="margin-bottom:var(--s-10)"><span class="chip">${esc(repKindLab(r.kind))}</span><span class="chip">${esc((r.created_by||'').split('@')[0])}</span></div>
-    <div style="white-space:pre-wrap">${esc(r.body)}</div>`);
+  drawer('Report · '+esc(r.title), `<div class="row rep-chips"><span class="chip">${esc(repKindLab(r.kind))}</span><span class="chip">${esc((r.created_by||'').split('@')[0])}</span></div>
+    ${r.facts?repScopeHtml(r):`<div class="ai-text">${esc(r.body)}</div>`}`);
   }catch(e){ toast(e,'bad'); } }
 
 // ---------------- Cruscotti IoT (dashboard parametriche per scenario) ----------------
@@ -7128,7 +7286,7 @@ const AUDIT_LABELS={
   ai_agent_diary:'Agente AI · nota di diario',ai_agent_expense:'Agente AI · spesa registrata',ai_agent_goal:'Agente AI · richiesta all’agente',
   ai_agent_incident_note:'Agente AI · nota su un allarme',ai_agent_ts_line:'Agente AI · riga consuntivo',ai_checkin_anomaly:'AI · anomalia check-in',
   ai_consuntivo_summary:'AI · riepilogo consuntivo',ai_diary_transcribe:'AI · trascrizione diario',ai_incident_summary:'AI · riepilogo allarme',
-  ai_incident_triage:'AI · suggerimento di smistamento',incident_note_ai:'Nota su un allarme con testo dell’AI',ai_handover_draft:'AI · bozza del passaggio di consegne',centrale_handover_saved:'Passaggio di consegne salvato',
+  ai_incident_triage:'AI · suggerimento di smistamento',incident_note_ai:'Nota su un allarme con testo dell’AI',ai_handover_draft:'AI · bozza del passaggio di consegne',centrale_handover_saved:'Passaggio di consegne salvato',ai_incident_report_draft:'AI · bozza del rapporto sull’allarme',incident_report_saved:'Rapporto sull’allarme firmato',
   ai_report_save:'AI · report salvato',ai_sensor_suggest:'AI · regole sensori suggerite',ai_verify:'AI · verifica connessione',ai_work_order_assist:'AI · assistenza intervento',
   alarm_group_import_members:'Gruppo allarmi · membri importati',assign_device:'Dispositivo assegnato',assistant_query:'Domanda all’assistente',audit_export:'Registro attività esportato',
   beacon_delete:'Beacon eliminato',beacon_save:'Beacon salvato',client_create:'Cliente creato',client_delete:'Cliente eliminato',close_round:'Ronda chiusa',

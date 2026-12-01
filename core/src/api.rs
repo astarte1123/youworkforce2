@@ -313,8 +313,9 @@ pub(crate) fn life_safety_path(m: &axum::http::Method, p: &str) -> bool {
     if p == "/api/events" { return m == Method::POST; }
     if let Some(rest) = p.strip_prefix("/api/incidents/") {
         // azioni sul singolo allarme; mai le operazioni in blocco né l'AI (funzione commerciale: sintesi e,
-        // dal lotto 2, suggerimento di smistamento «/ai-triage»)
-        return !rest.starts_with("ack-all") && !rest.starts_with("close-all") && !rest.contains("/ai-");
+        // dal lotto 2, suggerimento di smistamento «/ai-triage»; dal lotto 3 il rapporto sull'allarme
+        // «/report», «/report/ai», «/reports»: documento a posteriori, non serve a salvare nessuno)
+        return !rest.starts_with("ack-all") && !rest.starts_with("close-all") && !rest.contains("/ai-") && !rest.contains("/report");
     }
     ["/api/worker/", "/api/checkins/", "/api/push/", "/api/ingress/twilio/"].iter().any(|x| p.starts_with(x))
 }

@@ -19,6 +19,10 @@ interrogati solo i server AI interni già configurati.
 - Lotto 2 «Centrale» fatto lo stesso giorno: sintesi arricchita e «Suggerimento di smistamento» con le fonti
   cliccabili, «Aggiungi come nota», passaggio di consegne con conteggi dal DB e bozza dell'AI facoltativa,
   record delle consegne (mig 0194) (vedi «Lotto 2 · Centrale: fatto»).
+- Lotto 3 «Documenti» fatto lo stesso giorno: rapporto post-incidente («Rapporto sull'allarme» in console) con
+  i fatti calcolati dal DB, bozza dell'AI con fonti verificate e «DA COMPILARE», firma di una persona e
+  versioni (mig 0196); report AI per ambito con le cifre del sistema accanto al commento e i numeri inventati
+  segnalati (vedi «Lotto 3 · Documenti: fatto»).
 
 ## A. Copertura attuale (area → AI oggi → problemi → cosa manca)
 
@@ -35,7 +39,7 @@ interrogati solo i server AI interni già configurati.
 | Ronde | nulla | – | anomalie, rapporto di fine turno |
 | Ore e spese | `consuntivi_summary`; agente `get_consuntivo`, `add_timesheet_line`, `add_expense` | un consuntivo alla volta | revisione in blocco; ore dettate a voce |
 | Cantieri, clienti, listino | nulla | – | giornale dei lavori, testo del SAL |
-| Report | report AI nella pagina Agente | il tipo scelto è ignorato: dati solo da allarmi e check-in, rischio di dati inventati | report per ambito |
+| Report | report AI nella pagina Agente | il tipo scelto è ignorato: dati solo da allarmi e check-in, rischio di dati inventati (**risolto nel lotto 3**: report per ambito con cifre dal codice) | – |
 | Assistente ✦ | 5 intenti per parole chiave | domande su turni/ronde/consuntivi/meteo senza risposta; «allarme» = solo l'ultimo | assistente su tutti gli ambiti in sola lettura |
 | Qualifiche, mezzi, prevenzione | nulla | – | scadenze, checklist per attività |
 | Permessi, privacy, configurazione, panoramica | nulla | – | «chi può fare cosa», richieste GDPR, prossimi passi, briefing del giorno |
@@ -102,7 +106,7 @@ locale; test con fornitore finto locale più casi di riferimento sul contenuto e
 | 0 · Operativo (**fatto 01/12**) | connessioni di acme e idealverde sul server interno; ripristino corretto in `qa/ai-e2e.sh`; controllo reale della trascrizione nella verifica |
 | 1 · Fondamenta (**fatto 01/12**) | P1-6; sede negli strumenti IoT e nel brief |
 | 2 · Centrale (**fatto 01/12**) | P1-1 smistamento arricchito; P1-3 passaggio di consegne |
-| 3 · Documenti | P1-2 rapporto post-incidente; report per ambito |
+| 3 · Documenti (**fatto 01/12**) | P1-2 rapporto post-incidente; report per ambito |
 | 4 · Strumenti dell'agente | strumenti di lettura per turni, reperibilità, ronde, consuntivi, qualifiche, mezzi, meteo, piano; P1-5 assistente sopra l'agente |
 | 5 · Campo | P1-4 intervento da testo/email; nota vocale strutturata e brief nell'app |
 | 6 · Sicurezza tecnica | ronde, escalation, diagnosi dispositivo, allarme IoT |
@@ -372,3 +376,54 @@ Parametri). Suite: `ai-foundations-e2e` 59/59, `ai-e2e` 20/20, `ai-guards-e2e` 5
 `glossary-check`, `state-tones-check`, `touch-targets-check` (17 a 390 px), `owner-pool-audit` (525 query)
 verdi. Giro cliccato 45/45 a 1440 e 390 px con 58 allarmi aperti: nelle consegne prima uomo a terra e SOS
 appena arrivato (segnati «salva-vita»), poi i 50 più gravi e recenti, «e altri 6»; resto del giro come prima.
+
+## Lotto 3 · Documenti: fatto (01/12/2026)
+
+Codice in `core/src/ai_documenti.rs` (nuovo), `core/src/ai_centrale.rs` (aiuti condivisi: `cite_split`,
+`pos_words`, `tl_text`), `core/src/ai.rs` (processo `incident_report`, lettura dei report con le cifre),
+`core/src/privacy.rs` (export, anonimizzazione), `core/src/api.rs` (rapporto fuori dalle funzioni salva-vita),
+console (`app.html`, `app.css`, i18n). Migrazione 0196 `app.incident_reports` (RLS `tenant_isolation`, `app_rt`
+solo lettura e inserimento) e `ai_drafts.kind` con `rapporto`.
+
+| # | Voce | Com'è ora |
+|---|---|---|
+| 1 | Fatti del rapporto | calcolati dal codice dal DB: tipo, salva-vita, sede, posizione in parole, orari in ora locale di apertura, primo avviso, presa in carico e chiusura con chi, durate, passi della catena di avviso, avvisi inviati e non riusciti, rete di ultima istanza, esito, persone coinvolte per nome con il loro ruolo, cronologia completa (fino a 120 voci). Si vedono accanto alla prosa e non si modificano |
+| 2 | Bozza dell'AI | processo `incident_report` (dati personali, spento di base, avviso privacy): quattro sezioni (cosa è successo, esito, fattori contributivi, azioni correttive), ogni frase con le fonti T/P/D verificate sugli id veri; riferimenti inventati tolti e contati; «DA COMPILARE» dove i dati non bastano (scritto dall'AI o sezione mancante); numeri della prosa non presenti nei fatti segnalati «da verificare»; risposta vuota, troncata o senza sezioni = errore in parole |
+| 3 | Firma | solo una persona (`incidents.handle`, sue sedi), con conferma; fatti ricalcolati dal core; ogni salvataggio è una nuova versione (1, 2, …), mai sovrascritta (409 se nel frattempo un collega ha salvato; il ruolo applicativo non può modificare); firmatario (id e nome) e ora; marchio dell'AI per sezione dalle impronte del lotto 2 («testo dell'AI», «modificato da chi firma»; impronta falsa o di un'altra persona rifiutata; testo dell'AI non dichiarato resta marcato) |
+| 4 | Lettura, stampa, copia | sezione «Rapporto sull'allarme» nella scheda di un allarme preso in carico o chiuso, con le versioni; «Stampa» (solo il rapporto, stili di stampa di `app.css`, PDF dal browser, nessun servizio esterno) e «Copia il testo» |
+| 5 | Art. 9 | con un fornitore esterno bozza spenta con il motivo per uomo a terra, cadute, immobilità e allarmi da misure sanitarie (nulla al fornitore, nessun consumo); il rapporto si scrive e si firma a mano; in sede consentita |
+| 6 | Report per ambito | ambiti dei moduli attivi e con il permesso della pagina: allarmi e sicurezza, check-in, escalation e consegna, ronde, interventi, ore e spese, IoT, dispositivi; sede scelta tra le proprie; cifre (conteggi, quote, mediane, classifiche) dal codice con le sedi nel DB; l'AI scrive solo il commento, i numeri del commento che non sono nelle cifre sono segnalati; periodo, sede e fornitore in testa; report salvato con le cifre e riaperto uguale |
+| 7 | Art. 9 nei report | con un fornitore esterno allarmi sanitari e alert IoT su grandezze sanitarie esclusi dalle cifre mandate al fornitore (scelta più prudente, coerente con i lotti 1-2: AI-L3-4); il loro numero solo in pagina |
+| 8 | Minimizzazione | al fornitore mai email, telefoni o coordinate: anche quelli scritti nelle note, nell'esito o nella richiesta (`minimise`); nomi solo nel rapporto post-incidente, mai nei report per ambito |
+| 9 | Salva-vita | l'AI legge soltanto: prima/dopo identico su allarmi, catena di avviso, cronologia e registro delle consegne; le rotte del rapporto sono escluse dalle funzioni salva-vita (azienda sospesa) |
+
+**Verifiche (01/12/2026):** nuova suite `qa/ai-documenti-e2e.sh` 50/50 (finto fornitore locale che registra le
+richieste; in run-all): fatti uguali al DB (orari, chi, durate, catena, id della cronologia, persone), «DA
+COMPILARE», fonti verificate e [T99] tolto, numero inventato segnalato, impronte delle sezioni, niente email,
+telefoni e coordinate al fornitore, firma v1 (testo dell'AI, dell'AI modificato, della persona, da compilare),
+riga nel DB con firmatario, 409 con versione vecchia, impronta falsa e di un'altra persona rifiutate, testo
+dell'AI non dichiarato marcato, v1 identica dopo la v2, lettura dell'operatore della sede, RLS e nessuna
+modifica col ruolo applicativo, registro attività, art. 9 esterno (uomo a terra e battito: 403, nulla al
+fornitore, nessun consumo) e in sede, firma manuale di un uomo a terra, altra sede, lavoratore, altra azienda
+(404 ovunque, nulla al fornitore), allarme aperto (409), risposte vuota/troncata/senza sezioni (502), report
+per ognuno degli 8 ambiti con cifre uguali al DB, art. 9 escluso (e incluso in sede), sedi dell'operatore,
+permesso dell'ambito, modulo spento (ronde, interventi: 403, non proposti), compatibilità del vecchio tipo
+«incidenti», report salvato riletto, export GDPR, anonimizzazione. Unità `ai_documenti::lotto3_tests` 5/5
+(17/17 con lotti 1-2 e Parametri). Suite esistenti: `ai-centrale-e2e` 76/76, `ai-foundations-e2e` 59/59, `ai-e2e` 20/20, `ai-agent-e2e` 20/20, `ai-guards-e2e` 53/53, `loneworker-e2e` 15/15, `life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `console-po-e2e` 35/35, `gdpr-audit-e2e` 26/26 (il vecchio tipo di report «incidenti»/«turni» funziona come ambito). Gate `console-syntax`,
+`handler-guards` (517 rotte), `owner-pool-audit` (548 query), `secret-columns-check`, `i18n-gate`,
+`ui-drift-check` (stili in linea scesi da 1275 a 1268), `glossary-check`, `state-tones-check`,
+`touch-targets-check` (17 a 390 px) verdi. Giro cliccato con Chrome senza finestra a 1440 e 390 px su
+un'azienda usa-e-getta (43/43): scheda di un SOS chiuso → «Prepara il rapporto» → dati del sistema (presa in
+carico di Rita Rossi dopo 8 minuti, 2 avvisi, 6 voci, 3 persone) → «Scrivi la bozza con l'AI» → fonti
+cliccabili che evidenziano la voce, «DA COMPILARE», numero 23:59 da verificare → modifica dell'esito («Testo
+dell'AI modificato da te») e fattori scritti a mano → stampa (vista di stampa con il solo rapporto) e copia →
+«Firma e salva» con conferma → versione firmata «Firmato da Anna Admin» con i marchi per sezione → scheda
+dell'allarme con la versione; uomo a terra con fornitore esterno: pulsante dell'AI disattivato con il motivo
+art. 9 e nessuna richiesta; report «Check-in» e «Ronde» con le cifre del sistema accanto al commento e il
+numero inventato segnalato; su telefono comandi almeno 44×44; in sede la bozza dell'uomo a terra è consentita.
+Durante il giro è emerso e corretto un difetto del lotto 2: `TL_PLAIN` lasciava l'icona HTML nel testo delle
+etichette della cronologia (fonti dello smistamento, rapporto).
+
+**Prova reale finale (acme, server interno 10.20.10.24): non eseguita.** Il server alle 22:45 non accettava
+collegamenti (`GET /v1/models` senza risposta in 8 s), come alla fine del lotto 2: la qualità delle risposte
+del modello vero sul rapporto e sui report va ancora provata. Dubbi per il PO: AI-L3-1..6 in `docs/dubbi-po.md`.

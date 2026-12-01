@@ -5,6 +5,7 @@ mod iot;
 mod field;
 mod ai;
 mod ai_centrale; // lotto 2 AI «Centrale»: suggerimento di smistamento, sintesi arricchita, passaggio di consegne
+mod ai_documenti; // lotto 3 AI «Documenti»: rapporto post-incidente, report per ambito
 mod oncall; mod crypto;
 #[allow(dead_code)] mod escalation; // calcolo dei gradini di escalation (libreria pura, testata)
 mod delivery; // canali di consegna nativi dell'escalation (SMS/voce/email, sink di prova)
@@ -206,6 +207,11 @@ fn extra_routes() -> Router<AppState> {
         .route("/api/centrale/handover/ai", post(ai_centrale::handover_ai))
         .route("/api/centrale/handovers", get(ai_centrale::handovers_list).post(ai_centrale::handover_save))
         .route("/api/centrale/handovers/:id", get(ai_centrale::handover_read))
+        // Lotto 3 AI «Documenti» (01/12/2026): rapporto post-incidente (incident_report) e report per ambito
+        .route("/api/incidents/:id/report", get(ai_documenti::incident_report_facts))
+        .route("/api/incidents/:id/report/ai", post(ai_documenti::incident_report_ai))
+        .route("/api/incidents/:id/reports", get(ai_documenti::incident_reports_list).post(ai_documenti::incident_report_save))
+        .route("/api/ai/report-scopes", get(ai_documenti::report_scopes))
 }
 
 fn main() -> anyhow::Result<()> {
@@ -660,7 +666,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/ai/agent", post(api::ai_agent))
         .route("/api/ai/agent/confirm", post(api::ai_agent_confirm))
         .route("/api/ai/reports", get(api::ai_reports_list))
-        .route("/api/ai/reports/generate", post(api::ai_report_generate))
+        .route("/api/ai/reports/generate", post(ai_documenti::scope_report_generate))
         .route("/api/ai/reports/:id", get(api::ai_report_get))
         .route("/api/incidents/:id/ai-summary", get(api::incident_ai_summary))
         .route("/api/sensor-rules/suggest", post(api::sensor_rules_suggest))

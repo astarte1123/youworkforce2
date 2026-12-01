@@ -585,6 +585,79 @@ Lotto 2 AI «Centrale» (P1-1 + P1-3, 01/12/2026), codice in `core/src/ai_centra
 - e2e: `qa/ai-centrale-e2e.sh` (76 controlli, finto fornitore locale; in run-all); unità
   `ai_centrale::lotto2_tests` (5).
 
+Lotto 3 AI «Documenti» (P1-2 + report per ambito, 01/12/2026), codice in `core/src/ai_documenti.rs`, mig 0196:
+- **Fatti del rapporto post-incidente** (`report_facts`, sempre dal codice, mai dall'AI): allarme (tipo,
+  descrizione dal catalogo, salva-vita, priorità, stato, sede, posizione in parole con `ai_centrale::pos_words`,
+  lavoratore P1, dispositivo D1), orari (apertura; primo avviso = prima voce `esc_delivery`/`notify_dispatched`;
+  presa in carico = prima `human_ack` o `esc_ack_inbound` con `applied` ack/close, con chi; chiusura =
+  `incidents.closed_at`, chi = ultima `transition` a «chiuso» o `esc_ack_inbound` close, «chiusura
+  automatica del sistema» se senza persona), durate in parole (`dur_words`), catena di avviso
+  (`esc_words`, passi distinti, avvisi inviati/non riusciti, senza reperibili, rete di ultima istanza,
+  risposte via SMS/voce; conteggi in SQL su tutta la cronologia), esito, persone coinvolte (lavoratore,
+  chi ha preso in carico/chiuso, assegnatario, avvisati ricavati da `esc_delivery_log.to_value` su email,
+  telefono e recapiti, autori delle note) con nome o «Persona N» come `ai_people`, cronologia fino a 120
+  voci (`tl_text` in parole). Riferimenti citabili: T (voci, id veri), P (persone), D1. Testi liberi (esito,
+  dettagli) passano da `minimise` = `scrub_emails` + `scrub_phones` (+ e 8+ cifre, o 9-15 cifre anche con
+  spazi) + `scrub_coords` (numeri con 4+ decimali). Tutte le letture sul pool privilegiato con `tenant_id`.
+- **Rotte**: `GET /api/incidents/:id/report` (fatti, `can_report`, ultima versione, `ai.on/off_reason`),
+  `POST /api/incidents/:id/report/ai` (bozza dell'AI), `GET|POST /api/incidents/:id/reports` (versioni
+  firmate / firma). Moduli `ESCALATION_MODS` (+ assistant per l'AI), permesso `incidents.handle` (lettura
+  delle versioni anche con `incidents.view`), `guard_incident_site`. Allarme di un'altra azienda: 404 prima
+  di qualunque chiamata. Stato aperto: 409 su bozza e firma («preso in carico o chiuso»).
+- **Bozza dell'AI** (feature `incident_report`, dati personali, in `AI_FEATURES`/`AI_PERSONAL_FEATURES`, NON
+  in `AI_ART9_FEATURES`): art. 9 per allarme (`incident_is_art9`: uomo a terra, immobilità, cadute, allarmi
+  nati da grandezze sanitarie) con un fornitore esterno → 403 con `art9_health_reason`, nessuna chiamata né
+  consumo; in sede consentito. Classe «pulsante». Il modello scrive quattro sezioni con intestazione
+  (`## COSA_E_SUCCESSO`, `## ESITO`, `## FATTORI_CONTRIBUTIVI`, `## AZIONI_CORRETTIVE`, anche «Esito:» sulla
+  riga) e frasi «testo [T3] [P1]»; `parse_sections` / `parse_sec` usano `ai_centrale::cite_split` (estratta
+  da `parse_steps`): riferimenti inesistenti tolti e contati (`dropped_refs`), sezione vuota, mancante o
+  «DA COMPILARE» = `todo`. Nessuna intestazione = 502; tutte da compilare = 502; vuota/troncata = 502 (lotto 1).
+  Per ogni sezione scritta: impronta in `app.ai_drafts` (kind `rapporto`, `draft_id`) e
+  `numbers_to_check` = numeri del testo che non compaiono nei fatti in parole (`numbers_not_in`: ignora
+  riferimenti, numerazione, «art. 9», «81/08», numeri di emergenza). Registro `ai_incident_report_draft`.
+- **Firma** (`POST /api/incidents/:id/reports`, `{sections:[{key,text,draft_id}], expected_version}`):
+  fatti RICALCOLATI dal core e salvati con le fonti (`facts.fonti`); per ogni sezione marchio con
+  `ai_draft_mark(["rapporto"])` (id falso o di un'altra persona = 400; testo diverso = `edited`; testo uguale
+  a una bozza recente senza id = marcato comunque), fonti riverificate, email in nomi; nuova versione
+  `max+1` nella stessa transazione RLS (`expected_version` diverso = 409, conflitto sull'indice unico = 409);
+  firmatario `signed_by` = chi è collegato, `signer_name` = nome completo, `signed_at` da `st.clock`. Registro
+  `incident_report_saved`.
+- **Tabella `app.incident_reports`** (mig 0196): `incident_id`, `version` (unico per allarme), `facts`,
+  `sections`, `ai_provider`, `ai_sections`, `ai_edited`, `signed_by`, `signer_name`, `signed_at`. RLS
+  `tenant_isolation`, `app_rt` solo SELECT e INSERT (un rapporto firmato non si modifica né si cancella dalla
+  console), trigger `yw_same_tenant` su allarme e firmatario, cancellata con l'allarme (conservazione dei
+  dati). `ai_drafts.kind` ammette anche `rapporto`. GDPR: export «rapporti_post_incidente»
+  (`privacy::report_export`: rapporti firmati dalla persona con le sezioni, negli altri solo il suo ruolo);
+  anonimizzazione: `signer_name` svuotato (alla lettura «persona anonimizzata»), nome ed email sostituiti
+  in `facts` e `sections`.
+- **Report per ambito** (`POST /api/ai/reports/generate`, ora `ai_documenti::scope_report_generate`; feature
+  `agent` come prima; `GET /api/ai/report-scopes` = ambiti disponibili, sedi del filtro, giorni predefiniti).
+  Ambiti (`SCOPES`): `allarmi` (`ESCALATION_MODS`, `incidents.view|handle`), `checkin` (loneworker,
+  `incidents.view`), `escalation` (`ESCALATION_MODS`, `escalation.manage`), `ronde` (giri, `is_supervisor`),
+  `interventi` (`plan` o `orders.view_all`), `consuntivi` (`timesheets.view_all`, con la regola di
+  `list_timesheets` per chi ha sedi: i propri o di interventi delle sue sedi), `iot` (`IOT_READ_CAPS`),
+  `dispositivi` (`DEVICE_MODS`, `is_supervisor`). Ambito con modulo spento o senza permesso: 403 prima di
+  contare la richiesta. Sedi: `acl_sql` (regola della Centrale) più la sede scelta, che deve essere tra le
+  proprie (403). Cifre (`scope_facts`) in SQL con `tenant_id`: conteggi, quote, mediane
+  (`percentile_cont`), classifiche top-N per tipo/sede/percorso/attività/canale; mai nomi di persone.
+  Compatibilità: `kind` «incidenti»/«consuntivi»/«sensori» vale come ambito, gli altri usano il primo
+  ambito disponibile; `prompt` facoltativo (lunghezza e limiti AI-10 invariati). Fatti al fornitore:
+  `ambito`, `periodo`, `periodo_giorni`, `sede`, `cifre`, `classifiche`, `avvertenze`. Il commento passa da
+  `numbers_not_in` (`flagged_numbers`). Art. 9 (scelta più prudente, come lotti 1-2): con un fornitore
+  esterno gli allarmi art. 9 (`art9_sql`) e gli allarmi IoT su `HEALTH_METRICS` (o con `rule_etype` art. 9)
+  sono ESCLUSI dalle cifre; il loro numero (`art9_excluded`) torna solo alla console. Salvataggio in
+  `app.ai_reports` (`kind` = ambito; `params` con cifre, periodo, sede, fornitore, numeri da verificare,
+  richiesta senza contatti); `GET /api/ai/reports/:id` restituisce anche cifre e periodo.
+- **Console** (`app.html`, classi `.rep-*`, `.print-doc` e `@media print` in `app.css`): sezione «Rapporto
+  sull'allarme» nella scheda di un allarme non aperto (`repIncBox`, `repIncLoad`), editor (`repOpen`,
+  `repRender`, `repAi`, `repMark`, `repSave`), versione firmata (`repViewShow`, `repDocHtml`), stampa
+  (`repPrint`: contenitore `#printDoc` e `body.printing`, nessun servizio esterno) e copia (`repText`).
+  `TL_PLAIN` toglie l'icona HTML dalle etichette della cronologia (prima restava nel testo delle fonti).
+  Agente: «Report AI per ambito» (`repScopesLoad`, `reportGen`, `repScopeHtml`). Pagina AI: processo
+  `incident_report` «Bozza del rapporto sull'allarme» con i dati inviati.
+- e2e: `qa/ai-documenti-e2e.sh` (50 controlli, finto fornitore locale; in run-all); unità
+  `ai_documenti::lotto3_tests` (4).
+
 ---
 
 <a id="cap5"></a>

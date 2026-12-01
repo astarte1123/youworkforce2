@@ -313,6 +313,42 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A. Per tornare a B basta richiedere anche `incidents.view` in `ai_centrale::handover_get/handover_ai/handover_save` e in `hoCan()`.
   - **Decisione PO**: —
 
+- **AI-L3-1** · Centrale · Nome del rapporto post-incidente in console — «Rapporto sull'allarme» invece di «rapporto post-incidente»
+  - **Contesto**: Lotto 3 (01/12/2026). Il piano chiama P1-2 «rapporto post-incidente (D.Lgs 81/08)». Il glossario della console vieta «incidente» in interfaccia (si dice «allarme»: `qa/glossary-check.sh`). In console il documento si chiama «Rapporto sull'allarme», il riferimento al D.Lgs 81/08 è nella descrizione del processo AI; nel codice e nei manuali tecnici resta «rapporto post-incidente».
+  - **Opzioni**: A) «Rapporto sull'allarme» (applicato). B) Un'eccezione al glossario per «Rapporto post-incidente», termine che conosce chi fa sicurezza sul lavoro. C) «Rapporto di evento» o «Verbale dell'allarme».
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L3-2** · Assistente AI · Bozza del rapporto con un fornitore esterno — Spenta solo per gli allarmi sanitari, non per tutto il processo
+  - **Contesto**: Lotto 3. A differenza di smistamento e consegne (processi art. 9 interi), la bozza del rapporto riguarda UN allarme, già chiuso o preso in carico: come la «Sintesi AI», con un fornitore esterno è disattivata con il motivo solo per uomo a terra, cadute, immobilità e allarmi nati da misure sanitarie; per SOS, check-in mancato, perdita di contatto, geofence funziona. Al fornitore vanno i nomi delle persone coinvolte, la posizione in parole e la cronologia con le note (mai email, telefoni, coordinate).
+  - **Opzioni**: A) Così, regola per allarme (applicato). B) Tutto il processo solo con server interno (in `AI_ART9_FEATURES`), come smistamento e consegne.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L3-3** · Centrale · Chi firma il rapporto — Chiunque gestisca gli allarmi, reperibile compreso
+  - **Contesto**: Lotto 3. Prepara, firma e salva il rapporto chi ha la gestione degli allarmi (`incidents.handle`: operatore, responsabile, amministratore, reperibile), sulle sue sedi; lo leggono anche gli auditor e chi vede la Centrale. Ogni firma è una nuova versione con nome e data; nessuna versione si modifica. Per il D.Lgs 81/08 il PO potrebbe volere che firmi solo chi ha un ruolo di prevenzione (responsabile, RSPP, preposto).
+  - **Opzioni**: A) Gestione degli allarmi (applicato). B) Un permesso nuovo «firmare i rapporti sugli allarmi», dato di base a responsabile e amministratore, assegnabile ai ruoli personalizzati. C) Firma a due livelli: chi gestisce prepara, il responsabile convalida.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L3-4** · Assistente AI · Report per ambito e art. 9 — Allarmi sanitari esclusi dalle cifre con un fornitore esterno, invece di conteggi aggregati per tipo
+  - **Contesto**: Lotto 3. Il piano lasciava due strade: con un fornitore esterno gli allarmi che possono rivelare dati sulla salute (uomo a terra, cadute, immobilità, allarmi nati da misure sanitarie, alert IoT su grandezze sanitarie) solo come conteggi per tipo, oppure esclusi. Scelta la più prudente e coerente con i lotti 1-2 (allarmi precedenti della sintesi): esclusi da tutte le cifre mandate al fornitore (anche dagli avvisi della catena); il loro numero compare solo nella pagina («Allarmi esclusi dal report per l'art. 9»). Con un server interno ci sono tutti.
+  - **Opzioni**: A) Esclusi (applicato). B) Solo conteggi per tipo, senza sede né persone (es. «Uomo a terra: 2»).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L3-5** · Assistente AI · Report per ambito sotto il processo «Agente AI» — Nessun processo AI separato
+  - **Contesto**: Lotto 3. I report AI esistevano già sotto il processo `agent` (acceso con l'avviso privacy). Il lotto 3 li rifà per ambito ma lascia lo stesso interruttore, per non spegnere i report a chi li usa. Al fornitore vanno ora solo cifre calcolate dal sistema (conteggi, durate, classifiche per tipo, sede, percorso, attività), mai nomi, email, telefoni o coordinate: meno dati personali di prima. La descrizione del processo «Agente AI» nella pagina AI lo dice.
+  - **Opzioni**: A) Sotto «Agente AI» (applicato). B) Un processo a parte «Report AI per ambito», acceso con la sua conferma.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L3-6** · Interventi · «Completati nel periodo» nei report — Data di completamento approssimata
+  - **Contesto**: Lotto 3. `app.work_orders` non ha una data di completamento: il report conta come «completati nel periodo» gli interventi completati il cui ultimo aggiornamento cade nel periodo (`updated_at`), e la cifra lo dice. Un intervento completato e poi ritoccato (es. firma o nota dopo giorni) cambia periodo.
+  - **Opzioni**: A) Così, con la voce esplicita (applicato). B) Aggiungere `completed_at` (migrazione) valorizzato al passaggio a «completato».
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»

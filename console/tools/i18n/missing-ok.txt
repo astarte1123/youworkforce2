@@ -102,3 +102,8 @@ colonna ripetuta: {0}.{1}
 a parità di gravità il più recente
 poi gli altri per gravità
 salva-vita: a parità di gravità prima chi aspetta da più tempo
+Richiesta della persona: {0}
+{0}Dati calcolati dal sistema: {1}
+Non so.
+T99 non esiste
+la presa in carico resta salva-vita

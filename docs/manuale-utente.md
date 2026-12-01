@@ -937,6 +937,48 @@ com'erano (gli elenchi aprono gli allarmi come sono adesso). Le consegne salvate
 pannello. Chi è limitato ad alcune sedi vede solo gli allarmi delle sue sedi (e quelli senza sede) e
 legge solo le consegne di chi aveva le stesse sedi o meno.
 
+**Rapporto sull'allarme** (D.Lgs 81/08, P1-2 del piano AI; lotto 3 AI, 01/12/2026). Nel dettaglio di
+un allarme **preso in carico o chiuso** c'è la sezione **Rapporto sull'allarme**: elenca le versioni già
+firmate (si aprono con un clic) e, per chi gestisce gli allarmi, il pulsante **Prepara il rapporto** (o
+**Nuova versione del rapporto**). Si apre un pannello marcato **BOZZA** con:
+- **Dati calcolati dal sistema**, che non si modificano: tipo (salva-vita sì/no), lavoratore, dispositivo,
+  sede, dove si trovava (in parole), orari di apertura, primo avviso, presa in carico e chiusura con chi li
+  ha fatti, durate (dall'apertura alla presa in carico, dal primo avviso alla presa in carico,
+  dall'apertura alla chiusura), situazione della catena di avviso, passi avvisati, avvisi inviati e non
+  riusciti, rete di ultima istanza, esito;
+- **Cronologia della risposta**: tutte le voci con data e ora;
+- **Persone coinvolte** (solo i nomi) e cosa hanno fatto (lavoratore, ha preso in carico, ha chiuso,
+  avvisato dalla catena di avviso, ha scritto una nota);
+- quattro sezioni in parole da scrivere o correggere: **Cosa è successo**, **Esito**, **Fattori
+  contributivi**, **Azioni correttive**. Partono tutte «DA COMPILARE».
+
+**Scrivi la bozza con l'AI** (se il processo *Bozza del rapporto sull'allarme* è acceso) riempie le sezioni
+ancora da compilare: ogni frase ha le sue **fonti** come pulsanti (una voce della cronologia, una persona, il
+dispositivo) che evidenziano il dato; un riferimento inventato viene tolto e la pagina lo dice; dove i dati
+non bastano (di solito fattori contributivi e azioni correttive, che decide chi fa l'indagine) l'AI lascia
+«DA COMPILARE». Se l'AI scrive un numero che non è nei dati del sistema (un orario, una durata) compare
+«Numeri da verificare». Le sezioni che hai già scritto restano tue. Ogni sezione dice da dove viene il
+testo: **Testo dell'AI**, **Testo dell'AI modificato da te**, oppure niente se l'hai scritto tu.
+
+**Firma e salva** chiede conferma: il rapporto porta il tuo nome come persona che lo **convalida e firma**
+(mai l'AI) e diventa la **versione 1, 2, …**: una versione firmata non si modifica più; per correggerla si
+salva una nuova versione. Se nel frattempo un collega ha salvato una versione, il salvataggio si ferma e
+chiede di rileggere l'ultima. I dati del sistema li ricalcola il server al salvataggio; i riferimenti che
+non esistono vengono tolti anche lì; il marchio «testo dell'AI» lo mette il sistema (un testo qualsiasi
+non può essere fatto passare per testo dell'AI, un testo dell'AI resta marcato anche se incollato). Nel
+rapporto firmato ogni sezione dice «Testo dell'AI · fornitore», «Testo dell'AI modificato da chi firma» o
+«Da compilare».
+
+**Stampa** apre la stampa del browser con il solo rapporto (si può salvare in PDF dalla finestra di
+stampa); **Copia il testo** copia il rapporto in testo semplice, con le fonti in parole. Valgono sia per la
+bozza sia per una versione firmata.
+
+Chi è limitato ad alcune sedi prepara e legge i rapporti solo degli allarmi delle sue sedi. Con un
+fornitore AI esterno, per **uomo a terra, cadute, immobilità e allarmi nati da misure sanitarie** il
+pulsante dell'AI è **disattivato con il motivo** (art. 9 GDPR) e nulla parte verso il fornitore: il
+rapporto si scrive e si firma lo stesso, a mano. Al fornitore AI non vanno mai email, numeri di telefono o
+coordinate (anche se scritti nelle note o nell'esito).
+
 **Sul telefono** (schermo stretto, es. il reperibile fuori sede) la Centrale mette **gli allarmi
 subito sotto il titolo**: l'avviso di consegna di prova scende sotto l'elenco, l'avviso licenze,
 l'esportazione, le operazioni in blocco e il pulsante dell'assistente non compaiono, e la tabella
@@ -2007,6 +2049,7 @@ solo:
 | Analisi dei cruscotti IoT | lettura AI dei valori e degli allarmi di un cruscotto IoT |
 | Suggerimento di smistamento | nel dettaglio di un allarme in Centrale: passi numerati di cosa fare adesso, ognuno con le sue fonti; riguarda anche uomo a terra, cadute e immobilità, quindi si accende solo con un server AI interno all'azienda |
 | Bozza del passaggio di consegne | nel «Passaggio di consegne» della Centrale: testo in parole per chi entra in turno (conteggi ed elenchi li calcola sempre il sistema); stessa regola art. 9: solo con un server AI interno |
+| Bozza del rapporto sull'allarme | nel «Rapporto sull'allarme» di un allarme preso in carico o chiuso: bozza delle sezioni in parole con le fonti, «DA COMPILARE» dove mancano i dati; la firma è sempre di una persona. Con un fornitore esterno spento, con il motivo, solo per uomo a terra, cadute, immobilità e allarmi da misure sanitarie |
 
 I processi che inviano al fornitore AI **dati personali** (segnati «dati personali») partono
 **spenti**. Per accenderli l'amministratore legge e conferma un **avviso privacy**: va fatto solo
@@ -2062,6 +2105,22 @@ nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone l
   nelle sue sedi).
 - Le azioni sulla catena di sicurezza restano sempre manuali. Spegnere l'AI non toglie mai
   l'inserimento manuale, il check-in o l'SOS.
+
+**Report AI per ambito** (lotto 3, 01/12/2026) — in **Analisi → Agente AI**, riquadro **Report AI per
+ambito**. Scegli l'**ambito**, gli **ultimi giorni** (iniziale 30: Parametri → *periodo del report AI*), la
+**sede** (tutte quelle che vedi, oppure una) e, se vuoi, **cosa vuoi sapere**. Gli ambiti sono solo quelli
+dei moduli attivi per cui hai il permesso della pagina: **Allarmi e sicurezza** (chi vede o gestisce gli
+allarmi), **Check-in** (chi vede la Centrale), **Escalation e consegna degli avvisi** (chi gestisce la
+reperibilità), **Ronde** e **Dispositivi** (supervisione), **Interventi** (chi pianifica o vede tutti gli
+interventi), **Ore e spese** (chi vede tutti i consuntivi), **IoT**. Il sistema calcola le **cifre** del
+periodo (quanti, di che tipo, per sede, tempi mediani, classifiche) con le tue sedi; l'AI scrive solo il
+**commento**. Nella pagina le cifre del sistema stanno accanto al commento, con il periodo, la sede e il
+fornitore; se il commento riporta un numero che non è tra le cifre compare «Numeri del commento che non
+sono nelle cifre del sistema (valgono le cifre)». Al fornitore vanno solo le cifre: mai nomi, email,
+telefoni o coordinate. Con un fornitore esterno gli allarmi che possono rivelare dati sulla salute (uomo a
+terra, cadute, immobilità, misure sanitarie) e gli allarmi IoT su grandezze sanitarie **non sono nel
+report**: la pagina dice quanti sono stati esclusi. Il report si salva da solo: l'elenco sotto lo riapre
+con le sue cifre.
 
 **Limiti e parametri** — **Parametri → Assistente AI** (amministratore; valori iniziali = quelli di
 prima):

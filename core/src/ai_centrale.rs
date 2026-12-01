@@ -152,9 +152,9 @@ pub(crate) fn esc_words(status: Option<&str>, step: Option<i32>) -> Option<Strin
 fn channel_words(c: &str) -> String {
     match c { "sms" => "SMS".into(), "voice" => "chiamata".into(), "email" => "email".into(), "slack" => "Slack".into(), "push" => "notifica".into(), o => o.replace('_', " ") }
 }
-fn trunc(s: &str, n: usize) -> String { if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) } }
+pub(crate) fn trunc(s: &str, n: usize) -> String { if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) } }
 /// Dettaglio di una voce di cronologia in parole (mai JSON grezzo, mai numeri di telefono).
-fn tl_text(kind: &str, d: &Value, p: &HashMap<String, String>) -> String {
+pub(crate) fn tl_text(kind: &str, d: &Value, p: &HashMap<String, String>) -> String {
     let g = |k: &str| d.get(k).and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let by = g("by").map(|b| who(p, &b));
     let t = match kind {
@@ -182,6 +182,26 @@ fn tl_text(kind: &str, d: &Value, p: &HashMap<String, String>) -> String {
         _ => g("body").or_else(|| g("outcome").map(|o| format!("esito: {o}"))).unwrap_or_default(),
     };
     trunc(&t, 400)
+}
+
+/// Posizione di un allarme in parole, mai coordinate (zona/piantina al chiuso, esterno con la precisione,
+/// sede). Legge le colonne `indoor`, `zone_name`, `ev_zone`, `floorplan_name`, `floor`, `has_gps`,
+/// `accuracy_m`, `site` della riga: le stesse in sintesi, smistamento (lotto 2) e rapporto (lotto 3).
+pub(crate) fn pos_words(h: &sqlx::postgres::PgRow) -> String {
+    let zone = h.try_get::<Option<String>,_>("zone_name").ok().flatten().or_else(|| h.try_get::<Option<String>,_>("ev_zone").ok().flatten());
+    let fpn = h.try_get::<Option<String>,_>("floorplan_name").ok().flatten();
+    let floor = h.try_get::<Option<String>,_>("floor").ok().flatten();
+    if h.try_get::<bool,_>("indoor").unwrap_or(false) || zone.is_some() || fpn.is_some() {
+        let parts: Vec<String> = [fpn.map(|x| format!("piantina «{x}»")), floor.map(|x| format!("piano {x}")), zone.map(|x| format!("zona «{x}»"))]
+            .into_iter().flatten().collect();
+        if parts.is_empty() { "al chiuso (zona non indicata)".to_string() } else { format!("al chiuso: {}", parts.join(", ")) }
+    } else if h.try_get::<bool,_>("has_gps").unwrap_or(false) {
+        match h.try_get::<Option<f64>,_>("accuracy_m").ok().flatten() {
+            Some(a) => format!("all'aperto, posizione GPS con precisione di circa {} metri (visibile sulla mappa della scheda)", a.round() as i64),
+            None => "all'aperto, posizione GPS (visibile sulla mappa della scheda)".to_string(),
+        }
+    } else if let Some(sn) = h.try_get::<Option<String>,_>("site").ok().flatten() { format!("non rilevata: sede «{sn}»") }
+    else { "non disponibile".to_string() }
 }
 
 // ------------------------------------------------------------------ P1-1: contesto di un allarme
@@ -271,21 +291,7 @@ pub(crate) async fn incident_context(st: &AppState, s: &Session, tid: Uuid, iid:
     }
 
     // posizione in parole, mai coordinate
-    let zone = h.try_get::<Option<String>,_>("zone_name").ok().flatten().or_else(|| h.try_get::<Option<String>,_>("ev_zone").ok().flatten());
-    let fpn = h.try_get::<Option<String>,_>("floorplan_name").ok().flatten();
-    let floor = h.try_get::<Option<String>,_>("floor").ok().flatten();
-    let pos = if h.try_get::<bool,_>("indoor").unwrap_or(false) || zone.is_some() || fpn.is_some() {
-        let parts: Vec<String> = [fpn.map(|x| format!("piantina «{x}»")), floor.map(|x| format!("piano {x}")), zone.map(|x| format!("zona «{x}»"))]
-            .into_iter().flatten().collect();
-        if parts.is_empty() { "al chiuso (zona non indicata)".to_string() } else { format!("al chiuso: {}", parts.join(", ")) }
-    } else if h.try_get::<bool,_>("has_gps").unwrap_or(false) {
-        match h.try_get::<Option<f64>,_>("accuracy_m").ok().flatten() {
-            Some(a) => format!("all'aperto, posizione GPS con precisione di circa {} metri (visibile sulla mappa della scheda)", a.round() as i64),
-            None => "all'aperto, posizione GPS (visibile sulla mappa della scheda)".to_string(),
-        }
-    } else if let Some(sn) = h.try_get::<Option<String>,_>("site").ok().flatten() { format!("non rilevata: sede «{sn}»") }
-    else { "non disponibile".to_string() };
-    facts.insert("posizione".into(), json!(pos));
+    facts.insert("posizione".into(), json!(pos_words(&h)));
 
     // catena di avviso (passo e stato) e indicazioni del gruppo
     let gid: Option<Uuid> = h.try_get("group_id").ok().flatten();
@@ -406,15 +412,42 @@ pub(crate) async fn incident_context(st: &AppState, s: &Session, tid: Uuid, iid:
 const TRIAGE_SYS: &str = "Sei l'assistente dell'operatore della Centrale allarmi di YouWorkforce. Scrivi un SUGGERIMENTO DI SMISTAMENTO per l'allarme descritto nei dati: un elenco numerato di 3-6 passi brevi, nell'ordine in cui farli adesso. Per esempio: chiamare il lavoratore; se non risponde, chiamare il collega in servizio nella stessa sede o il reperibile (indicali per nome, come nei dati); cosa controllare (batteria scarica, contatto perso, posizione); quando chiamare i soccorsi (112) secondo le indicazioni del gruppo e la descrizione del tipo di allarme: se nei dati non ci sono indicazioni, scrivi di seguire la procedura di emergenza dell'azienda. Ogni passo finisce con i riferimenti dei dati da cui viene, tra parentesi quadre (es. [T2] [D1]): usa solo i valori «rif» presenti nei dati, mai riferimenti inventati. Formato: una riga per passo, «1. testo [rif]». Nessun'altra riga. È solo un suggerimento per una persona: non scrivere che hai fatto qualcosa.";
 
 /// Riferimento valido nel testo dell'AI: lettera della fonte + 1-3 cifre (T2, D1, P1, R3, A5, G1).
-fn is_ref_token(t: &str) -> bool {
+pub(crate) fn is_ref_token(t: &str) -> bool {
     let mut c = t.chars();
     matches!(c.next(), Some('T' | 'D' | 'P' | 'R' | 'A' | 'G')) && { let r: String = c.collect(); !r.is_empty() && r.len() <= 3 && r.chars().all(|x| x.is_ascii_digit()) }
 }
-fn strip_num(l: &str) -> Option<&str> {
+pub(crate) fn strip_num(l: &str) -> Option<&str> {
     let d = l.chars().take_while(|c| c.is_ascii_digit()).count();
     if d == 0 || d > 2 { return None; }
     let r = &l[d..];
     r.strip_prefix(". ").or_else(|| r.strip_prefix(") ")).or_else(|| r.strip_prefix('.')).or_else(|| r.strip_prefix(')')).map(|x| x.trim_start())
+}
+/// Una frase con le fonti tra parentesi quadre («testo [T2] [D1]», «testo [T2, D1]»): testo pulito, fonti
+/// valide (nell'ordine, senza doppioni) e quante fonti inventate sono state tolte. Un testo tra parentesi che
+/// non è fatto di riferimenti resta nel testo. Usata dai passi del suggerimento (lotto 2) e dalle frasi del
+/// rapporto post-incidente (lotto 3).
+pub(crate) fn cite_split(body: &str, valid: &HashSet<String>) -> (String, Vec<String>, usize) {
+    let (mut txt, mut rest, mut refs, mut dropped) = (String::new(), body, Vec::<String>::new(), 0usize);
+    while let Some(i) = rest.find('[') {
+        txt.push_str(&rest[..i]);
+        match rest[i + 1..].find(']') {
+            Some(j) => {
+                let inner = &rest[i + 1..i + 1 + j];
+                let toks: Vec<String> = inner.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                    .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()).to_uppercase())
+                    .filter(|t| !t.is_empty() && t != "RIF").collect();
+                if !toks.is_empty() && toks.iter().all(|t| is_ref_token(t)) {
+                    for t in toks { if valid.contains(&t) { if !refs.contains(&t) { refs.push(t); } } else { dropped += 1; } }
+                } else { txt.push_str(&rest[i..i + 2 + j]); }
+                rest = &rest[i + 2 + j..];
+            }
+            None => { txt.push_str(&rest[i..]); rest = ""; }
+        }
+    }
+    txt.push_str(rest);
+    let t = txt.replace("**", "").split_whitespace().collect::<Vec<_>>().join(" ");
+    let t = t.trim().trim_end_matches(|c: char| c == ',' || c == ';' || c == ':').trim().to_string();
+    (t, refs, dropped)
 }
 /// Passi del suggerimento dal testo dell'AI («1. testo [T2] [D1]», anche «- testo [T2, D1]»). I riferimenti
 /// che non esistono nei dati vengono tolti (contati in `dropped`): la console cita solo fonti vere.
@@ -423,26 +456,8 @@ pub(crate) fn parse_steps(text: &str, valid: &HashSet<String>) -> (Vec<Value>, u
     for line in text.lines() {
         let l = line.trim().trim_start_matches(|c: char| c == '*' || c == '#' || c == ' ' || c == '\t');
         let body = match strip_num(l) { Some(b) => b, None => match l.strip_prefix("- ").or_else(|| l.strip_prefix("• ")) { Some(b) => b, None => continue } };
-        let (mut txt, mut rest, mut refs) = (String::new(), body, Vec::<String>::new());
-        while let Some(i) = rest.find('[') {
-            txt.push_str(&rest[..i]);
-            match rest[i + 1..].find(']') {
-                Some(j) => {
-                    let inner = &rest[i + 1..i + 1 + j];
-                    let toks: Vec<String> = inner.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-                        .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()).to_uppercase())
-                        .filter(|t| !t.is_empty() && t != "RIF").collect();
-                    if !toks.is_empty() && toks.iter().all(|t| is_ref_token(t)) {
-                        for t in toks { if valid.contains(&t) { if !refs.contains(&t) { refs.push(t); } } else { dropped += 1; } }
-                    } else { txt.push_str(&rest[i..i + 2 + j]); }
-                    rest = &rest[i + 2 + j..];
-                }
-                None => { txt.push_str(&rest[i..]); rest = ""; }
-            }
-        }
-        txt.push_str(rest);
-        let t = txt.replace("**", "").split_whitespace().collect::<Vec<_>>().join(" ");
-        let t = t.trim().trim_end_matches(|c: char| c == ',' || c == ';' || c == ':').trim().to_string();
+        let (t, refs, d) = cite_split(body, valid);
+        dropped += d;
         if t.is_empty() { continue; }
         out.push(json!({"n": out.len() + 1, "text": t, "refs": refs}));
         if out.len() >= 8 { break; }
