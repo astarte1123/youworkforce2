@@ -198,6 +198,12 @@ I vecchi link salvati (per esempio a «I miei allarmi», «Alert IoT», «Consun
   date e importi. I dati restano come sono stati scritti (nomi di sedi, persone, note).
 - La console si usa anche da tastiera: «Vai al contenuto», Tab per spostarsi, Invio o Spazio per
   attivare, Esc per chiudere pannelli e finestre.
+- **Dal telefono**: ogni comando è un pulsante grande abbastanza per il dito (almeno 44×44 px). Le
+  schede di dettaglio (un allarme, un dispositivo, un intervento…) coprono lo schermo e in alto a
+  sinistra hanno il pulsante **‹ Indietro**, che torna all'elenco; dal computer si chiudono con la **✕**
+  in alto a destra o con Esc. Nella Mappa dei cantieri il dettaglio di un cantiere ha in alto
+  **‹ Torna all'elenco dei cantieri**. I rimandi ad altre pagine hanno la freccia **›** (per esempio
+  «Persone e permessi ›»).
 - Dopo un aggiornamento del sistema, se qualcosa sembra strano, ricarica la pagina con
   `Ctrl+Shift+R`.
 
@@ -248,7 +254,8 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
    urgente con il tempo d'attesa e i pulsanti **Prendo io**, **Chiama** (il lavoratore) e **Indicazioni**;
    subito sotto i pulsanti, la **mappa o la piantina** con il punto in cui si trova il collega (vedi
    [Posizioni su mappa e piantina](#cap3-posizioni)); sotto gli altri allarmi, nello stesso ordine
-   della Centrale, ognuno con **Mostra sulla mappa**.
+   della Centrale, ognuno con **Mostra sulla mappa**, la sede («Sede non indicata» se manca) e da quanto
+   è aperto, a parole («Aperto da 25 min»).
 3. Verifica il tuo telefono in Sicurezza → Reperibilità (lo fa l'amministratore con te).
 
 **Responsabile**

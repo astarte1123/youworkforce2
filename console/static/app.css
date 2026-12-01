@@ -34,6 +34,9 @@
      scala (es. 6->8, 10->12) si fa QUI, in un punto solo, con verifica visiva. */
   --s-2:2px; --s-3:3px; --s-4:4px; --s-5:5px; --s-6:6px; --s-8:8px; --s-10:10px;
   --s-12:12px; --s-14:14px; --s-16:16px; --s-18:18px; --s-20:20px; --s-24:24px; --s-28:28px;
+  /* Bersaglio minimo al tocco (WCAG 2.5.5 / linee guida iOS-Android): ogni comando su telefono o
+     schermo touch è almeno --tap × --tap. Usato da .btn, .btn-ico, .btn-back, .go-link, .btn-x. */
+  --tap:44px;
   --sh:0 1px 2px rgba(16,32,64,.06),0 6px 20px rgba(16,32,64,.06);
   --sh-lg:0 10px 40px rgba(16,32,64,.16);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -460,7 +463,7 @@ tr.clk:focus-visible td{background:var(--bg2)}
   .subnav{overflow-x:auto;flex-wrap:nowrap}
   .subnav a{white-space:nowrap}
   #mapCtl{flex-wrap:wrap}
-  .btn,.btn-ico{min-height:40px}
+  .btn,.btn-ico{min-height:var(--tap)}
 }
 /* FE-15: nelle griglie una colonna non si allarga oltre lo schermo per un contenuto largo
    (tabelle, barre di esportazione): la scheda scorre al suo interno */
@@ -476,7 +479,7 @@ tr.clk:focus-visible td{background:var(--bg2)}
   .topbar #pageTitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .topbar .grow{display:none}
   .topbar select{width:64px!important;min-width:0;flex:none;height:36px;min-height:36px;padding:0 var(--s-20) 0 var(--s-8);background-position:calc(100% - 13px) 55%,calc(100% - 8px) 55%}
-  .topbar .btn-ico{flex:none;width:36px;height:36px;min-height:36px;padding:0}
+  .topbar .btn-ico{flex:none;width:var(--tap);height:var(--tap);min-height:var(--tap);padding:0}
   .topbar .btn-ico svg{width:20px;height:20px}
   .topbar #liveWrap{flex:none}
 }
@@ -616,3 +619,48 @@ td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums
 /* «Assegnati a me»: la mappa sta sotto «Prendo io» (prima la presa in carico), più bassa sul telefono */
 .alarm-hero .pm-map{height:clamp(160px,28vh,240px)}
 .table .pm-btn{white-space:normal;text-align:left;max-width:100%}
+
+/* ---- Comandi adatti al telefono (PO 01/12/2026) ----
+   Niente più link di testo usati come comandi («← torna all'elenco», «apri →», «✕» minuscole).
+   · .btn-back  = tornare all'elenco: pulsante vero con freccia a sinistra (backBtn() in app.js)
+   · .go-link   = andare a un'altra pagina: link vero (href) con freccia a destra (goLink() in app.js)
+   · .btn-x     = togliere un elemento da un'etichetta (xBtn() in app.js), con aria-label
+   · le azioni restano .btn (.ghost per le secondarie, .danger per quelle distruttive)
+   Su telefono e schermi touch ogni comando è almeno --tap × --tap (44 px). Controllo: qa/touch-targets-check.sh */
+.btn-back{padding-left:var(--s-10)}
+.btn-back svg{width:18px;height:18px;flex:none}
+.go-link{display:inline-flex;align-items:center;gap:var(--s-4);font-weight:600;color:var(--link);text-decoration:none;
+  padding:var(--s-2) var(--s-4);border-radius:var(--r-sm);vertical-align:middle;white-space:nowrap}
+.go-link:hover{text-decoration:underline}
+.go-link svg{width:16px;height:16px;flex:none}
+.card-h .go-link{font-size:var(--fs-sm)}
+.btn-x{appearance:none;border:0;background:transparent;color:var(--mut);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+  width:var(--s-20);height:var(--s-20);padding:0;margin-left:var(--s-2);border-radius:50%;vertical-align:middle}
+.btn-x:hover{background:var(--line);color:var(--fg)}
+.btn-x svg{width:12px;height:12px}
+.tag:has(.btn-x){display:inline-flex;align-items:center;gap:var(--s-2)}
+.pop-acts{display:flex;flex-wrap:wrap;gap:var(--s-6);margin-top:var(--s-8)}
+/* pannello di dettaglio: su telefono il pannello copre tutto lo schermo, quindi in alto c'è «Indietro»
+   (pulsante con freccia, sempre visibile perché l'intestazione non scorre) al posto della sola ✕ */
+.drawer .dh-back{display:none}
+@media(max-width:820px),(pointer:coarse){
+  .btn,.btn-back,.go-link,.seg-btn,.tab,.subnav a,.skip-link{min-height:var(--tap)}
+  .btn{min-width:var(--tap);justify-content:center}
+  .btn-ico{min-width:var(--tap);width:var(--tap);height:var(--tap)}
+  .go-link{padding:0 var(--s-8);margin:0 calc(-1 * var(--s-4))}
+  .seg-btn,.subnav a{display:inline-flex;align-items:center}
+  /* la ✕ resta piccola a vista ma il bersaglio è 44×44; i margini negativi non allargano l'etichetta */
+  .btn-x{width:var(--tap);height:var(--tap);margin:calc(-1 * var(--s-12)) calc(-1 * var(--s-10)) calc(-1 * var(--s-12)) calc(-1 * var(--s-6))}
+  .chip.clk{min-height:var(--tap)}
+  .side nav a{min-height:var(--tap)}
+  .leaflet-container .leaflet-bar a,.leaflet-container.leaflet-touch .leaflet-bar a{width:var(--tap);height:var(--tap);line-height:var(--tap)}
+  .leaflet-container a.leaflet-popup-close-button{width:var(--tap);height:var(--tap);font-size:24px;line-height:var(--tap)}
+}
+@media(max-width:820px){
+  .drawer .dh{padding:var(--s-8) var(--s-12);gap:var(--s-8);justify-content:flex-start}
+  .drawer .dh h2{flex:1;min-width:0;font-size:var(--fs-lg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .drawer .dh-back{display:inline-flex;flex:none}
+  .drawer .dh-x{display:none}
+}
+button.go-link{appearance:none;border:0;background:none;font:inherit;font-weight:600;cursor:pointer;text-align:left}
+button.chip{font:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer}

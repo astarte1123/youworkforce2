@@ -23,8 +23,8 @@
   .whead strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .logo.logo-sm{width:26px;height:26px}
   .w-title{font-size:18px}
-  .btn{min-height:44px} .btn-ico{width:44px;height:44px}
-  .btn.mini{padding:0 var(--s-6);min-width:40px;min-height:40px;justify-content:center}
+  .btn{min-height:var(--tap)} .btn-ico{width:var(--tap);height:var(--tap)}
+  .btn.mini{padding:0 var(--s-8);min-width:var(--tap);min-height:var(--tap);justify-content:center}
   .spread{flex-wrap:wrap}
   .sosbtn{width:100%;min-height:88px;border:none;border-radius:var(--r-lg);background:linear-gradient(160deg,var(--sos-hi),var(--sos));color:#fff;
     padding:26px;font-size:22px;font-weight:800;letter-spacing:.02em;cursor:pointer;box-shadow:0 10px 30px rgba(216,30,54,.4);
@@ -63,10 +63,10 @@
   .imm-ok{width:100%;max-width:360px;min-height:64px;padding:22px;border:none;border-radius:18px;background:#fff;color:var(--sos);font:inherit;font-size:22px;font-weight:800;cursor:pointer}
   /* intervento, ronde, diario */
   .sec-h{margin:var(--s-4) var(--s-2) var(--s-10)}
-  .nav-link{display:inline-flex;align-items:center;min-height:40px;margin-bottom:var(--s-8)}
+  .nav-link{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--s-8);margin:0 0 var(--s-8) calc(-1 * var(--s-8));font-weight:600}
   .access-note{background:var(--warn-soft);border-left:3px solid var(--warn);margin:var(--s-6) 0}
   .cp-item{border:1px solid var(--line);border-radius:8px;padding:var(--s-8);gap:var(--s-8)}
-  .cl-item{gap:var(--s-8);margin:var(--s-2) 0;min-height:40px}
+  .cl-item{gap:var(--s-8);margin:var(--s-2) 0;min-height:var(--tap)}
   .mat-item{display:flex;gap:var(--s-6);align-items:center}
   .att-thumb{width:44px;height:44px;object-fit:cover;border-radius:6px;margin:var(--s-2)}
   .ta-60{width:100%;height:60px}
@@ -93,7 +93,7 @@
   .ahead .pill{flex:0 1 auto;min-width:0;max-width:34%;overflow:hidden;text-overflow:ellipsis}
   @media(max-width:400px){ .ahead .pill{max-width:30%} .ahead .who .n{font-size:16px} }
   @media(max-width:380px){ .ahead .who .hello{display:none} } /* resta il nome, senza il saluto */
-  .icobtn{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--fg);flex:none}
+  .icobtn{width:var(--tap);height:var(--tap);border-radius:12px;border:1px solid var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--fg);flex:none}
   .icobtn svg{width:20px;height:20px}
   .sos-mini{background:var(--sos);border-color:var(--sos);color:#fff;font-weight:800;font-size:12px;width:auto;padding:0 10px}
   .pane{display:none} .pane.on{display:block}

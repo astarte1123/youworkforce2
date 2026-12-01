@@ -510,6 +510,46 @@ Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchi
 - **Notifiche push della console al reperibile: non fatte.** La regola del prodotto ammette la push
   solo per il «Stai bene?» del lavoratore: serve una decisione (`docs/dubbi-po.md`, UX-F3-1).
 
+## 17. Comandi adatti al telefono: pulsanti veri al posto dei link (PO 01/12/2026)
+
+Richiesta del PO: «i link come "← torna all'elenco" su telefono non si usano e sono brutti».
+Regole (valgono per console, superadmin e app del lavoratore):
+- **Azione = `<button type="button">`** con le varianti di §14 (`.btn` principale, `.ghost` secondaria,
+  `.danger` distruttiva, `.sm` per le secondarie discrete). Mai `<a onclick>` senza indirizzo, mai
+  `href="#"` con `onclick`, mai `<span>/<b>/<small>` cliccabili. Invio e Spazio funzionano da soli.
+- **Tornare all'elenco = `backBtn(etichetta, onclick, cls?)`** (app.js): `.btn.ghost.btn-back` con la
+  freccia `icon('chevL')`, in alto nel dettaglio. Etichetta con il nome della lista
+  («Torna all'elenco dei cantieri»).
+- **Pannello di dettaglio** (`drawer()`): sotto 820 px il pannello copre lo schermo e l'intestazione (che
+  non scorre) mostra **‹ Indietro** (`.dh-back`) a sinistra al posto della ✕ (`.dh-x`), che resta sul
+  computer. Esc chiude sempre.
+- **Andare a un'altra pagina = `goLink('#/indirizzo', etichetta)`**: `<a class="go-link" href>` con la
+  freccia `icon('chevR')`, anche dentro una frase («le persone sono in Persone e permessi ›»).
+- **Togliere da un'etichetta = `xBtn(onclick, 'Togli …')`**: `.btn-x` con l'icona ✕ e `aria-label`;
+  piccola a vista, bersaglio 44×44 al tocco (margini negativi: l'etichetta non si allarga).
+- **Pager**: `‹ Prec` / `Succ ›` (`t('pager_prev')`/`t('pager_next')`) con `aria-label` «Pagina
+  precedente/successiva» in tutte le liste (Centrale, tabelle, audit, privacy).
+- **Popup delle mappe** (allarme, dispositivo, beacon, area): azioni in `.pop-acts` come `.btn.sm`
+  («Apri allarme», «Copia coordinate», «Rinomina», «Elimina» in `.danger`…).
+- **Bersaglio minimo** `--tap: 44px` (token in app.css). Con `@media (max-width:820px), (pointer:coarse)`
+  hanno almeno `--tap` di altezza `.btn` (e di larghezza), `.btn-ico`, `.btn-back`, `.go-link`,
+  `.seg-btn`, `.tab`, `.subnav a`, le voci del menu, le chip cliccabili, i pulsanti zoom e la ✕ dei
+  popup Leaflet. Barra in alto del telefono: icone 44×44. App del lavoratore: `.btn`, `.btn.mini`,
+  `.icobtn`, `.nav-link`, voci delle liste a 44.
+- **Testi**: «sede n/d» → «Sede non indicata»; in «Assegnati a me» il tempo è a parole
+  («Aperto da 25 min», `sinceWords()`, `data-since-fmt="words"`) perché «da 25:18» sembrava un orario;
+  la colonna «Da quanto» della Centrale e il timer grande restano mm:ss. La posizione interna
+  («Interno — piantina · piano … · zona …») e «Dove si trova …» ora si traducono in inglese (ogni parte
+  nel suo elemento; i nomi delle piantine sono dati, `data-noi18n`).
+- **Controllo**: `qa/touch-targets-check.sh` (in `qa/run-all.sh` dopo `ui-drift-check.sh`).
+  Statico: fallisce su `<a onclick>` senza indirizzo vero, elementi di testo cliccabili e «← torna».
+  Con console e core accesi (e playwright-core + Chrome) crea un tenant usa-e-getta e misura a
+  390×844 con tocco: Centrale, scheda allarme, Assegnati a me, Dispositivi e scheda dispositivo,
+  Interventi e scheda intervento, Mappa cantieri (dettaglio), app del lavoratore (Oggi, Interventi,
+  Mappa); ogni comando visibile deve essere ≥ 44×44. Eccezioni documentate: link dentro una frase
+  (`<a>` inline con testo accanto, WCAG 2.5.8) e segnaposto/attribuzione delle mappe. Verifica anche
+  «Indietro» al tocco e «Torna all'elenco» con Invio.
+
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.
 - Avvio console: dalla cartella `console/`, `./console.exe` (o `go run .`) → `:8081`,

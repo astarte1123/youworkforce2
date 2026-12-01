@@ -490,7 +490,7 @@ function renderShell(){
         <div class="row"><div class="ava">${initials(ME.email)}</div>
           <div class="grow" style="min-width:0"><div class="small" style="font-weight:650;overflow:hidden;text-overflow:ellipsis">${esc(ME.email.split('@')[0])}</div>
           <div class="chip" style="padding:var(--s-2) var(--s-8)">${esc(roleLabel(ME.role))}</div>
-          ${ME.impersonator?'':`<a class="small" href="#" onclick="event.preventDefault();ownPasswordForm()">Cambia password</a>`}</div></div>
+          ${ME.impersonator?'':`<button type="button" class="btn ghost sm foot-pw" onclick="ownPasswordForm()">Cambia password</button>`}</div></div>
       </div>
     </aside>
     <div style="display:flex;flex-direction:column;min-width:0">
@@ -742,9 +742,9 @@ function enhanceTable(tb){
     pager.innerHTML=`<span>${t('pager_showing','Mostra')} <b>${from}–${to}</b> ${t('pager_of','di')} <b>${total}</b></span>
       <div class="pg-right">
         <label class="pg-size">righe/pagina <select class="input tbl-size">${opts}</select></label>
-        <button class="btn ghost sm tbl-prev" ${st.page<=1?'disabled':''}>‹ Prec</button>
+        <button type="button" class="btn ghost sm tbl-prev" ${st.page<=1?'disabled':''} aria-label="Pagina precedente">‹ Prec</button>
         <span class="pg-info">${st.page} / ${pages}</span>
-        <button class="btn ghost sm tbl-next" ${st.page>=pages?'disabled':''}>Succ ›</button>
+        <button type="button" class="btn ghost sm tbl-next" ${st.page>=pages?'disabled':''} aria-label="Pagina successiva">Succ ›</button>
       </div>`;
     pager.querySelector('select.tbl-size').onchange=e=>{ const vv=e.target.value; st.size=vv==='all'?1e9:+vv; st.page=1; render(); };
     pager.querySelector('.tbl-prev').onclick=()=>{ st.page--; render(); };
@@ -1049,7 +1049,7 @@ async function renderDash(v){
   const vis=DASH_LAYOUT.filter(w=>w.enabled!==false && DASH_WIDGETS[w.key]);
   const [tasks,...data]=await Promise.all([api('/home-tasks').catch(()=>({items:[]})), ...vis.map(w=>DASH_WIDGETS[w.key].load().catch(()=>null))]);
   const cards=vis.map((w,i)=>{ const def=DASH_WIDGETS[w.key]; const span=w.size==='full'?'grid-column:1/-1':'';
-    return `<div class="card" style="${span}"><div class="card-h"><h2>${esc(def.title)}</h2>${def.goto?`<a onclick="location.hash='#/${def.goto}'">apri →</a>`:''}</div><div class="card-b">${def.body(data[i])}</div></div>`;
+    return `<div class="card" style="${span}"><div class="card-h"><h2>${esc(def.title)}</h2>${def.goto?goLink('#/'+def.goto,'Apri'):''}</div><div class="card-b">${def.body(data[i])}</div></div>`;
   }).join('');
   v.innerHTML=hdr+tasksHtml((tasks&&tasks.items)||[])+`<div class="grid g2">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
   bindRows(v);
@@ -1084,7 +1084,7 @@ function bindDashDnD(v){
 }
 function kpi(ico,label,n,cls='',small){ const h=kpiTile({ico,n,label,alert:cls==='pri3'||cls==='bad'}); return small?h.replace('class="n"','class="n sm"'):h; }
 function card(title,inner,gotoK){return `<div class="card"><div class="card-h"><h2>${title}</h2>
-  ${gotoK?`<a onclick="location.hash='#/${gotoK}'">apri →</a>`:''}</div>
+  ${gotoK?goLink('#/'+gotoK,'Apri'):''}</div>
   <table class="table"><tbody>${inner}</tbody></table></div>`;}
 function incRow(i){return `<tr class="clk" data-inc="${i.id}"><td><b>${esc(etypeLabel(i.etype))}</b><div class="small mut">${esc(i.site||'—')}</div></td>
   <td>${chip(i.state)}</td></tr>`;}
@@ -1117,7 +1117,7 @@ async function vIotMonitor(v){
     const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
       : `<span style="color:var(--bad)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
     const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato">nessun controllo di silenzio impostato</span>';
-    const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--bad);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
+    const al = x.open_alerts>0 ? `<a class="go-link" href="#/centrale/iot" style="color:var(--bad)">${x.open_alerts===1?'1 allarme IoT':x.open_alerts+' allarmi IoT'}${icon('chevR')}</a>` : '<span class="mut" style="font-size:12px">nessun allarme IoT</span>';
     const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
     return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
@@ -1229,7 +1229,7 @@ async function vCentrale(v){
   registerExport('centrale-allarmi', ()=>({ headers:['Tipo','Sede','Assegnato','Stato','Priorità','Riferimento'],
     rows: cenFiltered().map(i=>[ etypeLabel(i.etype), i.site||'', i.assignee||'', stateLabel(i.state), (i.priority||0), incRef(i.correlation) ]) }));
   v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk?`<span class="row cen-bulk" style="gap:var(--s-8)">${bulk}</span>`:''}${onc}</div></div>
-  ${ckErr?`<div class="card pad" role="alert" style="border-left:3px solid var(--bad);margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili: <a href="#" onclick="route();return false">riprova</a>.</span></div>`:''}
+  ${ckErr?`<div class="card pad" role="alert" style="border-left:3px solid var(--bad);margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili.</span> <button type="button" class="btn ghost sm" onclick="route()">Riprova</button></div>`:''}
   <div class="cen-split"><div class="cen-list">
   <div class="card" style="padding:var(--s-12)">
     <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap">
@@ -1309,16 +1309,23 @@ function cenRender(){
   const from=start+1, to=Math.min(start+CEN.size,total);
   pager.innerHTML=`<span class="small mut">${t('pager_showing','Mostra')} ${from}–${to} ${t('pager_of','di')} ${total}</span>
     <div class="row" style="gap:var(--s-6);align-items:center">
-      <button class="btn ghost small" ${CEN.page<=1?'disabled':''} onclick="cenPage(-1)">${t('pager_prev','‹ Prec')}</button>
+      <button class="btn ghost small" ${CEN.page<=1?'disabled':''} onclick="cenPage(-1)" aria-label="Pagina precedente">${t('pager_prev','‹ Prec')}</button>
       <span class="small" style="min-width:74px;text-align:center">${t('pager_page','Pagina')} ${CEN.page} / ${pages}</span>
-      <button class="btn ghost small" ${CEN.page>=pages?'disabled':''} onclick="cenPage(1)">${t('pager_next','Succ ›')}</button>
+      <button class="btn ghost small" ${CEN.page>=pages?'disabled':''} onclick="cenPage(1)" aria-label="Pagina successiva">${t('pager_next','Succ ›')}</button>
     </div>`;
 }
 // UX fase 3: tempo dall'apertura (mm:ss sotto l'ora), aggiornato ogni secondo per [data-since]
 function sinceTxt(ts){ if(!ts) return '—'; const s=Math.max(0,Math.floor((Date.now()-Date.parse(ts))/1000));
   if(s<3600) return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
   const h=Math.floor(s/3600); if(h<48) return h+' h '+Math.floor(s%3600/60)+' min'; return Math.floor(h/24)+' g'; }
-setInterval(()=>{ document.querySelectorAll('[data-since]').forEach(el=>{ el.textContent=sinceTxt(el.dataset.since); }); },1000);
+// PO 01/12/2026: nelle schede («Assegnati a me») «da 25:18» si leggeva come un orario: lì il tempo è a parole
+// («aperto da 25 min», data-since-fmt="words"); la colonna «Da quanto» della Centrale resta mm:ss.
+function sinceWords(ts){ if(!ts) return '—'; const s=Math.max(0,Math.floor((Date.now()-Date.parse(ts))/1000));
+  if(s<60) return 'meno di 1 min'; if(s<3600) return Math.floor(s/60)+' min';
+  const h=Math.floor(s/3600); if(h<48) return h+' h '+Math.floor(s%3600/60)+' min'; return Math.floor(h/24)+' g'; }
+setInterval(()=>{ document.querySelectorAll('[data-since]').forEach(el=>{
+  const v=el.dataset.sinceFmt==='words'?sinceWords(el.dataset.since):sinceTxt(el.dataset.since);
+  if(el.dataset.sinceLast!==v){ el.dataset.sinceLast=v; el.textContent=v; } }); },1000);
 // Dove è arrivata la catena di avviso (esc_alert_state dal core). Stringa vuota senza dato.
 function escTxt(i){ const st=i.esc_status; if(!st) return '';
   if(st==='ack') return 'Catena di avviso fermata: allarme preso in carico';
@@ -1337,9 +1344,10 @@ function incPanel(title,html){
 // Sintesi POSIZIONE di un allarme: indoor (piantina/zona/beacon) o outdoor (sede/coordinate).
 function incLoc(i){
   if(i.indoor || i.floorplan_name || i.zone || i.beacon_uid){
-    const b=[]; if(i.floorplan_name)b.push('🏢 '+esc(i.floorplan_name)); if(i.floor)b.push('piano '+esc(i.floor));
-    if(i.zone)b.push('zona '+esc(i.zone)); else if(i.beacon_uid)b.push('beacon '+esc(i.beacon_uid));
-    return '📍 Interno' + (b.length?(' — '+b.join(' · ')):'');
+    // ogni parte nel suo elemento: così «Interno», «piano …», «zona …» si traducono (prima un testo unico misto ai dati)
+    const b=[]; if(i.floorplan_name)b.push('🏢 <span data-noi18n>'+esc(i.floorplan_name)+'</span>'); if(i.floor)b.push(`<span>piano ${esc(i.floor)}</span>`);
+    if(i.zone)b.push(`<span>zona ${esc(i.zone)}</span>`); else if(i.beacon_uid)b.push(`<span>beacon ${esc(i.beacon_uid)}</span>`);
+    return '📍 <span>Interno</span>' + (b.length?(' — '+b.join(' · ')):'');
   }
   // PO 01/12/2026: niente coordinate nel testo (a una persona non dicono nulla): il punto si vede sulla
   // mappa della scheda («Dove si trova») o col pulsante «Mostra sulla mappa»
@@ -1411,7 +1419,10 @@ async function vMieiAllarmi(v){
     <div class="card clk-card miei-card ${i.priority>=4?'p-crit':i.priority>=3?'p-high':''}" data-inc="${i.id}">
       <div class="spread"><b>${esc(etLab(i.etype))}</b><span class="row" style="gap:var(--s-6)">${sevBadge(i.priority||0)}${chip(i.state)}</span></div>
       <div class="small mut mt-4">${i.worker?(esc(i.worker)+' · '):''}${incLoc(i)}</div>
-      <div class="small mut mt-2">${esc(i.site||'sede n/d')}${i.assignee?' · in carico a '+esc(i.assignee):''}${i.assigned_to_me?' · <b>assegnato a te</b>':i.notified_me?' · <b>sei stato avvisato</b>':''}${i.opened_at?` · da <span data-since="${esc(i.opened_at)}">${sinceTxt(i.opened_at)}</span>`:''}</div>
+      <div class="small mut mt-2">${[i.site?`<span>${esc(i.site)}</span>`:'<span>Sede non indicata</span>',
+        i.assignee?`<span>In carico a ${esc(i.assignee)}</span>`:'',
+        i.assigned_to_me?'<b>Assegnato a te</b>':i.notified_me?'<b>Sei stato avvisato</b>':'',
+        i.opened_at?`<span>Aperto da <span data-since="${esc(i.opened_at)}" data-since-fmt="words">${sinceWords(i.opened_at)}</span></span>`:''].filter(Boolean).join(' · ')}</div>
       ${posBtn(posFromInc(i))}
     </div>`).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
   if(SSE && SSE.readyState===1){ const w=$('#liveWrap'); if(w) w.innerHTML='<span class="live on">live</span>'; }
@@ -1453,7 +1464,7 @@ async function openIncident(id){
     ${et?`<div class="inc-esc">${icon('phone')}<span>${esc(et)}</span></div>`:''}
     <div class="inc-acts">${acts}</div>
     <div class="card pad inc-where${i.state==='aperto'?' hot':''}">
-      <b>${icon('pin')} Dove si trova${i.worker?' '+esc(i.worker):' il lavoratore'}</b>
+      <b>${icon('pin')} <span>${i.worker?`Dove si trova ${esc(i.worker)}`:'Dove si trova il lavoratore'}</span></b>
       <div style="margin-top:var(--s-4)">${incLoc(i)}${i.site?' · '+esc(i.site):''}</div>
       <div id="incPos"></div>
       ${i.floorplan_id?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-8);flex-wrap:wrap">
@@ -1764,7 +1775,7 @@ function renderCalLegend(planner){
       <input type="checkbox" ${CAL_HIDDEN.has(uid)?'':'checked'} onchange="calToggle('${uid}',this.checked)">
       <input type="color" value="${w.color}" ${planner?'':'disabled'} onchange="calColor('${uid}',this.value)" title="colore" style="width:18px;height:18px;border:none;background:none;padding:0">
       <span>${esc(w.email)}</span></label>`).join('')+
-    ` <a class="small" onclick="calAll(true)">tutti</a> · <a class="small" onclick="calAll(false)">nessuno</a>`;
+    ` <span class="row" style="gap:var(--s-6)"><button type="button" class="btn ghost sm" onclick="calAll(true)">Seleziona tutti</button><button type="button" class="btn ghost sm" onclick="calAll(false)">Nessuno</button></span>`;
 }
 function calType(t,on){ if(on)CAL_TYPES.add(t); else CAL_TYPES.delete(t); _CAL&&_CAL.refetchEvents(); }
 function calToggle(uid,show){ if(show)CAL_HIDDEN.delete(uid); else CAL_HIDDEN.add(uid); _CAL&&_CAL.refetchEvents(); }
@@ -1907,13 +1918,13 @@ const ALARM_LEGEND=`<div class="small mut" style="display:flex;gap:var(--s-14);a
 function alarmPopup(a){
   const where=a.indoor
     ? '🏭 <b>indoor</b> · '+esc(a.zone||'zona non mappata')+(a.beacon_uid?(' <span style="color:var(--mut)">['+esc(a.beacon_uid)+']</span>'):'')
-    : '📍 outdoor · '+(a.lat!=null?`${a.site?esc(a.site):'posizione GPS'}${a.accuracy_m?` · precisione circa ${Math.round(a.accuracy_m)} m`:''} · <a href="#" onclick="copyCoords(${Number(a.lat)},${Number(a.lon)});return false">Copia coordinate</a>`:'posizione n/d');
+    : '📍 outdoor · '+(a.lat!=null?`${a.site?esc(a.site):'posizione GPS'}${a.accuracy_m?` · precisione circa ${Math.round(a.accuracy_m)} m`:''} `:'posizione non disponibile');
   return `<b>${esc(a.label)}</b><br>
     <span style="color:var(--mut)">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</span><br>
     ${where}<br>
     ${a.device?('📟 '+esc(a.device)+'<br>'):''}
     ${a.person?('👤 '+esc(a.person)+'<br>'):'<span style="color:var(--mut)">persona non associata al dispositivo</span><br>'}
-    <a href="#" onclick="openIncident('${a.id}');return false">Apri allarme</a>`;
+    <div class="pop-acts"><button type="button" class="btn sm" onclick="openIncident('${a.id}')">Apri allarme</button>${a.lat!=null&&!a.indoor?`<button type="button" class="btn ghost sm" onclick="copyCoords(${Number(a.lat)},${Number(a.lon)})">Copia coordinate</button>`:''}</div>`;
 }
 // Riepilogo compatto mostrato come TOOLTIP sul pin (meno invasivo del popup) quando si seleziona
 // un allarme dall'elenco. Il popup completo resta disponibile cliccando direttamente il pin.
@@ -2143,13 +2154,13 @@ async function fpOpen(){
     const beacons=(B||[]).filter(b=>b.floorplan_id===id && b.x!=null && b.y!=null);
     const bl=L.layerGroup().addTo(FPMAP);
     beacons.forEach(b=> L.marker([b.y,b.x],{icon:beaconIcon()})
-      .bindPopup(`<b>📡 ${esc(b.zone_name)}</b><br><span style="color:var(--mut)">beacon ${esc(b.beacon_uid)}</span>${window._fpAdmin?`<br><a href="#" onclick="beaconUnplace('${b.id}');return false">Rimuovi dalla piantina</a>`:''}`).addTo(bl));
+      .bindPopup(`<b>📡 ${esc(b.zone_name)}</b><br><span style="color:var(--mut)">beacon ${esc(b.beacon_uid)}</span>${window._fpAdmin?`<div class="pop-acts"><button type="button" class="btn ghost sm" onclick="beaconUnplace('${b.id}')">Rimuovi dalla piantina</button></div>`:''}`).addTo(bl));
     // dispositivi posizionati MANUALMENTE su questa piantina (punto fisso)
     const devLabel=d=>esc(d.label||d.external_id||'dispositivo');
     const placedDevs=(DV||[]).filter(d=>d.floorplan_id===id && d.fp_x!=null && d.fp_y!=null);
     const pdl=L.layerGroup().addTo(FPMAP);
     placedDevs.forEach(d=> L.marker([d.fp_y,d.fp_x],{icon:devicePlacedIcon()})
-      .bindPopup(`<b>📟 ${devLabel(d)}</b><br><span style="color:var(--mut)">${esc(d.model_name||(d.source?devSrcLab(d.source):''))}${d.user_email?(' · 👤 '+esc(d.user_email)):''}</span>${window._fpAdmin?`<br><a href="#" onclick="deviceUnplace('${d.id}');return false">Rimuovi dalla piantina</a>`:''}`).addTo(pdl));
+      .bindPopup(`<b>📟 ${devLabel(d)}</b><br><span style="color:var(--mut)">${esc(d.model_name||(d.source?devSrcLab(d.source):''))}${d.user_email?(' · 👤 '+esc(d.user_email)):''}</span>${window._fpAdmin?`<div class="pop-acts"><button type="button" class="btn ghost sm" onclick="deviceUnplace('${d.id}')">Rimuovi dalla piantina</button></div>`:''}`).addTo(pdl));
     // Selettore UNICO di posizionamento: beacon (ancore di zona) + dispositivi (asset tracciati),
     // raggruppati con <optgroup>. Il value porta il prefisso b:/d: per distinguere il tipo.
     const psel=document.getElementById('fpPlaceSel');
@@ -2436,21 +2447,21 @@ async function gfNewSave(o){
   }catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; }
 }
 function gfRefresh(id){ if(gfIsIndoor(id)){ if(typeof fpOpen==='function') fpOpen(); else route(); } else route(); }
-// Blocco azioni (identico su mappa e piantine), come link per il popup Leaflet.
+// Blocco azioni (identico su mappa e piantine) per il popup Leaflet: pulsanti veri (PO 01/12/2026, prima link di testo)
 function gfPopupActions(g,admin){ if(!admin)return'';
-  return `<br><div style="margin-top:var(--s-6);display:flex;gap:var(--s-8);flex-wrap:wrap;align-items:center">
-    <label style="display:inline-flex;align-items:center;gap:var(--s-3)">🎨<input type="color" value="${g.color||'#16a34a'}" onchange="gfColor('${g.id}',this.value)" style="width:26px;height:22px;padding:var(--s-2)"></label>
-    <a href="#" onclick="gfRename('${g.id}');return false">✎ Rinomina</a>
-    <a href="#" onclick="gfEditShape('${g.id}');return false">✥ Modifica forma</a>
-    <a href="#" onclick="gfAssoc('${g.id}');return false">🔗 Associa</a>
-    <a href="#" style="color:var(--bad)" onclick="gfDel('${g.id}');return false">🗑 Elimina</a></div>`;
+  return `<div class="pop-acts" style="align-items:center">
+    <label style="display:inline-flex;align-items:center;gap:var(--s-3)">🎨<input type="color" value="${g.color||'#16a34a'}" onchange="gfColor('${g.id}',this.value)" style="width:26px;height:22px;padding:var(--s-2)" aria-label="Colore dell’area"></label>
+    <button type="button" class="btn ghost sm" onclick="gfRename('${g.id}')">Rinomina</button>
+    <button type="button" class="btn ghost sm" onclick="gfEditShape('${g.id}')">Modifica forma</button>
+    <button type="button" class="btn ghost sm" onclick="gfAssoc('${g.id}')">Associa</button>
+    <button type="button" class="btn danger sm" onclick="gfDel('${g.id}')">Elimina</button></div>`;
 }
 // Pannello di gestione aree (identico per i due modi mappa e per le piantine).
 function geofencePanel(GF,admin){ if(!admin)return'';
   return `<h2 style="margin:var(--s-14) 0 var(--s-4)">Aree (geofence)</h2>
     <div class="small mut" style="margin-bottom:var(--s-8)">Rinomina, colore, modifica forma, associa dispositivi/eventi o elimina. Disegna nuove aree con gli strumenti ⬡.</div>
     ${GF.length?GF.map(g=>`<div data-gf="${g.id}" style="border:1px solid var(--line);border-radius:10px;padding:var(--s-8);margin-bottom:var(--s-6);transition:background .12s,border-color .12s">
-      <div class="spread"><b class="small" style="cursor:pointer" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')">📍 ${esc(g.name)}</b><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
+      <div class="spread"><button type="button" class="go-link small" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')">📍 ${esc(g.name)}</button><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
       <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
       <div class="row" style="gap:var(--s-6);flex-wrap:wrap;align-items:center">
         <button class="btn ghost small" onclick="gfEditShape('${g.id}')">✥ Forma</button>
@@ -2519,10 +2530,9 @@ async function addCircle(lat,lon){
 }
 function popupHtml(d){
   return `<b>${esc(d.label||d.external_id)}</b><br>
-    <a href="#" onclick="copyCoords(${Number(d.last_lat)},${Number(d.last_lon)});return false">Copia coordinate</a><br>
     ${d.last_battery!=null?'🔋 '+Math.round(d.last_battery)+'% · ':''}${d.last_pos_at?new Date(d.last_pos_at).toLocaleString(UI_LOCALE()):''}<br>
     ${d.user_email?'👤 '+esc(d.user_email)+'<br>':''}
-    <button id="trailBtn_${d.id}" style="margin-top:var(--s-6)">Percorso recente</button>`;
+    <div class="pop-acts"><button type="button" class="btn sm" id="trailBtn_${d.id}">Percorso recente</button><button type="button" class="btn ghost sm" onclick="copyCoords(${Number(d.last_lat)},${Number(d.last_lon)})">Copia coordinate</button></div>`;
 }
 async function drawTrail(id){
   try{ const P=await api('/devices/'+id+'/positions?limit=50');
@@ -2688,7 +2698,7 @@ async function vVigilanza(v){
     <div class="small mut" style="margin:var(--s-4) 0 var(--s-2)">${esc(shiftLab(sd))}</div>
     <div class="row" style="gap:var(--s-4);flex-wrap:wrap">${byR[rn].filter(s=>(s.shift_day||'')===sd).map(s=>{const col=s.status==='mancante'?'background:var(--bad);color:#fff':(s.status==='svolta'?'background:var(--ok,#16a34a);color:#fff':'');const lab={svolta:'svolta',mancante:'mancata',attesa:'in attesa'}[s.status]||humanizeCode(s.status);
       const tip=lab+(s.deadline_local?' · da avviare entro le '+s.deadline_local:'');
-      return s.incident_id?`<span class="chip clk" style="${col}" title="Ronda mancata: apri l'allarme" onclick="openIncident('${s.incident_id}')">${esc(s.local_time||'')} ⚠</span>`
+      return s.incident_id?`<button type="button" class="chip clk" style="${col}" title="Ronda mancata: apri l'allarme" onclick="openIncident('${s.incident_id}')">${esc(s.local_time||'')} ⚠</button>`
         :`<span class="chip" style="${col}" title="${esc(tip)}">${esc(s.local_time||new Date(s.at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}))}</span>`;}).join('')}</div>`).join('')+'</div>';}).join('')
     ||'<div class="small mut">Nessuna ronda pianificata per oggi. Crea un piano qui sotto.</div>';
   const slotsHelp='<div class="small mut" style="margin-top:var(--s-6)">Una ronda vale per un solo orario e conta se ha almeno una tappa punzonata (o è ancora in corso). Di notte compare anche il turno iniziato ieri sera, su una riga a parte. Da PC, passando il mouse su un orario, vedi entro quando va avviata.</div>';
@@ -3231,7 +3241,7 @@ function orderCheckLive(orderId){ clearTimeout(_ochkT); _ochkT=setTimeout(async(
   try{ const r=await api('/orders/check',{method:'POST',body:JSON.stringify(b)});
     const est=r.estimated_minutes?`<div class="small mut">Durata stimata: <b>${fmtMin(r.estimated_minutes)}</b>${(!$('#o_se').value&&r.scheduled_end)?` · fine prevista ${new Date(r.scheduled_end).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'})}`:''}</div>`:'';
     const h=r.history_estimate; const hist=(h&&h.basis!=='standard'&&h.minutes)?`<div class="small" style="margin:2px 0">📊 Dallo storico: <b>${fmtMin(h.minutes)}</b>${h.p80_minutes?` (fino a ${fmtMin(h.p80_minutes)} nell'80% dei casi)`:''} · ${esc(h.explanation)}
-      ${$('#o_ss').value?` <a onclick="orderUseHist(${h.minutes})">usa questa durata</a>`:''}</div>`:'';
+      ${$('#o_ss').value?` <button type="button" class="btn ghost sm" onclick="orderUseHist(${h.minutes})">Usa questa durata</button>`:''}</div>`:'';
     box.innerHTML=est+hist+vioHtml(r.violations);
   }catch(e){ box.innerHTML='<div class="small mut">'+esc(friendlyError(e))+'</div>'; } },350); }
 function orderUseHist(min){ const s=$('#o_ss').value; if(!s) return; const d=new Date(s); d.setMinutes(d.getMinutes()+min); $('#o_se').value=localDT(d); orderCheckLive(); }
@@ -3384,8 +3394,11 @@ function cantSide(c){
     <div class="small mut" style="margin-top:var(--s-4)">${esc(c.client_name||'—')}${c.site?' · '+esc(c.site):''}</div>
     <div class="row" style="gap:var(--s-8);align-items:center;margin-top:var(--s-8)">${progBar(c.progress)}<b>${c.progress}%</b></div>
     <div class="small mut" style="margin-top:var(--s-6)">${c.lav_count} lavorazioni · ${c.shift_count} turni</div>
-    <button class="btn block" style="margin-top:var(--s-10)" onclick="openCommessa('${c.id}')">Apri scheda completa →</button></div>
-    <a class="small" style="display:inline-block;margin-top:var(--s-8)" onclick="route()">← torna all'elenco</a>`;
+    <button class="btn block" style="margin-top:var(--s-10)" onclick="openCommessa('${c.id}')">Apri scheda completa →</button></div>`;
+  // PO 01/12/2026: «Torna all'elenco» è un pulsante vero, in alto (prima un link di testo in fondo)
+  side.insertAdjacentHTML('afterbegin',`<div class="mb-10">${backBtn('Torna all’elenco dei cantieri','route()')}</div>`);
+  // su telefono il pannello sta sotto la mappa: lo si porta in vista con «Torna all'elenco» in alto
+  if(window.innerWidth<=820){ try{ side.scrollIntoView({block:'start'}); }catch(e){} }
 }
 function comNew(){
   const v=$('#view'); const sites=v._sites||[], clients=v._clients||[];
@@ -3813,7 +3826,7 @@ async function openClient(id){
     ${canEdit?`<button class="btn-ico btn ghost" onclick="contDel('${k.id}')">${ICON.x}</button>`:''}</div>`).join('')||'<div class="small mut">Nessun referente.</div>';
   const orders=(c.orders||[]).map(o=>`<tr><td class="small">${esc(o.title)}</td><td>${chip(o.state)}</td><td class="small mut">${o.scheduled_start?dtLocal(o.scheduled_start):'—'}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">Nessun intervento</td></tr>`;
   drawer('Cliente · '+esc(c.name),`<div class="col" style="gap:var(--s-12)">
-    ${canEdit?`<a onclick="cliEdit('${id}')" class="small">✎ modifica anagrafica</a>`:''}
+    ${canEdit?`<div><button type="button" class="btn ghost sm" onclick="cliEdit('${id}')">Modifica anagrafica</button></div>`:''}
     <div class="small mut">${esc(c.vat||'')}${c.address?' · '+esc(c.address):''}<br>${esc(c.phone||'')} ${esc(c.email||'')}${(c.pec||c.sdi)?`<br>PEC: ${esc(c.pec||'—')} · SDI: ${esc(c.sdi||'—')}`:''}${c.payment_terms?'<br>Pagamento: '+esc(c.payment_terms):''}${c.notes?'<br>'+esc(c.notes):''}</div>
     <div><div class="spread"><h3 style="margin:0">Referenti</h3>${canEdit?`<button class="btn ghost small" onclick="contNew('${id}')">+ aggiungi</button>`:''}</div>
       <div class="col" style="gap:var(--s-6);margin-top:var(--s-8)">${contacts}</div></div>
@@ -4066,7 +4079,7 @@ function reqOpen(id){ const v=$('#view'); const r=(v._reqs||[]).find(x=>x.id===i
     stBtns.push(`<button class="btn ghost small" onclick="reqConvert('${id}')">→ intervento</button>`);
   }
   drawer('Richiesta',`<div class="col" style="gap:var(--s-10)">
-    <div class="row" style="gap:var(--s-8);align-items:center"><span class="chip">${esc(REQ_STATI[st]||humanizeCode(st))}</span>${conv&&r.order_id?`<a class="small" href="#" onclick="openOrder('${r.order_id}');return false">vai all'intervento ›</a>`:''}</div>
+    <div class="row" style="gap:var(--s-8);align-items:center"><span class="chip">${esc(REQ_STATI[st]||humanizeCode(st))}</span>${conv&&r.order_id?`<button type="button" class="btn ghost sm" onclick="openOrder('${r.order_id}')">Apri l’intervento ${icon('chevR')}</button>`:''}</div>
     ${reqFields(r,clients)}
     ${conv?`<div class="mut small">Richiesta già convertita in intervento: non modificabile.</div>`:`<button class="btn" onclick="reqUpdate('${id}')">Salva modifiche</button>`}
     ${stBtns.length?`<div class="row" style="gap:var(--s-8);flex-wrap:wrap">${stBtns.join('')}</div>`:''}
@@ -4959,7 +4972,7 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
          <button class="btn ghost small" onclick="devReport('${d.id}','trips')">🚶 Tragitti</button>
          <button class="btn ghost small" onclick="devReport('${d.id}','stops')">⏸ Soste</button>
          <button class="btn ghost small" onclick="devReport('${d.id}','summary')">📊 Riepilogo</button>
-         <a class="btn ghost small" href="#" onclick="devReportCsv('${d.id}','trips');return false">⬇ CSV tragitti</a></div>
+         <button type="button" class="btn ghost small" onclick="devReportCsv('${d.id}','trips')">⬇ CSV tragitti</button></div>
        <div id="devRepOut" class="small" style="margin-top:var(--s-6)"></div>
        <div class="spread" style="margin-top:var(--s-10)"><b class="small">Telemetria IO (ultimo fix)</b><button class="btn ghost small" onclick="devTelemetry('${d.id}')">mostra</button></div>
        <div id="devTelemOut" class="small mut" style="margin-top:var(--s-4)"></div>
@@ -5269,7 +5282,7 @@ async function vConnettori(v){
     <table class="table" data-export="credenziali-ingest"><thead><tr><th>Sorgente</th><th>Credenziale</th><th>Dispositivo</th><th>Scadenza</th><th>Ultimo uso</th><th>Stato</th><th></th></tr></thead>
     <tbody>${T.map(t=>{
       const st=t.revoked?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">revocato</span>':(t.expired?'<span class="tag" style="background:var(--warn-soft);color:var(--warn)">scaduto</span>':'<span class="chip s-attivo">attivo</span>');
-      const copy=t.hashed?'':` <a onclick="navigator.clipboard&&navigator.clipboard.writeText(${jattr(t.token)})&&toast('Copiato','ok')">copia</a>`;
+      const copy=t.hashed?'':` <button type="button" class="btn ghost sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(${jattr(t.token)})&&toast('Copiato','ok')">Copia</button>`;
       const hh=t.hashed?' <span class="tag mut" title="salvato solo come hash; il segreto è stato mostrato alla creazione">hash</span>':'';
       return `<tr><td>${esc(devSrcLab(t.source))}</td>
       <td class="mono small"><span>${esc(t.token)}</span>${hh}${copy}${t.label?`<div class="small mut">${esc(t.label)}</div>`:''}</td>
@@ -5280,7 +5293,7 @@ async function vConnettori(v){
       <td style="text-align:right;white-space:nowrap">${t.revoked?'':`<button class="btn ghost small" onclick="tokRevoke(${jattr(t.token)})">revoca</button> `}<button class="btn-ico btn ghost" onclick="tokDel(${jattr(t.token)})">${ICON.x}</button></td></tr>`}).join('')
       ||`<tr><td colspan="7" class="empty">nessun token</td></tr>`}</tbody></table>
     <div class="small mut" style="margin-top:var(--s-8)">Il tenant deriva sempre dalla credenziale. <b>Lega un token a un dispositivo</b> per attribuire i dati a quel dispositivo e impedire che un payload si spacci per un altro. Il segreto dei token nuovi è salvato <b>solo come hash</b>: copialo alla creazione. Revoca = blocco immediato; scadenza = blocco automatico.</div></div></div>
-  ${ACTIVE_MODS.has('iot')?`<div class="card pad" style="margin-top:var(--s-16)"><div class="small">⚙️ Le <b>regole dei sensori</b> (soglie che aprono un allarme di sicurezza o un allarme IoT) sono in <a onclick="location.hash='#/regole-sensori'">IoT → Regole sensori</a>.</div></div>`:''}`;
+  ${ACTIVE_MODS.has('iot')?`<div class="card pad" style="margin-top:var(--s-16)"><div class="small">⚙️ Le <b>regole dei sensori</b> (soglie che aprono un allarme di sicurezza o un allarme IoT) sono in ${goLink('#/regole-sensori','IoT → Regole sensori')}.</div></div>`:''}`;
   // segreto mostrato UNA sola volta subito dopo la creazione (poi solo hash a riposo)
   if(window._newToken){ const box=$('#newTokBox'); const tk=window._newToken; window._newToken=null;
     if(box){ box.innerHTML=`<div class="card pad" style="background:var(--ok-soft);border:1px solid var(--ok)">
@@ -5865,7 +5878,7 @@ async function vTrigger(v){
             <option value="si" ${c.stopped_as_immobilita?'selected':''}>Sì (alza allarme)</option>
             <option value="no" ${!c.stopped_as_immobilita?'selected':''}>No (ignora)</option></select></label>
         <div class="col small" style="gap:var(--s-4)"><span>Ripetizione delle notifiche</span>
-          <span class="mut">Si imposta nella policy di ogni gruppo, in <a onclick="location.hash='#/gruppi'">Escalation e reperibilità</a>.</span>
+          <span class="mut">Si imposta nella policy di ogni gruppo, in ${goLink('#/gruppi','Escalation e reperibilità')}.</span>
           <input id="tg_repeat" type="hidden" value="${c.sos_repeat_seconds||0}"></div>
         <label class="col small" style="gap:var(--s-4)">Check-in: minuti default
           <input id="tg_chk_def" type="number" min="1" max="1440" value="${c.checkin_default_minutes||30}" class="small"></label>
@@ -6185,7 +6198,7 @@ async function vGruppi(v){
   <div class="esc-tab card pad" data-et="assenze" hidden>
     <div style="margin-top:0">
       <h3 style="margin:0 0 var(--s-8)">Assenze e sostituzioni</h3>
-      <p class="small mut">Qui si decide chi sostituisce un reperibile assente nella rotazione degli allarmi. Ferie e malattie che bloccano i turni di lavoro si registrano in <a href="#/pianificazione/turni">Pianificazione → Turni</a>, scheda «Assenze».</p>
+      <p class="small mut">Qui si decide chi sostituisce un reperibile assente nella rotazione degli allarmi. Ferie e malattie che bloccano i turni di lavoro si registrano in ${goLink('#/pianificazione/turni','Pianificazione → Turni')}, scheda «Assenze».</p>
       <div class="row small" style="gap:var(--s-6);align-items:center">Gruppo
         <select id="ocAbsGrp" class="small">${G.groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')||'<option value="">—</option>'}</select>
         <button class="btn ghost small" onclick="ocAbsences(this)">Gestisci</button></div>
@@ -6476,7 +6489,7 @@ function srcBox(kind, id, sources, people){
   const free=people.filter(g=>!linked.has(g.id));
   return `<div class="small" style="margin:var(--s-6) 0">
     <span class="mut">Membri dai gruppi di persone:</span>
-    ${sources.map(x=>`<span class="tag">👥 ${esc(x.name)} <a href="#" onclick='event.preventDefault();srcDel(${jattr(kind)},${jattr(id)},${jattr(x.user_group_id)})' aria-label="Scollega ${esc(x.name)}">✕</a></span>`).join(' ')||'<span class="mut">nessuno</span>'}
+    ${sources.map(x=>`<span class="tag">👥 ${esc(x.name)} <button type="button" class="btn-x" onclick='srcDel(${jattr(kind)},${jattr(id)},${jattr(x.user_group_id)})' aria-label="Scollega ${esc(x.name)}" title="Scollega ${esc(x.name)}">${icon('x')}</button></span>`).join(' ')||'<span class="mut">nessuno</span>'}
     ${free.length?`<span class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><select id="src_${kind}_${id}" class="small" aria-label="Gruppo di persone da collegare">${free.map(g=>`<option value="${esc(g.id)}">${esc(g.name)} (${g.members})</option>`).join('')}</select>
       <button class="btn ghost small" onclick='srcAdd(${jattr(kind)},${jattr(id)})'>+ collega</button></span>`:''}</div>`;
 }
@@ -6531,7 +6544,7 @@ async function grpAssignLoad(gid){ const out=$('#asg_'+gid); out.innerHTML='<spa
     const list=(r.assignments||[]).map(a=>{
       const cov=(a.cov_start&&a.cov_end)?`${a.cov_start}-${a.cov_end}`:'24h';
       const days=['L','M','M','G','V','S','D'].map((d,i)=>(a.cov_days||'1111111')[i]==='1'?d:'·').join('');
-      const mem=(a.members||[]).map(m=>`<span class="tag">${esc(m.email)} <a onclick="asgMemRm('${gid}','${a.id}','${m.user_id}')" style="cursor:pointer">✕</a></span>`).join(' ');
+      const mem=(a.members||[]).map(m=>`<span class="tag">${esc(m.email)} ${xBtn(`asgMemRm('${gid}','${a.id}','${m.user_id}')`,'Togli '+esc(m.email))}</span>`).join(' ');
       return `<div style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)">
         <div class="row" style="justify-content:space-between"><b>${esc(a.label||'(senza nome)')}</b>
           <span class="mut">${days} ${cov} <button class="btn-ico btn ghost" onclick="asgDel('${gid}','${a.id}')">${ICON.x}</button></span></div>
@@ -6640,7 +6653,7 @@ async function vAnagrafiche(v){
   // CA-5: le squadre sono i gruppi di persone (gestiti in Utenti e ruoli), niente più elenco separato
   const [users,sites,assets]=await Promise.all([api('/users').catch(()=>[]),api('/sites').catch(()=>[]),api('/assets').catch(()=>[])]);
   v._users=users;
-  v.innerHTML=`<div class="page-h"><div><h1>${t('anag_title','Sedi e asset')}</h1><div class="mut">luoghi di lavoro, mezzi e attrezzature · le persone sono in <a onclick="location.hash='#/utenti-ruoli'">Persone e permessi →</a></div></div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>${t('anag_title','Sedi e asset')}</h1><div class="mut">luoghi di lavoro, mezzi e attrezzature · le persone sono in ${goLink('#/utenti-ruoli','Persone e permessi')}</div></div></div>
   <div class="grid g2">
     <div class="card"><div class="card-h"><h2>Sedi (${sites.length})</h2><span>${hasCap('settings.manage')?'<button class="btn ghost small" onclick="tenantTzEdit()">🕒 fuso orario</button> ':''}<button class="btn ghost small" onclick="siteForm()">+ aggiungi</button></span></div>
       <table class="table" data-export="sedi"><thead><tr><th>Nome</th><th>Indirizzo</th><th></th></tr></thead>
@@ -6648,7 +6661,7 @@ async function vAnagrafiche(v){
         <td style="text-align:right"><button class="btn-ico btn ghost" onclick="event.stopPropagation();siteDel('${s.id}')">${ICON.x}</button></td></tr>`).join('')
         ||emptyRow(3, ICON.building, 'Nessuna sede', 'Le sedi sono i luoghi di lavoro: a loro colleghi dispositivi, turni e allarmi. Aggiungine una.', {fn:'siteForm()',label:'+ Aggiungi sede'})}</tbody></table></div>
   </div>
-  <div class="card pad" style="margin-top:var(--s-16)"><div class="small">👥 <b>Squadre</b>: sono i <b>gruppi di persone</b> (tipo «squadra»), uguali per turni, cantieri, interventi, ronde e permessi. Si gestiscono in <a onclick="location.hash='#/utenti-ruoli'">Utenti e ruoli → Gruppi</a>.</div></div>
+  <div class="card pad" style="margin-top:var(--s-16)"><div class="small">👥 <b>Squadre</b>: sono i <b>gruppi di persone</b> (tipo «squadra»), uguali per turni, cantieri, interventi, ronde e permessi. Si gestiscono in ${goLink('#/utenti-ruoli','Utenti e ruoli → Gruppi')}.</div></div>
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Mezzi e attrezzature (${assets.length})</h2><span>${ACTIVE_MODS.has('mezzi')?'<button class="btn ghost small" onclick="bookingsView()">📅 prenotazioni</button> ':''}<button class="btn ghost small" onclick="assetNew()">+ nuovo mezzo</button></span></div>
     <table class="table" data-export="asset-mezzi"><thead><tr><th>Nome</th><th>Tipo</th><th>Matricola/targa</th><th>${ACTIVE_MODS.has('mezzi')?'Stato':'Sede'}</th><th></th></tr></thead>
     <tbody>${assets.map(a=>`<tr class="clk" data-asset='${jattr(a)}'><td><b>${esc(a.name)}</b></td><td><span class="chip">${esc(ASSET_KIND_LABELS[a.kind]||humanizeCode(a.kind)||'—')}</span></td><td class="small mut">${esc(a.identifier||'—')}</td><td class="small">${ACTIVE_MODS.has('mezzi')?assetStatusHtml(a):`<span class="mut">${esc(a.site||'—')}</span>`}</td>
@@ -6726,9 +6739,9 @@ async function vUtentiRuoli(v){
       <div class="spread"><b>${esc(r.name)}</b><span><button class="btn ghost small" onclick='crEdit(${jattr(r)})'>modifica</button><button class="btn-ico btn ghost" onclick="crDel('${r.id}')">${ICON.x}</button></span></div>
       <div class="small mut" style="margin:var(--s-4) 0">${esc(r.description||'')}</div>
       <div style="margin:var(--s-4) 0">${r.capabilities.map(c=>`<span class="chip" title="${esc(capHelp(c)||'')}">${esc(capLabel(c))}</span>`).join(' ')||'<span class="small mut">nessuna capability</span>'}</div>
-      <div class="small" style="margin-top:var(--s-6)"><b>Utenti:</b> ${r.users.map(u=>`<span class="tag">${esc(u.email)} <a onclick="crRmUser('${r.id}','${u.user_id}')">✕</a></span>`).join(' ')||'<span class="mut">—</span>'}</div>
+      <div class="small" style="margin-top:var(--s-6)"><b>Utenti:</b> ${r.users.map(u=>`<span class="tag">${esc(u.email)} ${xBtn(`crRmUser('${r.id}','${u.user_id}')`,'Togli '+esc(u.email))}</span>`).join(' ')||'<span class="mut">—</span>'}</div>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><select id="cru_${r.id}" class="grow small">${users.map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select><button class="btn ghost small" onclick="crAddUser('${r.id}')">+ utente</button></div>
-      <div class="small" style="margin-top:var(--s-6)"><b>Gruppi:</b> ${r.groups.map(g=>`<span class="tag">${esc(g.name)} <a onclick="crRmGroup('${r.id}','${g.group_id}')">✕</a></span>`).join(' ')||'<span class="mut">—</span>'}</div>
+      <div class="small" style="margin-top:var(--s-6)"><b>Gruppi:</b> ${r.groups.map(g=>`<span class="tag">${esc(g.name)} ${xBtn(`crRmGroup('${r.id}','${g.group_id}')`,'Togli '+esc(g.name))}</span>`).join(' ')||'<span class="mut">—</span>'}</div>
       ${ugroups.length?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><select id="crg_${r.id}" class="grow small">${ugroups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select><button class="btn ghost small" onclick="crAddGroup('${r.id}')">+ gruppo</button></div>`:''}
       </div>`).join('')||'<div class="small mut">Nessun ruolo personalizzato.</div>'}</div></div>`:''}
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Utenti (${users.length})</h2><button class="btn ghost small" onclick="userNew()">+ invita</button></div>
@@ -6740,14 +6753,14 @@ async function vUtentiRuoli(v){
       <div class="spread"><b>${esc(g.name)} <span class="chip">${esc(groupKindLabel(g.kind))}</span></b>
         <span><button class="btn ghost small" onclick='ugRename(${jattr(g)})'>gestisci</button>
         <button class="btn-ico btn ghost" onclick="ugDel('${g.id}')">${ICON.x}</button></span></div>
-      <div class="small mut" style="margin:var(--s-6) 0">${g.members.map(m=>`<span class="tag">${esc(m.email)} <a onclick="ugRm('${g.id}','${m.user_id}')">✕</a></span>`).join(' ')||'nessun membro'}</div>
+      <div class="small mut" style="margin:var(--s-6) 0">${g.members.map(m=>`<span class="tag">${esc(m.email)} ${xBtn(`ugRm('${g.id}','${m.user_id}')`,'Togli '+esc(m.email))}</span>`).join(' ')||'nessun membro'}</div>
       <div class="row" style="gap:var(--s-6)"><select id="ugm_${g.id}" class="grow small">${users.map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select>
         <button class="btn ghost small" onclick="ugAdd('${g.id}')">+ membro</button></div>
       ${agroups.length?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-6)"><select id="ugimp_${g.id}" class="grow small">${agroups.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>
         <button class="btn ghost small" onclick="ugImport('${g.id}')">→ importa in gruppo di escalation</button></div>`:''}
       </div>`).join('')||'<div class="small mut">Nessun gruppo. Crea insiemi di persone da riusare ovunque.</div>'}</div></div>
   ${caps?(()=>{ const visCat=caps.catalog.filter(c=>c.relevant); const visSet=new Set(visCat.map(c=>c.code)); const hidden=caps.catalog.length-visCat.length;
-    return `<div class="card pad" style="margin-top:var(--s-16)"><div class="spread"><div><h2>Permessi (capability)</h2><div class="small mut">cosa può fare ogni ruolo. Mostrati i permessi <b>di base</b> e quelli dei <b>moduli attivi</b>${hidden?` (${hidden} legati a moduli non attivi sono nascosti)`:''}. <b>neretto</b> = modificato rispetto al default.</div></div><a onclick="capReset()">↺ ripristina default</a></div>
+    return `<div class="card pad" style="margin-top:var(--s-16)"><div class="spread"><div><h2>Permessi (capability)</h2><div class="small mut">cosa può fare ogni ruolo. Mostrati i permessi <b>di base</b> e quelli dei <b>moduli attivi</b>${hidden?` (${hidden} legati a moduli non attivi sono nascosti)`:''}. <b>neretto</b> = modificato rispetto al default.</div></div><button type="button" class="btn ghost sm" onclick="capReset()">↺ Ripristina i permessi predefiniti</button></div>
     <div style="overflow-x:auto;margin-top:var(--s-10)"><table class="table"><thead><tr><th>Ruolo</th>${visCat.map(c=>`<th title="${esc(capLabel(c.code))}: ${esc(capHelp(c.code)||c.desc||'')}">${esc(capLabel(c.code))}${c.core?'':' <span class="small mut">▪</span>'}</th>`).join('')}</tr></thead>
     <tbody>${caps.roles.map(role=>`<tr><td><b title="${esc(role)}">${esc(roleLabel(role))}</b></td>${caps.matrix[role].filter(x=>visSet.has(x.cap)).map(x=>`<td style="text-align:center" title="${esc(capLabel(x.cap))}">
       <input type="checkbox" ${x.granted?'checked':''} ${(role==='tenant_admin'&&x.cap==='admin')?'disabled title="sempre attivo (anti-lockout)"':''} onchange="capSet('${role}','${x.cap}',this.checked)">
@@ -6778,7 +6791,7 @@ async function vPrivacyAudit(v){
   const retTxt = ret ? (ret.enabled
       ? `<span class="chip s-ok">attiva · ${ret.days} giorni</span> <span class="small mut">${esc(ret.note)}</span>`
       : `<span class="chip">disattivata</span> <span class="small mut">i dati non vengono cancellati automaticamente. ${esc(ret.note)}</span>`)
-      + (hasCap('settings.manage')?` <a href="#/parametri" class="small">Cambia in Parametri →</a>`:'')
+      + (hasCap('settings.manage')?` ${goLink('#/parametri','Cambia in Parametri')}`:'')
       + (ret.enabled?` <button class="btn ghost small" id="retRunBtn" onclick="gdprRetentionRun(this)">Applica adesso</button>`:'')
     : '<span class="small mut">non disponibile</span>';
   const actions = (audit&&audit.actions)||[];
@@ -6830,9 +6843,9 @@ function renderAuPager(a){
   if(!a||!a.total) return '';
   const from=a.total?a.offset+1:0, to=a.offset+a.count;
   const prevD=a.offset<=0?'disabled':'', nextD=(a.offset+a.count>=a.total)?'disabled':'';
-  return `<button class="btn ghost small" ${prevD} onclick="auditPage(-1)">← prec</button>
+  return `<button class="btn ghost small" ${prevD} onclick="auditPage(-1)" aria-label="Pagina precedente">${t('pager_prev','‹ Prec')}</button>
     <span class="small mut">${from}–${to} di ${a.total}</span>
-    <button class="btn ghost small" ${nextD} onclick="auditPage(1)">succ →</button>`;
+    <button class="btn ghost small" ${nextD} onclick="auditPage(1)" aria-label="Pagina successiva">${t('pager_next','Succ ›')}</button>`;
 }
 // TA-14: etichette delle azioni del registro attività (codici scritti dal core in app.audit_log).
 // Codici non in elenco → humanizeCode() (mai il codice grezzo).
@@ -6966,9 +6979,9 @@ function renderGdPager(a){
   if(!a||!a.total) return '';
   const from=a.total?a.offset+1:0, to=a.offset+a.count;
   const prevD=a.offset<=0?'disabled':'', nextD=(a.offset+a.count>=a.total)?'disabled':'';
-  return `<button class="btn ghost small" ${prevD} onclick="gdPage(-1)">← prec</button>
+  return `<button class="btn ghost small" ${prevD} onclick="gdPage(-1)" aria-label="Pagina precedente">${t('pager_prev','‹ Prec')}</button>
     <span class="small mut">${from}–${to} di ${a.total}</span>
-    <button class="btn ghost small" ${nextD} onclick="gdPage(1)">succ →</button>`;
+    <button class="btn ghost small" ${nextD} onclick="gdPage(1)" aria-label="Pagina successiva">${t('pager_next','Succ ›')}</button>`;
 }
 function renderGdUsers(a){
   if(!a) return '<div class="small mut">non disponibile</div>';
@@ -7339,7 +7352,7 @@ function renderTurni(v){
     <tbody>${planRows}</tbody></table></div>`;
   const oncallCard=`<div class="card"><div class="card-h"><div><h2>Reperibilità</h2><div class="small mut">${OC.length} finestre di reperibilità</div></div>
     ${planner?`<button class="btn ghost small" onclick="ocNew()">+ aggiungi</button>`:''}</div>
-    <div class="card-note">Finestre di reperibilità per organizzare i turni del personale. Chi riceve gli allarmi, in che ordine e con quali canali si decide in <a href="#/gruppi">Sicurezza → Reperibilità</a>.</div>
+    <div class="card-note">Finestre di reperibilità per organizzare i turni del personale. Chi riceve gli allarmi, in che ordine e con quali canali si decide in ${goLink('#/gruppi','Sicurezza → Reperibilità')}.</div>
     <table class="table" data-export="reperibilita"><thead><tr><th>Utente</th><th>Dalle</th><th>Alle</th><th>Nota</th><th></th></tr></thead>
     <tbody>${OC.map(o=>`<tr class="${planner?'clk':''}" ${planner?`onclick='ocForm(${jattr(o)})'`:''}><td>${esc(o.email)}</td><td class="small">${dtLocal(o.starts_at)}</td><td class="small">${dtLocal(o.ends_at)}</td>
       <td class="small mut">${esc(o.note||'—')}</td><td style="text-align:right">${planner?`<button class="btn-ico btn ghost" onclick="event.stopPropagation();ocDel('${o.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')
@@ -7347,19 +7360,19 @@ function renderTurni(v){
   const absKind=k=>`<span class="chip">${esc(k)}</span>`;
   const absCard=`<div class="card"><div class="card-h"><div><h2>Assenze e indisponibilità</h2><div class="small mut">${(A||[]).length} registrate</div></div>
     ${planner?`<button class="btn ghost small" onclick="absNew()">+ aggiungi</button>`:''}</div>
-    <div class="card-note">Un'assenza impedisce di pianificare turni sulla persona in quel periodo. Per togliere una persona dalla rotazione degli allarmi (sostituzione) usa <a href="#/gruppi">Sicurezza → Reperibilità</a>, scheda «Assenze & turni».</div>
+    <div class="card-note">Un'assenza impedisce di pianificare turni sulla persona in quel periodo. Per togliere una persona dalla rotazione degli allarmi (sostituzione) usa ${goLink('#/gruppi','Sicurezza → Reperibilità')}, scheda «Assenze & turni».</div>
     <table class="table" data-export="assenze"><thead><tr><th>Lavoratore</th><th>Tipo</th><th>Dal</th><th>Al</th><th>Nota</th><th></th></tr></thead>
     <tbody>${(A||[]).map(a=>`<tr class="${planner?'clk':''}" ${planner?`onclick='absForm(${jattr(a)})'`:''}><td>${esc(a.email)}</td><td>${absKind(a.kind)}</td><td class="small">${dtLocal(a.starts_at)}</td><td class="small">${dtLocal(a.ends_at)}</td>
       <td class="small mut">${esc(a.note||'—')}</td><td style="text-align:right">${planner?`<button class="btn-ico btn ghost" onclick="event.stopPropagation();absDel('${a.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')
       ||emptyRow(6, ICON.clipboard, 'Nessuna assenza', 'Registra ferie, malattie o indisponibilità: il pianificatore non assegnerà turni in quei periodi.', planner?{fn:'absNew()',label:'+ Aggiungi assenza'}:null)}</tbody></table></div>`;
   const qualCard=hasQual?`<div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Qualifiche e competenze</h2>
-    <span><button class="btn ghost small" onclick="qualNew()">+ nuova</button> · <a onclick="qualAssign()">assegna a persona</a></span></div>
+    <span class="row" style="gap:var(--s-6)"><button class="btn ghost small" onclick="qualNew()">+ nuova</button><button type="button" class="btn ghost small" onclick="qualAssign()">Assegna a persona</button></span></div>
     <div class="card-note">Un turno può richiedere una qualifica: solo chi la possiede (non scaduta) può coprirlo.</div>
     <div class="grid g2 card-inset">${(Q||[]).map(q=>`<div style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8)" class="spread"><b class="small">${esc(q.name)}</b><button class="btn-ico btn ghost" onclick="qualDel('${q.id}')">${ICON.x}</button></div>`).join('')||'<div class="small mut">Nessuna qualifica. Creane una e assegnala alle persone.</div>'}</div></div>`:'';
   const DOW=['lun','mar','mer','gio','ven','sab','dom'];
   const dmTxt=m=>DOW.filter((_,i)=>m[i]==='1').join(' ');
   const covCard=planner?`<div class="card"><div class="card-h"><div><h2>Copertura minima</h2><div class="small mut">${(CV||[]).length} requisiti</div></div>
-    <span><a onclick="covCheck()">verifica copertura</a> · <a onclick="covFairness()">equità</a> · <button class="btn ghost small" onclick="covNew()">+ requisito</button></span></div>
+    <span class="row" style="gap:var(--s-6)"><button type="button" class="btn ghost small" onclick="covCheck()">Verifica copertura</button><button type="button" class="btn ghost small" onclick="covFairness()">Equità</button><button class="btn ghost small" onclick="covNew()">+ requisito</button></span></div>
     <div class="card-note">Dichiara quante persone servono per sede/fascia/giorni; la verifica trova i giorni scoperti del piano.</div>
     <table class="table" data-export="copertura-turni"><thead><tr><th>Sede</th><th>Giorni</th><th>Fascia</th><th>Min</th><th>Competenza</th><th></th></tr></thead>
     <tbody>${(CV||[]).map(c=>`<tr class="clk" onclick='covForm(${jattr(c)})'><td>${esc(c.site||'ovunque')}</td><td class="small">${esc(dmTxt(c.days_mask))}</td><td class="small">${esc(c.cov_start)}–${esc(c.cov_end)}</td>
@@ -7565,8 +7578,9 @@ async function askAI(){
 // ---------------- drawer ----------------
 let _drawerReturn=null;
 function drawer(title,html){ const d=$('#drawer'); _drawerReturn=document.activeElement;
-  d.innerHTML=`<div class="dh"><h2 id="drawerTitle">${title}</h2>
-  <button class="btn-ico btn ghost" onclick="closeDrawer()" aria-label="Chiudi">${ICON.x}</button></div><div class="db">${html}</div>`;
+  // PO 01/12/2026: su telefono il pannello copre lo schermo: in alto «Indietro» (pulsante vero) al posto della sola ✕
+  d.innerHTML=`<div class="dh">${backBtn('Indietro','closeDrawer()','dh-back')}<h2 id="drawerTitle">${title}</h2>
+  <button type="button" class="btn-ico btn ghost dh-x" onclick="closeDrawer()" aria-label="Chiudi">${ICON.x}</button></div><div class="db">${html}</div>`;
   d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-labelledby','drawerTitle');
   d.classList.add('open'); $('#scrim').classList.add('open'); $('#scrim').onclick=closeDrawer;
   // FE-16: il focus entra nel pannello (primo campo, altrimenti il pannello stesso)

@@ -177,6 +177,8 @@ const ICON = {
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>',
   info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg>',
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  chevL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  chevR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
   // collaudo 27/11: era un orologio; sul pulsante SOS serve un segnale di allarme
   sos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
   logout:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
@@ -214,6 +216,13 @@ const ICON = {
 };
 // Icona decorativa: nascosta ai lettori di schermo (l'etichetta accanto dice già cosa è).
 function icon(k){ return (ICON[k]||'').replace('<svg','<svg aria-hidden="true" focusable="false"'); }
+// PO 01/12/2026: comandi adatti al telefono, niente link di testo usati come pulsanti (vedi app.css «.btn-back»).
+// backBtn: tornare all'elenco (pulsante vero, freccia a sinistra). onclick = codice JS come negli altri pulsanti.
+function backBtn(label,onclick,cls){ return `<button type="button" class="btn ghost btn-back${cls?' '+cls:''}" onclick="${onclick}">${icon('chevL')}<span>${label}</span></button>`; }
+// goLink: andare a un'altra pagina della console (link vero con indirizzo, freccia a destra)
+function goLink(href,label){ return `<a class="go-link" href="${href}">${label}${icon('chevR')}</a>`; }
+// xBtn: togliere un elemento da un'etichetta (✕) con bersaglio 44×44 al tocco e nome per il lettore di schermo
+function xBtn(onclick,label){ return `<button type="button" class="btn-x" onclick="${onclick}" aria-label="${label}" title="${label}">${icon('x')}</button>`; }
 
 /* ============ UX fase 1 (01/12/2026): componenti canonici ============
    Un solo modo per gravità, KPI e avvisi in console, superadmin e app del lavoratore.
