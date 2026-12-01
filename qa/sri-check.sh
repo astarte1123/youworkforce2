@@ -2,7 +2,8 @@
 # AC-10 + UI-06 (audit 30/11/2026, decisione PO A): le pagine della console, del superadmin e
 # dell'app caricano le librerie SOLO dal server YouWorkforce (/vendor), mai da un CDN, e ogni
 # libreria ha integrity= (SRI) che corrisponde al file servito. Nessun servizio di mappe o di
-# indirizzi cablato nel codice (si impostano in Parametri della piattaforma). Esce 1 al primo difetto.
+# indirizzi né navigatore (es. Google Maps) cablato nel codice (si impostano in Parametri della
+# piattaforma). Esce 1 al primo difetto.
 cd "$(dirname "$0")/.." || exit 1
 bad=0
 pages=(console/static/*.html console/static/worker/*.html)
@@ -22,7 +23,7 @@ for f in "${pages[@]}"; do
   done < <(grep -oE '<(script|link)[^>]+(src|href)="/vendor/[^"]+"[^>]*>' "$f")
 done
 # 3) nessun CDN né servizio di mappe/indirizzi cablato nel codice (worker pdf.js compreso)
-hits=$(grep -nE 'cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|tile\.openstreetmap\.org|nominatim\.openstreetmap\.org' \
+hits=$(grep -nE 'cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|tile\.openstreetmap\.org|nominatim\.openstreetmap\.org|google\.[a-z.]+/maps|maps\.google\.|maps\.apple\.com' \
   console/static/*.html console/static/*.js console/static/worker/*.html console/static/worker/*.js 2>/dev/null \
   | grep -vE '^console/static/i18n(-en)?\.js:')
 [ -n "$hits" ] && { echo "SERVIZIO ESTERNO CABLATO:"; echo "$hits" | cut -c1-200; bad=1; }

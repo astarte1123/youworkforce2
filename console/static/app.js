@@ -33,6 +33,8 @@ async function api(path, opts={}){
     const e=new Error(msg); e.status=r.status; e.body=body;
     if(r.status===401) sessionExpired(path);
     throw e; }
+  // UI-06: con la sessione aperta si leggono i servizi di mappe e indirizzi (senza sessione: 401)
+  if(path==='/me' && !_MAPSVC){ try{ mapServices(); }catch(_){} }
   return body;
 }
 // Sessione scaduta durante l'uso (401 su una chiamata normale): avviso e ritorno alla pagina di
@@ -365,13 +367,15 @@ document.addEventListener('keydown', e=>{
 
 // ---------- UI-06 (decisione PO 30/11/2026): mappe e indirizzi, predefinito «nessun servizio esterno» ----------
 // I servizi (sfondo delle mappe, ricerca indirizzi, link «Apri in mappa») li imposta il superadmin in
-// Parametri della piattaforma → Mappe e indirizzi; il core li espone in /api/map-services e il server
-// della console ammette nella CSP solo quei server. Senza servizi: mappe su sfondo neutro, niente ricerca.
-const MAPSVC_NONE={tiles:null,geocoding:null,link:null};
+// Parametri della piattaforma → Mappe e indirizzi; il core dà gli indirizzi completi solo a chi ha
+// fatto l'accesso (/api/map-services/config) e al server della console solo le origini per la CSP
+// (/api/map-services, pubblico). Senza servizi: mappe su sfondo neutro, niente ricerca, niente «Naviga».
+// Prima dell'accesso la risposta è 401 e non resta in memoria: si richiede dopo /me (vedi api()).
+const MAPSVC_NONE={tiles:null,geocoding:null,link:null,nav:null};
 let _MAPSVC=null, _MAPSVC_P=null;
 function mapServices(){
   if(_MAPSVC) return Promise.resolve(_MAPSVC);
-  if(!_MAPSVC_P) _MAPSVC_P=fetch('/api/map-services',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).catch(()=>null)
+  if(!_MAPSVC_P) _MAPSVC_P=fetch('/api/map-services/config',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).catch(()=>null)
     .then(j=>{ if(j) _MAPSVC=j; _MAPSVC_P=null; return j||MAPSVC_NONE; });
   return _MAPSVC_P;
 }
@@ -405,6 +409,9 @@ function geoBtn(onclick,label,style){
 }
 // «Apri in mappa»: solo se il superadmin ha impostato una mappa esterna; altrimenti null
 function extMapUrl(lat,lon){ const t=mapSvc().link; if(!t||lat==null||lon==null||isNaN(Number(lat))||isNaN(Number(lon))) return null;
+  return t.split('{lat}').join(String(Number(lat))).split('{lon}').join(String(Number(lon))); }
+// «Naviga» (app del lavoratore): solo se il superadmin ha impostato un navigatore; altrimenti null
+function navTplUrl(lat,lon){ const t=mapSvc().nav; if(!t||lat==null||lon==null||isNaN(Number(lat))||isNaN(Number(lon))) return null;
   return t.split('{lat}').join(String(Number(lat))).split('{lon}').join(String(Number(lon))); }
 async function copyCoords(lat,lon){ const s=Number(lat).toFixed(6)+', '+Number(lon).toFixed(6);
   try{ await navigator.clipboard.writeText(s); toast('Coordinate copiate','ok'); }catch(e){ toast(s,''); } }

@@ -16,7 +16,11 @@ SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="md$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \
   -d "{\"slug\":\"$SLUG\",\"name\":\"Md $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"interventi\",\"mezzi\",\"meteo\"]}" | py "d.get('id','')")
-trap 'curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$TID" -d "{\"slug\":\"$SLUG\"}"; rm -rf "$J"' EXIT
+# UI-06 (review D5): il percorso della giornata usa il parametro della piattaforma mappe.percorso_url;
+# valore di prima ripristinato alla fine
+PREV_PERC=$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT value#>>'{}' FROM app.platform_settings WHERE key='mappe.percorso_url'" | tr -d '[:space:]')
+setperc(){ curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/params" -d "{\"key\":\"mappe.percorso_url\",\"value\":$1}"; }
+trap 'if [ -n "$PREV_PERC" ]; then setperc "\"$PREV_PERC\""; else setperc null; fi; curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$TID" -d "{\"slug\":\"$SLUG\"}"; rm -rf "$J"' EXIT
 [ -n "$TID" ] || { echo "FAIL crea tenant"; exit 1; }
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: $SLUG" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; }
 call(){ local c; c=$(awk '$6=="yw_csrf"{print $7}' "$J/$1" | tail -1)
@@ -62,7 +66,11 @@ echo "$D" | py "[w['code'] for w in d['orders'][0]['weather_warnings']]" | grep 
 echo "$D" | py "d['weather'][0]['zone']" | grep -q "Milano Nord" && ok "riepilogo meteo della giornata per zona" || no "riepilogo" "-"
 echo "$D" | py "(d['here']['zone'], len(d['here']['hours'])>=2, d['here']['summary']['rain_mm'])" | grep -q "('Milano Nord', True, 6.0)" && ok "meteo «qui» (zona del deposito) con la striscia oraria" || no "here" "$(echo "$D" | py "d['here']")"
 echo "$D" | py "(d['orders'][0]['access_notes'], d['orders'][0]['site_address'])" | grep -q "Cancello lato parcheggio" && ok "note di accesso e indirizzo della sede" || no "sede" "-"
-echo "$D" | py "d['route_url']" | grep -q "origin=45.503,9.129&destination=45.503,9.129&waypoints=45.53,9.2%7C45.58,9.27" && ok "giro in Maps: deposito → tappe → deposito" || no "giro" "$(echo "$D" | py "d['route_url']")"
+setperc null
+call L GET "/api/my/day" | py "d['route_url']" | grep -qx None && ok "predefinito: nessun navigatore esterno, niente link al percorso (UI-06)" || no "giro predefinito" "$(call L GET /api/my/day | py "d['route_url']")"
+setperc '"https://nav.mdtest.invalid/percorso/{tappe}"'
+call L GET "/api/my/day" | py "d['route_url']" | grep -qx "https://nav.mdtest.invalid/percorso/45.503,9.129/45.53,9.2/45.58,9.27/45.503,9.129" \
+  && ok "navigatore impostato dal superadmin: giro deposito → tappe → deposito" || no "giro" "$(call L GET /api/my/day | py "d['route_url']")"
 call L GET "/api/my/day?date=$TM" | py "([o['title'] for o in d['orders']], d['is_today'])" | grep -q "(\['Taglio domani'\], False)" && ok "domani" || no "domani" "-"
 call L GET "/api/my/day?next=1" | py "(d['date'], [o['title'] for o in d['orders']])" | grep -q "('$TM', \['Taglio domani'\])" && ok "prossima giornata con interventi" || no "prossima" "$(call L GET '/api/my/day?next=1' | head -c 200)"
 C=$(code L "/api/my/day?date=2020-01-01"); [ "$C" = "400" ] && ok "data troppo lontana: 400" || no "data" "$C"

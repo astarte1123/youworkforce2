@@ -51,7 +51,8 @@ GET    /api/gdpr/users                  module  # privacy (nucleo, gdpr.manage)
 GET    /api/gdpr/users/export           module  # privacy (nucleo, gdpr.manage)
 POST   /api/gdpr/retention/run          module  # privacy (nucleo, gdpr.manage): conservazione della propria azienda
 GET    /api/policy                      auth,module  # pubblico per scelta: solo le lunghezze minime delle password e la durata degli inviti (pagina invito e cambio password prima del login), nessun dato del tenant
-GET    /api/map-services                auth,module  # UI-06: pubblico per scelta (lo legge anche il server della console per la sua CSP): solo gli indirizzi dei servizi di mappe/indirizzi impostati dal superadmin, nessun dato del tenant
+GET    /api/map-services                auth,module  # UI-06: pubblico per scelta (lo legge anche il server della console per la sua CSP): solo le ORIGINI (https://server) dei servizi di mappe/indirizzi impostati dal superadmin, mai gli indirizzi completi (review D5), nessun dato del tenant
+GET    /api/map-services/config         module  # review D5: indirizzi completi dei servizi di mappe/indirizzi/navigatore della piattaforma, a qualsiasi persona con accesso (azienda o superadmin), indipendenti dai moduli
 GET    /api/audit-log                   module  # registro attività (nucleo, audit.view)
 GET    /api/audit-log/export            module  # registro attività (nucleo, audit.view)
 GET    /api/invite/check                module  # pubblico: verifica di un invito con token

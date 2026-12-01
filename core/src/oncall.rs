@@ -2576,11 +2576,10 @@ pub async fn incidents_ack_all(State(st): State<AppState>, h: HeaderMap) -> R {
     }
     tx.commit().await.map_err(ise)?;
     let n = rows.len();
-    // UI-11: le altre postazioni smettono di suonare per questi allarmi (presa in carico live)
-    for r in &rows {
-        let iid: Uuid = r.get("id");
-        publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"incident_ack","incident_id":iid,"by":s.email,"bulk":true})}).await;
-    }
+    // UI-11: le altre postazioni smettono di suonare per questi allarmi (presa in carico live);
+    // pochi eventi con l'elenco, non uno per allarme (review D5: canale live condiviso)
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.get("id")).collect();
+    publish_incident_bulk(&st, tid, "incident_ack", &ids, json!({"by":s.email})).await;
     audit(&st, tid, &s.email, "incidents_ack_all", json!({"count":n})).await;
     Ok(Json(json!({"ok":true,"acknowledged":n})))
 }
@@ -2615,10 +2614,8 @@ pub async fn incidents_close_all(State(st): State<AppState>, h: HeaderMap, Json(
     }
     tx.commit().await.map_err(ise)?;
     let n = rows.len();
-    for r in &rows {
-        let iid: Uuid = r.get("id");
-        publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"incident_closed","incident_id":iid,"bulk":true})}).await;
-    }
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.get("id")).collect();
+    publish_incident_bulk(&st, tid, "incident_closed", &ids, json!({})).await;
     audit(&st, tid, &s.email, "incidents_close_all", json!({"count":n,"salva_vita_inclusi":b.include_life_safety})).await;
     Ok(Json(json!({"ok":true,"closed":n,"life_safety_kept_open":kept})))
 }

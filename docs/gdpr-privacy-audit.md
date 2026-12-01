@@ -111,10 +111,16 @@ codice confermato nell'app); l'amministratore può solo chiedere la riverifica (
   sicurezza della console (CSP) blocca qualsiasi altro server: un errore di configurazione non
   apre la strada ad altri destinatari. Ogni modifica è nel registro attività della piattaforma
   (`platform_setting_set`).
-- **App del lavoratore, «Naviga»** (Lavoro sul campo, invariato in questo lotto): solo quando il
-  lavoratore lo tocca apre Google Maps (app o sito) con la destinazione, cioè la sede
-  dell'intervento (coordinate o indirizzo); da lì è Google a ricevere la destinazione e ciò che il
-  telefono condivide con la sua app. YouWorkforce non invia nulla da sé.
+- **App del lavoratore, «Naviga» e percorso della giornata** (review D5, 01/12/2026): predefinito
+  **nessun navigatore esterno**, nessun link verso Google Maps o altri; la scheda dell'intervento
+  offre «Copia le coordinate del luogo». Se il superadmin imposta un navigatore (Parametri → Mappe
+  e indirizzi → «Pulsante Naviga» e «Percorso della giornata»), solo quando il lavoratore tocca il
+  pulsante il telefono apre quel servizio con la destinazione (coordinate della sede) o le tappe
+  della giornata: il fornitore va indicato come destinatario nell'informativa. YouWorkforce non
+  invia nulla da sé.
+- **Chiavi d'accesso dei servizi**: gli indirizzi completi dei servizi (con un'eventuale chiave)
+  arrivano solo a chi ha fatto l'accesso (`/api/map-services/config`); la rotta pubblica letta dal
+  server della console dà solo le origini dei server per la CSP.
 
 ## Ritenzione dati
 

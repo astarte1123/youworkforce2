@@ -604,7 +604,7 @@ async function loadDay(off,quiet){ DAY_OFF=off; if(!quiet&&off===1) DAY_AUTO=fal
   if(!quiet&&!DAY) box.innerHTML='<div class="tcard mut center">carico…</div>';
   // CA-15: la copia offline è legata alla persona (chiave con il suo id) e non si mostra mai a un altro
   const uid=(ME&&(ME.user_id||ME.id))||'', key='yw_day_'+uid+'_'+(off?'next':dayDate(0));
-  let D; try{ D=await api(off?'/my/day?next=1':'/my/day?date='+dayDate(0)); }catch(e){
+  let D; try{ D=await api(off?'/my/day?next=1':'/my/day?date='+dayDate(0)); await mapServices(); }catch(e){
     // senza rete: l'ultima giornata scaricata resta leggibile
     try{ D=JSON.parse(localStorage.getItem(key)||'null'); }catch(_){ D=null; }
     if(D&&D._uid!==uid) D=null;
@@ -679,7 +679,7 @@ function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders|
     <div class="spread" style="padding-top:8px"><b>${T.orders} interventi · ${dmin(T.work_minutes||0)}</b><span class="small mut">viaggio ${dmin(T.travel_minutes||0)} · ${wn(T.travel_km)} km</span></div>
     ${(D.vehicles||[]).length?`<div class="small mt-4">Mezzi da ritirare${D.depot?' ('+esc(D.depot.name)+')':''}: <b>${D.vehicles.map(v=>esc(v.name)).join(', ')}</b></div>`:''}
     <div class="mt-6">${rows}</div>
-    ${D.route_url?`<a class="btn ghost block my-10" href="${esc(D.route_url)}" target="_blank" rel="noopener">Apri il percorso della giornata in Maps</a>`:''}
+    ${D.route_url?`<a class="btn ghost block my-10" href="${esc(D.route_url)}" target="_blank" rel="noopener">Apri il percorso della giornata nel navigatore</a>`:''}
   </section>`; }
 function renderTeam(D){ const p=$('#teamPill'); if(!p) return; const t=(D.teams||[])[0]; if(!t){ p.style.display='none'; return; }
   p.textContent=t.name; p.style.display=''; p.title=t.members.map(m=>m.email.split('@')[0]+(m.absent?' (assente)':'')).join(', '); }
@@ -719,7 +719,7 @@ function mapFocus(i,quiet){ const D=DAY||{orders:[]}; const L=(D.orders||[]).fil
       ${navUrl(o)?`<a class="bigbtn pri" href="${navUrl(o)}" target="_blank" rel="noopener">${TICO.nav}Naviga</a>`:''}</div>`; }
 async function openDayOrder(id){ try{ const L=await api('/orders?id='+id); if(L&&L[0]) openOrderExec(L[0]); else toast('Intervento non trovato','bad'); }catch(e){ toast(e,'bad'); } }
 async function loadOrders(){
-  const box=$('#orders'); let O; try{ O=await api('/orders?state=open'); }catch(e){ box.innerHTML=errorBox(e,'loadOrders()'); return; } ORDERS=O;
+  const box=$('#orders'); let O; try{ O=await api('/orders?state=open'); await mapServices(); }catch(e){ box.innerHTML=errorBox(e,'loadOrders()'); return; } ORDERS=O;
   const mine=O.filter(o=>['assegnato','in_corso'].includes(o.state));
   if(!mine.length){ box.innerHTML='<div class="card pad mut center">Nessun intervento aperto</div>'; return; }
   const sched=o=>o.scheduled_start?new Date(o.scheduled_start).toLocaleString(ywI18n.locale(),{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):null;
@@ -837,13 +837,10 @@ async function closeRound(){ try{ const r=await api('/patrol-rounds/'+PATROL_ROU
   PATROL_ROUND=null; loadPatrols(); }catch(e){toast(e,'bad');} }
 // --- Esecuzione intervento (PWA «Oggi») ---
 let _exMat=[];
-// Navigazione verso il luogo: usa le coordinate se presenti (precise), altrimenti l'indirizzo.
-// Link universale Google Maps (apre l'app di navigazione su Android/iOS).
-function navUrl(o){
-  if(o.site_lat!=null && o.site_lon!=null) return 'https://www.google.com/maps/dir/?api=1&destination='+o.site_lat+','+o.site_lon;
-  if(o.site_address) return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(o.site_address);
-  return null;
-}
+// Navigazione verso il luogo (UI-06, review D5): nessun navigatore cablato. Il servizio è il parametro
+// della piattaforma «Pulsante Naviga» (Mappe e indirizzi), con le coordinate del luogo; vuoto
+// (predefinito) = nessun pulsante, la scheda mostra indirizzo e coordinate.
+function navUrl(o){ return navTplUrl(o.site_lat,o.site_lon); }
 function openOrderExec(o){
   _exMat=(o.materials||[]).slice();
   const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
@@ -852,7 +849,8 @@ function openOrderExec(o){
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>${esc(o.title)}</b>${chip(o.state)}</div>
     <div class="small mut my-4">${esc(o.site||'—')}${o.site_address?' · '+esc(o.site_address):''}</div>
-    ${navUrl(o)?`<a class="btn block my-4" href="${navUrl(o)}" target="_blank" rel="noopener"><span aria-hidden="true">🧭</span> Naviga verso il luogo</a>`:''}
+    ${navUrl(o)?`<a class="btn block my-4" href="${navUrl(o)}" target="_blank" rel="noopener"><span aria-hidden="true">🧭</span> Naviga verso il luogo</a>`
+      :(o.site_lat!=null&&o.site_lon!=null?`<button type="button" class="btn ghost block my-4" onclick="copyCoords(${Number(o.site_lat)},${Number(o.site_lon)})">Copia le coordinate del luogo</button>`:'')}
     ${o.site_access?`<div class="card pad access-note"><b class="small"><span aria-hidden="true">🔑</span> Accesso</b><div class="small">${esc(o.site_access)}</div></div>`:''}
     ${o.instructions?`<div class="small my-6"><b>Istruzioni:</b> ${esc(o.instructions)}</div>`:''}
     <div class="row gap-6 my-8">

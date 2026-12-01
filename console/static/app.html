@@ -783,6 +783,8 @@ function connectSSE(){
       toast('Nuovo allarme: '+etypeLabel(d.etype)+(d.site?' — '+d.site:''),'bad'); incidentAlert(d); }
     // UI-11: presa in carico (o chiusura) da qualsiasi postazione, app o risposta all'avviso = il suono si ferma
     if((d.type==='incident_ack'||d.type==='incident_closed') && d.incident_id) almRingDone(d.incident_id);
+    // «Prendi in carico tutti» / «Chiudi tutti»: un evento con l'elenco degli allarmi (incident_ids)
+    if((d.type==='incident_ack'||d.type==='incident_closed') && Array.isArray(d.incident_ids)) d.incident_ids.forEach(id=>almRingDone(id));
     if(d.type==='device_position' && typeof mapLivePos==='function') mapLivePos(d.device_id,d.lat,d.lon);
     // indirizzi «voce/scheda» (punto 4): #/centrale/assegnati, #/mappa/allarmi, ...
     const [k,sub]=(location.hash.replace('#/','')||'dashboard').split('/');

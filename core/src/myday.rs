@@ -129,12 +129,17 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     } else { None };
     // giro per la navigazione: deposito → tappe → deposito
     let stops: Vec<String> = items.iter().filter_map(|i| match (i["site_lat"].as_f64(), i["site_lon"].as_f64()) { (Some(x), Some(y)) => Some(format!("{x},{y}")), _ => None }).collect();
-    let route_url = if stops.is_empty() { None } else {
-        let origin = depot.as_ref().map(|d| format!("{},{}", d.1, d.2));
-        let dest = origin.clone().unwrap_or_else(|| stops.last().unwrap().clone());
-        let wps: Vec<String> = if origin.is_some() { stops.clone() } else { stops[..stops.len() - 1].to_vec() };
-        Some(format!("https://www.google.com/maps/dir/?api=1{}&destination={dest}{}&travelmode=driving",
-            origin.map(|o| format!("&origin={o}")).unwrap_or_default(), if wps.is_empty() { String::new() } else { format!("&waypoints={}", wps.join("%7C")) }))
+    // UI-06 (review D5): nessun navigatore cablato; il servizio è il parametro della piattaforma
+    // «Percorso della giornata» (mappe.percorso_url, con {tappe}); vuoto = niente pulsante
+    let route_url = match crate::settings::service_url("mappe.percorso_url") {
+        Some(tpl) if !stops.is_empty() => {
+            let origin = depot.as_ref().map(|d| format!("{},{}", d.1, d.2));
+            let mut tappe: Vec<String> = origin.iter().cloned().collect();
+            tappe.extend(stops.iter().cloned());
+            if let Some(o) = origin { tappe.push(o); }
+            Some(tpl.replace("{tappe}", &tappe.join("/")))
+        }
+        _ => None,
     };
     let teams: Vec<Value> = groups.iter().filter(|g| g.get::<String,_>("kind") == "squadra").map(|g| { let gid: Uuid = g.get("id");
         json!({"id": gid, "name": g.get::<String,_>("name"), "members": members.iter().filter(|m| m.get::<Uuid,_>("group_id") == gid)

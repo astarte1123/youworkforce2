@@ -174,7 +174,9 @@ Da fare una volta per server, prima di creare aziende.
   manda CSP (`frame-ancestors 'none'`; script, stili, font e worker solo dalla console stessa,
   librerie con integrity SRI; `img-src`/`connect-src` verso terzi solo per i server di mappe e
   indirizzi impostati in Superadmin → Parametri → Mappe e indirizzi, letti dal core su
-  `GET /api/map-services` all'avvio e ogni 10 s; predefinito nessuno),
+  `GET /api/map-services` all'avvio e ogni 10 s; predefinito nessuno. Quella rotta è pubblica ma
+  dà solo le origini `https://server[:porta]`; gli indirizzi completi, con un'eventuale chiave,
+  sono su `GET /api/map-services/config`, solo con sessione),
   `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy (`no-referrer` sulla pagina d'invito) e HSTS
   in HTTPS; il core le stesse sulle API. Timeout della console: 10 s sulle intestazioni, 120 s
   sulle connessioni inattive (lo stream in tempo reale non ha limite). Se un proxy davanti aggiunge

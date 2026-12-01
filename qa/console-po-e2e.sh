@@ -28,7 +28,7 @@ SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/js
 SAcode(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' "$@"; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="d5$R"
 TID=$(SA -X POST "$BASE/api/superadmin/tenants" -d "{\"slug\":\"$SLUG\",\"name\":\"D5 $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"plan\":\"sicurezza\"}" | jget "d.get('id','')")
-MAPKEYS="mappe.sfondo_url mappe.sfondo_crediti mappe.indirizzi_url mappe.link_esterno"
+MAPKEYS="mappe.sfondo_url mappe.sfondo_crediti mappe.indirizzi_url mappe.link_esterno mappe.navigazione_url mappe.percorso_url"
 # valori della piattaforma prima della prova (vuoto = predefinito), ripristinati alla fine
 for k in $MAPKEYS; do printf '%s' "$(q "SELECT value#>>'{}' FROM app.platform_settings WHERE key='$k'")" > "$J/prev_$k"; done
 SSEPID=""
@@ -79,12 +79,12 @@ I=$(for f in layers.png marker-icon.png marker-shadow.png marker-icon-2x.png; do
 bash "$ROOT/qa/sri-check.sh" >/dev/null 2>&1 && ok "nessun CDN, tile o geocodifica OpenStreetMap cablati nel codice (qa/sri-check.sh)" || no "sri-check" "$(bash "$ROOT/qa/sri-check.sh" 2>&1 | head -3)"
 
 echo "== UI-06: mappe e indirizzi, parametri della piattaforma con predefinito «nessun servizio esterno» =="
-M=$(curl -s "$BASE/api/map-services")
-echo "$M" | jget "d['tiles'] is None and d['geocoding'] is None and d['link'] is None and d['csp']=={'img':[],'connect':[]}" | grep -q True \
-  && ok "predefinito: nessuno sfondo, nessuna ricerca indirizzi, nessun «Apri in mappa»" || no "predefinito map-services" "$M"
+M=$(A GET /api/map-services/config)
+echo "$M" | jget "d['tiles'] is None and d['geocoding'] is None and d['link'] is None and d['nav'] is None and d['csp']=={'img':[],'connect':[]}" | grep -q True \
+  && ok "predefinito: nessuno sfondo, nessuna ricerca indirizzi, nessun «Apri in mappa», nessun «Naviga»" || no "predefinito map-services" "$M"
 L=$(SA "$BASE/api/superadmin/params")
-echo "$L" | jget "[p['key'] for p in d['params'] if p['section']=='Mappe e indirizzi']==['mappe.sfondo_url','mappe.sfondo_crediti','mappe.indirizzi_url','mappe.link_esterno'] and all(p['default']=='' for p in d['params'] if p['section']=='Mappe e indirizzi') and [p for p in d['params'] if p['key']=='mappe.sfondo_url'][0]['kind']['empty']=='nessun servizio esterno'" | grep -q True \
-  && ok "Parametri della piattaforma → «Mappe e indirizzi»: 4 voci, predefinito «nessun servizio esterno»" || no "registro parametri" "-"
+echo "$L" | jget "[p['key'] for p in d['params'] if p['section']=='Mappe e indirizzi']==['mappe.sfondo_url','mappe.sfondo_crediti','mappe.indirizzi_url','mappe.link_esterno','mappe.navigazione_url','mappe.percorso_url'] and all(p['default']=='' for p in d['params'] if p['section']=='Mappe e indirizzi') and [p for p in d['params'] if p['key']=='mappe.sfondo_url'][0]['kind']['empty']=='nessun servizio esterno'" | grep -q True \
+  && ok "Parametri della piattaforma → «Mappe e indirizzi»: 6 voci (anche «Naviga» e percorso dell'app), predefinito «nessun servizio esterno»" || no "registro parametri" "-"
 [ "$(code A GET /api/superadmin/params)" != "200" ] && [ "$(code A POST /api/superadmin/params '{"key":"mappe.sfondo_url","value":"https://x.it/{z}/{x}/{y}.png"}')" != "200" ] \
   && ok "l'amministratore di un'azienda non può impostare i servizi delle mappe (solo superadmin)" || no "permessi" "-"
 c1=$(SAcode -X POST "$BASE/api/superadmin/params" -d '{"key":"mappe.sfondo_url","value":"http://mappe.d5test.invalid/{z}/{x}/{y}.png"}')
@@ -94,20 +94,26 @@ c4=$(SAcode -X POST "$BASE/api/superadmin/params" -d "{\"key\":\"mappe.sfondo_ur
 c5=$(SAcode -X POST "$BASE/api/superadmin/params" -d '{"key":"mappe.indirizzi_url","value":"https://user:pw@geo.d5test.invalid"}')
 [ "$c1$c2$c3$c4$c5" = "400400400400400" ] && ok "rifiutati: http in chiaro, server con {s}, segnaposto mancante, parole aggiunte alla CSP, credenziali nell'indirizzo" || no "validazione" "$c1 $c2 $c3 $c4 $c5"
 E=$(SA -X POST "$BASE/api/superadmin/params" -d '{"key":"mappe.sfondo_url","value":"http://mappe.d5test.invalid/{z}/{x}/{y}.png"}' ); grep -q "serve un indirizzo https" <<<"$E" && ok "errore in parole: «serve un indirizzo https (cifrato)…»" || no "errore in parole" "$E"
-setp mappe.sfondo_url '"https://mappe.d5test.invalid/{z}/{x}/{y}.png"'
+setp mappe.sfondo_url '"https://mappe.d5test.invalid/{z}/{x}/{y}.png?key=SEGRETOD5"'
 setp mappe.sfondo_crediti '"(c) Prova D5"'
 setp mappe.indirizzi_url '"https://indirizzi.d5test.invalid/"'
 setp mappe.link_esterno '"https://mappe.d5test.invalid/?mlat={lat}&mlon={lon}"'
-M=$(curl -s "$BASE/api/map-services")
-echo "$M" | jget "d['tiles']=={'url':'https://mappe.d5test.invalid/{z}/{x}/{y}.png','attribution':'(c) Prova D5'} and d['geocoding']=={'url':'https://indirizzi.d5test.invalid'} and d['link']=='https://mappe.d5test.invalid/?mlat={lat}&mlon={lon}' and d['csp']=={'img':['https://mappe.d5test.invalid'],'connect':['https://indirizzi.d5test.invalid','https://mappe.d5test.invalid']}" | grep -q True \
-  && ok "servizi impostati: la console li riceve (sfondo con crediti, ricerca indirizzi, «Apri in mappa»)" || no "map-services impostati" "$M"
+setp mappe.navigazione_url '"https://nav.d5test.invalid/?dest={lat},{lon}"'
+M=$(A GET /api/map-services/config)
+echo "$M" | jget "d['tiles']=={'url':'https://mappe.d5test.invalid/{z}/{x}/{y}.png?key=SEGRETOD5','attribution':'(c) Prova D5'} and d['geocoding']=={'url':'https://indirizzi.d5test.invalid'} and d['link']=='https://mappe.d5test.invalid/?mlat={lat}&mlon={lon}' and d['nav']=='https://nav.d5test.invalid/?dest={lat},{lon}' and d['csp']=={'img':['https://mappe.d5test.invalid'],'connect':['https://indirizzi.d5test.invalid','https://mappe.d5test.invalid']}" | grep -q True \
+  && ok "servizi impostati: chi ha fatto l'accesso li riceve (sfondo con crediti, ricerca indirizzi, «Apri in mappa», «Naviga»)" || no "map-services impostati" "$M"
+P=$(curl -s "$BASE/api/map-services")
+echo "$P" | jget "list(d.keys())==['csp'] and d['csp']=={'img':['https://mappe.d5test.invalid'],'connect':['https://indirizzi.d5test.invalid','https://mappe.d5test.invalid']}" | grep -q True && ! grep -qE "SEGRETOD5|[{]z[}]" <<<"$P" \
+  && ok "senza accesso: solo le origini dei server per la CSP, mai l'indirizzo completo (una chiave nell'indirizzo non è pubblica)" || no "map-services pubblico" "$P"
+[ "$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/map-services/config")" = "401" ] && ok "indirizzi completi dei servizi solo con accesso (401 senza)" || no "config senza accesso" "-"
+SA "$BASE/api/map-services/config" | jget "d['nav']" | grep -q "nav.d5test" && ok "anche il superadmin riceve i servizi (mappe del pannello piattaforma)" || no "config superadmin" "-"
 waitcsp img-src "https://mappe.d5test.invalid" 0 && ok "CSP della console: img-src ammette SOLO il server delle mappe impostato (entro pochi secondi, senza riavvio)" || no "csp img" "$(directive img-src)"
-directive connect-src | grep -q "https://indirizzi.d5test.invalid" && ok "CSP della console: connect-src ammette il server di ricerca indirizzi impostato" || no "csp connect" "$(directive connect-src)"
+waitcsp connect-src "https://indirizzi.d5test.invalid" 0 && ok "CSP della console: connect-src ammette il server di ricerca indirizzi impostato" || no "csp connect" "$(directive connect-src)"
 directive img-src | grep -q "indirizzi.d5test" && no "img-src solo mappe" "$(directive img-src)" || ok "il server degli indirizzi non è ammesso per le immagini (solo quel che serve)"
 SA -o /dev/null -X POST "$BASE/api/superadmin/params" -d '{"key":"mappe.sfondo_url","value":""}'
 SA -o /dev/null -X POST "$BASE/api/superadmin/params" -d '{"key":"mappe.indirizzi_url","value":""}'
 waitcsp img-src "https://" 1 && waitcsp connect-src "https://" 1 && ok "servizi tolti: la CSP torna a «nessun servizio esterno»" || no "csp ripristino" "$(csp)"
-curl -s "$BASE/api/map-services" | jget "d['tiles'] is None and d['geocoding'] is None" | grep -q True && ok "servizi tolti: mappe su sfondo neutro e ricerca indirizzi spenta" || no "map-services tolti" "-"
+A GET /api/map-services/config | jget "d['tiles'] is None and d['geocoding'] is None" | grep -q True && ok "servizi tolti: mappe su sfondo neutro e ricerca indirizzi spenta" || no "map-services tolti" "-"
 [ "$(q "SELECT count(*) FROM app.audit_log WHERE action='platform_setting_set' AND detail->>'key'='mappe.sfondo_url' AND at > now() - interval '5 minutes'")" -ge 2 ] 2>/dev/null \
   && ok "ogni modifica ai servizi delle mappe è nel registro attività della piattaforma" || no "audit" "$(q "SELECT count(*) FROM app.audit_log WHERE action='platform_setting_set' AND detail->>'key'='mappe.sfondo_url'")"
 
@@ -135,12 +141,42 @@ N=$(A POST /api/incidents/ack-all | jget "d['acknowledged']")
 O=$(A POST /api/incidents/close-all '{"outcome":"prova D5","include_life_safety":true}' | jget "d['closed']")
 sleep 2; kill $SSEPID 2>/dev/null; SSEPID=""
 ev(){ grep -c "\"type\":\"$1\".*\"incident_id\":\"$2\"\|\"incident_id\":\"$2\".*\"type\":\"$1\"" "$J/sse.txt"; }
+# evento di massa: UN evento con l'elenco (incident_ids), non uno per allarme
+evb(){ grep "\"type\":\"$1\"" "$J/sse.txt" | grep "\"bulk\":true" | grep "incident_ids" | grep -c "$2"; }
+evbn(){ grep "\"type\":\"$1\"" "$J/sse.txt" | grep -c "\"bulk\":true"; }
 [ "$(ev incident_opened "$I1")" -ge 1 ] && ok "la console riceve live l'SOS aperto (parte il suono ripetuto)" || no "opened live" "$(head -c 300 "$J/sse.txt")"
 [ "$(ev incident_ack "$I1")" -ge 1 ] && ok "presa in carico singola da un'altra postazione: evento live incident_ack (il suono si ferma ovunque)" || no "ack live" "-"
-[ "$N" = "2" ] && [ "$(ev incident_ack "$I2")" -ge 1 ] && [ "$(ev incident_ack "$I3")" -ge 1 ] \
-  && ok "«Prendi in carico tutti»: un evento live per ogni allarme (prima nessuno: le altre postazioni continuavano a suonare)" || no "ack-all live" "$N"
-[ "$O" -ge 3 ] && [ "$(ev incident_closed "$I2")" -ge 1 ] && [ "$(ev incident_closed "$I1")" -ge 1 ] \
-  && ok "«Chiudi tutti»: un evento live incident_closed per ogni allarme" || no "close-all live" "$O"
+[ "$N" = "2" ] && [ "$(evb incident_ack "$I2")" = 1 ] && [ "$(evb incident_ack "$I3")" = 1 ] && [ "$(evbn incident_ack)" = 1 ] \
+  && ok "«Prendi in carico tutti»: UN evento live con l'elenco dei 2 allarmi (il suono si ferma ovunque senza intasare il canale live)" || no "ack-all live" "$N $(evbn incident_ack)"
+[ "$O" -ge 3 ] && [ "$(evb incident_closed "$I2")" = 1 ] && [ "$(evb incident_closed "$I1")" = 1 ] && [ "$(evbn incident_closed)" = 1 ] \
+  && ok "«Chiudi tutti»: UN evento live incident_closed con l'elenco degli allarmi" || no "close-all live" "$O $(evbn incident_closed)"
+# 150 allarmi presi in carico insieme = 2 eventi (blocchi da 100), non 150
+for i in $(seq 1 150); do echo "INSERT INTO app.incidents(tenant_id,etype,state,correlation) VALUES('$TID','man_down','aperto','d5-$R-bulk-$i');"; done \
+  | docker exec -i ywdb psql -U postgres -d youworkforce -q >/dev/null 2>&1
+curl -sN -b "$J/O" -H "x-tenant-slug: $SLUG" "$BASE/api/stream" > "$J/sse.txt" & SSEPID=$!
+sleep 2
+N=$(A POST /api/incidents/ack-all | jget "d['acknowledged']")
+sleep 2; kill $SSEPID 2>/dev/null; SSEPID=""
+IDS=$(grep '"type":"incident_ack"' "$J/sse.txt" | sed 's/^data: //' | python -c "import sys,json;print(sum(len(json.loads(l)['incident_ids']) for l in sys.stdin if l.strip()))" 2>/dev/null)
+[ "$N" = "150" ] && [ "$(evbn incident_ack)" = 2 ] && [ "$IDS" = "150" ] \
+  && ok "150 allarmi presi in carico insieme: 2 eventi live (blocchi da 100) con tutti i 150 allarmi, niente «resync» per le altre aziende" || no "bulk a blocchi" "$N $(evbn incident_ack) $IDS"
+A POST /api/incidents/close-all '{"outcome":"prova D5","include_life_safety":true}' >/dev/null
+# operatore ristretto a una sede: nell'evento di massa vede solo gli allarmi delle sue sedi
+S1=$(q "INSERT INTO app.sites(tenant_id,name) VALUES('$TID','D5 sede uno') RETURNING id")
+S2=$(q "INSERT INTO app.sites(tenant_id,name) VALUES('$TID','D5 sede due') RETURNING id")
+A POST /api/users "{\"email\":\"op2@$SLUG.test\",\"role\":\"operatore\",\"password\":\"OpPass999\"}" >/dev/null
+OP2=$(q "SELECT id FROM app.users WHERE tenant_id='$TID' AND email='op2@$SLUG.test'")
+q "INSERT INTO app.operator_sites(tenant_id,user_id,site_id) VALUES('$TID','$OP2','$S1')" >/dev/null
+login O2 "op2@$SLUG.test" OpPass999 >/dev/null
+I4=$(q "INSERT INTO app.incidents(tenant_id,etype,state,correlation,site_id) VALUES('$TID','man_down','aperto','d5-$R-s1','$S1') RETURNING id")
+I5=$(q "INSERT INTO app.incidents(tenant_id,etype,state,correlation,site_id) VALUES('$TID','man_down','aperto','d5-$R-s2','$S2') RETURNING id")
+curl -sN -b "$J/O2" -H "x-tenant-slug: $SLUG" "$BASE/api/stream" > "$J/sse.txt" & SSEPID=$!
+sleep 2
+A POST /api/incidents/ack-all >/dev/null
+sleep 2; kill $SSEPID 2>/dev/null; SSEPID=""
+[ -n "$I4" ] && [ "$(evb incident_ack "$I4")" = 1 ] && [ "$(grep -c "$I5" "$J/sse.txt")" = 0 ] \
+  && ok "operatore ristretto alla sua sede: nell'evento di massa solo i suoi allarmi, non quelli delle altre sedi" || no "acl bulk" "$I4 $I5 $(head -c 300 "$J/sse.txt")"
+A POST /api/incidents/close-all '{"outcome":"prova D5","include_life_safety":true}' >/dev/null
 H=$(curl -s "$CONSOLE/app.html")
 grep -qF "m.dataset.ls!=='1') almClose()" <<<"$H" && grep -qF "Audio disattivato — clicca per attivare" <<<"$H" && grep -qF 'role="alertdialog"' <<<"$H" \
   && ok "console servita: popup salva-vita non chiudibile col clic fuori, banner audio, finestra alertdialog (prova cliccata a parte)" || no "console ui-11" "-"

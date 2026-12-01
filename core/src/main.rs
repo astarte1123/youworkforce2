@@ -245,7 +245,8 @@ async fn run() -> anyhow::Result<()> {
             sqlx::query("SET search_path TO app, public").execute(c).await.map(|_| ()) }))
         .connect(&rt_url).await?;
 
-    let (bus, _) = broadcast::channel(256);
+    // review D5: margine per i picchi (una presa in carico di massa resta comunque pochi eventi)
+    let (bus, _) = broadcast::channel(1024);
     let st = AppState {
         owner_pool, rt_pool,
         // SICUREZZA: test clock OFF di default. /api/_test/advance (CSRF-exempt, non autenticato)
@@ -336,7 +337,8 @@ async fn run() -> anyhow::Result<()> {
         // tenant plane
         .route("/api/invite/check", get(api::check_invite))
         .route("/api/policy", get(settings::public_policy))
-        .route("/api/map-services", get(settings::map_services)) // UI-06: pubblico, anche per la CSP della console
+        .route("/api/map-services", get(settings::map_services)) // UI-06: pubblico, solo le origini per la CSP della console
+        .route("/api/map-services/config", get(settings::map_services_config)) // review D5: indirizzi completi, con accesso
         .route("/api/invite/accept", post(api::accept_invite))
         .route("/api/users/:id/invite", post(users::user_invite))
         .route("/api/users/:id/access", post(users::set_user_access)) // AC-13: disattiva/riattiva l'accesso

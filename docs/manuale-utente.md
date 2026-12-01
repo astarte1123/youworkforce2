@@ -977,7 +977,8 @@ Dall'alto in basso, solo i blocchi dei moduli attivi:
   - la sequenza delle tappe in ordine, con il tempo di viaggio tra una e l'altra;
   - in rosso la tappa attuale, in verde le fatte, in arancione i tempi stretti («si sovrappone al
     precedente»);
-  - i mezzi da ritirare e **Apri il percorso della giornata in Maps**;
+  - i mezzi da ritirare e **Apri il percorso della giornata nel navigatore** (solo se il
+    superadmin ha impostato un navigatore; di base non c'è);
 - **Check-in** e **Condivisione posizione** (Sicurezza), **Turni pianificati** (Forza lavoro e
   turni).
 
@@ -1007,8 +1008,10 @@ Sotto, **Tutti gli interventi aperti** assegnati a te.
 ### Interventi del giorno
 Da «Oggi», dalla mappa o da **Tutti gli interventi aperti**:
 1. **Apri intervento**. In evidenza le **indicazioni di accesso** (es. «chiave in portineria»).
-2. **Naviga verso il luogo** apre il navigatore del telefono verso le coordinate della sede (o
-   l'indirizzo).
+2. **Naviga verso il luogo** apre il navigatore impostato dal superadmin verso le coordinate della
+   sede. Di base nessun navigatore esterno è impostato: il pulsante non c'è e trovi **Copia le
+   coordinate del luogo**, da incollare nel navigatore che preferisci. Anche **Naviga** in «Oggi» e
+   sulla mappa compare solo con un navigatore impostato.
 3. **Registra arrivo**, poi **Avvia lavoro**.
 4. Spunta la **checklist**, scrivi note e report, i minuti lavorati e i **materiali**.
 5. Carica le **foto** (serve la rete: le foto non si salvano offline).
@@ -2115,6 +2118,16 @@ console, non da variabili d'ambiente.
     (dispositivi) spenti con la spiegazione.
   - **Pulsante «Apri in mappa»**: indirizzo di una mappa esterna con `{lat}` e `{lon}`. Vuoto = il
     pulsante non c'è; resta **Copia coordinate**.
+  - **Pulsante «Naviga» dell'app del lavoratore**: indirizzo del navigatore con `{lat}` e `{lon}`
+    al posto della destinazione. Vuoto = nell'app niente **Naviga**; nella scheda dell'intervento
+    c'è **Copia le coordinate del luogo**.
+  - **Percorso della giornata nell'app del lavoratore**: indirizzo del navigatore con `{tappe}`
+    (deposito, tappe, ritorno al deposito, scritte `lat,lon` e separate da «/»). Vuoto = niente
+    **Apri il percorso della giornata nel navigatore**.
+  Se un servizio chiede una chiave d'accesso nell'indirizzo, usa una chiave limitata al dominio
+  della console: la vede chiunque usi le mappe, perché è il suo browser a chiamare il servizio.
+  Gli indirizzi completi li ricevono solo le persone che hanno fatto l'accesso; senza accesso si
+  leggono solo i nomi dei server, che servono alla politica di sicurezza della console.
   Il server della console ammette nella sua politica di sicurezza (CSP) **solo** i server impostati
   qui, e li toglie quando si tolgono (entro una decina di secondi; le pagine aperte vanno
   ricaricate). Impostare un servizio significa che i browser di operatori e lavoratori gli inviano

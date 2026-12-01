@@ -602,6 +602,24 @@ pub async fn publish_event(st: &AppState, ev: TenantEvent) {
     let _ = sqlx::query("SELECT pg_notify('yw_events', $1)").bind(msg).execute(&st.owner_pool).await;
 }
 
+/// Review D5 (UI-11): presa in carico / chiusura DI MASSA = pochi eventi live con l'elenco degli
+/// allarmi (`incident_ids`), a blocchi di 100 (pg_notify accetta al massimo 8000 byte), invece di un
+/// evento per allarme: il canale live è unico per tutte le aziende e mille eventi in fila farebbero
+/// perdere il passo a tutte le console (resync generale, allarmi nuovi in ritardo).
+pub const BULK_EVENT_CHUNK: usize = 100;
+pub async fn publish_incident_bulk(st: &AppState, tid: Uuid, kind: &str, ids: &[Uuid], extra: Value) {
+    for chunk in ids.chunks(BULK_EVENT_CHUNK) {
+        publish_event(st, TenantEvent { tenant_id: tid, payload: bulk_payload(kind, chunk, &extra) }).await;
+    }
+}
+pub(crate) fn bulk_payload(kind: &str, ids: &[Uuid], extra: &Value) -> Value {
+    let mut p = json!({"type": kind, "incident_ids": ids, "bulk": true});
+    if let (Some(o), Some(e)) = (p.as_object_mut(), extra.as_object()) {
+        for (k, v) in e { if !o.contains_key(k) { o.insert(k.clone(), v.clone()); } }
+    }
+    p
+}
+
 pub(crate) async fn require_tenant(state: &AppState, h: &HeaderMap) -> Result<Session, (StatusCode, String)> {
     let s = session_of(state, h).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "no session"))?;
     if s.is_super || s.tenant_id.is_none() {
@@ -2522,7 +2540,7 @@ pub async fn stream(State(st): State<AppState>, h: HeaderMap)
                 Err(_) => continue, // nessun evento: si ricontrolla la sessione
                 Ok(m) => m,
             };
-            let te = match msg {
+            let mut te = match msg {
                 Ok(te) => te,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =>
                     return Some((Ok(SseEvent::default().data(r#"{"type":"resync"}"#)), ls)),
@@ -2535,7 +2553,18 @@ pub async fn stream(State(st): State<AppState>, h: HeaderMap)
             if !alarm_ev && !ls.sup { continue; }
             if alarm_ev {
                 if !ls.can_inc { continue; }
-                if ls.sites.is_some() {
+                if ls.sites.is_some() && te.payload.get("incident_ids").is_some() {
+                    // evento di massa (prendi in carico / chiudi tutti): UNA query per blocco e
+                    // all'operatore ristretto arrivano solo gli allarmi delle sue sedi
+                    let ids: Vec<Uuid> = te.payload.get("incident_ids").and_then(|v| v.as_array()).map(|a| a.iter()
+                        .filter_map(|v| v.as_str()).filter_map(|x| x.parse::<Uuid>().ok()).collect()).unwrap_or_default();
+                    let rows: Vec<(Uuid, Option<Uuid>)> = if ids.is_empty() { vec![] } else {
+                        sqlx::query_as("SELECT id, site_id FROM app.incidents WHERE tenant_id=$1 AND id = ANY($2)")
+                            .bind(ls.tid).bind(&ids).fetch_all(&ls.st.owner_pool).await.unwrap_or_default() };
+                    let ok: Vec<Uuid> = rows.into_iter().filter(|(_, site)| site_allowed(&ls.sites, *site)).map(|(i, _)| i).collect();
+                    if ok.is_empty() { continue; }
+                    te.payload["incident_ids"] = json!(ok);
+                } else if ls.sites.is_some() {
                     let iid = te.payload.get("incident_id").and_then(|v| v.as_str()).and_then(|x| x.parse::<Uuid>().ok());
                     let site: Option<Uuid> = match iid {
                         Some(i) => sqlx::query_scalar::<_, Option<Uuid>>("SELECT site_id FROM app.incidents WHERE id=$1 AND tenant_id=$2")
@@ -3859,5 +3888,20 @@ mod alarm_priority_tests {
         // anche un valore scritto a mano nel DB non porta un salva-vita sotto «media»
         assert_eq!(priority_from_config(&c, "immobilita"), 2);
         assert_eq!(priority_from_config(&c, "batteria_critica"), 1);
+    }
+}
+
+#[cfg(test)]
+mod bulk_event_tests {
+    use super::*;
+    #[test]
+    fn bulk_payload_fits_pg_notify_and_keeps_type() {
+        let ids: Vec<Uuid> = (0..BULK_EVENT_CHUNK).map(|_| Uuid::new_v4()).collect();
+        let p = bulk_payload("incident_ack", &ids, &json!({"by":"operatore.con.un.indirizzo.molto.lungo@azienda-di-prova.example.it","type":"altro"}));
+        assert_eq!(p["type"], "incident_ack", "il tipo non si sovrascrive con gli extra");
+        assert_eq!(p["incident_ids"].as_array().unwrap().len(), BULK_EVENT_CHUNK);
+        assert_eq!(p["bulk"], true);
+        let msg = json!({"tenant_id": Uuid::new_v4(), "payload": p}).to_string();
+        assert!(msg.len() < 8000, "pg_notify accetta al massimo 8000 byte: {}", msg.len());
     }
 }

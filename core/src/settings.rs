@@ -276,7 +276,7 @@ pub const PARAMS: &[Param] = &[
     // UI-06 (decisione PO 30/11/2026): mappe e ricerca indirizzi, predefinito «nessun servizio esterno»
     Param { key: "mappe.sfondo_url", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
         label: "Servizio delle mappe (sfondo con strade ed edifici)",
-        help: "Indirizzo https delle tessere della mappa, con {z}, {x} e {y} al loro posto, per esempio https://mappe.azienda.it/{z}/{x}/{y}.png. Vuoto (predefinito) = nessun servizio esterno: le mappe di console e app mostrano posizioni, aree e percorsi su uno sfondo neutro senza strade. Con un servizio impostato, ogni browser che apre una mappa scarica le tessere da quel server, che vede l'indirizzo IP e la zona guardata: va indicato nell'informativa privacy. Le pagine già aperte vanno ricaricate.",
+        help: "Indirizzo https delle tessere della mappa, con {z}, {x} e {y} al loro posto, per esempio https://mappe.azienda.it/{z}/{x}/{y}.png. Vuoto (predefinito) = nessun servizio esterno: le mappe di console e app mostrano posizioni, aree e percorsi su uno sfondo neutro senza strade. Con un servizio impostato, ogni browser che apre una mappa scarica le tessere da quel server, che vede l'indirizzo IP e la zona guardata: va indicato nell'informativa privacy. Una chiave d'accesso scritta nell'indirizzo la vede chiunque usi le mappe (è il suo browser a chiamare il servizio): usa una chiave limitata al dominio della console. Le pagine già aperte vanno ricaricate.",
         unit: "", kind: Kind::Template { need: &["{z}", "{x}", "{y}"], example: "https://mappe.azienda.it/{z}/{x}/{y}.png" }, default_int: 0, default_text: "", env_fallback: None },
     Param { key: "mappe.sfondo_crediti", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
         label: "Crediti dello sfondo delle mappe",
@@ -284,12 +284,21 @@ pub const PARAMS: &[Param] = &[
         unit: "", kind: Kind::Text { max: 200 }, default_int: 0, default_text: "", env_fallback: None },
     Param { key: "mappe.indirizzi_url", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
         label: "Servizio di ricerca degli indirizzi",
-        help: "Indirizzo https di un servizio compatibile con Nominatim (es. https://indirizzi.azienda.it), usato da «Trova sulla mappa dall'indirizzo» (sedi e cantieri) e da «Mostra indirizzo» (ultima posizione di un dispositivo). Vuoto (predefinito) = nessun servizio esterno: questi pulsanti non sono attivi e la posizione si imposta con il segnaposto o con le coordinate. Con un servizio impostato, il browser invia a quel server l'indirizzo cercato o le coordinate del dispositivo: va indicato nell'informativa privacy.",
+        help: "Indirizzo https di un servizio compatibile con Nominatim (es. https://indirizzi.azienda.it), usato da «Trova sulla mappa dall'indirizzo» (sedi e cantieri) e da «Mostra indirizzo» (ultima posizione di un dispositivo). Vuoto (predefinito) = nessun servizio esterno: questi pulsanti non sono attivi e la posizione si imposta con il segnaposto o con le coordinate. Con un servizio impostato, il browser invia a quel server l'indirizzo cercato o le coordinate del dispositivo: va indicato nell'informativa privacy. Una chiave d'accesso scritta nell'indirizzo la vede chiunque usi la console: usa una chiave limitata al dominio della console.",
         unit: "", kind: Kind::Template { need: &[], example: "https://indirizzi.azienda.it" }, default_int: 0, default_text: "", env_fallback: None },
     Param { key: "mappe.link_esterno", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
         label: "Pulsante «Apri in mappa»",
         help: "Indirizzo di una mappa esterna con {lat} e {lon} al loro posto, aperto in una nuova scheda solo quando l'operatore preme «Apri in mappa» su un allarme o un dispositivo (es. https://mappe.azienda.it/?mlat={lat}&mlon={lon}). Vuoto (predefinito) = il pulsante non c'è e si usa «Copia coordinate».",
         unit: "", kind: Kind::Template { need: &["{lat}", "{lon}"], example: "https://mappe.azienda.it/?mlat={lat}&mlon={lon}" }, default_int: 0, default_text: "", env_fallback: None },
+    // review D5: anche la navigazione dell'app del lavoratore è un servizio esterno, quindi un parametro
+    Param { key: "mappe.navigazione_url", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
+        label: "Pulsante «Naviga» dell'app del lavoratore",
+        help: "Indirizzo del navigatore aperto quando il lavoratore preme «Naviga» su un intervento, con {lat} e {lon} al posto della destinazione (es. https://navigatore.azienda.it/?dest={lat},{lon}). Vuoto (predefinito) = nessun servizio esterno: il pulsante non c'è e la scheda mostra indirizzo e coordinate del luogo. Con un servizio impostato, il telefono del lavoratore invia a quel server la posizione del luogo di lavoro: va indicato nell'informativa privacy. Vale per i luoghi con coordinate.",
+        unit: "", kind: Kind::Template { need: &["{lat}", "{lon}"], example: "https://navigatore.azienda.it/?dest={lat},{lon}" }, default_int: 0, default_text: "", env_fallback: None },
+    Param { key: "mappe.percorso_url", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
+        label: "Percorso della giornata nell'app del lavoratore",
+        help: "Indirizzo del navigatore per il giro della giornata (deposito, tappe, ritorno al deposito), con {tappe} al posto dell'elenco delle tappe, scritte come lat,lon e separate da «/» (es. https://navigatore.azienda.it/percorso/{tappe}). Vuoto (predefinito) = nessun servizio esterno: il pulsante «Apri il percorso della giornata» non c'è. Con un servizio impostato, il telefono del lavoratore invia a quel server i luoghi della giornata: va indicato nell'informativa privacy.",
+        unit: "", kind: Kind::Template { need: &["{tappe}"], example: "https://navigatore.azienda.it/percorso/{tappe}" }, default_int: 0, default_text: "", env_fallback: None },
     // ---------------- piattaforma: sicurezza dell'accesso (Fase P, 29/11/2026; prima valori fissi) ----
     Param { key: "sicurezza.accesso_tentativi_indirizzo", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
         label: "Tentativi sbagliati dallo stesso indirizzo",
@@ -626,21 +635,38 @@ pub fn service_origin(url: &str) -> Option<String> {
     if name_ok && port_ok { Some(format!("https://{}", host.to_ascii_lowercase())) } else { None }
 }
 
-/// GET /api/map-services — pubblico (lo legge anche il server della console per la sua CSP):
-/// servizi di mappe e indirizzi impostati dal superadmin. Predefinito: nessuno (UI-06).
-pub async fn map_services() -> R {
-    let tiles = platform_text("mappe.sfondo_url");
-    let geo = platform_text("mappe.indirizzi_url");
-    let link = platform_text("mappe.link_esterno");
-    let t_or = service_origin(&tiles);
-    let g_or = service_origin(&geo);
-    let tiles_v = if t_or.is_some() { json!({"url": tiles, "attribution": platform_text("mappe.sfondo_crediti")}) } else { Value::Null };
-    let geo_v = if g_or.is_some() { json!({"url": geo}) } else { Value::Null };
-    let link_v = if service_origin(&link).is_some() { json!(link) } else { Value::Null };
+/// Indirizzo di un servizio impostato, solo se valido (origine https semplice); altrimenti None.
+pub fn service_url(key: &str) -> Option<String> {
+    let v = platform_text(key);
+    service_origin(&v).map(|_| v)
+}
+fn map_csp() -> Value {
+    let t_or = service_url("mappe.sfondo_url").and_then(|u| service_origin(&u));
+    let g_or = service_url("mappe.indirizzi_url").and_then(|u| service_origin(&u));
     let img: Vec<String> = t_or.iter().cloned().collect();
     let mut connect: Vec<String> = g_or.iter().cloned().collect();
     if let Some(t) = &t_or { if !connect.contains(t) { connect.push(t.clone()); } }
-    Ok(Json(json!({"tiles": tiles_v, "geocoding": geo_v, "link": link_v, "csp": {"img": img, "connect": connect}})))
+    json!({"img": img, "connect": connect})
+}
+
+/// GET /api/map-services — pubblico: lo legge il server della console per la sua CSP. Solo le
+/// ORIGINI dei server ammessi (https://server[:porta]), mai gli indirizzi completi: una chiave
+/// d'accesso scritta nell'indirizzo del servizio non deve essere leggibile da chiunque (review D5).
+pub async fn map_services() -> R {
+    Ok(Json(json!({"csp": map_csp()})))
+}
+
+/// GET /api/map-services/config — con accesso (persona di un'azienda o superadmin): gli indirizzi
+/// completi dei servizi di mappe e indirizzi impostati dal superadmin, che il browser usa per
+/// sfondo, ricerca indirizzi, «Apri in mappa» e «Naviga». Predefinito: nessuno (UI-06).
+pub async fn map_services_config(State(st): State<AppState>, h: HeaderMap) -> R {
+    let s = crate::api::session_of(&st, &h).await.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "no session"))?;
+    if !(s.is_super || s.tenant_id.is_some()) { return Err(err(StatusCode::FORBIDDEN, "accesso richiesto")); }
+    let tiles_v = match service_url("mappe.sfondo_url") {
+        Some(u) => json!({"url": u, "attribution": platform_text("mappe.sfondo_crediti")}), None => Value::Null };
+    let geo_v = match service_url("mappe.indirizzi_url") { Some(u) => json!({"url": u}), None => Value::Null };
+    Ok(Json(json!({"tiles": tiles_v, "geocoding": geo_v, "link": service_url("mappe.link_esterno"),
+        "nav": service_url("mappe.navigazione_url"), "csp": map_csp()})))
 }
 
 #[cfg(test)]
@@ -703,6 +729,14 @@ mod tests {
         assert_eq!(validate(g, &json!("https://indirizzi.azienda.it/")).unwrap(), json!("https://indirizzi.azienda.it"));
         assert!(validate(param("mappe.link_esterno").unwrap(), &json!("https://m.it/?a={lat}")).unwrap_err().contains("{lon}"));
         assert_eq!(service_origin("https://Mappe.Azienda.it:8443/{z}/{x}/{y}.png").as_deref(), Some("https://mappe.azienda.it:8443"));
+        // review D5: navigazione e percorso dell'app sono parametri, predefinito nessun servizio
+        let n = param("mappe.navigazione_url").unwrap();
+        assert!(n.scope == Scope::Platform && n.default_text.is_empty());
+        assert!(validate(n, &json!("https://nav.azienda.it/?d={lat}")).unwrap_err().contains("{lon}"));
+        let pr = param("mappe.percorso_url").unwrap();
+        assert!(pr.scope == Scope::Platform && pr.default_text.is_empty());
+        assert!(validate(pr, &json!("https://nav.azienda.it/percorso")).unwrap_err().contains("{tappe}"));
+        assert!(validate(pr, &json!("https://nav.azienda.it/percorso/{tappe}")).is_ok());
         assert_eq!(service_origin("https://a.it?x=1").as_deref(), Some("https://a.it"));
         assert!(service_origin("https://a.it:99999/x").is_none());
         assert!(service_origin("http://a.it/x").is_none());
