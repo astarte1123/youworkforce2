@@ -284,3 +284,9 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Opzioni**: A) Una sola fonte: l'assenza registrata in Turni toglie la persona anche dalla rotazione e propone il sostituto; la scheda «Reperibilità» di Turni diventa una vista della rotazione dei gruppi di escalation (più coerente, richiede lavoro sul core). B) Restano separate, con nomi diversi («Finestre di reperibilità per i turni» / «Sostituzioni nella rotazione») e i rimandi reciproci.
   - **Applicato nel frattempo**: B (rimandi reciproci in entrambe le pagine, ramo `feat/ux-fase0`).
   - **Decisione PO**: —
+
+- **UX-F3-1** · Centrale · Avvisi al reperibile sul telefono — Con la console aperta sul telefono, a schermo bloccato o con la scheda in secondo piano il browser sospende il flusso live: il reperibile riceve gli allarmi solo via SMS e chiamata.
+  - **Contesto**: Studio UI/UX fase 3. La regola del prodotto (30/11/2026) ammette le notifiche push del telefono SOLO per il «Stai bene?» del lavoratore, perché passano da servizi esterni (Google, Apple, Mozilla).
+  - **Opzioni**: A) Estendere l'eccezione: push «Nuovo allarme» al reperibile di turno, solo codice e riferimento breve, nessun dato personale (come il «Stai bene?»). B) Nessuna push: restano SMS e chiamate della catena di avviso; in console il suono e il popup quando la pagina è aperta.
+  - **Applicato nel frattempo**: B (nessuna push nuova).
+  - **Decisione PO**: —

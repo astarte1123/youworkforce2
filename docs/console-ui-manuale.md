@@ -440,6 +440,32 @@ Regola: **il rosso significa pericolo**. Le azioni sono in inchiostro, il marchi
 - **Due «reperibilità» e due «assenze»** (Turni e Reperibilità) sono dati diversi: rimandi reciproci
   nelle due pagine; scelta di prodotto aperta in `docs/dubbi-po.md` (UX-F2-1).
 
+## 16. UX fase 3: schermate chiave (01/12/2026)
+
+- **Centrale: lista e dettaglio affiancati.** Su schermi ≥1200 px (`cenWide()`) l'allarme scelto si
+  apre nel pannello fisso `#cenDetail` accanto alla coda (`incPanel()`); sotto i 1200 px resta il
+  pannello laterale. L'allarme selezionato (`CEN.sel`) resta aperto dopo presa in carico, nota e
+  aggiornamenti live. Il dettaglio mette in alto, nell'ordine: gravità e stato, **da quanto aspetta**
+  (timer, rosso se non preso in carico), **dove è arrivata la catena di avviso**, le azioni
+  (**Prendi in carico** / Chiudi con esito, **Chiama** il lavoratore con `tel:`, **Indicazioni**
+  su OpenStreetMap), poi dove si trova, lavoratore e telefono, reperibili adesso, assegnazione, note,
+  cronologia.
+- **Coda**: prima i non presi in carico, poi la gravità, poi chi aspetta da più tempo. Nuova colonna
+  **Da quanto** (`data-since`, aggiornata ogni secondo da un solo timer globale).
+- **Core** (`list_incidents`): in più `opened_at`, `worker_phone` (telefono del lavoratore o
+  dell'assegnatario del dispositivo), `esc_step`, `esc_fired_at`, `esc_status`, `esc_repeats`
+  (da `esc_alert_state`). `list_timesheets`: `created_at`. `home_tasks`: campo `n` per ogni voce,
+  voci nuove «Allarmi critici» (priorità 4-5) e «Consuntivi da approvare» (chi ha `approve`).
+- **Reperibile** («Assegnati a me»): l'allarme più urgente in una scheda grande (`.alarm-hero`) con
+  **Prendo io**, **Chiama**, **Indicazioni**, Dettagli e il tempo d'attesa; gli altri sotto, con la
+  stessa coda della Centrale.
+- **Ore e spese → Consuntivi**: chi approva parte da **Da approvare** (in revisione, il più vecchio
+  per primo, pulsante «Rivedi e approva»); chi compila da **Da completare**; «Tutti» a un clic.
+- **Panoramica**: «Cosa fare adesso» diventa una riga di KPI (`kpiTile`) che portano alla lista;
+  rosso solo per gli allarmi da gestire.
+- **Notifiche push della console al reperibile: non fatte.** La regola del prodotto ammette la push
+  solo per il «Stai bene?» del lavoratore: serve una decisione (`docs/dubbi-po.md`, UX-F3-1).
+
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.
 - Avvio console: dalla cartella `console/`, `./console.exe` (o `go run .`) → `:8081`,

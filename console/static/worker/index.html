@@ -159,6 +159,41 @@
   .btn:focus-visible,.act:focus-visible,a:focus-visible,input[type=checkbox]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .sosbtn:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
   .imm-ok:focus-visible,.sos-call:focus-visible{outline:3px solid #fff;outline-offset:3px}
+  /* ===== UX fase 3 (01/12/2026): app del lavoratore ===== */
+  .is-off{display:none!important}
+  /* barra «Sei protetto»: in cima a Oggi, dice in un colpo d'occhio se la centrale ti vede */
+  .prot{display:block;width:100%;min-height:48px;text-align:left;font:inherit;color:var(--fg);cursor:pointer;
+    background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:var(--s-12) var(--s-14)}
+  .prot.ok{background:var(--ok-soft);border-color:var(--ok)} .prot.warn{background:var(--warn-soft);border-color:var(--warn)}
+  .prot .pt{display:block;font-size:var(--fs-lg);font-weight:800} .prot.ok .pt{color:var(--ok)} .prot.warn .pt{color:var(--warn)}
+  .prot .pd{display:block;font-size:var(--fs-md);margin-top:var(--s-2)}
+  .prot .pcs{display:flex;flex-wrap:wrap;gap:var(--s-6);margin-top:var(--s-8)}
+  .pchip{font-size:var(--fs-xs);font-weight:700;padding:var(--s-4) var(--s-8);border-radius:999px;background:var(--surface);color:var(--fg);
+    border:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pchip.w{color:var(--warn);border-color:var(--warn)} .pchip.b{color:var(--bad);border-color:var(--bad)}
+  .prot:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  /* barra in basso: colonne secondo le voci (prima stile scritto a mano) */
+  .tabbar.c2{grid-template-columns:repeat(2,minmax(0,1fr))} .tabbar.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tabbar.c4{grid-template-columns:repeat(4,minmax(0,1fr))} .tabbar.c5{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .tabbar.c6{grid-template-columns:repeat(6,minmax(0,1fr))}
+  /* SOS al centro della barra: rotondo, più grande e rialzato; sempre raggiungibile col pollice */
+  .tabbar .tb-sosw{display:flex;justify-content:center;align-items:flex-start}
+  .tabbar .tb-sos{flex:none;width:64px;min-width:64px;height:64px;min-height:64px;margin-top:-26px;padding:0;border-radius:50%;background:var(--sos);color:white;
+    border:4px solid var(--surface);box-shadow:0 6px 18px rgba(216,30,54,.45);font-size:var(--fs-lg);font-weight:800;letter-spacing:.03em;justify-content:center}
+  .tabbar .tb-sos:active{transform:scale(.96)}
+  .tabbar .tb-sos:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+  body.app2.sosbar{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  body.app2.sosbar .sos-pend:not(.off-top),body.app2.sosbar .sos-st{bottom:calc(104px + env(safe-area-inset-bottom))}
+  /* check-in a scelte rapide */
+  .ci-q{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:var(--s-8)}
+  .ci-opt{min-height:56px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);color:var(--fg);font:inherit;
+    font-size:var(--fs-lg);font-weight:700;cursor:pointer;line-height:1.1}
+  .ci-opt small{display:block;font-size:var(--fs-xs);font-weight:600;color:var(--mut)}
+  .ci-opt.on{background:var(--ink);color:var(--ink-fg);border-color:var(--ink)} .ci-opt.on small{color:var(--ink-fg)}
+  .ci-opt:focus-visible,.ci-more:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .ci-more{min-height:48px;background:none;border:none;padding:0 var(--s-4);font:inherit;font-weight:600;color:var(--link);text-decoration:underline;cursor:pointer}
+  .ci-go{min-height:52px}
+  .ci-pend{background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:10px;padding:var(--s-10) var(--s-12);margin-bottom:var(--s-10);font-size:var(--fs-md)}
 </style></head><body>
 <div id="root"></div>
 <script src="/app.js"></script>
@@ -255,7 +290,7 @@ function appTabs(){ return [
   {k:'note',l:'Note',on:fieldDiary()}].filter(t=>t.on); }
 let TAB='oggi', SOS_BIG_VIS=true;
 function showTab(k){ TAB=k; document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='pane_'+k));
-  document.querySelectorAll('.tabbar button').forEach(b=>{ const on=b.dataset.k===k; b.classList.toggle('on',on); b.setAttribute('aria-current',on?'page':'false'); });
+  document.querySelectorAll('.tabbar button[data-k]').forEach(b=>{ const on=b.dataset.k===k; b.classList.toggle('on',on); b.setAttribute('aria-current',on?'page':'false'); });
   try{ window.scrollTo(0,0); }catch(e){}
   // in «Oggi» c'è il pulsante SOS grande; nelle altre schede quello piccolo in alto
   const sm=$('#sosMini'); if(sm) sm.style.display=(k==='oggi'&&SOS_BIG_VIS)?'none':'';
@@ -268,14 +303,21 @@ function app(){
   const first=nm[0]?nm[0][0].toUpperCase()+nm[0].slice(1):'';
   const h=new Date().getHours(); const hello=h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera';
   const tabs=appTabs();
+  // UX fase 3: con la barra in basso l'SOS sta al centro della barra (sempre a portata, in ogni scheda);
+  // senza barra resta il pulsante grande in «Oggi» con quello piccolo in testata quando esce dallo schermo
+  const sosBar=sosWorker()&&tabs.length>1;
+  document.body.classList.toggle('sosbar',sosBar);
+  const tbItems=tabs.map(t=>`<button type="button" data-k="${t.k}" class="${t.k==='oggi'?'on':''}" onclick="showTab('${t.k}')">${TICO[t.k]}${esc(t.l)}</button>`);
+  if(sosBar) tbItems.splice(Math.ceil(tabs.length/2),0,`<div class="tb-sosw"><button type="button" class="tb-sos" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale">SOS</button></div>`);
   $('#root').innerHTML=`
   <header class="ahead"><div class="avatar" aria-hidden="true">${esc(ini)}</div>
     <div class="who"><div class="d">${new Date().toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</div><div class="n"><span class="hello">${hello}, </span>${esc(first)}</div></div>
     <span class="pill" id="teamPill" style="display:none"></span>
-    ${sosWorker()?`<button type="button" class="icobtn sos-mini" id="sosMini" style="display:none" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso">SOS</button>`:''}
+    ${sosWorker()&&!sosBar?`<button type="button" class="icobtn sos-mini" id="sosMini" style="display:none" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso">SOS</button>`:''}
     <button class="icobtn" onclick="openMenu()" aria-label="Menu: lingua, tema, esci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button></header>
 
   <section class="pane on" id="pane_oggi"><div class="pwrap">
+    ${safetyWorker()?`<div id="protBox"></div>`:''}
     ${sosWorker()?`<button type="button" class="sosbtn" onclick="sos()" aria-label="SOS: invia una richiesta di soccorso alla centrale" aria-describedby="sosNote">${ICON.sos} SOS</button>
     <div class="small mut center sos-note" id="sosNote">Il canale SOS è indipendente da dettatura e documenti.</div>`:''}
     <div id="immWarn"></div>
@@ -309,12 +351,12 @@ function app(){
     <div id="diaryList" class="col gap-8" aria-live="polite"></div>
   </div></section>`:''}
 
-  ${tabs.length>1?`<nav class="tabbar" aria-label="Sezioni" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr))">${tabs.map(t=>`<button type="button" data-k="${t.k}" class="${t.k==='oggi'?'on':''}" onclick="showTab('${t.k}')">${TICO[t.k]}${esc(t.l)}</button>`).join('')}</nav>`:''}`;
+  ${tabs.length>1?`<nav class="tabbar c${tbItems.length}" aria-label="Sezioni">${tbItems.join('')}</nav>`:''}`;
   // UX fase 0: l'SOS resta sempre a portata. In «Oggi», scorrendo, il pulsante grande esce dallo schermo:
   // allora compare quello piccolo nella testata (prima in fondo alla pagina non c'era alcun SOS).
   { const big=document.querySelector('.sosbtn'); if(big&&'IntersectionObserver' in window){ SOS_BIG_VIS=true;
       new IntersectionObserver(es=>{ SOS_BIG_VIS=es[0].isIntersecting; const sm=$('#sosMini'); if(sm&&TAB==='oggi') sm.style.display=SOS_BIG_VIS?'none':''; }).observe(big); } }
-  if(safetyWorker()){ renderCheckin(); renderTracking(); restoreCI(); immPoll(); hbTick(); }
+  if(safetyWorker()){ renderCheckin(); renderTracking(); restoreCI(); immPoll(); hbTick(); battInit(); ciPendRetry(); }
   renderSuspended(); if(!OFFLINE){ renderPush(); renderContact(); }
   if(MODS.has('interventi')){ loadDay(0); loadOrders(); }
   if(MODS.has('workforce')){ renderShift(); loadPlans(); } // turno nell'app solo con Gestione turni (PO 25/11)
@@ -353,7 +395,7 @@ async function planConfirm(id){ try{ await api('/shift-plans/'+id,{method:'POST'
 // (giornata, clienti, note di accesso, bozze, profilo). Resta solo un eventuale SOS ancora in coda.
 function localKeys(){ const k=[]; try{ for(let i=0;i<localStorage.length;i++){ const x=localStorage.key(i); if(x) k.push(x); } }catch(e){} return k; }
 function pendingDrafts(){ return localKeys().filter(k=>k.startsWith('yw_draft_')).length; }
-function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k==='yw_notes'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
+function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k==='yw_notes'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
 function askConfirmW(msg,yes){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
   m.innerHTML=`<div class="tcard"><div class="mb-6" id="_wcMsg">${esc(msg)}</div>
@@ -660,7 +702,62 @@ function renderTracking(){
     <div class="small ${TRACK_ERR===1?'':'mut'} mt-6 mb-10">${txt}</div>
     ${on&&TRACK_ERR===1?`<button class="btn block mb-10" onclick="stopTracking(false);startTracking(true)">Riprova</button>`:''}
     <button class="btn ${on?'ghost':''} block" aria-pressed="${on?'true':'false'}" onclick="toggleTracking()">${on?'Interrompi condivisione':'<span aria-hidden="true">'+ICON.shield+'</span> Condividi posizione'}</button>`;
+  renderProt();
 }
+
+// ---- UX fase 3: barra «Sei protetto» (posizione, rete, batteria, check-in) ----
+// Si aggiorna da renderTracking, dal conto alla rovescia del check-in, dagli eventi online/offline e
+// dalla batteria. Titolo e suggerimento si riscrivono solo quando cambiano (il lettore di schermo non
+// li ripete ogni secondo); le chip sì, perché c'è il conto alla rovescia.
+let BATT=null;
+function battInit(){ if(BATT||!navigator.getBattery) return;
+  try{ navigator.getBattery().then(b=>{ BATT=b; b.addEventListener('levelchange',renderProt); b.addEventListener('chargingchange',renderProt); renderProt(); }).catch(()=>{}); }catch(e){} }
+const mmss=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+function protState(){
+  const on=trackingOn(), net=navigator.onLine!==false;
+  const gpsOk=on&&!TRACK_ERR&&!!LASTFIX;
+  const chips=[];
+  if(!on) chips.push(['b','Posizione spenta']);
+  else if(TRACK_ERR===1) chips.push(['b','GPS negato']);
+  else if(!gpsOk) chips.push(['w','GPS in attesa']);
+  else chips.push(['',LASTFIX.acc?`GPS ±${Math.round(LASTFIX.acc)} m`:'GPS attivo']);
+  chips.push(net?['','Rete ok']:['b','Senza rete']);
+  let battLow=false;
+  if(BATT){ const p=Math.round(BATT.level*100); battLow=p<20&&!BATT.charging; chips.push([battLow?'w':'',`Batteria ${p}%`]); }
+  if(ciPend()) chips.push(['w','Conferma in attesa di rete']);
+  else if(CI&&CI.due){ const s=Math.max(0,Math.round((CI.due-Date.now())/1000)); chips.push([s<=60?'b':'',s>0?`Check-in tra ${mmss(s)}`:'Check-in scaduto']); }
+  let hint='', go='ciBox';
+  if(!on){ hint='Attiva la condivisione posizione: tocca qui.'; go='trackBox'; }
+  else if(TRACK_ERR===1){ hint='Consenti la posizione a questa app nelle impostazioni del telefono.'; go='trackBox'; }
+  else if(!gpsOk){ hint='In attesa del segnale GPS: se puoi spostati all’aperto.'; go='trackBox'; }
+  else if(!net) hint='Senza rete la centrale non riceve posizione e check-in. L’SOS parte appena torna il segnale.';
+  else if(battLow) hint='Batteria quasi scarica: mettila in carica appena puoi.';
+  const ok=gpsOk&&net;
+  return {ok,title:ok?'Sei protetto':'Protezione incompleta',hint,go,chips};
+}
+function renderProt(){
+  const box=document.getElementById('protBox'); if(!box) return;
+  const st=protState();
+  let b=document.getElementById('protBar');
+  if(!b){ box.innerHTML=`<button type="button" class="prot" id="protBar" onclick="protGo()" aria-describedby="protD">
+      <span class="pt" id="protT" role="status"></span><span class="pd" id="protD"></span><span class="pcs" id="protC"></span></button>`;
+    b=document.getElementById('protBar'); }
+  b.className='prot '+(st.ok?'ok':'warn'); b.dataset.go=st.go;
+  const t=document.getElementById('protT'), d=document.getElementById('protD'), c=document.getElementById('protC');
+  // confronto con l'ultimo valore scritto (non col DOM: in inglese il traduttore cambia il testo mostrato)
+  if(b._t!==st.title){ b._t=st.title; t.textContent=st.title; }
+  if(b._d!==st.hint){ b._d=st.hint; d.textContent=st.hint; d.classList.toggle('is-off',!st.hint); }
+  const html=st.chips.map(([k,l])=>`<span class="pchip ${k}">${esc(l)}</span>`).join('');
+  if(b._c!==html){ b._c=html; c.innerHTML=html; }
+}
+// tocco sulla barra: porta alla scheda che serve (posizione se manca, altrimenti check-in)
+function protGo(){ const b=document.getElementById('protBar'); const id=(b&&b.dataset.go)||'ciBox';
+  const el=document.getElementById(id); if(!el) return; const sec=el.closest('section')||el;
+  // scorrimento immediato (quello «smooth» si ferma se la pagina è in secondo piano o col risparmio energetico)
+  try{ sec.scrollIntoView({block:'center'}); }catch(e){ sec.scrollIntoView(); }
+  const f=el.querySelector('button,input'); if(f) try{ f.focus({preventScroll:true}); }catch(e){} }
+window.addEventListener('online',()=>{ renderProt(); ciPendFlush(); });
+window.addEventListener('offline',renderProt);
 
 // ---- check-in ----
 let CI_DEF={def:30,max:120}, CI_UNKNOWN=false;
@@ -668,34 +765,93 @@ function renderCheckin(){
   const b=$('#ciBox');
   if(!CI && CI_UNKNOWN){ b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
     <div class="small mut">Verifica del check-in in corso… <button class="btn ghost small" onclick="restoreCI()">Riprova</button></div>`; return; }
-  if(!CI){ b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
-    <div class="row"><div class="field grow"><label for="min">Scadenza (min)</label><input id="min" type="number" inputmode="numeric" value="${CI_DEF.def}" min="1" max="${CI_DEF.max}"></div>
-      <div class="field flex-0"><span class="lbl" aria-hidden="true">&nbsp;</span><button class="btn" onclick="startCI()">Avvia</button></div></div>`;
+  // UX fase 3: scelte rapide grandi (15/30/60/120 min, entro il massimo dell'azienda) + «Altro…» col campo
+  // numerico. Il campo #min resta l'unica fonte dei minuti per startCI (invariato).
+  if(!CI){ const opts=CI_OPTS.filter(m=>m<=CI_DEF.max), def=CI_DEF.def, other=!opts.includes(def);
+    b.innerHTML=`<div class="spread mb-10"><b>Check-in sicurezza</b><span aria-hidden="true">${ICON.shield}</span></div>
+    <div class="small mut mb-8" id="ciQL">Entro quanto confermi che stai bene? Se non confermi, la centrale riceve un allarme.</div>
+    <div class="ci-q" role="group" aria-labelledby="ciQL">${opts.map(m=>`<button type="button" class="ci-opt${m===def?' on':''}" data-m="${m}" aria-pressed="${m===def}" onclick="ciPick(${m})">${m}<small>min</small></button>`).join('')}</div>
+    <button type="button" class="ci-more" id="ciMore" aria-expanded="${other}" aria-controls="ciOther" onclick="ciMore()">Altro…</button>
+    <div class="field${other?'':' is-off'}" id="ciOther"><label for="min">Minuti (da 1 a ${CI_DEF.max})</label><input id="min" type="number" inputmode="numeric" value="${def}" min="1" max="${CI_DEF.max}" oninput="ciSync()"></div>
+    <button type="button" class="btn block lg ci-go mt-10" id="ciGo" onclick="startCI()">Avvia check-in · ${def} min</button>`;
     return; }
-  b.innerHTML=`<div class="spread"><b>Check-in attivo</b><span class="chip s-attivo">in corso</span></div>
+  const pend=ciPend();
+  b.innerHTML=`<div class="spread"><b>Check-in attivo</b><span class="chip ${pend?'s-in_attesa':'s-attivo'}">${pend?'conferma in attesa':'in corso'}</span></div>
     <div class="center my-14"><div class="count" id="cd" role="timer" aria-describedby="cdLbl">--:--</div><div class="small mut" id="cdLbl">tempo rimanente</div></div>
-    <button class="btn ok block" onclick="confirmCI()"><span aria-hidden="true">${ICON.check}</span> Conferma presenza</button>`;
+    ${pend?`<div class="ci-pend" role="status"><b>Conferma in attesa di rete</b><div>Verrà inviata appena torna il segnale. Se la scadenza passa prima, la centrale riceve l’allarme.</div></div>
+    <button type="button" class="btn ghost block" onclick="ciPendFlush(true)">Riprova ora</button>`
+    :`<button class="btn ok block" onclick="confirmCI()"><span aria-hidden="true">${ICON.check}</span> Conferma presenza</button>`}`;
   tickCI();
 }
+const CI_OPTS=[15,30,60,120];
+function ciGoLabel(){ const g=$('#ciGo'), i=$('#min'); if(!g||!i) return; const n=Number(i.value);
+  g.textContent=(n>0)?`Avvia check-in · ${n} min`:'Avvia check-in'; }
+function ciPick(m){ const i=$('#min'); if(!i) return; i.value=m; ciSync(); }
+function ciSync(){ const n=Number(($('#min')||{}).value);
+  document.querySelectorAll('#ciBox .ci-opt').forEach(o=>{ const on=Number(o.dataset.m)===n; o.classList.toggle('on',on); o.setAttribute('aria-pressed',on?'true':'false'); });
+  ciGoLabel(); }
+function ciMore(){ const o=$('#ciOther'), m=$('#ciMore'); if(!o) return; const show=o.classList.contains('is-off');
+  o.classList.toggle('is-off',!show); if(m) m.setAttribute('aria-expanded',show?'true':'false');
+  if(show){ const i=$('#min'); if(i) try{ i.focus(); i.select(); }catch(e){} } }
 async function startCI(){ try{ const r=await api('/checkins',{method:'POST',body:JSON.stringify({minutes:Number($('#min').value)})});
   CI={id:r.id,due:new Date(r.due_at).getTime()}; renderCheckin(); toast('Check-in avviato','ok');
 }catch(e){ toast(e,'bad'); } }
-function tickCI(){ clearInterval(CITimer); CITimer=setInterval(()=>{ if(!CI)return clearInterval(CITimer);
-  let s=Math.max(0,Math.round((CI.due-Date.now())/1000)); const cd=$('#cd'); if(!cd)return clearInterval(CITimer);
-  cd.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-  cd.style.color = s<=30 ? 'var(--bad)' : (s<=60?'var(--warn)':'var(--fg)');
-  if(s<=0){ clearInterval(CITimer); cd.textContent='SCADUTO'; cd.style.color='var(--bad)'; toast('Check-in scaduto: allarme aperto','bad'); } },1000); }
+// UX fase 3: a 60 s dalla scadenza una vibrazione e un bip (una volta sola per check-in) e il conto
+// diventa rosso con «conferma ora». Solo nell'app: nessuna notifica push (ammessa solo per «Stai bene?»).
+function ciBeep(){ try{ const c=new (window.AudioContext||window.webkitAudioContext)(); const o=c.createOscillator(), g=c.createGain();
+  o.frequency.value=988; o.connect(g); g.connect(c.destination); g.gain.value=0.25; o.start(); o.stop(c.currentTime+0.3); }catch(e){} }
+function tickCI(){ clearInterval(CITimer);
+  const step=()=>{ if(!CI) return clearInterval(CITimer);
+    const s=Math.max(0,Math.round((CI.due-Date.now())/1000)); const cd=$('#cd'); if(!cd) return clearInterval(CITimer);
+    cd.textContent=mmss(s);
+    cd.classList.toggle('t-bad',s<=60); cd.classList.toggle('t-warn',s>60&&s<=120);
+    const lb=$('#cdLbl'); if(lb){ const want=s>0&&s<=60?'meno di un minuto: conferma ora':'tempo rimanente'; if(lb._t!==want){ lb._t=want; lb.textContent=want; lb.classList.toggle('t-bad',s<=60); } }
+    if(s>0&&s<=60&&CI.warned!==CI.id){ CI.warned=CI.id;
+      try{ navigator.vibrate&&navigator.vibrate([300,150,300]); }catch(e){} ciBeep(); }
+    renderProt();
+    if(s<=0){ clearInterval(CITimer); cd.textContent='SCADUTO'; cd.classList.add('t-bad'); if(!CI.expired){ CI.expired=true; toast('Check-in scaduto: allarme aperto','bad'); } } };
+  step(); CITimer=setInterval(step,1000); }
 // SL-10: dopo un ricaricamento il check-in attivo viene ripreso dal server (il conto alla rovescia non si perde)
 async function restoreCI(){
   try{ const r=await api('/checkins/mine'); CI_UNKNOWN=false;
     if(r&&r.default_minutes) CI_DEF={def:r.default_minutes,max:r.max_minutes||120};
     if(r&&r.id){ CI={id:r.id,due:new Date(r.due_at).getTime()}; }
-  }catch(e){ CI_UNKNOWN=true; setTimeout(restoreCI,15000); }   // SL-18: mai «Avvia» se non si sa se c'è già un check-in
+  }catch(e){ CI_UNKNOWN=true; setTimeout(restoreCI,15000);   // SL-18: mai «Avvia» se non si sa se c'è già un check-in
+    // UX fase 3: senza rete, con una conferma in coda, il conto alla rovescia riparte dai dati salvati
+    const p=ciPend(); if(p&&p.due&&!CI){ CI={id:p.id,due:p.due}; CI_UNKNOWN=false; } }
   if($('#ciBox')) renderCheckin();
+  renderProt();
 }
 async function confirmCI(){ if(!CI)return; try{ const r=await api('/checkins/'+CI.id+'/confirm',{method:'POST'});
   if(r.ok) toast('Presenza confermata','ok'); else toast('Già scaduto','warn');
-  CI=null; clearInterval(CITimer); renderCheckin(); }catch(e){ toast(e,'bad'); } }
+  CI=null; clearInterval(CITimer); renderCheckin(); renderProt(); }
+  catch(e){
+    // UX fase 3: senza rete la conferma resta in coda sul telefono e parte appena torna il segnale
+    if(e&&(e.network||navigator.onLine===false)){ ciPendSave({id:CI.id,at:Date.now(),due:CI.due}); renderCheckin(); renderProt(); ciPendRetry();
+      toast('Senza rete: la conferma partirà appena torna il segnale','warn'); return; }
+    toast(e,'bad'); } }
+// ---- UX fase 3: conferma presenza in coda senza rete ----
+// {id, at, due} in localStorage; si ritenta quando torna la rete (evento online), ogni 15 s e all’avvio dell’app.
+const CI_PEND='yw_ci_pend'; let CI_PEND_T=null, CI_PEND_BUSY=false;
+function ciPend(){ try{ return JSON.parse(localStorage.getItem(CI_PEND)||'null'); }catch(e){ return null; } }
+function ciPendSave(p){ try{ p?localStorage.setItem(CI_PEND,JSON.stringify(p)):localStorage.removeItem(CI_PEND); }catch(e){} }
+function ciPendRetry(){ clearInterval(CI_PEND_T); CI_PEND_T=null; if(!ciPend()) return;
+  CI_PEND_T=setInterval(()=>{ if(!ciPend()){ clearInterval(CI_PEND_T); CI_PEND_T=null; return; } ciPendFlush(); },15000);
+  if(navigator.onLine!==false) ciPendFlush(); }
+async function ciPendFlush(manual){
+  const p=ciPend(); if(!p||CI_PEND_BUSY||!ME) return; CI_PEND_BUSY=true;
+  try{ const r=await api('/checkins/'+encodeURIComponent(p.id)+'/confirm',{method:'POST'});
+    ciPendSave(null); clearInterval(CI_PEND_T); CI_PEND_T=null;
+    if(r&&r.ok) toast('Presenza confermata: la conferma in attesa è stata inviata','ok');
+    else toast('La conferma è arrivata dopo la scadenza: la centrale ha ricevuto l’allarme','warn');
+    if(CI&&CI.id===p.id){ CI=null; clearInterval(CITimer); }
+    if($('#ciBox')) renderCheckin(); renderProt();
+  }catch(e){
+    // rete assente o server momentaneamente giù: resta in coda. Si scarta solo se il server la rifiuta (4xx).
+    if(e&&(e.network||navigator.onLine===false||!e.status||e.status>=500)){ if(manual) toast('Ancora senza rete: riprovo da solo ogni 15 secondi','warn'); }
+    else if(e&&e.status===401){ /* accesso scaduto: si riprova dopo il nuovo accesso */ }
+    else { ciPendSave(null); clearInterval(CI_PEND_T); CI_PEND_T=null; toast(e,'bad'); if($('#ciBox')) renderCheckin(); renderProt(); }
+  }finally{ CI_PEND_BUSY=false; } }
 
 // ---- orders ----
 // ===== La mia giornata (M1): interventi in ordine di visita, squadra, mezzi, meteo, giro =====

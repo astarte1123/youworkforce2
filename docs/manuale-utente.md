@@ -236,12 +236,15 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
    durante la chiamata. `CHIUDI <codice>` chiude solo gli allarmi non salva-vita: su SOS, uomo a
    terra, immobilità, check-in mancato e perdita di contatto vale come presa in carico e la chiusura
    si fa con l'esito dalla console o dall'app.
-2. In console la Centrale si apre sulla scheda **Assegnati a me**.
+2. In console la Centrale si apre sulla scheda **Assegnati a me**: in alto, in grande, l'allarme più
+   urgente con il tempo d'attesa e i pulsanti **Prendo io**, **Chiama** (il lavoratore) e **Indicazioni**;
+   sotto gli altri, nello stesso ordine della Centrale.
 3. Verifica il tuo telefono in Sicurezza → Reperibilità (lo fa l'amministratore con te).
 
 **Responsabile**
 1. In Centrale, scheda **Assegnati a me**: gli allarmi presi in carico da te o notificati a te.
-2. In **Consuntivi** approva o rimanda i consuntivi delle persone (non i tuoi).
+2. Dopo l'accesso arrivi in **Ore e spese → Consuntivi**, scheda **Da approvare**: approva o rimanda i
+   consuntivi delle persone (non i tuoi), il più vecchio per primo.
 3. In **Ore lavorate** confronta turni pianificati e svolti.
 
 **Pianificatore**
@@ -330,9 +333,10 @@ I passi dipendono dai moduli attivi:
 La **Dashboard** mostra riquadri (widget) secondo i tuoi permessi e i moduli attivi: allarmi aperti,
 dispositivi IoT (in linea, che non comunicano, allarmi aperti), interventi, ronde, turni,
 consuntivi e altro. Un riquadro compare se hai il permesso per quello che mostra: per esempio,
-dando a un ruolo il permesso di vedere la Centrale compare anche il riquadro degli allarmi. Il riquadro **Cosa fare adesso** elenca le azioni in
-sospeso per te (allarmi da prendere in carico, interventi da gestire, turni da confermare, i tuoi
-interventi). Il riquadro **Scadenze** (moduli Qualifiche o Mezzi) elenca patentini delle persone e
+dando a un ruolo il permesso di vedere la Centrale compare anche il riquadro degli allarmi. In cima, **Cosa fare adesso** mostra in
+numeri grandi le azioni in sospeso per te (allarmi da prendere in carico, allarmi critici, consuntivi
+da approvare, interventi da gestire, turni da confermare, i tuoi interventi): un clic su un numero
+apre la lista che lo contiene. Il rosso è solo per gli allarmi da gestire. Il riquadro **Scadenze** (moduli Qualifiche o Mezzi) elenca patentini delle persone e
 scadenze dei mezzi già scaduti o in scadenza nei prossimi giorni: quanti lo decide l'amministratore
 in **Parametri → Scadenze** («Scadenze mostrate in anticipo», iniziale 60 giorni; «Preavviso in
 evidenza», iniziale 30 giorni: entro il preavviso la scadenza è arancione, scaduta è rossa). Chi ha il permesso «Dashboard · Organizzare» può scegliere, ordinare e
@@ -758,7 +762,7 @@ guidata la segnala come passo da fare.
 ### Centrale allarmi
 
 Menu **Operatività → Centrale allarmi**.
-- Schede **Tutti** e **Assegnati a me**. Operatore e amministratore partono da *Tutti*;
+- Schede **Tutti gli allarmi**, **Assegnati a me** e **Allarmi IoT**. Operatore e amministratore partono da *Tutti*;
   reperibile e responsabile da *Assegnati a me* (allarmi presi in carico da te o per cui sei stato
   avvisato).
 - Filtri **Aperti · Chiusi · Tutti** con il conteggio; predefinito *Aperti*, ordinati per
@@ -781,9 +785,21 @@ e ora; riga lampeggiante. La Centrale si aggiorna da sola a ogni allarme nuovo, 
 chiuso, senza perdere la ricerca, la scheda e la pagina che stai guardando. Il browser attiva l'audio dopo il primo
 clic sulla pagina: all'inizio del turno fai un clic qualsiasi.
 
-**Gestire un allarme** (clic sulla riga):
+**La coda.** Gli allarmi aperti sono in ordine di urgenza: prima quelli che nessuno ha ancora preso
+in carico, poi i più gravi, poi quelli che aspettano da più tempo. La colonna **Da quanto** conta il
+tempo dall'apertura, secondo per secondo, in rosso finché nessuno prende in carico.
+
+**Gestire un allarme** (clic sulla riga). Su uno schermo largo (almeno 1200 px) il dettaglio si apre
+**accanto all'elenco** e resta aperto mentre lavori; su schermi più stretti si apre il pannello a
+destra. In alto trovi, nell'ordine:
+- gravità, stato e **da quanto aspetta**;
+- **dove è arrivata la catena di avviso** (es. «passo 2 · ultimo avviso alle 10:52», oppure «tutti i
+  passi avvisati: è scattata la rete di ultima istanza»);
+- le azioni: **Prendi in carico** (ferma l'escalation) o **Chiudi con esito**, **Chiama** il
+  lavoratore (se il suo telefono è registrato in Persone e permessi) e **Indicazioni** stradali fino
+  alla sua posizione;
 - **Dove si trova**: *Apri piantina* (interno) o *Apri in mappa* (esterno);
-- **Prendi in carico** — ferma l'escalation;
+- lavoratore, telefono, dispositivo, sede, assegnatario, riferimento, e chi è **reperibile adesso**;
 - **Assegna** a un collega, **aggiungi una nota**;
 - **Chiudi** con l'esito (es. «risolto sul posto»);
 - cronologia completa con l'ora di ogni passo (e la data, se non è di oggi): avvisi inviati,
@@ -894,8 +910,30 @@ L'app mostra solo le funzioni dei moduli attivi.
 | Note di lavoro (diario) | modulo Forza lavoro e turni o Interventi |
 | Assistente AI sul campo, dettatura AI | se l'amministratore ha attivato quelle funzioni AI |
 
+### Barra «Sei protetto»
+In cima alla schermata Oggi (con il modulo Lone Worker) una barra dice in un colpo d'occhio se la
+centrale ti può aiutare:
+- **Sei protetto** (verde): la posizione arriva e c'è rete;
+- **Protezione incompleta** (arancione): manca qualcosa, e una riga dice cosa fare, per esempio
+  «Attiva la condivisione posizione: tocca qui», «Consenti la posizione a questa app nelle
+  impostazioni del telefono», «In attesa del segnale GPS» o «Senza rete la centrale non riceve
+  posizione e check-in».
+
+Sotto il titolo ci sono delle piccole etichette:
+- posizione: **GPS ±8 m** (con la precisione), **GPS in attesa**, **GPS negato** o **Posizione
+  spenta**;
+- rete: **Rete ok** o **Senza rete**;
+- batteria: **Batteria 64%**, in arancione sotto il 20% se il telefono non è in carica (solo sui
+  telefoni che la comunicano al browser, per esempio Android con Chrome; su iPhone e con Firefox non
+  compare);
+- check-in: **Check-in tra 12:40** mentre è attivo (rosso nell'ultimo minuto), **Conferma in attesa
+  di rete** se la conferma aspetta il segnale.
+
+La barra si aggiorna da sola. Toccandola l'app scorre al riquadro che serve: Condivisione posizione
+se manca la posizione, altrimenti Check-in.
+
 ### SOS
-Premi il grande pulsante rosso **SOS**. Si apre a tutto schermo **«Invio SOS tra 3… 2… 1…»** con la
+Premi il pulsante rosso **SOS** (al centro della barra in basso, oppure quello grande in Oggi). Si apre a tutto schermo **«Invio SOS tra 3… 2… 1…»** con la
 vibrazione: allo zero la centrale viene allertata con la tua posizione. **Invia subito** lo manda senza
 aspettare; **Annulla** (o il tasto Esc) lo ferma se l'hai premuto per sbaglio, per esempio in tasca o
 con i guanti, e nessuno viene avvisato. La posizione si legge già durante il conto alla rovescia. Il
@@ -906,8 +944,11 @@ Ronde: gli stessi moduli che portano la Centrale allarmi.
   nome di chi ha risposto da console, app, SMS o chiamata) → «Il tuo SOS è stato chiuso dalla
   centrale». Il riquadro ha sempre **Chiama 112**; si chiude con **Chiudi** solo dopo la presa in
   carico. Resta anche se ricarichi l'app (per 12 ore). Vedi solo il tuo SOS, mai quelli dei colleghi.
-- Con lo schermo scorso in basso, nella schermata Oggi compare in alto il pulsante **SOS** piccolo:
-  l'SOS è sempre a portata.
+- Quando l'app ha la barra in basso, l'**SOS** è anche al centro della barra: un pulsante rotondo
+  rosso, più grande e rialzato, raggiungibile col pollice in ogni scheda. Fa lo stesso conto alla
+  rovescia di 3 secondi. Se la barra non c'è (solo la schermata Oggi), resta il pulsante grande e,
+  con lo schermo scorso in basso, compare in alto il pulsante **SOS** piccolo: l'SOS è sempre a
+  portata.
 - L'SOS viene salvato sul telefono prima ancora di leggere la posizione e riprovato da solo
   (anche se chiudi l'app, ricarichi la pagina o la rete torna dopo) finché la centrale non lo
   riceve. I tentativi ripetuti non creano doppioni.
@@ -941,9 +982,22 @@ condivisione** la ferma. Serve il permesso di posizione del telefono. L'etichett
 - **spenta** (arancione) — la condivisione non è attiva.
 
 ### Check-in
-1. Nel riquadro **Check-in sicurezza** imposta i minuti e premi **Avvia**.
-2. Prima della scadenza premi **Conferma presenza**.
-3. Se non confermi, la centrale riceve l'allarme «Check-in mancato».
+1. Nel riquadro **Check-in sicurezza** scegli entro quanto confermerai che stai bene con uno dei
+   pulsanti grandi **15**, **30**, **60**, **120** minuti (compaiono solo quelli entro il massimo
+   deciso dall'azienda; è già scelto il valore predefinito dell'azienda). Per un altro valore tocca
+   **Altro…** e scrivi i minuti.
+2. Premi **Avvia check-in · 30 min** (il pulsante ripete i minuti scelti).
+3. Prima della scadenza premi **Conferma presenza**. Quando manca **un minuto** il telefono vibra ed
+   emette un breve bip (una volta sola) e il conto alla rovescia diventa rosso con «meno di un minuto:
+   conferma ora». È un avviso dell'app aperta, non una notifica.
+4. Se non confermi, la centrale riceve l'allarme «Check-in mancato».
+
+**Senza rete:** se premi **Conferma presenza** mentre manca il segnale, la conferma resta salvata sul
+telefono e il riquadro dice «Conferma in attesa di rete: verrà inviata appena torna il segnale».
+L'app la riprova da sola appena torna la rete e ogni 15 secondi (anche dopo aver chiuso e riaperto
+l'app); **Riprova ora** la manda subito. Il conto alla rovescia resta a schermo: se la scadenza passa
+prima che la conferma arrivi, la centrale riceve comunque l'allarme. Uscendo dall'app (**Esci**) la
+conferma in attesa viene cancellata.
 
 ### Turno
 - **Inizia turno** / **Termina turno**: l'app conferma che il server ha registrato l'inizio e la
@@ -989,12 +1043,15 @@ L'app si compone da sola secondo i moduli attivi dell'azienda.
 | **Ronde** | Ronde e vigilanza |
 | **Note** | Forza lavoro e turni o Interventi |
 
-**In alto:** iniziali, data e saluto, la tua squadra e il menu (lingua, tema chiaro/scuro, esci). Con
-il modulo Sicurezza, nelle schede diverse da «Oggi» compare anche il pulsante **SOS** piccolo;
-in «Oggi» c'è quello grande, e quello piccolo compare appena il grande esce dallo schermo scorrendo.
+Con l'SOS attivo, al centro della barra c'è il pulsante rotondo rosso **SOS**.
+
+**In alto:** iniziali, data e saluto, la tua squadra e il menu (lingua, tema chiaro/scuro, esci).
+Quando **non** c'è la barra in basso, nella testata compare anche il pulsante **SOS** piccolo appena
+quello grande di «Oggi» esce dallo schermo scorrendo.
 
 ### Oggi
 Dall'alto in basso, solo i blocchi dei moduli attivi:
+- barra **Sei protetto** (Lone Worker);
 - **SOS** grande (Sicurezza);
 - **Meteo** (modulo Meteo): temperatura, condizioni, pioggia, vento e la striscia oraria per la zona
   della squadra. È sempre il meteo di oggi;
@@ -1526,6 +1583,11 @@ Menu **Lavoro sul campo → Pianificazione**, con quattro schede.
 ### Consuntivi
 
 Menu **Lavoro sul campo → Ore e spese → Consuntivi** (modulo Ore, spese e consuntivi).
+
+Chi approva (responsabile, amministratore) parte dalla scheda **Da approvare**: i consuntivi inviati in
+revisione da altri, il più vecchio per primo, con **Rivedi e approva**. Chi compila vede **Da
+completare** (bozze e consuntivi da correggere). **Tutti** mostra l'elenco completo. I propri
+consuntivi non compaiono mai tra quelli da approvare: nessuno approva le proprie ore.
 
 **Il percorso di un consuntivo**: Bozza → In revisione → Da correggere (se rimandato) → Approvato.
 
