@@ -30,11 +30,24 @@ api -H 'content-type: application/json' -X POST "$BASE/api/sensor-rules" -d '{"m
 
 # device nativo per l'ingest telemetria (external_id=e2e); idempotente
 api -H 'content-type: application/json' -X POST "$BASE/api/devices" -d '{"external_id":"e2e","source":"iot","label":"E2E IoT"}' >/dev/null 2>&1 || true
+# Ripetibilità (02/12/2026): le regole dei sensori uniscono le segnalazioni ripetute a un allarme ancora
+# APERTO con la stessa chiave (dispositivo+metrica+regola, IO-21). Un allarme lasciato aperto da
+# un'esecuzione precedente faceva fallire il conteggio «+1». Si chiudono prima e dopo, via API della Centrale.
+openE2E(){ sql "SELECT id FROM app.incidents WHERE tenant_id=$TIDQ AND etype='sensore_critico' AND state<>'chiuso' AND correlation LIKE 'iot-%-e2e_co-sensore_critico'"; }
+closeE2E(){ for I in $(openE2E); do api -H 'content-type: application/json' -X POST "$BASE/api/incidents/$I/close" -d '{"outcome":"chiuso dal test sensor-rules (pulizia)"}' >/dev/null; done; }
+closeE2E
+[ -z "$(openE2E)" ] && ok "pulizia: nessun allarme di prova e2e_co ancora aperto" || no "pulizia iniziale fallita" "$(openE2E | tr '\n' ' ')"
 # IoT nativo: sfora -> incidente (ingress telemetria nativo, source 'iot')
 B=$(cnt)
 curl -s -X POST "$BASE/api/ingress/telemetry?token=$TOK&id=e2e" -H 'content-type: application/json' -d '{"values":{"e2e_co":40}}' >/dev/null
 sleep 1; A=$(cnt)
 [ "$A" -eq "$((B+1))" ] && ok "IoT: e2e_co=40 -> incidente sensore_critico" || no "telemetria sopra soglia non ha aperto incidente" "$B->$A"
+# un secondo sforamento mentre l'allarme è aperto si UNISCE (nessun allarme nuovo, voce in cronologia)
+B=$(cnt)
+curl -s -X POST "$BASE/api/ingress/telemetry?token=$TOK&id=e2e" -H 'content-type: application/json' -d '{"values":{"e2e_co":42}}' >/dev/null
+sleep 1; A=$(cnt); OPEN=$(openE2E | head -1)
+DED=$([ -n "$OPEN" ] && sql "SELECT count(*) FROM app.incident_timeline WHERE tenant_id=$TIDQ AND incident_id='$OPEN' AND kind='dedup_suppressed'" || echo 0)
+[ "$A" -eq "$B" ] && [ "${DED:-0}" -ge 1 ] && ok "IoT: secondo sforamento unito all'allarme aperto" || no "secondo sforamento non unito" "$B->$A, unite=$DED"
 # IoT nativo: sotto soglia -> solo telemetria time-series, nessun incidente
 B=$(cnt)
 curl -s -X POST "$BASE/api/ingress/telemetry?token=$TOK&id=e2e" -H 'content-type: application/json' -d '{"values":{"e2e_co":5}}' >/dev/null
@@ -50,7 +63,13 @@ curl -s -X POST "$BASE/api/events" -H "x-ingest-token: $TOK" -H 'content-type: a
 sleep 1
 [ "$(sql "SELECT etype FROM app.events WHERE source_event='$IDEM'")" = "sensore_critico" ] && ok "IoT generico: payload sfora -> etype elevato a sensore_critico" || no "IoT generico non elevato" "-"
 
-# cleanup regola di test
+# cleanup: allarmi di prova chiusi (l'esecuzione successiva riparte da zero) e regola di test eliminata.
+# Anche quello del passo «IoT generico» (chiave casuale): prima restava aperto a ogni esecuzione.
+GEN=$(sql "SELECT i.id FROM app.incidents i JOIN app.events e ON e.id=i.event_id WHERE e.tenant_id=$TIDQ AND e.source_event='$IDEM' AND i.state<>'chiuso'")
+for I in $GEN; do api -H 'content-type: application/json' -X POST "$BASE/api/incidents/$I/close" -d '{"outcome":"chiuso dal test sensor-rules (pulizia)"}' >/dev/null; done
+[ -z "$(sql "SELECT i.id FROM app.incidents i JOIN app.events e ON e.id=i.event_id WHERE e.tenant_id=$TIDQ AND e.source_event='$IDEM' AND i.state<>'chiuso'")" ] && ok "fine: allarme del passo IoT generico chiuso" || no "allarme IoT generico rimasto aperto" "$IDEM"
+closeE2E
+[ -z "$(openE2E)" ] && ok "fine: allarme di prova chiuso" || no "allarme di prova rimasto aperto" "$(openE2E | tr '\n' ' ')"
 api -X DELETE "$BASE/api/sensor-rules/$RID" >/dev/null
 [ "$(sql "SELECT count(*) FROM app.sensor_rules WHERE id='$RID'")" = "0" ] && ok "regola eliminata" || no "delete regola fallito" "-"
 
