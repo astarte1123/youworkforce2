@@ -1961,7 +1961,10 @@ registro attività dell'azienda.
 **Dati sulla salute (art. 9 GDPR)** — uomo a terra, cadute e immobilità possono rivelare dati sulla
 salute. Con un fornitore AI **esterno** l'AI non li tratta (decisione PO 01/12/2026): lo «Smistamento
 degli allarmi» è spento e non si accende, e in Centrale il pulsante **Sintesi AI** di quegli allarmi è
-disattivato con il motivo. Con un server AI interno all'azienda (dichiarato dal superadmin) funzionano.
+disattivato con il motivo. Lo stesso vale per i dati dei sensori sulla salute (battito, ossigenazione,
+cadute…): l'«Analisi AI» di un cruscotto come Health Care è disattivata con il motivo, la sintesi di un
+allarme nato dal battito è rifiutata e l'agente non legge quei valori. Con un server AI interno
+all'azienda (dichiarato dal superadmin) funzionano.
 
 **Come risponde l'AI** —
 - nella **lingua della console** (IT/EN) di chi chiede;

@@ -468,8 +468,28 @@ Lotto 1 AI «Fondamenta» (P1-6, 01/12/2026), tutto in `core/src/ai.rs` (sezione
   allarmi e ogni altro dato passano da `cx.facts`; le frasi di pianificazione mandano nomi, non email.
 - **Periodo vero**: le anomalie check-in restituiscono `days`/`period`; la console scrive «N mancati
   check-in negli ultimi X giorni» (niente «14gg» fisso). I report restituiscono `period`.
-- e2e: `qa/ai-foundations-e2e.sh` (42 controlli, finto fornitore locale che registra le richieste);
-  unità `ai::lotto1_tests`.
+- **Revisione del lotto 1** (stesso giorno):
+  - *art. 9 anche sui dati IoT sulla salute*: elenco unico delle grandezze sanitarie in `ai::HEALTH_METRICS`
+    (battito, ossigenazione, cadute, temperatura corporea, pressione, respiro, glicemia, ECG; confronto
+    esatto: «heartbeat» e «fallback» non lo sono) e `is_health_scenario` (codice o settore sanitario, o una
+    regola su una grandezza sanitaria). Con un fornitore non dichiarato in sede: analisi AI di un cruscotto
+    sanitario (es. Health Care) rifiutata con il motivo, pulsante disattivato in console (`health_data` in
+    `GET /api/scenarios`); sintesi di un allarme nato da una grandezza sanitaria rifiutata
+    (`incident_is_art9`: tipo, correlazione `iot-<dispositivo>-<grandezza>-<tipo>`, misura dell'evento);
+    `query_iot_alerts` e `iot_device_telemetry` omettono alert e grandezze sanitarie con una `nota` che dice
+    perché; il suggerimento delle regole sensori non manda grandezze sanitarie. In sede tutto è consentito;
+  - `scrub_emails` riconosce tutti i caratteri ammessi prima della chiocciola (anche `_`, RFC 5322);
+  - `<think>` aggiunto dal modello di chat: anche «ragionamento…</think> risposta» senza tag di apertura;
+  - il testo scritto dall'utente (compito dell'agente, domanda all'assistente, richiesta di report, titolo
+    dell'intervento nella frase del tecnico suggerito) va al fornitore senza email (diventano nomi);
+  - l'attivazione di un dispositivo accetta il lavoratore per nome (`worker_name`, anche «Persona N»):
+    univoco nell'azienda, altrimenti errore «più persone si chiamano…»; `query_work_orders` ha gli stati
+    come elenco e gli stati in parole tornano codici (`ai_state_code`);
+  - tetto complessivo dell'agente vero: ogni passo (controllo dell'indirizzo del server compreso) e ogni
+    strumento girano dentro il tempo che resta; se il limite che scatta è quello complessivo, il messaggio
+    dice «tempo massimo complessivo».
+- e2e: `qa/ai-foundations-e2e.sh` (59 controlli, finto fornitore locale che registra le richieste);
+  unità `ai::lotto1_tests` (4).
 
 ---
 

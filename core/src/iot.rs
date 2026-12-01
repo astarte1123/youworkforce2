@@ -1192,6 +1192,11 @@ pub(crate) struct Scenario { pub(crate) code: String, pub(crate) name: String, s
     rules: Vec<ScnRule>, devices: Vec<ScnDev>, spec: Option<Value>, ai_focus: Option<String>, builtin: bool, enabled: bool }
 impl Scenario {
     fn focus(&self) -> String { self.ai_focus.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| scenario_ai_focus(&self.code).to_string()) }
+    /// Revisione lotto 1 (art. 9): scenario con dati sulla salute (regola unica in ai::is_health_scenario).
+    pub(crate) fn health_data(&self) -> bool {
+        let ms: Vec<&str> = self.rules.iter().map(|r| r.metric.as_str()).collect();
+        crate::ai::is_health_scenario(&self.code, &self.sector, &ms)
+    }
     fn from_row(r: &sqlx::postgres::PgRow) -> Scenario {
         let rules: Vec<ScnRule> = r.try_get::<Value,_>("rules").ok().and_then(|v| v.as_array().cloned()).unwrap_or_default().iter()
             .filter_map(|x| Some(ScnRule{ metric: x.get("metric")?.as_str()?.to_string(), op: x.get("op")?.as_str()?.to_string(),
@@ -1770,7 +1775,7 @@ pub async fn tenant_scenarios_list(State(st): State<AppState>, h: HeaderMap) -> 
         .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let cat = scenario_catalog(&st).await;
     let out: Vec<Value> = rows.iter().filter_map(|r| { let code: String = r.get("scenario_code");
-        cat.iter().find(|s| s.code==code).map(|s| json!({"code":s.code,"name":s.name,"sector":s.sector})) }).collect();
+        cat.iter().find(|s| s.code==code).map(|s| json!({"code":s.code,"name":s.name,"sector":s.sector,"health_data":s.health_data()})) }).collect();
     Ok(Json(json!(out)))
 }
 
@@ -1999,6 +2004,11 @@ pub async fn scenario_ai_analysis(State(st): State<AppState>, h: HeaderMap, Path
     let scn = scenario_applied(&st, tid, &code, &cat).await?;
     if !module_active(&st, tid, "assistant").await { return Err(err(StatusCode::FORBIDDEN, "modulo assistant non abilitato")); }
     let c = ai_gate(&st, tid, "scenario_analysis").await?;
+    // Revisione lotto 1 (decisione PO 01/12/2026, art. 9): uno scenario con dati sulla salute (es. Health Care:
+    // battito, cadute) si analizza solo con un server AI interno; con un fornitore esterno nessun dato parte
+    if scn.health_data() && !c.onprem {
+        return Err(err(StatusCode::FORBIDDEN, &art9_health_reason(&c, &format!("Analisi AI non disponibile per il cruscotto «{}»", scn.name))));
+    }
     ai_admit(&st, &s, "scenario_analysis", "").await?; // AI-10
     let facts = scenario_dash_json(&st, tid, scn).await?;
     // Lotto 1 (P1-6): lingua di chi chiede, orari nel fuso dell'azienda, codici in parole, niente email
