@@ -778,7 +778,18 @@ clic sulla pagina: all'inizio del turno fai un clic qualsiasi.
 
 Ogni allarme ha un riferimento breve (es. `#AB12CD34`), lo stesso che arriva nei messaggi.
 
-**Operazioni in blocco** (operatore, amministratore): **Prendi in carico tutti** e **Chiudi
+**Sul telefono** (schermo stretto, es. il reperibile fuori sede) la Centrale mette **gli allarmi
+subito sotto il titolo**: l'avviso di consegna di prova scende sotto l'elenco, l'avviso licenze,
+l'esportazione, le operazioni in blocco e il pulsante dell'assistente non compaiono, e la tabella
+mostra Tipo (chi e dove), Assegnato, Stato e Priorità; sede e riferimento sono nel dettaglio.
+
+**Colori degli stati.** Ogni stato ha un colore che dice cosa fare: rosso pieno = critico o in
+escalation; rosso tenue = aperto da gestire, scaduto, non riuscito; arancione = in attesa, sospeso,
+da verificare; blu = preso in carico, in corso, pianificato; verde = chiuso, completato, attivo;
+grigio = annullato, bozza, terminato. Passando il mouse su una riga cliccabile la riga si scurisce
+appena (non diventa più rosa: il rosa è riservato agli allarmi aperti).
+
+**Operazioni in blocco** (operatore, amministratore, solo da computer): **Prendi in carico tutti** e **Chiudi
 tutti**. «Chiudi tutti» lascia aperti i salva-vita; per chiudere anche quelli serve una seconda
 conferma: «ho verificato che ogni persona è al sicuro».
 
@@ -861,9 +872,19 @@ L'app mostra solo le funzioni dei moduli attivi.
 | Assistente AI sul campo, dettatura AI | se l'amministratore ha attivato quelle funzioni AI |
 
 ### SOS
-Premi il grande pulsante rosso **SOS**. La centrale viene allertata con la tua posizione. Il
+Premi il grande pulsante rosso **SOS**. Si apre a tutto schermo **«Invio SOS tra 3… 2… 1…»** con la
+vibrazione: allo zero la centrale viene allertata con la tua posizione. **Invia subito** lo manda senza
+aspettare; **Annulla** (o il tasto Esc) lo ferma se l'hai premuto per sbaglio, per esempio in tasca o
+con i guanti, e nessuno viene avvisato. La posizione si legge già durante il conto alla rovescia. Il
 pulsante c'è se in azienda è attivo almeno uno tra Lone Worker, Localizzazione GPS e badge, IoT e
 Ronde: gli stessi moduli che portano la Centrale allarmi.
+- **Dopo l'invio** resta in basso un riquadro con lo stato del tuo SOS, che si aggiorna da solo:
+  «SOS ricevuto dalla centrale · ora» → «**Giulia Verdi** ha preso in carico il tuo SOS · ora» (il
+  nome di chi ha risposto da console, app, SMS o chiamata) → «Il tuo SOS è stato chiuso dalla
+  centrale». Il riquadro ha sempre **Chiama 112**; si chiude con **Chiudi** solo dopo la presa in
+  carico. Resta anche se ricarichi l'app (per 12 ore). Vedi solo il tuo SOS, mai quelli dei colleghi.
+- Con lo schermo scorso in basso, nella schermata Oggi compare in alto il pulsante **SOS** piccolo:
+  l'SOS è sempre a portata.
 - L'SOS viene salvato sul telefono prima ancora di leggere la posizione e riprovato da solo
   (anche se chiudi l'app, ricarichi la pagina o la rete torna dopo) finché la centrale non lo
   riceve. I tentativi ripetuti non creano doppioni.
@@ -872,6 +893,12 @@ Ronde: gli stessi moduli che portano la Centrale allarmi.
 - **Senza rete** l'app si apre lo stesso con il pulsante SOS (ricorda il tuo accesso e le funzioni
   attive): in alto compare «Senza rete» con **Chiama 112**, l'SOS premuto resta in coda e parte da
   solo appena torna il segnale. Quando c'è rete l'app si aggiorna sempre all'ultima versione.
+  Se la rete cade **mentre usi l'app**, in alto compare «Senza rete»: l'SOS resta disponibile, ma
+  finché manca la rete la centrale non riceve check-in e posizione. L'avviso sparisce da solo quando
+  la rete torna.
+- Gli avvisi di sicurezza («SOS non consegnato», «Chiama 112», «Stai bene?») stanno sempre sopra
+  la barra in basso e sopra le schede aperte; le conferme brevi (es. «SOS annullato») compaiono in
+  alto, sotto la testata.
 - Se in azienda non c'è nessun modulo che possa vedere l'SOS, l'app non lo accetta e ti dice di
   chiamare i soccorsi.
 - Se il tuo accesso è scaduto (per esempio dopo molti giorni senza usare l'app, o se l'amministratore
@@ -882,7 +909,13 @@ Ronde: gli stessi moduli che portano la Centrale allarmi.
 
 ### Condivisione posizione
 **Condividi posizione** fa vedere alla centrale dove sei mentre lavori. **Interrompi
-condivisione** la ferma. Serve il permesso di posizione del telefono.
+condivisione** la ferma. Serve il permesso di posizione del telefono. L'etichetta dice com'è davvero:
+- **attiva** — la posizione arriva; il testo indica la precisione (es. ±8 m);
+- **in attesa del GPS** — appena avviata o segnale debole: l'app continua a provare;
+- **non funziona** (rossa) — il telefono nega il permesso di posizione: apri le impostazioni del
+  telefono, consenti la posizione per l'app e premi **Riprova**. Finché non funziona la centrale non
+  sa dove sei;
+- **spenta** (arancione) — la condivisione non è attiva.
 
 ### Check-in
 1. Nel riquadro **Check-in sicurezza** imposta i minuti e premi **Avvia**.
@@ -935,7 +968,7 @@ L'app si compone da sola secondo i moduli attivi dell'azienda.
 
 **In alto:** iniziali, data e saluto, la tua squadra e il menu (lingua, tema chiaro/scuro, esci). Con
 il modulo Sicurezza, nelle schede diverse da «Oggi» compare anche il pulsante **SOS** piccolo;
-in «Oggi» c'è quello grande.
+in «Oggi» c'è quello grande, e quello piccolo compare appena il grande esce dallo schermo scorrendo.
 
 ### Oggi
 Dall'alto in basso, solo i blocchi dei moduli attivi:

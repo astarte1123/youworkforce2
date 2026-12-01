@@ -497,7 +497,7 @@ function renderShell(){
       ${ME.password_limited&&!ME.tenant_suspended?`<div role="alert" id="pwLimBanner" class="small" style="background:var(--warn-soft);color:var(--fg);border-left:var(--s-4) solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);display:flex;align-items:center;gap:var(--s-10);flex-wrap:wrap">
         <span class="grow"><b>Accesso con password: solo gestione degli allarmi.</b> In questa azienda chi amministra entra con Autentika (verifica in due passaggi). Con la password puoi prendere in carico e chiudere gli allarmi salva-vita qui in Centrale; per le altre funzioni esci ed entra con «Login con Autentika».</span>
         <button class="btn ghost small" id="pwLimAut" onclick="reloginAutentika()">Entra con Autentika</button></div>`:''}
-      ${(ME.license_notice||[]).length?`<div role="status" style="background:var(--warn-soft);color:var(--fg);border-left:4px solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
+      ${(ME.license_notice||[]).length?`<div role="status" class="lic-banner" style="background:var(--warn-soft);color:var(--fg);border-left:4px solid var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px">
         <b>Licenze superate:</b> ${ME.license_notice.map(l=>`<span>${esc(l.label)}</span> ${l.used}/${l.limit}`).join(' · ')}.
         <span>Il servizio continua a funzionare normalmente; contatta l'assistenza per adeguare le licenze.</span></div>`:''}
       <main class="content" id="main"><div id="subnav"></div><div id="view"></div></main>
@@ -543,7 +543,7 @@ function setActive(k){ $$('#nav a').forEach(a=>{ const on=a.dataset.k===k; a.cla
   const n=allNav().find(x=>x.k===k); if(n&&$('#pageTitle'))$('#pageTitle').textContent=navLabel(n);
   // gruppo di navigazione attivo → filigrana "Lavoro sul campo" via CSS (body[data-navgrp])
   const grp = n ? (n.grp || (n.grps&&n.grps[0]) || '') : '';
-  try{ document.body.dataset.navgrp = grp; }catch(e){} }
+  try{ document.body.dataset.navgrp = grp; document.body.dataset.page = k||''; }catch(e){} }  // UX fase 0: data-page per le regole mobili della Centrale
 
 // SA-3: avviso quando gli allarmi NON arrivano davvero ai reperibili (consegna di prova o simulata).
 let DELIVERY=null;
@@ -1107,7 +1107,7 @@ async function vCentrale(v){
   // export: dataset filtrato COMPLETO (tutte le pagine della vista corrente), non solo la pagina a schermo
   registerExport('centrale-allarmi', ()=>({ headers:['Tipo','Sede','Assegnato','Stato','Priorità','Riferimento'],
     rows: cenFiltered().map(i=>[ etypeLabel(i.etype), i.site||'', i.assignee||'', stateLabel(i.state), (i.priority||0), incRef(i.correlation) ]) }));
-  v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk}${onc}</div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk?`<span class="row cen-bulk" style="gap:var(--s-8)">${bulk}</span>`:''}${onc}</div></div>
   ${ckErr?`<div class="card pad" role="alert" style="border-left:3px solid var(--bad);margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili: <a href="#" onclick="route();return false">riprova</a>.</span></div>`:''}
   <div class="card" style="padding:var(--s-12)">
     <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap">

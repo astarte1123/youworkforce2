@@ -300,7 +300,11 @@ stessa cosa sono diventate **schede** di una sola voce (barra sotto il titolo, `
   mai mostrato così com'è. Fonti uniche:
   - tipi di allarme: `ETYPE_LAB` + `etypeLabel()` (app.html; prima erano 4 mappe diverse);
   - stati (ordini, allarmi, consuntivi, turni, check-in, moduli, comandi): `STATE_LABELS` +
-    `stateLabel()` usati da `chip()` (app.js, condiviso con superadmin e app del lavoratore);
+    `stateLabel()` usati da `chip()` (app.js, condiviso con superadmin e app del lavoratore).
+    **UX fase 0 (01/12/2026):** ogni stato ha un **tono** `.s-<stato>` in app.css (critico pieno,
+    negativo, attenzione, informazione, positivo, spento: tokens `--bad/--warn/--info/--ok/--off`).
+    Prima 22 stati su 39 e le classi `s-critico`, `s-ok`, `s-bad`, `chip.ok`, `chip.bad` non
+    esistevano e uscivano grigi. `qa/state-tones-check.sh` fallisce se si aggiunge uno stato senza tono;
   - audit: `AUDIT_LABELS` (tutte le azioni) e dettaglio come «Campo: valore», gli ID solo nel
     tooltip; azioni dell'agente AI: `AG_ACT_LAB` + riepilogo leggibile degli argomenti.
   - Gli identificativi (UUID) non si mostrano: la correlazione di un allarme appare come
@@ -347,6 +351,28 @@ stessa cosa sono diventate **schede** di una sola voce (barra sotto il titolo, `
   pagina di accesso.
 - **Stile (FE-13).** I colori scritti a mano negli stili delle pagine sono diventati i colori del tema
   (`--bad`, `--ok`, `--warn`, `--info`, `--mut`, `--surface`, …): seguono anche il tema scuro.
+
+## 13. UX fase 0: urgenze di sicurezza e leggibilità (01/12/2026)
+
+Prima fase dello studio UI/UX (ramo `feat/ux-fase0`). Cambia poco l'aspetto, molto la sicurezza.
+- **Livelli con nome** in app.css (`--z-sticky` … `--z-critical`): pannello < menu mobile <
+  conferme < **toast** < popup allarme < schermo intero (scanner) < **avvisi salva-vita**. Prima i
+  toast erano a z-index 100 (sotto pannelli e barre) e nell'app «SOS non consegnato · Chiama 112» e
+  «Stai bene?» erano a 50/60, sotto la barra in basso (1100): il pulsante Chiama 112 era coperto.
+- **Contrasto AA**: `--faint`, `--ok`, `--warn`, `--info` scuriti (intestazioni di tabella da 2,9:1 a
+  4,8:1; chip da 2,8-3,4:1 a 4,7-4,9:1). Nuovi token `--off/--off-soft` per gli stati spenti.
+- **Toni di stato** completi (vedi §11) e **hover neutro** delle righe cliccabili (`--bg2` invece del
+  rosa del marchio, che si confondeva con il lampeggio di un allarme aperto).
+- **Filigrane di sezione tolte**: stavano sopra i contenuti e su telefono coprivano metà Centrale.
+- **Centrale sul telefono** (`body[data-page="centrale"]`, ≤640 px): allarmi subito sotto il titolo;
+  avviso di consegna dopo l'elenco; niente avviso licenze, esportazione, operazioni in blocco,
+  pulsante assistente; tabella senza Sede e Riferimento. `setActive()` scrive `data-page`.
+- **App del lavoratore**: SOS con conto alla rovescia di 3 s (Annulla / Invia subito, posizione letta
+  in parallelo); stato dell'SOS persistente da `GET /api/worker/sos/:id` (solo il proprio SOS, solo
+  nel proprio tenant: ricevuto → preso in carico da *nome* → chiuso); stato reale della posizione
+  (permesso negato = «non funziona»); avviso «Senza rete» anche a metà giornata; SOS piccolo in
+  testata quando il grande esce dallo schermo; toast in alto.
+- Controlli: `qa/state-tones-check.sh` (statico), `qa/sos-status-e2e.sh` (core).
 
 ## Note tecniche
 - File coinvolti: `console/static/app.html`, `console/static/app.js`, `console/static/app.css`.

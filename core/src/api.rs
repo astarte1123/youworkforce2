@@ -2261,6 +2261,40 @@ pub async fn worker_sos(State(st): State<AppState>, h: HeaderMap, Json(b): Json<
     Ok(Json(json!({"incident_id":iid,"correlation":correlation})))
 }
 
+/// UX fase 0 (01/12/2026): dopo l'SOS il lavoratore deve sapere se qualcuno l'ha preso in carico e chi.
+/// Solo il SUO allarme (worker_user_id = sessione) e solo nel suo tenant: mai stato o nomi di altri allarmi.
+/// Presa in carico = prima riga `human_ack` (console/app) o `esc_ack_inbound` (risposta SMS/voce); se lo
+/// stato è cambiato senza riga (presa in carico in blocco) si dice solo «la centrale».
+pub async fn worker_sos_status(State(st): State<AppState>, h: HeaderMap, Path(iid): Path<Uuid>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let tid = s.tenant_id.unwrap();
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let row = sqlx::query(
+        "SELECT i.state, i.opened_at, i.closed_at, a.at AS ack_at,
+                COALESCE(NULLIF(btrim(u.full_name),''),
+                         CASE WHEN a.by_label LIKE '%@%' THEN initcap(translate(split_part(a.by_label,'@',1),'._-','   ')) ELSE a.by_label END) AS ack_by
+           FROM app.incidents i
+           LEFT JOIN LATERAL (
+                SELECT t.at, t.detail->>'by' AS by_label FROM app.incident_timeline t
+                 WHERE t.tenant_id=i.tenant_id AND t.incident_id=i.id AND t.kind IN ('human_ack','esc_ack_inbound')
+                 ORDER BY t.at ASC LIMIT 1) a ON true
+           LEFT JOIN app.users u ON u.tenant_id=i.tenant_id AND lower(u.email)=lower(a.by_label)
+          WHERE i.id=$1 AND i.tenant_id=$2 AND i.worker_user_id=$3")
+        .bind(iid).bind(tid).bind(s.user_id).fetch_optional(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
+    let Some(r) = row else { return Err(err(StatusCode::NOT_FOUND, "SOS non trovato")); };
+    let state: String = r.get("state");
+    Ok(Json(json!({
+        "state": state,
+        "taken": state != "aperto",
+        "closed": state == "chiuso",
+        "opened_at": r.get::<chrono::DateTime<chrono::Utc>,_>("opened_at"),
+        "ack_at": r.get::<Option<chrono::DateTime<chrono::Utc>>,_>("ack_at"),
+        "ack_by": r.get::<Option<String>,_>("ack_by"),
+        "closed_at": r.get::<Option<chrono::DateTime<chrono::Utc>>,_>("closed_at"),
+    })))
+}
+
 // ----------------------------- check-ins -----------------------------
 #[derive(Deserialize)]
 pub struct CheckinReq { pub minutes: i64 }

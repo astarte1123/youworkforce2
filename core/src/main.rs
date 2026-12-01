@@ -571,6 +571,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/incidents/:id/assign", post(api::assign_incident))
         .route("/api/incidents/:id/note", post(api::add_incident_note))
         .route("/api/sos", post(api::worker_sos))
+        .route("/api/worker/sos/:id", get(api::worker_sos_status)) // UX fase 0: «SOS preso in carico da…»
         .route("/api/worker/position", post(api::worker_position))
         .route("/api/checkins", post(api::create_checkin))
         .route("/api/checkins/mine", get(api::my_active_checkin))

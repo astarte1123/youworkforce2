@@ -1,10 +1,18 @@
 /* YouWorkforce design system — one stylesheet for console + PWA. Light/dark. */
 :root{
   --bg:#f5f7fb; --bg2:#eef1f7; --surface:#ffffff; --surface2:#f8fafc;
-  --fg:#0f1b2d; --mut:#5b6b85; --faint:#8a97b1; --line:#e2e8f3;
+  /* UX fase 0 (01/12/2026): --faint/--ok/--warn/--info scuriti per il contrasto AA (>=4.5:1) del
+     testo su bianco e sulle rispettive tinte -soft (prima 2.8-3.4:1: intestazioni di tabella e chip). */
+  --fg:#0f1b2d; --mut:#5b6b85; --faint:#66738c; --line:#e2e8f3;
   --brand:#e2001a; --brand-ink:#b10015; --brand-soft:#fde6ea; --brand2:#ff4d88;
-  --ok:#11a06b; --ok-soft:#dcf5ea; --warn:#c7820a; --warn-soft:#fdf0d4;
-  --bad:#c81e3a; --bad-soft:#fbe0e5; --info:#2f84c7; --info-soft:#def0fb;
+  --ok:#0b7a50; --ok-soft:#dcf5ea; --warn:#9a5a06; --warn-soft:#fdf0d4;
+  --bad:#c81e3a; --bad-soft:#fbe0e5; --info:#1f6aa8; --info-soft:#def0fb;
+  --off:#5b6b85; --off-soft:#eef1f6;
+  /* UX fase 0: livelli di sovrapposizione con nome (prima 19 valori sparsi). Leaflet arriva a 1000.
+     Ordine: pannello (scrim/drawer) < menu mobile < finestre di conferma < toast < popup allarme
+     < schermo intero (scanner) < avvisi salva-vita (SOS non consegnato, «Chiama 112», «Stai bene?»). */
+  --z-sticky:20; --z-scrim:1100; --z-drawer:1200; --z-nav-scrim:1400; --z-nav:1500;
+  --z-dialog:2000; --z-toast:2500; --z-alarm:3000; --z-fullscreen:9000; --z-critical:10000;
   --r:14px; --r-sm:9px; --r-lg:20px; --sp:16px;
   /* Gutter orizzontale unico di una card: intestazioni, corpo, bordi tabella e note di sezione
      partono tutti da qui. Unica fonte di verità, niente padding hardcoded nel markup. */
@@ -27,10 +35,11 @@
 }
 :root[data-theme="dark"],:root.dark{
   --bg:#0b1220; --bg2:#0f1726; --surface:#141d30; --surface2:#1a2436;
-  --fg:#e9eef8; --mut:#9aa7c2; --faint:#6b7a99; --line:#243049;
+  --fg:#e9eef8; --mut:#9aa7c2; --faint:#8593b3; --line:#243049;
   --brand:#ff3b57; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
   --ok:#2ed896; --ok-soft:#10301f; --warn:#f2c14e; --warn-soft:#352a12;
   --bad:#ff6476; --bad-soft:#3a1720; --info:#5bb7f0; --info-soft:#12263a;
+  --off:#9aa7c2; --off-soft:#1f2a3e;
   --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
   --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767;
   --seq-100:#cde2fb; --seq-200:#9ec5f4; --seq-300:#6da7ec; --seq-400:#3987e5; --seq-500:#256abf; --seq-600:#184f95; --seq-700:#0d366b;
@@ -40,10 +49,11 @@
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0b1220; --bg2:#0f1726; --surface:#141d30; --surface2:#1a2436;
-  --fg:#e9eef8; --mut:#9aa7c2; --faint:#6b7a99; --line:#243049;
+  --fg:#e9eef8; --mut:#9aa7c2; --faint:#8593b3; --line:#243049;
   --brand:#ff3b57; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
   --ok:#2ed896; --ok-soft:#10301f; --warn:#f2c14e; --warn-soft:#352a12;
   --bad:#ff6476; --bad-soft:#3a1720; --info:#5bb7f0; --info-soft:#12263a;
+  --off:#9aa7c2; --off-soft:#1f2a3e;
   --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
   --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767;
   --seq-100:#cde2fb; --seq-200:#9ec5f4; --seq-300:#6da7ec; --seq-400:#3987e5; --seq-500:#256abf; --seq-600:#184f95; --seq-700:#0d366b;
@@ -56,26 +66,9 @@ html,body{height:100%}
 body{margin:0;font-family:var(--sans);font-size:15px;line-height:1.5;color:var(--fg);background:var(--bg);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 
-/* ---- filigrane di sezione: Sicurezza Lavoratore, Lavoro sul campo, IoT Dashboard ----
-   Attive quando il gruppo di navigazione corrente è "safety", "work" o "iot" (data-navgrp dal router).
-   Overlay SOPRA i contenuti (non dietro alle card, che la coprirebbero) ma sotto pannelli e FAB;
-   pointer-events:none: non intercetta click. Fusione "moltiplica": le superfici chiare (card,
-   tabelle, campi) prendono una lieve tinta, il testo scuro resta intatto (la semplice trasparenza
-   lo ingrigirebbe). In tema scuro fusione "scherma", molto leggera. Immagini 318x500 ancorate a
-   destra (collaudo 27/11, richiesta PO). */
-body[data-navgrp="safety"]{--wm:url(/sicur-lav.svg)}
-body[data-navgrp="work"]{--wm:url(/lav-campo.svg)}
-body[data-navgrp="iot"]{--wm:url(/iot-indus.svg)}
-body[data-navgrp="safety"]::before,body[data-navgrp="work"]::before,body[data-navgrp="iot"]::before{
-  content:"";position:fixed;right:0;bottom:0;z-index:30;pointer-events:none;
-  height:min(88vh,760px);aspect-ratio:318/500;
-  background:var(--wm) right bottom/contain no-repeat;
-  mix-blend-mode:multiply;opacity:.75;transition:opacity .3s;
-}
-:root[data-theme="dark"] body[data-navgrp]::before,:root.dark body[data-navgrp]::before{mix-blend-mode:screen;opacity:.07}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body[data-navgrp]::before{mix-blend-mode:screen;opacity:.07}}
-@media (max-width:820px){ body[data-navgrp="safety"]::before,body[data-navgrp="work"]::before,body[data-navgrp="iot"]::before{height:min(70vh,520px);opacity:.6} }
-@media print{ body[data-navgrp]::before{display:none} }
+/* UX fase 0 (01/12/2026): tolte le filigrane di sezione (sicur-lav/lav-campo/iot-indus). Stavano SOPRA i
+   contenuti (z-index 30, opacità .6-.75) e su telefono coprivano metà della Centrale: riducevano il contrasto
+   proprio dove si leggono gli allarmi. Il gruppo di navigazione resta in body[data-navgrp] per usi futuri. */
 h1,h2,h3,h4{margin:0;font-weight:650;letter-spacing:-.01em}
 h1{font-size:22px} h2{font-size:17px} h3{font-size:15px}
 a{color:var(--brand-ink);text-decoration:none} a:hover{text-decoration:underline}
@@ -165,10 +158,16 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 /* variante per contenuti lunghi (es. banner on-call con molti indirizzi): va a capo invece di sforare */
 .chip.wrap{white-space:normal;text-align:left;overflow-wrap:anywhere;word-break:break-word}
 .chip.dot:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-.s-aperto,.s-in_revisione,.s-bozza{background:var(--warn-soft);color:var(--warn);border-color:transparent}
-.s-preso_in_carico,.s-in_corso,.s-assegnato,.s-da_configurare{background:var(--info-soft);color:var(--info);border-color:transparent}
-.s-chiuso,.s-completato,.s-approvato,.s-attivo,.s-confermato{background:var(--ok-soft);color:var(--ok);border-color:transparent}
-.s-annullato,.s-scaduto,.s-degradato,.s-da_correggere,.s-non_abilitato{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+/* UX fase 0 (01/12/2026): un TONO per ogni stato di STATE_LABELS (app.js). Prima 22 stati su 39 (e le
+   classi s-critico/s-ok/s-bad, chip.ok/chip.bad) non esistevano: chip «critico» e «non riuscito» grigie.
+   Toni: critico (pieno: richiede intervento), negativo, attenzione, informazione, positivo, spento.
+   qa/state-tones-check.sh fallisce se uno stato di STATE_LABELS resta senza tono. */
+.s-critico,.s-escalato{background:var(--bad);color:#fff;border-color:transparent}
+.s-aperto,.s-scaduto,.s-failed,.s-error,.s-down,.s-fuori_servizio,.s-da_correggere,.s-bad,.chip.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.s-aperta,.s-in_revisione,.s-in_attesa,.s-sospeso,.s-incompleto,.s-degradato,.s-in_disattivazione{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.s-preso_in_carico,.s-in_corso,.s-assegnato,.s-da_configurare,.s-pianificato,.s-pending,.s-sent,.s-in_flight{background:var(--info-soft);color:var(--info);border-color:transparent}
+.s-chiuso,.s-chiusa,.s-completato,.s-completata,.s-approvato,.s-attivo,.s-confermato,.s-in_servizio,.s-done,.s-acked,.s-ok,.chip.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.s-annullato,.s-annullata,.s-non_abilitato,.s-terminato,.s-bozza{background:var(--off-soft);color:var(--off);border-color:transparent}
 .sev{font-weight:700}
 .pri3{color:var(--bad)} .pri2{color:var(--warn)} .pri1{color:var(--info)}
 
@@ -211,17 +210,18 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
    capisce a colpo d'occhio che la riga è apribile anche senza passarci sopra. Pattern unico per
    TUTTE le tabelle con righe cliccabili (classe .clk). */
 .table tr.clk{cursor:pointer;transition:background .12s}
-.table tr.clk:hover td{background:var(--brand-soft)}
-.table tr.clk:hover td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
+/* UX fase 0: hover NEUTRO. Prima il rosa del marchio era quasi identico al lampeggio di un allarme aperto (--bad-soft). */
+.table tr.clk:hover td{background:var(--bg2)}
+.table tr.clk:hover td:first-child{box-shadow:inset 3px 0 0 var(--mut)}
 .table tr.clk td:last-child{position:relative;padding-right:calc(var(--gutter) + var(--s-16))}
 .table tr.clk td:last-child::after{content:"\203A";position:absolute;top:50%;right:var(--gutter);
   transform:translateY(-50%);color:var(--faint);font-size:18px;font-weight:700;line-height:1;transition:color .12s,transform .12s}
-.table tr.clk:hover td:last-child::after{color:var(--brand);transform:translateY(-50%) translateX(3px)}
+.table tr.clk:hover td:last-child::after{color:var(--fg);transform:translateY(-50%) translateX(3px)}
 /* Elemento cliccabile FUORI da una tabella (card/riga, es. agenda appuntamenti): stessa affordance. */
 .clk-card{cursor:pointer;transition:background .12s,border-color .12s}
-.clk-card:hover{background:var(--surface2);border-color:var(--brand)}
+.clk-card:hover{background:var(--surface2);border-color:var(--mut)}
 .clk-go{color:var(--faint);font-size:18px;font-weight:700;line-height:1;transition:color .12s,transform .12s}
-.clk-card:hover .clk-go{color:var(--brand);transform:translateX(2px)}
+.clk-card:hover .clk-go{color:var(--fg);transform:translateX(2px)}
 
 /* ---- riga incidente APERTO (non ancora preso in carico): evidenziata + lampeggiante ---- */
 tr.inc-live td{animation:incBlink 1.15s ease-in-out infinite}
@@ -266,7 +266,7 @@ tr.inc-live b{color:var(--bad)}
 .side nav .nav-grp{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);opacity:.7;padding:var(--s-12) var(--s-12) var(--s-4)}
 .side nav .nav-grp:first-child{padding-top:var(--s-4)}
 .side .foot{margin-top:auto;padding:var(--s-14);border-top:1px solid var(--line);font-size:13px}
-.topbar{height:60px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:var(--s-14);padding:0 var(--s-20);position:sticky;top:0;z-index:20}
+.topbar{height:60px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:var(--s-14);padding:0 var(--s-20);position:sticky;top:0;z-index:var(--z-sticky)}
 .content{padding:22px;max-width:1180px;margin:0 auto;width:100%}
 .page-h{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s-14);margin-bottom:var(--s-18);flex-wrap:wrap}
 .navtoggle{display:none}
@@ -274,10 +274,10 @@ tr.inc-live b{color:var(--bad)}
 @media(max-width:820px){
   .shell{grid-template-columns:1fr}
   /* la barra laterale diventa un drawer a scomparsa (non più nascosta) */
-  .side{position:fixed;left:0;top:0;height:100dvh;width:264px;max-width:86vw;z-index:1500;
+  .side{position:fixed;left:0;top:0;height:100dvh;width:264px;max-width:86vw;z-index:var(--z-nav);
     transform:translateX(-100%);transition:transform .22s ease;box-shadow:var(--sh-lg);border-right:1px solid var(--line)}
   .side.open{transform:none}
-  #navScrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:1400;opacity:0;pointer-events:none;transition:opacity .2s}
+  #navScrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:var(--z-nav-scrim);opacity:0;pointer-events:none;transition:opacity .2s}
   #navScrim.open{opacity:1;pointer-events:auto}
   .navtoggle{display:inline-flex}
   .content{padding:var(--s-16)}
@@ -309,19 +309,20 @@ tr.inc-live b{color:var(--bad)}
 /* ---- drawer ---- */
 /* z-index sopra i pannelli/controlli Leaflet (fino a 1000): altrimenti il drawer
    si aprirebbe SOTTO la mappa nella pagina Mappa. */
-.scrim{position:fixed;inset:0;background:rgba(8,14,26,.5);backdrop-filter:blur(2px);z-index:1100;opacity:0;pointer-events:none;transition:.2s}
+.scrim{position:fixed;inset:0;background:rgba(8,14,26,.5);backdrop-filter:blur(2px);z-index:var(--z-scrim);opacity:0;pointer-events:none;transition:.2s}
 .scrim.open{opacity:1;pointer-events:auto}
 .drawer{position:fixed;top:0;right:0;height:100vh;width:min(480px,100%);background:var(--surface);border-left:1px solid var(--line);
-  box-shadow:var(--sh-lg);z-index:1200;transform:translateX(100%);transition:transform .25s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column}
+  box-shadow:var(--sh-lg);z-index:var(--z-drawer);transform:translateX(100%);transition:transform .25s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column}
 .drawer.open{transform:none}
 .drawer .dh{padding:var(--s-16) var(--s-18);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
 .drawer .db{padding:var(--s-18);overflow:auto;flex:1}
 
 /* ---- toast ---- */
-#toasts{position:fixed;bottom:20px;right:20px;z-index:100;display:flex;flex-direction:column;gap:var(--s-10);max-width:360px}
+#toasts{position:fixed;bottom:20px;right:20px;z-index:var(--z-toast);display:flex;flex-direction:column;gap:var(--s-10);max-width:360px}
 .toast{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:11px;
   padding:var(--s-12) var(--s-14);box-shadow:var(--sh-lg);display:flex;gap:var(--s-10);align-items:flex-start;animation:slidein .25s}
 .toast.ok{border-left-color:var(--ok)} .toast.bad{border-left-color:var(--bad)} .toast.warn{border-left-color:var(--warn)}
+.toast svg{width:18px;height:18px;flex:none}  /* UX fase 0: l'icona non dipende più dalla larghezza del contenitore */
 @keyframes slidein{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
 
 /* ---- misc ---- */
@@ -412,4 +413,24 @@ tr.clk:focus-visible td{background:var(--brand-soft)}
   /* calendario della pianificazione: la barra dei comandi va a capo invece di sforare */
   .fc .fc-toolbar{flex-wrap:wrap;gap:var(--s-6)}
   .fc .fc-toolbar-chunk{display:flex;flex-wrap:wrap;gap:var(--s-4)}
+}
+
+/* ---- UX fase 0 (01/12/2026): Centrale sul telefono del reperibile ----
+   Prima il primo allarme compariva oltre gli 850 px: banner licenze, banner «consegna di prova», azioni
+   in blocco ed esportazione stavano sopra la lista. Ora: titolo → allarmi → avviso di consegna → check-in.
+   Su desktop resta tutto com'era; dal telefono non si esporta e non si agisce in blocco. */
+@media(max-width:640px){
+  body[data-page="centrale"] .lic-banner{display:none}
+  body[data-page="centrale"] #view{display:flex;flex-direction:column}
+  body[data-page="centrale"] #view>*{order:3}
+  body[data-page="centrale"] #view>.page-h{order:1}
+  body[data-page="centrale"] #view>.card:not(.delivery-banner){order:2}
+  body[data-page="centrale"] #view>.card:not(.delivery-banner) ~ .card:not(.delivery-banner){order:4}
+  body[data-page="centrale"] #view>.delivery-banner{order:3;margin:var(--s-12) 0 0}
+  body[data-page="centrale"] .cen-bulk,body[data-page="centrale"] #view .tbl-tools{display:none}
+  /* tabella: restano Tipo (chi e dove), Assegnato, Stato, Priorità; Sede e Riferimento sono nel dettaglio */
+  body[data-page="centrale"] #incTable th:nth-child(2),body[data-page="centrale"] #incTable td:nth-child(2),
+  body[data-page="centrale"] #incTable th:nth-child(6),body[data-page="centrale"] #incTable td:nth-child(6){display:none}
+  /* l'assistente copriva la prima riga degli allarmi */
+  body[data-page="centrale"] #fab{display:none}
 }

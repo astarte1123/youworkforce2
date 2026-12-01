@@ -45,17 +45,19 @@
   .sheet:focus{outline:none}
   .sheet textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);padding:var(--s-10);font:inherit;resize:vertical}
   #micBtn.on{background:var(--bad);color:#fff;border-color:transparent}
-  .scan-ov{position:fixed;inset:0;z-index:60;background:#000;display:flex;align-items:center;justify-content:center}
+  .scan-ov{position:fixed;inset:0;z-index:var(--z-fullscreen);background:#000;display:flex;align-items:center;justify-content:center}
   .scan-box{position:relative;width:100%;max-width:460px;display:flex;flex-direction:column;align-items:center;gap:var(--s-12);padding:var(--s-16)}
   .scan-box video{width:100%;max-height:70vh;border-radius:12px;object-fit:cover;background:#111}
   .scan-frame{position:absolute;top:50%;left:50%;transform:translate(-50%,-60%);width:62%;aspect-ratio:1;border:3px solid var(--ok);border-radius:16px;box-shadow:0 0 0 2000px rgba(0,0,0,.25);pointer-events:none}
   .scan-cancel{max-width:460px}
   /* SOS non consegnato + preavviso immobilità */
-  .sos-pend{position:fixed;left:var(--s-12);right:var(--s-12);bottom:calc(var(--s-12) + env(safe-area-inset-bottom));z-index:50;background:var(--sos);color:#fff;
+  /* UX fase 0 (01/12/2026): avvisi salva-vita SEMPRE sopra barra in basso (1100), schede (1200) e scanner.
+     Prima z-index 50: il pulsante «Chiama 112» finiva sotto la barra di navigazione. */
+  .sos-pend{position:fixed;left:var(--s-12);right:var(--s-12);bottom:calc(var(--s-12) + env(safe-area-inset-bottom));z-index:var(--z-critical);background:var(--sos);color:#fff;
     border-radius:16px;padding:var(--s-14);box-shadow:0 8px 30px rgba(0,0,0,.35)}
   .sos-pend .msg{margin:var(--s-6) 0 var(--s-10);font-size:14px}
   .sos-call{display:block;text-align:center;background:#fff;color:var(--sos);border-radius:12px;padding:var(--s-12);min-height:44px;font-weight:700;text-decoration:none}
-  .imm-ov{position:fixed;inset:0;z-index:60;background:rgba(216,30,54,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:var(--s-24);text-align:center}
+  .imm-ov{position:fixed;inset:0;z-index:var(--z-critical);background:rgba(216,30,54,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:var(--s-24);text-align:center}
   .imm-t{font-size:30px;font-weight:800;margin-bottom:var(--s-10)}
   .imm-d{font-size:16px;margin-bottom:var(--s-24)}
   .imm-ok{width:100%;max-width:360px;min-height:64px;padding:22px;border:none;border-radius:18px;background:#fff;color:var(--sos);font:inherit;font-size:22px;font-weight:800;cursor:pointer}
@@ -127,6 +129,30 @@
   .mpin{width:30px;height:30px;border-radius:50%;background:#fff;border:2.5px solid #14161a;color:#14161a;font:700 14px Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
   .mpin.cur{background:#e2001a;border-color:#fff;color:#fff} .mpin.dep{border-radius:8px;background:#14161a;color:#fff;border-color:#fff}
   .sheet{max-height:94vh}
+  /* UX fase 0: con la barra in basso, avvisi e toast stanno SOPRA la barra (non la coprono e non ne sono coperti) */
+  body.app2 .sos-pend{bottom:calc(84px + env(safe-area-inset-bottom))}
+  /* toast in alto, sotto la testata: in basso ci sono barra, «SOS non consegnato» e lo stato dell'SOS */
+  body.app2 #toasts{left:var(--s-12);right:var(--s-12);top:calc(76px + env(safe-area-inset-top));bottom:auto;max-width:none}
+  /* senza rete a metà giornata: avviso in alto, così non si sovrappone a «SOS non consegnato» */
+  .sos-pend.off-top,body.app2 .sos-pend.off-top{bottom:auto;top:calc(72px + env(safe-area-inset-top));background:var(--fg);color:var(--bg)}
+  .sos-pend.off-top .sos-call{color:var(--fg)}
+  /* SOS: conto alla rovescia con annullamento (evita l'SOS partito per sbaglio in tasca o coi guanti) */
+  .sos-cd{position:fixed;inset:0;z-index:var(--z-critical);background:var(--sos);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:var(--s-16);padding:var(--s-24) var(--s-16) calc(var(--s-24) + env(safe-area-inset-bottom));text-align:center}
+  .sos-cd .t{font-size:24px;font-weight:800} .sos-cd .n{font-size:96px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .sos-cd .d{font-size:15px;opacity:.95;max-width:340px}
+  .sos-cd button{width:100%;max-width:360px;min-height:60px;border-radius:16px;font:inherit;font-size:19px;font-weight:800;cursor:pointer}
+  .sos-cd .cancel{background:#fff;color:var(--sos);border:none}
+  .sos-cd .now{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.85)}
+  .sos-cd button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+  /* SOS inviato: stato persistente fino alla presa in carico (prima un toast di 4 s) */
+  .sos-st{position:fixed;left:var(--s-12);right:var(--s-12);bottom:calc(var(--s-12) + env(safe-area-inset-bottom));z-index:var(--z-dialog);
+    background:var(--surface);color:var(--fg);border:2px solid var(--sos);border-radius:16px;padding:var(--s-14);box-shadow:0 8px 30px rgba(0,0,0,.3)}
+  body.app2 .sos-st{bottom:calc(84px + env(safe-area-inset-bottom))}
+  .sos-st.taken{border-color:var(--ok)}
+  .sos-st .h{font-weight:800;font-size:16px} .sos-st .m{font-size:14px;margin:var(--s-6) 0 var(--s-10)}
+  .sos-st .acts{display:flex;gap:var(--s-8)} .sos-st .acts>*{flex:1}
+  .sos-st .sos-call{background:var(--sos);color:#fff}
   /* FE-16: focus sempre visibile da tastiera / lettore di schermo */
   .btn:focus-visible,.act:focus-visible,a:focus-visible,input[type=checkbox]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
   .sosbtn:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
@@ -160,13 +186,17 @@ function fieldDiary(){ return MODS.has('workforce')||MODS.has('interventi'); }
     if(!OFFLINE && MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){ AIVOICE=false; AIAGENT=false; } }
   ME?app():login();
   if(OFFLINE) offlineBanner(true); })();
-function offlineBanner(on){ let b=document.getElementById('offBan');
+// UX fase 0 (01/12/2026): avviso «Senza rete» anche quando la rete cade a metà giornata (prima solo se
+// l’app partiva già senza rete). In quel caso sta in alto (top=true), così non copre «SOS non consegnato».
+function offlineBanner(on,top){ let b=document.getElementById('offBan');
   if(!on){ if(b) b.remove(); return; }
-  if(b) return; b=document.createElement('div'); b.id='offBan'; b.className='sos-pend'; b.setAttribute('role','status');
-  b.innerHTML=`<b>Senza rete</b><div class="msg">L'SOS resta disponibile: parte appena torna il segnale. Se sei in pericolo chiama subito i soccorsi.</div><a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a>`;
+  if(b) return; b=document.createElement('div'); b.id='offBan'; b.className='sos-pend'+(top?' off-top':''); b.setAttribute('role','status');
+  b.innerHTML=top?`<b>Senza rete</b><div class="msg">L'SOS resta disponibile e parte appena torna il segnale. Finché manca la rete la centrale non riceve check-in e posizione.</div><a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a>`
+    :`<b>Senza rete</b><div class="msg">L'SOS resta disponibile: parte appena torna il segnale. Se sei in pericolo chiama subito i soccorsi.</div><a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a>`;
   document.body.appendChild(b); }
 // tornata la rete dopo un avvio offline: si ricarica (l'SOS in coda parte all'avvio)
-window.addEventListener('online', ()=>{ if(OFFLINE) location.reload(); else if(sosPending()) sosSend(); });
+window.addEventListener('online', ()=>{ if(OFFLINE) location.reload(); else { offlineBanner(false); if(sosPending()) sosSend(); sosPoll(); } });
+window.addEventListener('offline', ()=>{ if(ME) offlineBanner(true,true); });
 
 // FE-16: finestra a scheda (bottom-sheet) accessibile: ruolo dialog, fuoco dentro la scheda, Esc chiude.
 function wDialog(m,label,onEsc){
@@ -197,6 +227,7 @@ function login(){
     await api('/login',{method:'POST',body:JSON.stringify({email:$('#email').value.trim(),password:$('#pw').value,client:'app'})});
     ME=await api('/me'); _sessExp=false; await loadMods();
     if(sosPending()){ const ob=document.getElementById('sosPend'); if(ob) ob.remove(); sosBanner(sosPending()); sosSend(); }      // SOS rimasto in coda: parte appena rientri
+    else if(sosLast()) setTimeout(sosPoll,300);                 // UX fase 0: stato di un SOS recente
     if(MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){}
     app(); }catch(e){ $('#msg').textContent=loginErrorText(e,store.slug); } };
   $('#pw').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
@@ -220,12 +251,12 @@ function appTabs(){ return [
   {k:'interventi',l:'Interventi',on:MODS.has('interventi')},
   {k:'ronde',l:'Ronde',on:MODS.has('giri')},
   {k:'note',l:'Note',on:fieldDiary()}].filter(t=>t.on); }
-let TAB='oggi';
+let TAB='oggi', SOS_BIG_VIS=true;
 function showTab(k){ TAB=k; document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='pane_'+k));
   document.querySelectorAll('.tabbar button').forEach(b=>{ const on=b.dataset.k===k; b.classList.toggle('on',on); b.setAttribute('aria-current',on?'page':'false'); });
   try{ window.scrollTo(0,0); }catch(e){}
   // in «Oggi» c'è il pulsante SOS grande; nelle altre schede quello piccolo in alto
-  const sm=$('#sosMini'); if(sm) sm.style.display=k==='oggi'?'none':'';
+  const sm=$('#sosMini'); if(sm) sm.style.display=(k==='oggi'&&SOS_BIG_VIS)?'none':'';
   if(k==='mappa') renderMap(); }
 function app(){
   if(!OFFLINE && ME) bootSave();   // SL-06: profilo e moduli per un avvio senza rete (anche dopo l'accesso dal form)
@@ -277,6 +308,10 @@ function app(){
   </div></section>`:''}
 
   ${tabs.length>1?`<nav class="tabbar" aria-label="Sezioni" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr))">${tabs.map(t=>`<button type="button" data-k="${t.k}" class="${t.k==='oggi'?'on':''}" onclick="showTab('${t.k}')">${TICO[t.k]}${esc(t.l)}</button>`).join('')}</nav>`:''}`;
+  // UX fase 0: l'SOS resta sempre a portata. In «Oggi», scorrendo, il pulsante grande esce dallo schermo:
+  // allora compare quello piccolo nella testata (prima in fondo alla pagina non c'era alcun SOS).
+  { const big=document.querySelector('.sosbtn'); if(big&&'IntersectionObserver' in window){ SOS_BIG_VIS=true;
+      new IntersectionObserver(es=>{ SOS_BIG_VIS=es[0].isIntersecting; const sm=$('#sosMini'); if(sm&&TAB==='oggi') sm.style.display=SOS_BIG_VIS?'none':''; }).observe(big); } }
   if(safetyWorker()){ renderCheckin(); renderTracking(); restoreCI(); immPoll(); hbTick(); }
   renderSuspended(); if(!OFFLINE){ renderPush(); renderContact(); }
   if(MODS.has('interventi')){ loadDay(0); loadOrders(); }
@@ -380,14 +415,16 @@ async function sosSend(){
   try{ const r=await api('/sos',{method:'POST',body:JSON.stringify(p.body)});
     sosSave(null); clearTimeout(SOS_TIMER); SOS_TIMER=null;
     // SL-01: mai «centrale allertata» se il server non ha aperto un allarme
-    if(r && r.suppressed_by_profile){ sosRefused({message:'La centrale non ha aperto l’allarme'}); return; }
-    sosBanner(null); toast('SOS inviato → centrale allertata','bad');
+    if(r && r.suppressed_by_profile){ sosStatusHide(); sosRefused({message:'La centrale non ha aperto l’allarme'}); return; }
+    sosBanner(null);
+    // UX fase 0: niente più toast di 4 s; resta a schermo lo stato dell'SOS fino alla presa in carico
+    if(r && r.incident_id) sosTrack(r.incident_id); else sosStatus({phase:'sent',at:Date.now(),noTrack:true});
   }catch(e){
     // rifiuto definitivo (es. SOS non attivo per l'azienda, 400/403): ritentare non serve, si dice
     // chiaramente di chiamare i soccorsi. Rete assente, server giù o sessione da rinnovare: si ritenta.
-    if(e && (e.status===400 || e.status===403)){ sosSave(null); clearTimeout(SOS_TIMER); SOS_TIMER=null; sosRefused(e); return; }
+    if(e && (e.status===400 || e.status===403)){ sosSave(null); clearTimeout(SOS_TIMER); SOS_TIMER=null; sosStatusHide(); sosRefused(e); return; }
     if(e && e.status===401) return;   // accesso scaduto: lo gestisce sessionExpired; l'SOS parte al nuovo accesso
-    p.tries=(p.tries||1)+1; sosSave(p); sosBanner(p);
+    p.tries=(p.tries||1)+1; sosSave(p); sosStatusHide(); sosBanner(p);
     clearTimeout(SOS_TIMER); SOS_TIMER=setTimeout(sosSend, Math.min(30000, 3000*p.tries));
   }
 }
@@ -401,16 +438,76 @@ function sosRefused(e){
     <button class="btn ghost block mt-10" onclick="this.closest('#sosPend').remove()">Chiudi</button>`;
   document.body.appendChild(b); const a=b.querySelector('.sos-call'); if(a) try{ a.focus(); }catch(x){}
 }
-async function sos(){
+// UX fase 0 (01/12/2026): la pressione apre un conto alla rovescia di 3 s con «Annulla» e «Invia subito»
+// (prima partiva al primo tocco: falsi SOS in tasca o con i guanti). La posizione si chiede SUBITO, in
+// parallelo al conto: il ritardo dovuto alla posizione resta quello di SL-12 (max 1,5 s).
+const SOS_CD_S=3; let SOS_CD=null;
+function sosVib(ms){ try{ navigator.vibrate&&navigator.vibrate(ms||200); }catch(e){} }
+function sosGeo(){ return new Promise(res=>{ if(!navigator.geolocation) return res(null);
+  try{ navigator.geolocation.getCurrentPosition(p=>res(p),()=>res(null),{timeout:1500,maximumAge:120000,enableHighAccuracy:false}); }catch(e){ res(null); }
+  setTimeout(()=>res(null),1800); }); }
+function sos(){
   if(sosPending()){ sosSend(); return; }           // già in coda: nessun secondo SOS, si ritenta subito
+  if(document.getElementById('sosCd')) return;
+  let n=SOS_CD_S; const geo=sosGeo();
+  const m=document.createElement('div'); m.id='sosCd'; m.className='sos-cd';
+  m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
+  m.setAttribute('aria-labelledby','sosCdT'); m.setAttribute('aria-describedby','sosCdD');
+  m.innerHTML=`<div class="t" id="sosCdT">Invio SOS tra</div><div class="n" id="sosCdN" aria-live="assertive">${n}</div>
+    <div class="d" id="sosCdD">La centrale riceverà la tua richiesta di soccorso e la tua posizione. Se l'hai premuto per sbaglio, annulla.</div>
+    <button type="button" class="cancel" id="sosCdNo">Annulla</button>
+    <button type="button" class="now" id="sosCdGo">Invia subito</button>`;
+  document.body.appendChild(m);
+  const btns=[...m.querySelectorAll('button')];
+  const end=send=>{ clearInterval(SOS_CD); SOS_CD=null; m.remove(); if(send) sosFire(geo); else toast('SOS annullato: nessun avviso inviato','ok'); };
+  btns[0].onclick=()=>end(false); btns[1].onclick=()=>end(true);
+  m.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); end(false); }
+    if(e.key==='Tab'){ e.preventDefault(); const i=btns.indexOf(document.activeElement); btns[(i+1)%btns.length].focus(); } });
+  try{ btns[0].focus(); }catch(e){}
+  sosVib(200);
+  SOS_CD=setInterval(()=>{ n--; if(n<=0){ end(true); return; } const el=document.getElementById('sosCdN'); if(el) el.textContent=n; sosVib(200); },1000);
+}
+async function sosFire(geo){
   const key=(crypto.randomUUID?crypto.randomUUID():(Date.now()+'-'+Math.random().toString(16).slice(2)));
   const body={client_key:key};
   sosSave({body,tries:1});                           // salvato PRIMA della posizione: niente persi
-  sosBanner(sosPending());
-  // SL-12 (audit 30/11): prima si aspettavano fino a 5 s di GPS ad alta precisione prima di inviare
-  try{ const p=await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{timeout:1500,maximumAge:120000,enableHighAccuracy:false}));
-    Object.assign(body,{lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}); sosSave({body,tries:1}); }catch(e){}
+  sosStatus({phase:'sending',at:Date.now()}); sosVib([300,100,300]);
+  const p=await geo;
+  if(p){ Object.assign(body,{lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}); sosSave({body,tries:1}); }
   sosSend();
+}
+// ---- UX fase 0: stato dell'SOS inviato (ricevuto → preso in carico da … → chiuso) ----
+// Si interroga /api/worker/sos/:id (solo il PROPRIO allarme). Resta a schermo anche dopo un ricaricamento.
+const SOS_LAST='yw_sos_last'; let SOS_POLL=null;
+function sosLast(){ try{ return JSON.parse(localStorage.getItem(SOS_LAST)||'null'); }catch(e){ return null; } }
+function sosTrack(id){ try{ localStorage.setItem(SOS_LAST,JSON.stringify({id,at:Date.now()})); }catch(e){} sosStatus({phase:'sent',at:Date.now()}); sosPoll(); }
+async function sosPoll(){
+  clearTimeout(SOS_POLL); const L=sosLast(); if(!L||!L.id||!ME) return;
+  if(Date.now()-L.at>12*3600*1000){ sosStatusHide(true); return; }   // dopo 12 ore non si mostra più
+  let r;
+  try{ r=await api('/worker/sos/'+encodeURIComponent(L.id)); }
+  catch(e){ if(e&&e.status===404){ sosStatus({phase:'sent',at:L.at,noTrack:true}); return; }
+    if(!document.getElementById('sosSt')) sosStatus({phase:'sent',at:L.at});
+    SOS_POLL=setTimeout(sosPoll,10000); return; }
+  sosStatus({phase:r.closed?'closed':(r.taken?'taken':'sent'),at:L.at,r});
+  if(!r.closed) SOS_POLL=setTimeout(sosPoll, r.taken?30000:5000);
+}
+function sosStatusHide(forget){ const b=document.getElementById('sosSt'); if(b) b.remove(); clearTimeout(SOS_POLL);
+  if(forget){ try{ localStorage.removeItem(SOS_LAST); }catch(e){} } }
+function sosStatus(o){
+  let b=document.getElementById('sosSt');
+  if(!b){ b=document.createElement('div'); b.id='sosSt'; b.className='sos-st'; b.setAttribute('role','status'); b.setAttribute('aria-live','assertive'); document.body.appendChild(b); }
+  const at=o.at?hm(o.at):''; const r=o.r||{}; const call=`<a class="sos-call" href="tel:${EMERGENCY_NUMBER}">Chiama ${EMERGENCY_NUMBER}</a>`;
+  const close=`<button type="button" class="btn ghost" onclick="sosStatusHide(true)">Chiudi</button>`;
+  let h, m, acts;
+  if(o.phase==='sending'){ h='Invio dell’SOS in corso…'; m='Sto avvisando la centrale con la tua posizione.'; acts=call; }
+  else if(o.phase==='taken'){ h=`${esc(r.ack_by||'La centrale')} ha preso in carico il tuo SOS`+(r.ack_at?' · '+hm(r.ack_at):'');
+    m='Ti stanno aiutando. Se puoi resta dove sei e tieni il telefono acceso.'; acts=call+close; }
+  else if(o.phase==='closed'){ h='Il tuo SOS è stato chiuso dalla centrale'+(r.closed_at?' · '+hm(r.closed_at):''); m='Se hai ancora bisogno di aiuto premi di nuovo SOS o chiama i soccorsi.'; acts=call+close; }
+  else if(o.noTrack){ h='SOS ricevuto dalla centrale'+(at?' · '+at:''); m='I reperibili sono stati avvisati. Se sei in pericolo immediato chiama i soccorsi.'; acts=call+close; }
+  else { h='SOS ricevuto dalla centrale'+(at?' · '+at:''); m='I reperibili sono stati avvisati. Qui vedi chi prende in carico la tua richiesta. Se sei in pericolo immediato chiama i soccorsi.'; acts=call; }
+  b.classList.toggle('taken', o.phase==='taken'||o.phase==='closed');
+  b.innerHTML=`<div class="h">${h}</div><div class="m">${m}</div><div class="acts">${acts}</div>`;
 }
 // ---- Immobilità (SL-2): preavviso «Stai bene?» prima dell'allarme ----
 let IMM_TIMER=null, IMM_SHOWN=false;
@@ -515,27 +612,34 @@ function askPromptW(msg){ return new Promise(res=>{
   m.querySelector('[data-no]').onclick=()=>done(null); m.querySelector('[data-yes]').onclick=()=>done(m.querySelector('#_wpIn').value);
   document.body.appendChild(m); m.querySelector('#_wpIn').focus(); }); }
 // all'avvio: un SOS rimasto in coda (app chiusa, rete assente) riparte da solo
-window.addEventListener('load',()=>{ if(sosPending()){ sosBanner(sosPending()); setTimeout(sosSend,500); } });
+window.addEventListener('load',()=>{ if(sosPending()){ sosBanner(sosPending()); setTimeout(sosSend,500); } else if(sosLast()) setTimeout(sosPoll,600); });
 window.addEventListener('online',()=>{ if(sosPending()) sosSend(); });
 
 // ---- Tracking posizione (watchPosition) legato al turno; bind sessione↔device lato server ----
-let WATCH=null, LASTSENT=0;
+let WATCH=null, LASTSENT=0, TRACK_ERR=null, LASTFIX=null;
 function trackingOn(){ return WATCH!==null; }
 function startTracking(auto){
   if(WATCH!==null) return;
   if(!navigator.geolocation){ if(!auto)toast('Geolocalizzazione non disponibile','warn'); renderTracking(); return; }
   WATCH=navigator.geolocation.watchPosition(async p=>{
+    // UX fase 0: si registra l'ultima posizione ricevuta; si ridisegna solo quando cambia lo stato
+    const was=TRACK_ERR||!LASTFIX; TRACK_ERR=null; LASTFIX={t:Date.now(),acc:p.coords.accuracy}; if(was) renderTracking();
     const t=Date.now(); if(t-LASTSENT<15000) return;  // max ~1 invio/15s
     LASTSENT=t;
     const body={lat:p.coords.latitude,lon:p.coords.longitude,speed:p.coords.speed||null};
     try{ await api('/worker/position',{method:'POST',body:JSON.stringify(body)}); }catch(e){}
-  }, e=>{ /* negato/errore: lascia il toggle, l'utente riprova */ }, {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+  }, e=>{ // UX fase 0: prima l'errore era ignorato e la scheda diceva «attiva» anche con il permesso negato
+    const c=(e&&e.code)||2; if(c!==TRACK_ERR){ TRACK_ERR=c; renderTracking(); } }, {enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+  try{ navigator.permissions&&navigator.permissions.query({name:'geolocation'}).then(st=>{
+    if(st.state==='denied'){ TRACK_ERR=1; renderTracking(); }
+    st.onchange=()=>{ if(st.state==='denied'){ TRACK_ERR=1; renderTracking(); } else if(TRACK_ERR===1&&WATCH!==null){ stopTracking(false); startTracking(true); } }; }).catch(()=>{}); }catch(e){}
   try{ localStorage.setItem('yw_track','1'); }catch(e){}
   renderTracking();
   if(!auto) toast('Condivisione posizione attiva','ok');
 }
 function stopTracking(manual){
   if(WATCH!==null){ try{navigator.geolocation.clearWatch(WATCH);}catch(e){} WATCH=null; }
+  TRACK_ERR=null; LASTFIX=null;
   if(manual){ try{localStorage.setItem('yw_track','0');}catch(e){} }
   renderTracking();
 }
@@ -543,9 +647,16 @@ function toggleTracking(){ trackingOn()?stopTracking(true):startTracking(false);
 function renderTracking(){
   const b=$('#trackBox'); if(!b)return;
   const on=trackingOn();
+  // UX fase 0: lo stato dice la verità. «attiva» solo con una posizione ricevuta; permesso negato = non funziona.
+  let cls, lab, txt;
+  if(!on){ cls='s-sospeso'; lab='spenta'; txt='Attivala per farti localizzare in caso di emergenza. Finché è spenta la centrale non sa dove sei.'; }
+  else if(TRACK_ERR===1){ cls='s-critico'; lab='non funziona'; txt='Il telefono non dà la posizione all’app: il permesso è negato. Apri le impostazioni del telefono, consenti la posizione per questa app e premi «Riprova». Finché non funziona la centrale non sa dove sei.'; }
+  else if(TRACK_ERR||!LASTFIX){ cls='s-in_attesa'; lab='in attesa del GPS'; txt=TRACK_ERR?'Posizione non ancora disponibile: segnale GPS debole o assente. L’app continua a provare; se puoi spostati all’aperto.':'Ricerca della posizione in corso…'; }
+  else { cls='s-attivo'; lab='attiva'; txt='La centrale vede la tua posizione in tempo reale durante il lavoro'+(LASTFIX.acc?` (precisione ±${Math.round(LASTFIX.acc)} m)`:'')+'.'; }
   b.innerHTML=`<div class="spread"><b>Condivisione posizione</b>
-    <span class="chip ${on?'s-attivo':''}" role="status">${on?'attiva':'spenta'}</span></div>
-    <div class="small mut mt-6 mb-10">${on?'La centrale vede la tua posizione in tempo reale durante il lavoro.':'Attivala per farti localizzare in caso di emergenza.'}</div>
+    <span class="chip ${cls}" role="status">${lab}</span></div>
+    <div class="small ${TRACK_ERR===1?'':'mut'} mt-6 mb-10">${txt}</div>
+    ${on&&TRACK_ERR===1?`<button class="btn block mb-10" onclick="stopTracking(false);startTracking(true)">Riprova</button>`:''}
     <button class="btn ${on?'ghost':''} block" aria-pressed="${on?'true':'false'}" onclick="toggleTracking()">${on?'Interrompi condivisione':'<span aria-hidden="true">'+ICON.shield+'</span> Condividi posizione'}</button>`;
 }
 
