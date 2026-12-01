@@ -404,6 +404,24 @@ Audit 30/11/2026 (lotto AI medi/bassi):
   prontezza dei dispositivi e la guardia di sede per le note sugli allarmi.
 - e2e: `qa/ai-guards-e2e.sh` (finto fornitore locale, nessuna chiamata a fornitori reali).
 
+Lotto 0 AI (01/12/2026):
+- **Trascrizione provata davvero**: «Verifica collegamento» (superadmin, `POST
+  /api/superadmin/tenants/:id/ai/verify`) prova la chat E la trascrizione, mandando al percorso
+  `stt_path` mezzo secondo di audio WAV di prova (`ai::stt_probe_wav`). L'esito si salva sulla
+  connessione (mig 0193: `stt_available`, `stt_checked_at`, `stt_detail`) e compare nel messaggio della
+  verifica («collegato · trascrizione non disponibile: il server risponde HTTP 501 …; la nota vocale del
+  diario resta spenta») e nel campo `stt` della risposta. Con `stt_available=false` il diario vocale è
+  spento con il motivo (`ai_unsupported`), non si può accendere e l'app dell'operaio non lo propone.
+  `NULL` = non ancora verificata (si prova, come prima). L'esito torna `NULL` quando cambiano
+  fornitore, indirizzo, chiave, modello o percorso (la console ripete la verifica dopo il salvataggio);
+  una trascrizione vera che riceve 404/405/501 lo porta a `false` da sola. Il server interno
+  10.20.10.24 (llama.cpp) risponde 501: «The current model does not support audio input».
+- **Suite AI sulle aziende demo**: `qa/ai-e2e.sh`, `qa/ai-agent-e2e.sh` e `qa/scenarios-e2e.sh` portano
+  acme su un fornitore finto e alla fine ripristinano ESATTAMENTE connessione (chiave cifrata compresa)
+  e processi AI (`qa/lib/ai-snapshot.sh`, anche se la suite fallisce), con il controllo dell'impronta.
+- **Prova di sicurezza del modello on-prem**: `qa/ai-onprem-safety-probe.sh` (fuori da run-all: chiama
+  il server interno ed è lenta). Risultati in `docs/ai-copertura-2026-12-01.md`.
+
 ---
 
 <a id="cap5"></a>

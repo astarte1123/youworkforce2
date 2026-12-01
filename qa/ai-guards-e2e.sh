@@ -32,6 +32,10 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         raw=self.rfile.read(int(self.headers.get('content-length',0))).decode('utf-8','ignore')
         with open(LOG,'a',encoding='utf-8') as f: f.write(self.path+' '+raw[:200000].replace('\n',' ')+'\n')
+        if '/no-stt/' in self.path:  # Lotto 0: server senza trascrizione (come llama.cpp)
+            b=b'{"error":{"code":501,"message":"The current model does not support audio input."}}'
+            self.send_response(501); self.send_header('content-type','application/json'); self.send_header('content-length',str(len(b)))
+            self.end_headers(); self.wfile.write(b); return
         if self.path.endswith('/transcriptions'): return self.j({"text":"trascrizione di prova"})
         if '"tools"' not in raw: return self.j({"choices":[{"message":{"role":"assistant","content":"Sintesi di prova."}}]})
         tool = '"role":"tool"' in raw or '"role": "tool"' in raw
@@ -201,6 +205,29 @@ C=$(curl -s -o /dev/null -w "%{http_code}" -b "$J/W" -H "x-tenant-slug: $SLUG" -
 [ "$C" = "413" ] && ok "nota vocale da 1,5 MB con massimo 1 MB: rifiutata (413)" || no "audio max" "$C"
 X=$(curl -s -b "$J/W" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $(csrf W)" -H 'content-type: audio/webm' --data-binary @"$J/small.webm" "$BASE/api/diary/transcribe")
 echo "$X" | grep -q "trascrizione di prova" && ok "nota vocale piccola trascritta (fornitore OpenAI-compatibile)" || no "trascrizione" "$X"
+
+echo "== Lotto 0: la verifica prova davvero la trascrizione; la nota vocale segue l'esito =="
+stt(){ sql "SELECT coalesce(stt_available::text,'null') FROM app.ai_connections WHERE tenant_id='$TID'"; }
+: > "$J/req.log"; V=$(SA POST "/api/superadmin/tenants/$TID/ai/verify")
+echo "$V" | py "d['reachable'] and d['stt']['available'] and 'trascrizione vocale disponibile' in d['verdict']" | grep -q True && grep -q "/v1/audio/transcriptions" "$J/req.log" \
+  && ok "verifica: chat e trascrizione provate davvero (audio di prova inviato), trascrizione disponibile" || no "verifica stt ok" "$V"
+[ "$(stt)" = "true" ] && ok "esito della trascrizione salvato sulla connessione" || no "stt salvato" "$(stt)"
+SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"chat_path\":\"/v1/chat/completions\",\"stt_path\":\"/no-stt/v1/audio/transcriptions\"}" >/dev/null
+[ "$(stt)" = "null" ] && ok "connessione cambiata (percorso): esito della trascrizione torna «non verificata»" || no "reset stt" "$(stt)"
+C=$(curl -s -o "$J/tr.json" -w "%{http_code}" -b "$J/W" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $(csrf W)" -H 'content-type: audio/webm' --data-binary @"$J/small.webm" "$BASE/api/diary/transcribe")
+[ "$C" = "502" ] && [ "$(stt)" = "false" ] && ok "nota vocale verso un server senza trascrizione (501): errore onesto e la connessione lo ricorda" || no "transcribe 501" "$C $(stt) $(cat "$J/tr.json")"
+V=$(SA POST "/api/superadmin/tenants/$TID/ai/verify")
+echo "$V" | py "d['reachable'] and d['stt']['available']==False and 'trascrizione non disponibile' in d['verdict'] and '501' in d['verdict']" | grep -q True \
+  && ok "verifica: «collegato · trascrizione non disponibile (HTTP 501)»" || no "verifica stt 501" "$V"
+F=$(call A GET /api/ai/features)
+echo "$F" | py "d['features']['voice_diary']==False and '501' in d['unsupported']['voice_diary']" | grep -q True && ok "Processi AI: nota vocale spenta con il motivo (il server risponde 501)" || no "unsupported 501" "$F"
+C=$(code A POST /api/ai/features '{"feature":"voice_diary","enabled":true,"privacy_ack":true}'); [ "$C" = "400" ] && ok "accendere la nota vocale senza trascrizione sul server: rifiutato (400)" || no "accendi voice 501" "$C"
+C=$(curl -s -o /dev/null -w "%{http_code}" -b "$J/W" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $(csrf W)" -H 'content-type: audio/webm' --data-binary @"$J/small.webm" "$BASE/api/diary/transcribe")
+[ "$C" = "403" ] && ok "app dell'operaio: la nota vocale non è più offerta (403, nessuna chiamata al server)" || no "transcribe off" "$C"
+SA GET "/api/superadmin/tenants/$TID/ai" | py "d['stt_available']==False and d['stt_checked_at'] and '501' in d['stt_detail']" | grep -q True && ok "superadmin: esito e ora dell'ultima prova della trascrizione" || no "get stt" "-"
+SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"chat_path\":\"/v1/chat/completions\",\"stt_path\":\"/v1/audio/transcriptions\"}" >/dev/null
+SA POST "/api/superadmin/tenants/$TID/ai/verify" >/dev/null
+call A GET /api/ai/features | py "d['features']['voice_diary']" | grep -q True && ok "trascrizione di nuovo disponibile dopo la verifica: la nota vocale torna accesa (conferma privacy conservata)" || no "voice di nuovo on" "-"
 SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"anthropic\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"stt_path\":\"/v1/audio/transcriptions\"}" >/dev/null
 G=$(SA GET "/api/superadmin/tenants/$TID/ai")
 echo "$G" | py "d['model']=='claude-opus-5-5' and d['stt_path']==''" | grep -q True && ok "Anthropic senza modello indicato: modello Claude attuale, nessun percorso di trascrizione" || no "default anthropic" "$G"
