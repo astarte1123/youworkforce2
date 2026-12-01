@@ -620,11 +620,27 @@ tr.clk:focus-visible td{background:var(--bg2)}
 .alarm-hero .ah-acts .ah-main{grid-column:1/-1}
 .alarm-hero .ah-acts .btn svg{width:18px;height:18px}
 .mt-2{margin-top:var(--s-2)} .mt-4{margin-top:var(--s-4)} .mb-10{margin-bottom:var(--s-10)} .right{text-align:right}
-/* UX fase 3: Panoramica, «Cosa fare adesso» come KPI cliccabili */
-.dash-h{font-size:var(--fs-sm);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 var(--s-8)}
-.dash-calm{margin-bottom:var(--s-12)}
-.dash-ok{width:36px;height:36px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:flex;align-items:center;justify-content:center;flex:none}
-.dash-ok svg{width:20px;height:20px}
+/* Grafica B: Panoramica (dashHero/dashChart in app.html). Saluto, frase, allarme piu' urgente con anello
+   rosso (la cosa piu' evidente della pagina), numeri cliccabili, grafico dei 14 giorni, poi i riquadri. */
+.dash-top{align-items:flex-start}
+.dash-top .dh-date{font-size:var(--fs-sm);color:var(--mut)}
+.dash-top h1{margin-top:var(--s-4)}
+.dh-sent{margin:var(--s-6) 0 0;color:var(--mut);font-size:15px;max-width:70ch}
+.dh-bad{color:var(--bad-ink);font-weight:600}
+.dash-alarm{display:flex;align-items:center;gap:var(--s-16);flex-wrap:wrap;background:var(--surface);border-radius:var(--r-lg);
+  padding:var(--s-18) var(--s-20);margin-bottom:var(--s-16);box-shadow:0 0 0 2px var(--bad),var(--sh-lg)}
+.da-ico{width:44px;height:44px;border-radius:14px;background:var(--bad-soft);color:var(--bad-ink);display:flex;align-items:center;justify-content:center;flex:none}
+.da-ico svg{width:22px;height:22px}
+.da-main{flex:1 1 240px;min-width:0}
+.da-t{font-weight:600;font-size:var(--fs-lg);overflow-wrap:anywhere}
+.da-s{color:var(--mut);font-size:var(--fs-sm);overflow-wrap:anywhere}
+.da-time{font-family:var(--mono);font-size:26px;font-weight:600;color:var(--bad-ink);font-variant-numeric:tabular-nums}
+.dash-kpis{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:var(--s-14);margin-bottom:var(--s-16)}
+.dash-chart-card{margin-bottom:var(--s-16)}
+.dash-chart{display:block;width:100%;height:120px}
+.dash-chart rect{fill:var(--line)} .dash-chart rect.max{fill:var(--info)} .dash-chart rect.today{fill:var(--bad)}
+.dash-chart-x{display:flex;justify-content:space-between;font-size:var(--fs-xs);color:var(--mut);margin-top:var(--s-6)}
+.dash-grid{gap:var(--s-16)}
 
 /* ---- UX fase 0 (01/12/2026): Centrale sul telefono del reperibile ----
    Prima il primo allarme compariva oltre gli 850 px: banner licenze, banner «consegna di prova», azioni

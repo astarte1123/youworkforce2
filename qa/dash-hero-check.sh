@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Grafica «Essenziale» (B, 01/12/2026): testata della Panoramica (dashHero/alarmSentence/dashChart in app.html).
+# Verifica, senza core e senza browser, che la testata dica solo cose vere:
+# - nessun allarme -> frase tranquilla; allarmi -> quanti e quanti critici; azienda senza Sicurezza -> niente allarmi;
+# - mai numeri che oggi non esistono (presa in carico media, lavoratori protetti, squadre sul campo);
+# - grafico dei 14 giorni solo se l'elenco degli allarmi copre davvero i 14 giorni.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+command -v node >/dev/null || { echo "SKIP: node non disponibile"; exit 0; }
+node - <<'JS'
+const fs = require('fs'), vm = require('vm');
+const src = fs.readFileSync('console/static/app.html', 'utf8');
+let bad = 0, ok = 0;
+const chk = (c, m) => { if (c) ok++; else { bad++; console.log('FAIL  ' + m); } };
+// estrae «function nome(...){...}» contando le graffe
+function grab(name) {
+  const i = src.indexOf('function ' + name + '(');
+  if (i < 0) return null;
+  let j = src.indexOf('{', i), d = 0;
+  for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } }
+  return null;
+}
+const names = ['alarmSentence', 'dashHero', 'dashChart', 'dashGreetName'];
+const code = names.map(grab);
+names.forEach((n, i) => chk(code[i], `${n} non definita in app.html`));
+if (bad) { console.log(`FAIL  dash-hero: ${ok} ok, ${bad} problemi`); process.exit(1); }
+const ctx = {
+  esc: s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+  kpiTile: o => `<div class="kpi">${o.n}|${o.label}</div>`, sevBadge: v => `<span class="sev-b">${v}</span>`,
+  sinceTxt: () => '02:14', etLab: e => ({ sos: 'SOS', mancato_checkin: 'Check-in mancato' }[e] || e), etypeLabel: e => e,
+  incLoc: i => i.site || 'posizione non disponibile', escTxt: () => '', icon: k => `<svg data-i="${k}"></svg>`,
+  UI_LOCALE: () => 'it-IT', t: (k, d) => d, Date, Math, Number, String, Array, Object, JSON, parseInt, isNaN,
+};
+vm.createContext(ctx);
+vm.runInContext(code.join('\n'), ctx);
+const me = { email: 'giulia.verdi@acme.example' };
+const A = [{ tone: 'bad', n: 3, title: 'Allarmi da prendere in carico', link: 'centrale' }, { tone: 'bad', n: 1, title: 'Allarmi critici', link: 'centrale' }];
+const W = [{ tone: 'warn', n: 7, title: 'Consuntivi da approvare', link: 'ore-spese/consuntivi' }];
+const FAKE = ['Presa in carico media', 'Lavoratori protetti', 'Squadre sul campo'];
+const noFake = (h, m) => FAKE.forEach(f => chk(!h.includes(f), `${m}: contiene «${f}» (dato che non esiste)`));
+
+let s = ctx.alarmSentence([], true);
+chk(/Nessuna azione urgente/.test(s), 'nessuna voce -> «Nessuna azione urgente»');
+s = ctx.alarmSentence(A, true);
+chk(s.includes('3 allarmi da gestire'), 'allarmi -> «3 allarmi da gestire»: ' + s);
+chk(s.includes('uno critico'), 'un critico -> «uno critico»: ' + s);
+s = ctx.alarmSentence(W, true);
+chk(!/allarm/i.test(s) && s.includes('7'), 'solo consuntivi -> niente allarmi, c\'è il 7: ' + s);
+s = ctx.alarmSentence(A.concat(W), false);
+chk(!/allarm/i.test(s), 'senza Sicurezza -> nessuna frase sugli allarmi: ' + s);
+
+chk(ctx.dashGreetName({ email: 'giulia.verdi@x' }) === 'Giulia', 'nome dal email -> Giulia');
+chk(ctx.dashGreetName({ email: 'x@y', full_name: 'Mario Rossi' }) === 'Mario', 'nome dal nome completo -> Mario');
+
+let h = ctx.dashHero(A.concat(W), [], me);
+chk(h.includes('Giulia'), 'saluto con il nome');
+chk(!h.includes('dash-alarm'), 'nessun allarme aperto -> nessuna scheda allarme');
+noFake(h, 'senza allarmi');
+const inc = [{ id: '1', state: 'aperto', priority: 4, etype: 'sos', worker: 'Mario Rossi', opened_at: new Date().toISOString(), site: 'Cantiere Nord' },
+  { id: '2', state: 'preso_in_carico', priority: 5, etype: 'sos', worker: 'Luca Bianchi', opened_at: new Date().toISOString() }];
+h = ctx.dashHero(A, inc, me);
+chk(h.includes('Mario Rossi') && h.includes('dash-alarm'), 'allarme aperto -> scheda con Mario Rossi');
+chk(!h.includes('Luca Bianchi'), 'la scheda mostra il non preso in carico, non quello già in carico');
+noFake(h, 'con allarmi');
+h = ctx.dashHero(W, null, me);
+chk(!h.includes('dash-alarm') && !/allarmi da gestire/i.test(h), 'senza Sicurezza (incidents null) -> niente scheda né frase allarmi');
+noFake(h, 'senza Sicurezza');
+
+// grafico: solo se i chiusi elencati coprono i 14 giorni (il core ne elenca al massimo 300)
+const now = Date.now(), day = 864e5;
+const few = Array.from({ length: 20 }, (_, k) => ({ state: 'chiuso', opened_at: new Date(now - (k % 14) * day).toISOString() }));
+chk(/<svg/.test(ctx.dashChart(few)), 'pochi allarmi -> grafico');
+const full = Array.from({ length: 300 }, () => ({ state: 'chiuso', opened_at: new Date(now - 3600e3).toISOString() }));
+chk(ctx.dashChart(full) === '', 'elenco troncato (300 chiusi tutti di oggi) -> niente grafico');
+chk(ctx.dashChart(null) === '' && ctx.dashChart([]) === '', 'nessun dato -> niente grafico');
+
+console.log(`${bad ? 'FAIL' : 'OK'}  dash-hero: ${ok} controlli ok, ${bad} problemi`);
+process.exit(bad ? 1 : 0);
+JS

@@ -1007,19 +1007,63 @@ function dKpi(ico,label,n,cls=''){return `<div class="kpi-inline${cls==='pri3'?'
   <div><div class="n">${esc(n)}</div><div class="l">${label}</div></div></div>`;}
 
 let DASH_EDIT=false, DASH_LAYOUT=[], DASH_CANEDIT=false, DASH_DRAG=null;
-// "Cosa fare adesso": azioni in sospeso tagliate sul ruolo (fonte: GET /api/home-tasks).
-function tasksHtml(items){
-  const nome = ME ? esc(ME.email.split('@')[0]) : '';
-  if(!items.length){
-    return `<div class="card pad dash-calm"><div class="row" style="gap:var(--s-10);align-items:center">
-      <span class="dash-ok">${icon('check')}</span><div><b>Tutto sotto controllo${nome?', '+nome:''}</b>
-      <div class="small mut">Nessuna azione urgente per il tuo ruolo in questo momento.</div></div></div></div>`;
-  }
-  // UX fase 3: «Cosa fare adesso» come riga di KPI; ogni numero porta alla lista che lo contiene.
-  // Rosso solo per gli allarmi da gestire (tone 'bad'); il resto è informazione.
-  const tile=i=>kpiTile({n:(i.n!=null?i.n:(parseInt(i.detail,10)||'•')), label:esc(i.title), sub:esc(i.detail), alert:i.tone==='bad', href:'#/'+i.link});
-  return `<h2 class="dash-h">Cosa fare adesso</h2><div class="kpi-grid">${items.map(tile).join('')}</div>`;
-}
+// Grafica B (01/12/2026): testata della Panoramica. Saluto, una frase su cosa c'è da fare, l'allarme più
+// urgente non preso in carico e i numeri di «Cosa fare adesso» (fonte: GET /api/home-tasks). Solo dati veri:
+// niente «presa in carico media», «lavoratori protetti» o «squadre sul campo» finché il core non li calcola.
+// incidents === null = l'utente non vede la Centrale (azienda senza Sicurezza o ruolo senza allarmi).
+// Verificata da qa/dash-hero-check.sh.
+function dashGreetName(me){
+  if(me&&me.full_name&&String(me.full_name).trim()) return String(me.full_name).trim().split(/\s+/)[0];
+  const l=String((me&&me.email)||'').split('@')[0].split(/[._-]/)[0];
+  return l ? l.charAt(0).toUpperCase()+l.slice(1) : ''; }
+function alarmSentence(items, safety){
+  const al=x=>/^allarmi/i.test(x.title||'')||String(x.link||'').startsWith('centrale');
+  const list=(items||[]).filter(x=>safety||!al(x));
+  if(!list.length) return 'Nessuna azione urgente per il tuo ruolo in questo momento.';
+  const open=list.find(x=>al(x)&&!/critic/i.test(x.title||'')), crit=list.find(x=>al(x)&&/critic/i.test(x.title||''));
+  // ogni pezzo in un suo elemento: il traduttore (i18n.js) traduce un testo alla volta
+  const rest=list.filter(x=>!al(x)).map(x=>`<span>${x.n!=null?esc(x.n)+' ':''}${esc(x.title||'')}</span>`);
+  const n=open&&open.n ? open.n : (crit&&crit.n ? crit.n : 0);
+  if(!n) return `<span>Da fare:</span> ${rest.join(', ')}.`;
+  let txt = n==1 ? `<span>C'è</span> <b class="dh-bad">1 allarme da gestire</b>` : `<span>Ci sono</span> <b class="dh-bad">${esc(n)} allarmi da gestire</b>`;
+  if(crit&&crit.n) txt += crit.n==1 ? ', <span>uno critico</span>' : `, <span>${esc(crit.n)} critici</span>`;
+  return txt + '.' + (rest.length ? ` <span>Poi:</span> ${rest.join(', ')}.` : ' <span>Il resto è sotto controllo.</span>'); }
+function dashHero(items, incidents, me, actions){
+  const safety=incidents!=null, hr=new Date().getHours();
+  const hi=hr<13?'Buongiorno':hr<18?'Buon pomeriggio':'Buonasera', name=dashGreetName(me);
+  let date=''; try{ date=new Date().toLocaleDateString(UI_LOCALE(),{weekday:'long',day:'numeric',month:'long'}); date=date.charAt(0).toUpperCase()+date.slice(1); }catch(e){}
+  const open=(incidents||[]).filter(i=>i.state==='aperto')
+    .sort((a,b)=>((b.priority||0)-(a.priority||0))||(Date.parse(a.opened_at||0)-Date.parse(b.opened_at||0)));
+  const top=open[0], et=top?escTxt(top):'';
+  const card=top?`<div class="dash-alarm">
+      <span class="da-ico">${icon(typeof etypeIcon==='function'?etypeIcon(top.etype):'alert')}</span>
+      <div class="da-main"><div class="da-t">${esc(top.worker||'Lavoratore non indicato')} · ${esc(etLab(top.etype))}</div>
+        <div class="da-s">${incLoc(top)}${et?' · '+esc(et):''}</div></div>
+      <div class="da-time"${top.opened_at?` data-since="${esc(top.opened_at)}"`:''} title="senza presa in carico">${sinceTxt(top.opened_at)}</div>
+      <button class="btn" onclick="dashOpenAlarm('${esc(top.id)}')">Apri</button></div>`:'';
+  const its=(items||[]).filter(x=>safety||!(/^allarmi/i.test(x.title||'')||String(x.link||'').startsWith('centrale')));
+  const tiles=its.map(i=>kpiTile({n:(i.n!=null?i.n:(parseInt(i.detail,10)||'•')), label:esc(i.title), sub:esc(i.detail), alert:i.tone==='bad', href:'#/'+i.link})).join('');
+  return `<div class="page-h dash-top"><div><div class="dh-date">${esc(date)}</div><h1><span>${hi}</span>${name?', '+esc(name):''}</h1>
+      <p class="dh-sent">${alarmSentence(items,safety)}</p></div>${actions||''}</div>
+    ${card}${tiles?`<div class="kpi-grid dash-kpis">${tiles}</div>`:''}`; }
+// Allarmi aperti ogni giorno negli ultimi 14 giorni. Il core elenca tutti gli aperti e gli ultimi 300 chiusi:
+// se 300 chiusi non arrivano a 14 giorni fa, il conteggio sarebbe falso e il grafico non si mostra.
+function dashChart(list){
+  if(!Array.isArray(list)||!list.length) return '';
+  const day=864e5, now=new Date(), t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()-13*day;
+  const closed=list.filter(i=>i.state==='chiuso');
+  if(closed.length>=300 && !(Math.min(...closed.map(i=>Date.parse(i.opened_at||0)))<t0)) return '';
+  const b=new Array(14).fill(0);
+  list.forEach(i=>{ const t=Date.parse(i.opened_at||''); if(isNaN(t)||t<t0) return; const k=Math.floor((t-t0)/day); if(k>=0&&k<14) b[k]++; });
+  const tot=b.reduce((a,c)=>a+c,0); if(!tot) return '';
+  const mx=Math.max(...b), H=80;
+  const lab=k=>{ try{ return new Date(t0+k*day).toLocaleDateString(UI_LOCALE(),{day:'numeric',month:'short'}); }catch(e){ return ''; } };
+  const bars=b.map((n,k)=>{ const h=n?Math.max(4,Math.round(n/mx*(H-4))):2; const cls=k===13?'today':(n===mx?'max':'');
+    return `<rect class="${cls}" x="${k*20+3}" y="${H-h}" width="14" height="${h}" rx="4"><title>${esc(lab(k))}: ${n}</title></rect>`; }).join('');
+  return `<div class="card dash-chart-card"><div class="card-h"><h2>Allarmi negli ultimi 14 giorni</h2><span class="small mut">${tot} in tutto · massimo ${mx} in un giorno</span></div>
+    <div class="card-b"><svg class="dash-chart" viewBox="0 0 280 ${H}" preserveAspectRatio="none" role="img" aria-label="Allarmi negli ultimi 14 giorni: ${tot} in tutto, massimo ${mx} in un giorno">${bars}</svg>
+    <div class="dash-chart-x"><span>${esc(lab(0))}</span><span>oggi</span></div></div></div>`; }
+function dashOpenAlarm(id){ CEN.sel=id; location.hash='#/centrale'; }
 async function vDashboard(v){
   let lay; try{ lay=await api('/dashboard/layout'); }catch(e){ lay={widgets:[],can_edit:false}; }
   DASH_LAYOUT=(lay.widgets||[]).map(w=>({...w})); DASH_CANEDIT=!!lay.can_edit; DASH_EDIT=false;
@@ -1036,11 +1080,15 @@ async function renderDash(v){
     bindDashDnD(v); return;
   }
   const vis=DASH_LAYOUT.filter(w=>w.enabled!==false && DASH_WIDGETS[w.key]);
-  const [tasks,...data]=await Promise.all([api('/home-tasks').catch(()=>({items:[]})), ...vis.map(w=>DASH_WIDGETS[w.key].load().catch(()=>null))]);
+  // allarmi solo per chi vede la Centrale: per gli altri la testata non parla di allarmi
+  const safety=visibleNav().some(n=>n.k==='centrale');
+  const [tasks,incs,...data]=await Promise.all([api('/home-tasks').catch(()=>({items:[]})), safety?api('/incidents').catch(()=>[]):Promise.resolve(null),
+    ...vis.map(w=>DASH_WIDGETS[w.key].load().catch(()=>null))]);
   const cards=vis.map((w,i)=>{ const def=DASH_WIDGETS[w.key]; const span=w.size==='full'?'grid-column:1/-1':'';
     return `<div class="card" style="${span}"><div class="card-h"><h2>${esc(def.title)}</h2>${def.goto?`<a onclick="location.hash='#/${def.goto}'">apri →</a>`:''}</div><div class="card-b">${def.body(data[i])}</div></div>`;
   }).join('');
-  v.innerHTML=hdr+tasksHtml((tasks&&tasks.items)||[])+`<div class="grid g2">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
+  const acts=DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)"><button class="btn ghost" onclick="dashOrganize()">⚙ Organizza</button></div>`:'';
+  v.innerHTML=dashHero((tasks&&tasks.items)||[], incs, ME, acts)+dashChart(incs)+`<div class="grid g2 dash-grid">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
   bindRows(v);
 }
 function dashEditTile(w,i){ const def=DASH_WIDGETS[w.key]; if(!def)return '';
@@ -5573,7 +5621,7 @@ function widgetCaption(w,num,tripped,tr){
   if(w.threshold!=null) parts.push(tripped?('oltre la soglia '+fmtNum(w.threshold)+u):('soglia '+fmtNum(w.threshold)+u+' non superata'));
   return parts.join(' · ')||'Valore corrente stabile.';
 }
-const DASH_CARD='background:var(--surface,var(--card,#fff));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--sh-sm,0 1px 2px rgba(0,0,0,.05))';
+const DASH_CARD='background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--r);padding:var(--s-16);box-shadow:var(--sh)';
 function wCard(inner){ return `<div style="${DASH_CARD}">${inner}</div>`; }
 function wHead(w,tr){ return `<div class="spread" style="margin-bottom:var(--s-4)">
   <span class="small mut" style="font-weight:700;text-transform:uppercase;letter-spacing:.5px;overflow:hidden;text-overflow:ellipsis">${esc(w.label)}</span>
