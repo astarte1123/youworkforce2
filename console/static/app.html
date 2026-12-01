@@ -1236,7 +1236,8 @@ async function vCentrale(v){
       <div class="seg" id="cenTabs"></div>
       <input id="incSearch" class="grow" placeholder="${t('cen_search','🔎 Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()" style="min-width:220px">
     </div>
-    <div style="overflow-x:auto;margin-top:var(--s-10)"><table class="table" data-export="centrale-allarmi" data-enhance="off" id="incTable"><thead><tr><th>${t('col_type','Tipo')}</th><th title="Tempo dall'apertura dell'allarme">${t('col_since','Da quanto')}</th><th>${t('col_site','Sede')}</th><th>${t('col_assignee','Assegnato')}</th><th>${t('col_status','Stato')}</th><th>${t('col_priority','Priorità')}</th><th>${t('col_correlation','Riferimento')}</th></tr></thead>
+    <div id="incCards" class="cen-cards" aria-label="Allarmi"></div>
+    <div class="cen-tbl" style="overflow-x:auto;margin-top:var(--s-10)"><table class="table" data-export="centrale-allarmi" data-enhance="off" id="incTable"><thead><tr><th>${t('col_type','Tipo')}</th><th title="Tempo dall'apertura dell'allarme">${t('col_since','Da quanto')}</th><th>${t('col_site','Sede')}</th><th>${t('col_assignee','Assegnato')}</th><th>${t('col_status','Stato')}</th><th>${t('col_priority','Priorità')}</th><th>${t('col_correlation','Riferimento')}</th></tr></thead>
     <tbody id="incBody"></tbody></table></div>
     <div id="incEmpty" class="empty" hidden style="padding:var(--s-28) var(--s-8)">${ICON.check}<div>${t('cen_empty','Nessun allarme in questa vista')}</div></div>
     <div id="incPager" class="row" style="justify-content:space-between;align-items:center;margin-top:var(--s-10);padding:0 var(--gutter);flex-wrap:wrap;gap:var(--s-8)"></div>
@@ -1303,8 +1304,20 @@ function cenRender(){
     <td class="small">${esc(i.site||'—')}</td><td class="small">${esc(i.assignee||'—')}</td><td>${chip(i.state)}</td>
     <td>${sevBadge(i.priority||0)}</td>
     <td class="mono small mut" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</td></tr>`).join('');
+  // PO 01/12/2026: sul telefono la tabella scorreva di lato; lì la coda è fatta di schede (come «Assegnati
+  // a me»). Stessi allarmi, stesso ordine e stessa pagina della tabella: il CSS mostra l'una o le altre.
+  const cards=$('#incCards');
+  if(cards) cards.innerHTML=pageItems.map(i=>`<div class="card clk-card miei-card cen-card${i.priority>=4?' p-crit':i.priority>=3?' p-high':''}${i.state==='aperto'?' inc-live':''}${CEN.sel===i.id?' sel':''}" data-inc="${i.id}" role="button" tabindex="0">
+      <div class="spread"><b>${esc(etLab(i.etype))}${i.attribution_uncertain?` <span class="cen-unc" title="attribuzione lavoratore da verificare">${icon('alert')}</span>`:''}</b><span class="cen-tags">${sevBadge(i.priority||0)}${chip(i.state)}</span></div>
+      <div class="small mut mt-4">${i.worker?(esc(i.worker)+' · '):''}${incLoc(i)}</div>
+      <div class="small mut mt-2">${[i.site?`<span>${esc(i.site)}</span>`:'<span>Sede non indicata</span>',
+        i.assignee?`<span>In carico a ${esc(i.assignee)}</span>`:'',
+        i.opened_at?`<span class="cen-since">Aperto da <span data-since="${esc(i.opened_at)}" data-since-fmt="words">${sinceWords(i.opened_at)}</span></span>`:''].filter(Boolean).join(' · ')}</div>
+    </div>`).join('');
   empty.hidden = total>0;
   $$('#incBody [data-inc]').forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
+  $$('#incCards [data-inc]').forEach(c=>{ c.onclick=()=>openIncident(c.dataset.inc);
+    c.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openIncident(c.dataset.inc); } }; });
   if(total===0){ pager.innerHTML=''; return; }
   const from=start+1, to=Math.min(start+CEN.size,total);
   pager.innerHTML=`<span class="small mut">${t('pager_showing','Mostra')} ${from}–${to} ${t('pager_of','di')} ${total}</span>
@@ -1437,7 +1450,7 @@ async function openIncident(id){
   const [list,tl,users,OC]=await Promise.all([api('/incidents'),api('/incidents/'+id+'/timeline').catch(()=>[]),
     can(['operatore','tenant_admin'])?api('/users').catch(()=>[]):Promise.resolve([]), api('/oncall-now-native').catch(()=>({available:false}))]);
   const i=list.find(x=>x.id===id)||{};
-  if(typeof CEN!=='undefined'){ CEN.sel=id; $$('#incBody tr').forEach(r=>r.classList.toggle('sel',r.dataset.inc===id)); }
+  if(typeof CEN!=='undefined'){ CEN.sel=id; $$('#incBody tr, #incCards [data-inc]').forEach(r=>r.classList.toggle('sel',r.dataset.inc===id)); }
   const canOp=can(['operatore','tenant_admin']);
   // UX fase 3: le azioni che servono a chi risponde stanno insieme, in alto
   const first=i.worker?esc(String(i.worker).split(/[ @]/)[0]):'il lavoratore';

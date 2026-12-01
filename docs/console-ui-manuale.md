@@ -407,7 +407,12 @@ Prima fase dello studio UI/UX (ramo `feat/ux-fase0`). Cambia poco l'aspetto, mol
 - **Filigrane di sezione tolte**: stavano sopra i contenuti e su telefono coprivano metà Centrale.
 - **Centrale sul telefono** (`body[data-page="centrale"]`, ≤640 px): allarmi subito sotto il titolo;
   avviso di consegna dopo l'elenco; niente avviso licenze, esportazione, operazioni in blocco,
-  pulsante assistente; tabella senza Sede e Riferimento. `setActive()` scrive `data-page`.
+  pulsante assistente. `setActive()` scrive `data-page`. Dal 01/12/2026 (PO) la tabella `.cen-tbl`
+  è nascosta e la coda è fatta di schede `#incCards` (`.miei-card.cen-card`, come «Assegnati a me»):
+  `cenRender()` scrive righe e schede dagli stessi `pageItems`, il CSS ne mostra una sola (schede
+  solo ≤640 px). Scheda = `role="button"`, Invio/Spazio aprono l'allarme; non preso in carico =
+  `.inc-live` (bordo rosso lampeggiante `cenBlink`, fermo con *riduci movimento*); aperta = `.sel`.
+  Collaudo cliccato a 390 e 360 px: nessuno scorrimento orizzontale.
 - **App del lavoratore**: SOS con conto alla rovescia di 3 s (Annulla / Invia subito, posizione letta
   in parallelo); stato dell'SOS persistente da `GET /api/worker/sos/:id` (solo il proprio SOS, solo
   nel proprio tenant: ricevuto → preso in carico da *nome* → chiuso); stato reale della posizione

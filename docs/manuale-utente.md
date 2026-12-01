@@ -797,6 +797,10 @@ Menu **Operatività → Centrale allarmi**.
   *Esterno, posizione GPS* con la precisione, oppure la sede. Niente coordinate nelle righe: il punto
   si vede sulla mappa del dettaglio. Gli allarmi aperti e non ancora presi in carico
   **lampeggiano** in rosso.
+- **Sul telefono** la tabella diventa un elenco di **schede**, come in *Assegnati a me*: tipo,
+  gravità e stato in alto; lavoratore e posizione; sede, chi l'ha in carico e «Aperto da …» (in
+  rosso se nessuno l'ha ancora preso). Stessi allarmi, stesso ordine, stessi filtri e pagine della
+  tabella; tocca una scheda per aprire l'allarme. Niente più scorrimento di lato.
 - In alto a destra **live** indica che gli allarmi arrivano in tempo reale (con suono e finestra).
   Se compare «flusso interrotto · riprovo» la console si ricollega da sola e, appena collegata,
   mostra gli allarmi arrivati nel frattempo; finché non è collegata controlla ogni 30 secondi. Chi

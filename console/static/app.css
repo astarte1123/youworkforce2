@@ -555,6 +555,18 @@ td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .alarm-hero{background:#8e1426}}
 .miei-card{padding:var(--s-14);border-left:4px solid var(--line)}
 .miei-card.p-crit{border-left-color:var(--bad)} .miei-card.p-high{border-left-color:var(--warn)}
+/* Centrale sul telefono: schede al posto della tabella (visibili solo sotto i 640 px, regole più sotto).
+   Allarme non preso in carico = bordo rosso lampeggiante e tempo in rosso, come la riga della tabella. */
+.cen-cards{display:none;flex-direction:column;gap:var(--s-10);margin-top:var(--s-10)}
+.cen-card.inc-live{border-left-color:var(--bad);animation:cenBlink 1.15s ease-in-out infinite}
+@keyframes cenBlink{0%,100%{background:var(--surface)}50%{background:var(--bad-soft)}}
+.cen-card.inc-live>.spread b,.cen-card.inc-live .cen-since{color:var(--bad);font-weight:600}
+.cen-card.sel{box-shadow:inset 0 0 0 2px var(--ink)}
+.cen-card .spread{gap:var(--s-8);align-items:flex-start}
+.cen-tags{display:flex;gap:var(--s-6);flex:none;align-items:center}
+.cen-unc{color:var(--warn)} .cen-unc svg{width:14px;height:14px;vertical-align:-2px}
+.cen-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){ .cen-card.inc-live{animation:none;background:var(--bad-soft)} }
 .mt-2{margin-top:var(--s-2)} .mt-4{margin-top:var(--s-4)} .mb-10{margin-bottom:var(--s-10)} .right{text-align:right}
 /* UX fase 3: Panoramica, «Cosa fare adesso» come KPI cliccabili */
 .dash-h{font-size:var(--fs-sm);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 var(--s-8)}
@@ -575,9 +587,9 @@ td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums
   body[data-page="centrale"] #view>.card:not(.delivery-banner){order:4}
   body[data-page="centrale"] #view>.delivery-banner{order:5;margin:var(--s-12) 0 0}
   body[data-page="centrale"] .cen-bulk,body[data-page="centrale"] #view .tbl-tools{display:none}
-  /* tabella: restano Tipo (chi e dove), Da quanto, Assegnato, Stato, Priorità; Sede e Riferimento sono nel dettaglio */
-  body[data-page="centrale"] #incTable th:nth-child(3),body[data-page="centrale"] #incTable td:nth-child(3),
-  body[data-page="centrale"] #incTable th:nth-child(7),body[data-page="centrale"] #incTable td:nth-child(7){display:none}
+  /* PO 01/12/2026: la tabella scorreva di lato; sul telefono la coda è fatta di schede (#incCards, cenRender) */
+  body[data-page="centrale"] .cen-tbl{display:none}
+  body[data-page="centrale"] .cen-cards{display:flex}
   /* l'assistente copriva la prima riga degli allarmi */
   body[data-page="centrale"] #fab{display:none}
 }
