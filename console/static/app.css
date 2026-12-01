@@ -302,12 +302,6 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .clk-go{color:var(--faint);font-size:18px;font-weight:700;line-height:1;transition:color .12s,transform .12s}
 .clk-card:hover .clk-go{color:var(--fg);transform:translateX(2px)}
 
-/* ---- riga incidente APERTO (non ancora preso in carico): evidenziata + lampeggiante ---- */
-tr.inc-live td{animation:incBlink 1.15s ease-in-out infinite}
-tr.inc-live td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
-tr.inc-live b{color:var(--bad-ink)}
-@keyframes incBlink{0%,100%{background:transparent}50%{background:var(--bad-soft)}}
-@media (prefers-reduced-motion:reduce){ tr.inc-live td{animation:none;background:var(--bad-soft)} }
 
 /* ---- segmented control (tab Aperti/Chiusi/Tutti in Centrale) ---- */
 .seg{display:inline-flex;flex-wrap:wrap;background:transparent;border:0;border-radius:var(--r-pill);padding:0;gap:var(--s-8)}
@@ -540,49 +534,91 @@ tr.clk:focus-visible td{background:var(--bg2)}
 .cen-empty svg{width:28px;height:28px;margin-bottom:var(--s-8);color:var(--faint)}
 @media(min-width:1200px){
   .cen-split{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:var(--s-16);align-items:start}
-  .cen-detail{display:block;position:sticky;top:76px;max-height:calc(100vh - 96px);overflow:auto;background:var(--surface);
-    border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
-  /* accanto al dettaglio la coda resta leggibile senza scorrere: Sede e Riferimento sono nel pannello */
-  #incTable th:nth-child(3),#incTable td:nth-child(3),#incTable th:nth-child(7),#incTable td:nth-child(7){display:none}
+  .cen-detail{display:block;position:sticky;top:80px;max-height:calc(100vh - 100px);overflow:auto;background:var(--surface);
+    border:0;border-radius:var(--r-lg);box-shadow:0 0 0 1px var(--line-soft),var(--sh-lg)}
 }
-.cen-dh{display:flex;justify-content:space-between;align-items:center;gap:var(--s-10);padding:var(--s-12) var(--s-16);border-bottom:1px solid var(--line)}
-.cen-dh h2{font-size:var(--fs-lg)}
-.cen-db{padding:var(--s-16)}
-#incTable tr.sel td{background:var(--bg2)} #incTable tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
-.inc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s-12);margin-bottom:var(--s-10)}
+.cen-dh{display:flex;justify-content:space-between;align-items:center;gap:var(--s-10);padding:var(--s-14) var(--s-20);border-bottom:1px solid var(--line-soft)}
+.cen-dh h2{font-size:var(--fs-md);color:var(--mut);font-weight:600}
+.cen-db{padding:var(--s-20)}
+/* Grafica B: coda della Centrale a schede (incCard in app.html). Un allarme non preso in carico ha l'anello
+   rosso e lampeggia piano: resta la cosa piu' evidente della pagina, anche accanto a schede bianche. */
+.cen-filters{display:flex;align-items:center;gap:var(--s-12);flex-wrap:wrap;margin-bottom:var(--s-14)}
+.cen-filters .cen-q{flex:1 1 220px;max-width:360px;width:auto;border-radius:12px}
+.cen-filters .cen-tools{margin:0 0 0 auto}
+.inc-list{display:flex;flex-direction:column;gap:var(--s-10)}
+.inc-card{display:flex;align-items:center;gap:var(--s-14);background:var(--surface);border-radius:var(--r);padding:var(--s-16) var(--s-18);
+  box-shadow:var(--sh);cursor:pointer;transition:box-shadow .12s,background .12s;min-width:0}
+.inc-card:hover{box-shadow:0 0 0 1px var(--mut),var(--sh)}
+.inc-card:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.inc-card.calm{background:var(--surface2);box-shadow:0 0 0 1px var(--line-soft)}
+.inc-card.calm:hover{box-shadow:0 0 0 1px var(--mut)}
+.inc-card.urgent{box-shadow:0 0 0 2px var(--bad),var(--sh);animation:incBlink 1.4s ease-in-out infinite}
+.inc-card.sel{box-shadow:0 0 0 2px var(--ink),var(--sh-lg)}
+.inc-card.urgent.sel{box-shadow:0 0 0 2px var(--bad),0 0 0 4px var(--ink),var(--sh-lg)}
+@keyframes incBlink{0%,100%{background:var(--surface)}50%{background:var(--bad-soft)}}
+@media (prefers-reduced-motion:reduce){ .inc-card.urgent{animation:none;background:var(--bad-soft)} }
+.ic-ico{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none}
+.ic-ico svg{width:20px;height:20px}
+.ic-ico.t-bad{background:var(--bad-soft);color:var(--bad-ink)}
+.ic-ico.t-warn{background:var(--warn-soft);color:var(--warn)}
+.ic-ico.t-info{background:var(--info-soft);color:var(--info)}
+.ic-main{flex:1;min-width:0}
+.ic-t{font-weight:600;overflow-wrap:anywhere}
+.ic-warn{color:var(--warn)}
+.ic-s{font-size:var(--fs-sm);color:var(--mut);overflow-wrap:anywhere;margin-top:var(--s-2)}
+.ic-side{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s-4);flex:none;text-align:right}
+.ic-badges{display:flex;gap:var(--s-6);flex-wrap:wrap;justify-content:flex-end}
+.ic-time{font-family:var(--mono);font-size:var(--fs-lg);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.ic-time.hot{color:var(--bad-ink)}
+.ic-ref{font-family:var(--mono);font-size:var(--fs-xs);color:var(--mut)}
+.cen-pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--s-8);margin-top:var(--s-14)}
+#incEmpty{padding:var(--s-28) var(--s-8)}
+@media(max-width:640px){
+  .inc-card{flex-wrap:wrap;padding:var(--s-14);gap:var(--s-10) var(--s-12)}
+  .ic-side{flex-direction:row;align-items:center;justify-content:space-between;width:100%;padding-left:52px}
+  .ic-ref{display:none}
+  .cen-filters .cen-q{max-width:none}
+}
+/* dettaglio: chi, cosa, da quanto; azione principale a tutta larghezza; catena di avviso in un riquadro */
+.inc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s-12);margin-bottom:var(--s-16)}
+.ih-main{min-width:0}
+.ih-who{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.2;overflow-wrap:anywhere}
+.ih-sub{font-size:var(--fs-sm);color:var(--mut);margin-top:var(--s-2)}
+.ih-badges{gap:var(--s-6);margin-top:var(--s-8)}
+.inc-chain{background:var(--surface2);border-radius:14px;padding:var(--s-12) var(--s-14);margin-bottom:var(--s-12)}
+.inc-chain .ch-h{display:flex;gap:var(--s-6);align-items:center;font-weight:600;font-size:var(--fs-sm)}
+.inc-chain .ch-h svg{width:15px;height:15px}
+.esc-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s-4);margin:var(--s-8) 0}
+.esc-bar span{height:6px;border-radius:var(--r-pill);background:var(--line)}
+.esc-bar .done{background:var(--ink)} .esc-bar .now{background:var(--bad)}
 .inc-timer{text-align:right;flex:none}
 .inc-timer b{display:block;font-family:var(--mono);font-size:var(--fs-2xl);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
 .inc-timer.hot b{color:var(--bad-ink)}
 .inc-timer span{font-size:var(--fs-xs);color:var(--mut)}
 .inc-esc{display:flex;gap:var(--s-8);align-items:center;font-size:var(--fs-sm);color:var(--mut);margin-bottom:var(--s-12)}
 .inc-esc svg{width:16px;height:16px;flex:none}
-.inc-acts{display:flex;flex-wrap:wrap;gap:var(--s-8);margin-bottom:var(--s-14)}
+.inc-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s-8);margin-bottom:var(--s-14)}
+.inc-acts .btn{justify-content:center}
+.inc-acts .inc-main,.inc-acts>.chip{grid-column:1/-1}
 .inc-acts .btn svg{width:16px;height:16px}
-.inc-where{margin-bottom:var(--s-12);background:var(--bg2);border-left:4px solid var(--line)}
-.inc-where.hot{background:var(--bad-soft);border-left-color:var(--bad)}
+.inc-where{margin-bottom:var(--s-12);background:var(--surface2);box-shadow:none;border-radius:14px}
+.inc-where.hot{background:var(--bad-soft)}
 .inc-where b svg{width:15px;height:15px;vertical-align:-2px}
 .inc-kv{display:grid;grid-template-columns:auto 1fr;gap:var(--s-6) var(--s-14);font-size:var(--fs-sm);margin:var(--s-12) 0}
 .inc-kv dt{color:var(--mut)} .inc-kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .inc-sec{margin-top:var(--s-12)} .inc-sec h3{font-size:var(--fs-sm);margin-bottom:var(--s-4)}
-td.since-live{color:var(--bad-ink);font-weight:600;font-variant-numeric:tabular-nums}
 /* UX fase 3: «Assegnati a me» del reperibile. L'allarme più urgente in grande, azioni a portata di pollice */
-.alarm-hero{background:var(--bad);color:#fff;border-radius:var(--r);padding:var(--s-16);margin-bottom:var(--s-14);display:flex;flex-direction:column;gap:var(--s-6)}
+.alarm-hero{background:var(--surface);color:var(--fg);border-radius:var(--r-lg);padding:var(--s-20) 22px;margin-bottom:var(--s-16);
+  display:flex;flex-direction:column;gap:var(--s-6);box-shadow:0 0 0 2px var(--bad),var(--sh-lg)}
 .alarm-hero .ah-top{display:flex;justify-content:space-between;align-items:center;gap:var(--s-8)}
-.alarm-hero .ah-k{font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.alarm-hero .sev-b{background:#fff;color:var(--bad-ink);box-shadow:none}
-.alarm-hero .ah-who{font-size:var(--fs-xl);font-weight:700}
-.alarm-hero .ah-where{font-size:var(--fs-sm);opacity:.95} .alarm-hero .mut{color:inherit;opacity:.9}
-.alarm-hero .ah-time{font-size:var(--fs-sm)} .alarm-hero .ah-time b{font-family:var(--mono);font-size:var(--fs-2xl);font-variant-numeric:tabular-nums;margin-right:var(--s-4)}
-.alarm-hero .ah-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--s-8);margin-top:var(--s-6)}
+.alarm-hero .ah-k{font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--bad-ink)}
+.alarm-hero .ah-who{font-size:22px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+.alarm-hero .ah-where{font-size:var(--fs-sm);color:var(--mut);overflow-wrap:anywhere}
+.alarm-hero .ah-time{font-size:var(--fs-sm);color:var(--mut)} .alarm-hero .ah-time b{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:600;font-variant-numeric:tabular-nums;margin-right:var(--s-4);color:var(--bad-ink)}
+.alarm-hero .ah-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--s-8);margin-top:var(--s-8)}
 .alarm-hero .ah-acts .btn{justify-content:center;min-height:48px}
-.alarm-hero .ah-acts .btn.ghost{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.55)}
-.alarm-hero .ah-acts .btn.ghost:hover{background:rgba(255,255,255,.26)}
-.alarm-hero .ah-acts .ah-main{background:#fff;color:#8e0d1d;grid-column:1/-1}
+.alarm-hero .ah-acts .ah-main{grid-column:1/-1}
 .alarm-hero .ah-acts .btn svg{width:18px;height:18px}
-:root[data-theme="dark"] .alarm-hero,:root.dark .alarm-hero{background:#8e1426}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .alarm-hero{background:#8e1426}}
-.miei-card{padding:var(--s-14);border-left:4px solid var(--line)}
-.miei-card.p-crit{border-left-color:var(--bad)} .miei-card.p-high{border-left-color:var(--warn)}
 .mt-2{margin-top:var(--s-2)} .mt-4{margin-top:var(--s-4)} .mb-10{margin-bottom:var(--s-10)} .right{text-align:right}
 /* UX fase 3: Panoramica, «Cosa fare adesso» come KPI cliccabili */
 .dash-h{font-size:var(--fs-sm);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 var(--s-8)}
@@ -603,9 +639,6 @@ td.since-live{color:var(--bad-ink);font-weight:600;font-variant-numeric:tabular-
   body[data-page="centrale"] #view>.card:not(.delivery-banner){order:4}
   body[data-page="centrale"] #view>.delivery-banner{order:5;margin:var(--s-12) 0 0}
   body[data-page="centrale"] .cen-bulk,body[data-page="centrale"] #view .tbl-tools{display:none}
-  /* tabella: restano Tipo (chi e dove), Da quanto, Assegnato, Stato, Priorità; Sede e Riferimento sono nel dettaglio */
-  body[data-page="centrale"] #incTable th:nth-child(3),body[data-page="centrale"] #incTable td:nth-child(3),
-  body[data-page="centrale"] #incTable th:nth-child(7),body[data-page="centrale"] #incTable td:nth-child(7){display:none}
   /* l'assistente copriva la prima riga degli allarmi */
   body[data-page="centrale"] #fab{display:none}
 }

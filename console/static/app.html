@@ -797,7 +797,7 @@ function liveRefresh(k, sub){
   LIVE_T=setTimeout(()=>{
     const [k2,sub2]=(location.hash.replace('#/','')||'dashboard').split('/');
     if(k2!==k || (sub2||'')!==(sub||'')) return; // l'utente ha cambiato pagina nel frattempo
-    if(k==='centrale' && $('#incBody')) cenLiveRefresh(); else route();
+    if(k==='centrale' && $('#incList')) cenLiveRefresh(); else route();
   }, 1500);
 }
 function connectSSE(){
@@ -1220,16 +1220,15 @@ async function vCentrale(v){
   v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk?`<span class="row cen-bulk" style="gap:var(--s-8)">${bulk}</span>`:''}${onc}</div></div>
   ${ckErr?`<div class="card pad" role="alert" style="border-left:3px solid var(--bad);margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili: <a href="#" onclick="route();return false">riprova</a>.</span></div>`:''}
   <div class="cen-split"><div class="cen-list">
-  <div class="card" style="padding:var(--s-12)">
-    <div class="row" style="gap:var(--s-12);align-items:center;flex-wrap:wrap">
+    <div class="cen-filters">
       <div class="seg" id="cenTabs"></div>
-      <input id="incSearch" class="grow" placeholder="${t('cen_search','🔎 Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()" style="min-width:220px">
+      <input id="incSearch" class="cen-q" placeholder="${t('cen_search','🔎 Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()">
+      <div class="tbl-tools cen-tools">${exportBar('#incList','centrale-allarmi')}</div>
     </div>
-    <div style="overflow-x:auto;margin-top:var(--s-10)"><table class="table" data-export="centrale-allarmi" data-enhance="off" id="incTable"><thead><tr><th>${t('col_type','Tipo')}</th><th title="Tempo dall'apertura dell'allarme">${t('col_since','Da quanto')}</th><th>${t('col_site','Sede')}</th><th>${t('col_assignee','Assegnato')}</th><th>${t('col_status','Stato')}</th><th>${t('col_priority','Priorità')}</th><th>${t('col_correlation','Riferimento')}</th></tr></thead>
-    <tbody id="incBody"></tbody></table></div>
-    <div id="incEmpty" class="empty" hidden style="padding:var(--s-28) var(--s-8)">${ICON.check}<div>${t('cen_empty','Nessun allarme in questa vista')}</div></div>
-    <div id="incPager" class="row" style="justify-content:space-between;align-items:center;margin-top:var(--s-10);padding:0 var(--gutter);flex-wrap:wrap;gap:var(--s-8)"></div>
-  </div></div>
+    <div class="inc-list" id="incList"></div>
+    <div id="incEmpty" class="empty card" hidden>${ICON.check}<div>${t('cen_empty','Nessun allarme in questa vista')}</div></div>
+    <div id="incPager" class="cen-pager"></div>
+  </div>
   <aside class="cen-detail" id="cenDetail" aria-label="Allarme selezionato"><div class="cen-empty">${icon('bell')}<div>Seleziona un allarme per vedere chi è, dove si trova, da quanto aspetta e chi è stato avvisato.</div></div></aside>
   </div>
   ${ckOn?`<div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>${t('cen_checkins','Check-in attivi')}</h2>
@@ -1249,7 +1248,7 @@ function ckRows(CK){ return CK.map(c=>`<tr><td>${esc(c.email)}</td><td>${esc(c.s
 async function cenLiveRefresh(){
   const ckOn=ACTIVE_MODS.has('loneworker');
   const [I,CK]=await Promise.all([api('/incidents').catch(loadFail), ckOn?api('/checkins/list').catch(loadFail):Promise.resolve([])]);
-  if(isLoadFail(I) || !$('#incBody')) return route(); // errore: la pagina mostra l'avviso di caricamento
+  if(isLoadFail(I) || !$('#incList')) return route(); // errore: la pagina mostra l'avviso di caricamento
   const wasOpen=CEN.all.some(i=>i.state!=='chiuso'), isOpen=I.some(i=>i.state!=='chiuso');
   if(wasOpen!==isOpen) return route(); // compaiono/spariscono i pulsanti «Prendi in carico tutti»
   CEN.all=I;
@@ -1284,16 +1283,10 @@ function cenRender(){
   const total=list.length, pages=Math.max(1,Math.ceil(total/CEN.size));
   if(CEN.page>pages)CEN.page=pages;
   const start=(CEN.page-1)*CEN.size, pageItems=list.slice(start,start+CEN.size);
-  const body=$('#incBody'), empty=$('#incEmpty'), pager=$('#incPager');
-  body.innerHTML=pageItems.map(i=>`<tr class="clk${i.state==='aperto'?' inc-live':''}${CEN.sel===i.id?' sel':''}" data-inc="${i.id}">
-    <td><b>${esc(etLab(i.etype))}</b>${i.attribution_uncertain?' <span title="attribuzione lavoratore da verificare" style="color:var(--warn)">⚠</span>':''}
-      <div class="small mut">${i.worker?('👤 '+esc(i.worker)+' · '):''}${incLoc(i)}</div></td>
-    <td class="small nowrap${i.state==='aperto'?' since-live':''}" ${i.opened_at?`data-since="${esc(i.opened_at)}"`:''}>${sinceTxt(i.opened_at)}</td>
-    <td class="small">${esc(i.site||'—')}</td><td class="small">${esc(i.assignee||'—')}</td><td>${chip(i.state)}</td>
-    <td>${sevBadge(i.priority||0)}</td>
-    <td class="mono small mut" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</td></tr>`).join('');
+  const body=$('#incList'), empty=$('#incEmpty'), pager=$('#incPager');
+  body.innerHTML=pageItems.map(i=>incCard(i, CEN.sel===i.id)).join('');
   empty.hidden = total>0;
-  $$('#incBody [data-inc]').forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
+  bindIncCards(body);
   if(total===0){ pager.innerHTML=''; return; }
   const from=start+1, to=Math.min(start+CEN.size,total);
   pager.innerHTML=`<span class="small mut">${t('pager_showing','Mostra')} ${from}–${to} ${t('pager_of','di')} ${total}</span>
@@ -1303,6 +1296,37 @@ function cenRender(){
       <button class="btn ghost small" ${CEN.page>=pages?'disabled':''} onclick="cenPage(1)">${t('pager_next','Succ ›')}</button>
     </div>`;
 }
+// Grafica B: un allarme = una scheda. Icona del tipo nella tinta della gravità, chi e dove, gravità e stato,
+// tempo dall'apertura (rosso finché nessuno lo prende in carico). Tutta la scheda apre il dettaglio.
+const ETYPE_ICON={sos:'sos',man_down:'activity',immobilita:'activity',mancato_checkin:'clock',perdita_contatto:'phone'};
+function etypeIcon(e){ e=String(e||''); return ETYPE_ICON[e] || (e.startsWith('geofence')?'pin':'alert'); }
+function incCard(i, selected){
+  const lv=sevLevel(i.priority||0), tone=lv==='crit'?'bad':lv==='high'?'warn':'info', live=i.state==='aperto';
+  const who=i.worker?esc(i.worker):'';
+  const meta=[i.site?esc(i.site):'', i.assignee?'in carico a '+esc(i.assignee):'',
+    i.assigned_to_me?'<b>assegnato a te</b>':i.notified_me?'<b>sei stato avvisato</b>':''].filter(Boolean).join(' · ');
+  return `<div class="inc-card${live?' urgent':' calm'}${selected?' sel':''}" role="button" tabindex="0" data-inc="${i.id}"
+      aria-label="${esc(etLab(i.etype))}${i.worker?' · '+esc(i.worker):''} · ${esc(stateLabel(i.state))}">
+    <span class="ic-ico t-${tone}">${icon(etypeIcon(i.etype))}</span>
+    <div class="ic-main">
+      <div class="ic-t">${esc(etLab(i.etype))}${who?` <span class="ic-who">· ${who}</span>`:''}${i.attribution_uncertain?' <span class="ic-warn" title="attribuzione lavoratore da verificare">⚠</span>':''}</div>
+      <div class="ic-s">${incLoc(i)}</div>
+      ${meta?`<div class="ic-s">${meta}</div>`:''}
+    </div>
+    <div class="ic-side">
+      <div class="ic-badges">${sevBadge(i.priority||0)}${chip(i.state)}</div>
+      <div class="ic-time${live?' hot':''}" ${i.opened_at?`data-since="${esc(i.opened_at)}"`:''} title="Tempo dall'apertura dell'allarme">${sinceTxt(i.opened_at)}</div>
+      <div class="ic-ref" title="Codice di riferimento dell’allarme">${esc(incRef(i.correlation))}</div>
+    </div></div>`; }
+function bindIncCards(root){ $$('[data-inc]',root).forEach(r=>{ r.onclick=()=>openIncident(r.dataset.inc);
+  r.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openIncident(r.dataset.inc); } }; }); }
+// Catena di avviso in tre tratti (fatto · in corso · da fare): il testo accanto dice il passo esatto.
+function escBar(i){ const st=i.esc_status; if(!st) return '';
+  let seg;
+  if(st==='ack'||st==='closed') seg=['done','done','done'];
+  else if(st==='exhausted') seg=['done','done','now'];
+  else { const s=Math.min(2,Math.max(0,i.esc_step==null?0:i.esc_step)); seg=[0,1,2].map(k=>k<s?'done':k===s?'now':'todo'); }
+  return `<div class="esc-bar" aria-hidden="true">${seg.map(c=>`<span class="${c}"></span>`).join('')}</div>`; }
 // UX fase 3: tempo dall'apertura (mm:ss sotto l'ora), aggiornato ogni secondo per [data-since]
 function sinceTxt(ts){ if(!ts) return '—'; const s=Math.max(0,Math.floor((Date.now()-Date.parse(ts))/1000));
   if(s<3600) return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
@@ -1394,14 +1418,9 @@ async function vMieiAllarmi(v){
         ${incDirUrl(hero)?`<a class="btn ghost lg" href="${esc(incDirUrl(hero))}" target="_blank" rel="noopener noreferrer">${icon('pin')} Indicazioni</a>`:''}
         <button class="btn ghost lg" onclick="openIncident('${hero.id}')">Dettagli</button>
       </div></section>`:''}
-  <div class="col" style="gap:var(--s-10)">${list.filter(i=>i!==hero).map(i=>`
-    <div class="card clk-card miei-card ${i.priority>=4?'p-crit':i.priority>=3?'p-high':''}" data-inc="${i.id}">
-      <div class="spread"><b>${esc(etLab(i.etype))}</b><span class="row" style="gap:var(--s-6)">${sevBadge(i.priority||0)}${chip(i.state)}</span></div>
-      <div class="small mut mt-4">${i.worker?(esc(i.worker)+' · '):''}${incLoc(i)}</div>
-      <div class="small mut mt-2">${esc(i.site||'sede n/d')}${i.assignee?' · in carico a '+esc(i.assignee):''}${i.assigned_to_me?' · <b>assegnato a te</b>':i.notified_me?' · <b>sei stato avvisato</b>':''}${i.opened_at?` · da <span data-since="${esc(i.opened_at)}">${sinceTxt(i.opened_at)}</span>`:''}</div>
-    </div>`).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
+  <div class="inc-list">${list.filter(i=>i!==hero).map(i=>incCard(i,false)).join('')||(hero?'':`<div class="card pad empty">${ICON.check}<div>${tab==='miei'?'Nessun allarme assegnato a te o per cui sei stato avvisato.':'Nessun allarme aperto. Tutto tranquillo.'}</div></div>`)}</div>`;
   if(SSE && SSE.readyState===1){ const w=$('#liveWrap'); if(w) w.innerHTML='<span class="live on">live</span>'; }
-  bindRows(v);
+  bindIncCards(v);
 }
 async function openIncident(id){
   // UI-01 (audit 30/11): come il core, conta il permesso «gestione allarmi» (prima il responsabile, che
@@ -1410,12 +1429,12 @@ async function openIncident(id){
   const [list,tl,users,OC]=await Promise.all([api('/incidents'),api('/incidents/'+id+'/timeline').catch(()=>[]),
     can(['operatore','tenant_admin'])?api('/users').catch(()=>[]):Promise.resolve([]), api('/oncall-now-native').catch(()=>({available:false}))]);
   const i=list.find(x=>x.id===id)||{};
-  if(typeof CEN!=='undefined'){ CEN.sel=id; $$('#incBody tr').forEach(r=>r.classList.toggle('sel',r.dataset.inc===id)); }
+  if(typeof CEN!=='undefined'){ CEN.sel=id; $$('#incList [data-inc]').forEach(r=>r.classList.toggle('sel',r.dataset.inc===id)); }
   const canOp=can(['operatore','tenant_admin']);
   // UX fase 3: le azioni che servono a chi risponde stanno insieme, in alto
   const first=i.worker?esc(String(i.worker).split(/[ @]/)[0]):'il lavoratore';
-  const acts = [(i.state==='aperto'&&canResp)?`<button class="btn lg" onclick="incAck('${id}')">Prendi in carico</button>`
-      :(i.state==='preso_in_carico'&&canResp)?`<button class="btn ok lg" onclick="incClose('${id}')">Chiudi con esito</button>`:'',
+  const acts = [(i.state==='aperto'&&canResp)?`<button class="btn lg inc-main" onclick="incAck('${id}')">Prendi in carico</button>`
+      :(i.state==='preso_in_carico'&&canResp)?`<button class="btn ok lg inc-main" onclick="incClose('${id}')">Chiudi con esito</button>`:'',
     i.worker_phone?`<a class="btn ghost lg" href="tel:${esc(i.worker_phone)}">${icon('phone')} Chiama ${first}</a>`:'',
     incDirUrl(i)?`<a class="btn ghost lg" href="${esc(incDirUrl(i))}" target="_blank" rel="noopener noreferrer">${icon('pin')} Indicazioni</a>`:''].filter(Boolean).join('')
     || `<div class="chip">${esc(i.outcome||'nessuna azione disponibile')}</div>`;
@@ -1433,9 +1452,11 @@ async function openIncident(id){
   const et=escTxt(i);
   const oncall = OC.available&&(OC.oncall||[]).length ? `<div class="inc-sec"><h3>Reperibili adesso</h3><div class="small">${(OC.oncall||[]).map(o=>esc(o.user)).join(' · ')}</div></div>` : '';
   incPanel(`Allarme · ${esc(etypeLabel(i.etype))}`, `
-    <div class="inc-head"><div class="row" style="gap:var(--s-6)">${sevBadge(i.priority||0)}${chip(i.state)}</div>${timer}</div>
-    ${et?`<div class="inc-esc">${icon('phone')}<span>${esc(et)}</span></div>`:''}
+    <div class="inc-head"><div class="ih-main"><div class="ih-who">${esc(i.worker||'Lavoratore non indicato')}</div>
+        <div class="ih-sub">${esc(etypeLabel(i.etype))}${i.opened_at?' · aperto alle '+new Date(i.opened_at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}):''}</div>
+        <div class="row ih-badges">${sevBadge(i.priority||0)}${chip(i.state)}</div></div>${timer}</div>
     <div class="inc-acts">${acts}</div>
+    ${et?`<div class="inc-chain"><div class="ch-h">${icon('phone')} Catena di avviso</div>${escBar(i)}<div class="small">${esc(et)}</div></div>`:''}
     <div class="card pad inc-where${i.state==='aperto'?' hot':''}">
       <b>${icon('pin')} Dove si trova${i.worker?' '+esc(i.worker):' il lavoratore'}</b>
       <div style="margin-top:var(--s-4)">${incLoc(i)}</div>
