@@ -88,3 +88,7 @@ la scelta della console vince sul browser
 per ragionare
 risposta vuota
 ora locale di Roma: {0}
+Giulia Verdi
+Risposta vera.
+scritto da Giulia Verdi.
+scritto da giulia_verdi@acme.it.

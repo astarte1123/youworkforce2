@@ -5803,9 +5803,9 @@ async function renderScenarioDash(code){
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
   box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${d.device_count} dispositivi demo${d.generated?' · <span class="chip s-attivo">generato da descrizione+immagini</span>':''}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
-      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)"><i class=ic-sparkles></i>Analisi AI</button>`:''}</div>
+      ${scnAiBtn(code)}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
-    <div id="scnAiOut"></div>
+    <div id="scnAiOut">${scnAiOff(code)}</div>
     ${dashKpis(d.kpis)}
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--s-12)">${cards}</div>
     ${dashMulti(d.widgets)}${mapCard}${inc}`;
@@ -5865,9 +5865,9 @@ function renderGroupedDash(code,d){
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
   box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${esc(d.group_label||'Gruppi')}: ${(d.silos||[]).length}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
-      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)"><i class=ic-sparkles></i>Analisi AI</button>`:''}</div>
+      ${scnAiBtn(code)}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
-    <div id="scnAiOut"></div>
+    <div id="scnAiOut">${scnAiOff(code)}</div>
     ${dashKpis(d.kpis)}
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--s-12)">${d.silos.map(s=>siloCard(code,s)).join('')}</div>
     ${siloTrend(d.silos,(d.silos[0]&&d.silos[0].metrics&&d.silos[0].metrics[d.primary_metric]&&d.silos[0].metrics[d.primary_metric].label)||'Temperatura')}${mapCard}${inc}`;
@@ -5884,6 +5884,11 @@ async function aerationToggle(code,devid,on){
     toast('Aerazione '+(on?'attivata':'disattivata'),'ok'); renderScenarioDash(code);
   }catch(e){ toast(e,'bad'); }
 }
+// Revisione lotto 1 (art. 9): un cruscotto con dati sulla salute (es. Health Care) si analizza solo con un server AI interno
+function scnAiHealthOff(code){ const s=(SCENARIOS||[]).find(x=>x.code===code); return !!(s&&s.health_data&&!AI_INFO.onprem); }
+function scnAiBtn(code){ if(!(AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view')))) return '';
+  return scnAiHealthOff(code)?`<button class="btn ghost small" disabled>${icon('sparkles')}Analisi AI</button>`:`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">${icon('sparkles')}Analisi AI</button>`; }
+function scnAiOff(code){ return scnAiBtn(code)&&scnAiHealthOff(code)?`<div class="ai-off small">Analisi AI non disponibile per questo cruscotto: contiene dati sulla salute (art. 9 GDPR: battito, cadute…) e il fornitore AI configurato (${esc(AI_INFO.provider_label||'esterno')}) è esterno. Serve un server AI interno all’azienda.</div>`:''; }
 async function scnAiAnalysis(code,btn){
   aiRun(btn,$('#scnAiOut'),'/scenarios/'+code+'/ai-analysis',{method:'POST',body:JSON.stringify({save:true})},'analysis',
     r=>[aiProvLab(r),r.ai_focus,r.report_id?'salvato come report':''].filter(Boolean).join(' · '));

@@ -63,7 +63,7 @@ pub async fn assistant_query(State(st): State<AppState>, h: HeaderMap, Json(b): 
                 Rispondi breve e preciso. Usa SOLO i fatti forniti nel contesto: non inventare \
                 numeri, eventi, nomi o siti. Se il contesto dice zero eventi, dillo chiaramente. Non proporre \
                 ne' eseguire azioni sulla catena di sicurezza (SOS/allarmi/escalation): quelle restano manuali.");
-            let ctx = format!("Domanda operatore: {}\n\nFatti verificati (grounding): {}", b.q, cx.facts(&plan));
+            let ctx = format!("Domanda operatore: {}\n\nFatti verificati (grounding): {}", cx.text(&b.q), cx.facts(&plan));
             match ai_chat(&st, &c, AiClass::Button, &sys, &ctx).await {
                 Ok(ans) => if let Value::Object(ref mut m) = plan {
                     m.insert("answer".into(), json!(ans));
@@ -356,7 +356,8 @@ pub(crate) async fn ai_people(st: &AppState, tid: Uuid) -> std::collections::Has
 pub(crate) fn scrub_emails(s: &str, names: &std::collections::HashMap<String, String>) -> String {
     if !s.contains('@') { return s.to_string(); }
     let ch: Vec<char> = s.chars().collect();
-    let local_ok = |c: char| c.is_alphanumeric() || "._%+-".contains(c);
+    // caratteri ammessi prima della chiocciola (RFC 5322 «atext» più il punto)
+    let local_ok = |c: char| c.is_alphanumeric() || "._%+-!#$&'*/=?^`{|}~".contains(c);
     let dom_ok = |c: char| c.is_alphanumeric() || ".-".contains(c);
     let (mut out, mut i, mut last) = (String::new(), 0usize, 0usize);
     while i < ch.len() {
@@ -367,8 +368,13 @@ pub(crate) fn scrub_emails(s: &str, names: &std::collections::HashMap<String, St
             let dom: String = ch[i + 1..b].iter().collect();
             if a < i && dom.contains('.') && !dom.starts_with('.') {
                 let email: String = ch[a..b].iter().collect::<String>().to_lowercase();
-                out.extend(ch[last..a].iter());
-                out.push_str(names.get(&email).map(|x| x.as_str()).unwrap_or("[email nascosta]"));
+                // «dell'mario@…»: l'apostrofo è ammesso nell'indirizzo, ma se l'indirizzo intero non è di una
+                // persona dell'azienda si riprova senza la parte prima dell'apostrofo
+                let mut a2 = a; let mut name = names.get(&email);
+                if name.is_none() { if let Some(k) = email.rfind('\'') {
+                    if let Some(n) = names.get(&email[k + 1..]) { name = Some(n); a2 = a + email[..=k].chars().count(); } } }
+                out.extend(ch[last..a2].iter());
+                out.push_str(name.map(|x| x.as_str()).unwrap_or("[email nascosta]"));
                 last = b; i = b; continue;
             }
         }
@@ -400,6 +406,15 @@ pub(crate) fn ai_state_label(s: &str) -> Option<&'static str> {
         "scaduto" => "Scaduto", "terminato" => "Terminato", "rientrato" => "Rientrato", "inviato" => "Inviato",
         _ => return None,
     })
+}
+/// Revisione lotto 1: da un'etichetta di stato («In corso», «preso in carico») al codice; un codice resta com'è.
+pub(crate) fn ai_state_code(s: &str) -> String {
+    const CODES: &[&str] = &["aperto","preso_in_carico","chiuso","escalato","bozza","assegnato","in_corso","completato","annullato","sospeso",
+        "in_revisione","da_correggere","approvato","pianificato","confermato","attivo","scaduto","terminato","rientrato","inviato"];
+    let t = s.trim();
+    if CODES.contains(&t) { return t.to_string(); }
+    CODES.iter().find(|c| ai_state_label(c).is_some_and(|l| l.eq_ignore_ascii_case(t)) || c.replace('_', " ").eq_ignore_ascii_case(t))
+        .map(|c| c.to_string()).unwrap_or_else(|| t.to_string())
 }
 /// Priorità numerica (1-3) in parole.
 pub(crate) fn ai_priority_label(p: i64) -> &'static str { match p { i64::MIN..=1 => "bassa", 2 => "media", _ => "alta" } }
@@ -473,7 +488,47 @@ fn ai_localize(v: &mut Value, cx: &AiCtx) {
 /// Decisione PO 01/12/2026 (art. 9 GDPR): allarmi che possono rivelare dati sulla salute (uomo a terra,
 /// cadute, immobilità). Con un fornitore AI esterno nessun processo AI li tratta.
 pub(crate) const ART9_ETYPES: &[&str] = &["man_down", "immobilita"];
-pub(crate) fn is_art9_etype(e: &str) -> bool { ART9_ETYPES.contains(&e) || e.contains("caduta") || e.contains("fall") }
+pub(crate) fn is_art9_etype(e: &str) -> bool {
+    let e = e.to_lowercase();
+    ART9_ETYPES.contains(&e.as_str()) || e.contains("caduta") || matches!(e.as_str(), "fall" | "falldown" | "fall_down" | "fall_detected")
+}
+/// Revisione lotto 1 (01/12/2026): grandezze dei sensori che sono dati sulla salute (art. 9), UNICO
+/// elenco usato da sintesi degli allarmi, analisi dei cruscotti IoT, strumenti IoT dell'agente e
+/// suggerimento delle regole sensori. Confronto esatto (minuscolo): «heartbeat» o «fallback» NON lo sono.
+pub(crate) const HEALTH_METRICS: &[&str] = &["heart_rate", "heartrate", "hr", "bpm", "pulse", "pulse_rate", "hrv",
+    "spo2", "oxygen_saturation", "blood_oxygen", "fall", "falldown", "fall_down", "fall_detected",
+    "body_temperature", "body_temp", "skin_temperature", "blood_pressure", "systolic", "diastolic",
+    "respiration_rate", "respiratory_rate", "breathing_rate", "glucose", "blood_glucose", "ecg"];
+pub(crate) fn is_health_metric(m: &str) -> bool { HEALTH_METRICS.contains(&m.trim().to_lowercase().as_str()) }
+/// Scenario IoT con dati sulla salute: codice o settore sanitario, oppure una regola su una grandezza sanitaria.
+pub(crate) fn is_health_scenario(code: &str, sector: &str, metrics: &[&str]) -> bool {
+    let (c, se) = (code.to_lowercase(), sector.to_lowercase());
+    c.contains("health") || se.contains("sanit") || se.contains("health") || metrics.iter().any(|m| is_health_metric(m))
+}
+/// Un allarme è art. 9 se il suo tipo lo è, oppure se è nato da una regola su una grandezza sanitaria
+/// (correlazione «iot-<dispositivo>-<grandezza>-<tipo>» o misura dell'evento che l'ha aperto).
+pub(crate) async fn incident_is_art9(st: &AppState, tid: Uuid, iid: Uuid) -> bool {
+    let r = sqlx::query("SELECT i.etype, i.correlation, e.payload_ref FROM app.incidents i
+            LEFT JOIN app.events e ON e.id=i.event_id AND e.tenant_id=i.tenant_id WHERE i.id=$1 AND i.tenant_id=$2")
+        .bind(iid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
+    let Some(r) = r else { return false };
+    let etype: String = r.get("etype");
+    if is_art9_etype(&etype) { return true; }
+    let corr: String = r.try_get("correlation").unwrap_or_default();
+    if let Some(rest) = corr.strip_prefix("iot-") {
+        // dopo l'id del dispositivo (36 caratteri) viene la grandezza
+        if rest.len() > 37 { if let Some(m) = rest[37..].strip_suffix(&format!("-{etype}")) { if is_health_metric(m) { return true; } } }
+    }
+    match r.try_get::<Option<Value>,_>("payload_ref").ok().flatten() {
+        Some(Value::Object(m)) => m.keys().any(|k| is_health_metric(k))
+            || ["values", "telemetry"].iter().any(|sub| m.get(*sub).and_then(|x| x.as_object()).is_some_and(|o| o.keys().any(|k| is_health_metric(k)))),
+        _ => false,
+    }
+}
+/// Motivo in parole per un dato sulla salute non trattato con un fornitore esterno.
+pub(crate) fn art9_health_reason(c: &AiConn, what: &str) -> String {
+    format!("{what}: contiene dati sulla salute (art. 9 GDPR: battito, ossigenazione, cadute, temperatura corporea…) e il fornitore AI configurato ({}) è esterno. Serve un server AI interno all'azienda.", ai_provider_name(c))
+}
 /// Processi AI che trattano soprattutto quegli allarmi: si accendono solo con un server AI interno.
 pub(crate) const AI_ART9_FEATURES: &[&str] = &["dispatch_hint"];
 /// Motivo mostrato quando un processo art. 9 è spento perché il fornitore è esterno.
@@ -511,6 +566,8 @@ fn ai_http_err(code: reqwest::StatusCode) -> AiFail { AiFail::Net(format!("il fo
 /// Toglie il ragionamento scritto dentro il testo (<think>…</think>, anche non chiuso). Ritorna (testo, c'era ragionamento).
 pub(crate) fn strip_think(s: &str) -> (String, bool) {
     let mut out = String::new(); let mut rest = s; let mut think = false;
+    // modelli il cui modello di chat apre <think> da solo: arriva «ragionamento…</think>\n\nrisposta»
+    if let Some(j) = rest.find("</think>") { if !rest[..j].contains("<think>") { rest = &rest[j + 8..]; think = true; } }
     while let Some(i) = rest.find("<think>") {
         out.push_str(&rest[..i]); think = true;
         match rest[i + 7..].find("</think>") { Some(j) => rest = &rest[i + 7 + j + 8..], None => { rest = ""; break; } }
@@ -568,7 +625,7 @@ pub(crate) async fn ai_page_phrase(st: &AppState, s: &Session, h: &HeaderMap, de
     let Some(c) = ai_conn(st, tid).await else { return out };
     let cx = ai_ctx(st, tid, ai_lang(h)).await;
     let (secs, _) = AiClass::Page.limits();
-    let user = format!("{intro}{}", cx.facts(facts));
+    let user = format!("{}{}", cx.text(intro), cx.facts(facts));
     // tetto anche sul controllo dell'indirizzo del server (risoluzione del nome): la pagina non resta mai appesa
     match tokio::time::timeout(std::time::Duration::from_secs(secs + 5), ai_chat(st, &c, AiClass::Page, &cx.sys(sys), &user)).await {
         Ok(Ok(a)) => { out.text = a; out.provider = c.provider.clone(); out.label = Some(ai_provider_name(&c)); }
@@ -597,9 +654,11 @@ pub async fn incident_ai_summary(State(st): State<AppState>, h: HeaderMap, Path(
     // Decisione PO 01/12/2026 (art. 9 GDPR): uomo a terra, cadute e immobilità possono rivelare dati sulla
     // salute: la sintesi AI solo con un server AI interno dichiarato; con un fornitore esterno niente
     // chiamata (e niente consumo registrato), con il motivo
-    if is_art9_etype(&etype) && !c.onprem {
-        return Err(err(StatusCode::FORBIDDEN, &format!("Sintesi AI non disponibile per questo allarme: «{}» può rivelare dati sulla salute (art. 9 GDPR) e il fornitore AI configurato ({}) è esterno. Serve un server AI interno all'azienda.",
-            ai_etype_label(&etype), ai_provider_name(&c))));
+    if !c.onprem && incident_is_art9(&st, tid, id).await {
+        let why = if is_art9_etype(&etype) { format!("«{}» può rivelare dati sulla salute", ai_etype_label(&etype)) }
+                  else { format!("«{}» è nato da una misura sanitaria (battito, ossigenazione, cadute…) e può rivelare dati sulla salute", ai_etype_label(&etype)) };
+        return Err(err(StatusCode::FORBIDDEN, &format!("Sintesi AI non disponibile per questo allarme: {why} (art. 9 GDPR) e il fornitore AI configurato ({}) è esterno. Serve un server AI interno all'azienda.",
+            ai_provider_name(&c))));
     }
     ai_admit(&st, &s, "incident_summary", "").await?; // AI-10
     let tl = sqlx::query("SELECT kind,detail,at FROM app.incident_timeline WHERE incident_id=$1 ORDER BY at")
@@ -654,8 +713,14 @@ pub async fn sensor_rules_suggest(State(st): State<AppState>, h: HeaderMap) -> R
     let rules = sqlx::query("SELECT metric,op,threshold,etype,enabled FROM app.sensor_rules ORDER BY sort")
         .fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    let samples: Vec<Value> = evs.iter().map(|r| json!({"etype":r.get::<String,_>("etype"),
-        "misure":sensor_metrics(&r.try_get::<Value,_>("payload_ref").unwrap_or(Value::Null)),"ts":r.get::<Dt,_>("origin_ts").to_rfc3339()})).collect();
+    // revisione lotto 1 (art. 9): con un fornitore esterno le grandezze sanitarie (battito, cadute…) restano fuori
+    let keep = |m: &str| c.onprem || !is_health_metric(m);
+    let samples: Vec<Value> = evs.iter().map(|r| {
+        let mut ms = sensor_metrics(&r.try_get::<Value,_>("payload_ref").unwrap_or(Value::Null));
+        if let Value::Object(o) = &mut ms { o.retain(|k, _| keep(k)); }
+        json!({"etype":r.get::<String,_>("etype"),"misure":ms,"ts":r.get::<Dt,_>("origin_ts").to_rfc3339()})
+    }).filter(|v| v["misure"].as_object().is_some_and(|o| !o.is_empty())).collect();
+    let rules: Vec<_> = rules.into_iter().filter(|r| keep(&r.get::<String,_>("metric"))).collect();
     let existing: Vec<Value> = rules.iter().map(|r| json!({"metric":r.get::<String,_>("metric"),
         "op":r.get::<String,_>("op"),"threshold":r.try_get::<f64,_>("threshold").ok(),
         "etype":r.get::<String,_>("etype"),"enabled":r.get::<bool,_>("enabled")})).collect();
@@ -828,7 +893,7 @@ pub(crate) fn ag_catalog() -> Vec<(&'static str, &'static str, Value)> {
         o(json!({"state":{"type":"string","enum":["aperto","preso_in_carico","chiuso","tutti"]},"limit":{"type":"integer"}}), json!([]))),
       ("query_checkins","Elenca i check-in attivi e quanti sono scaduti.", o(json!({}), json!([]))),
       ("query_events","Eventi recenti dei dispositivi (default ultime 24h).", o(json!({"hours":{"type":"integer"}}), json!([]))),
-      ("query_work_orders","Elenca gli ordini di lavoro (opz. filtro stato).", o(json!({"state":{"type":"string"}}), json!([]))),
+      ("query_work_orders","Elenca gli ordini di lavoro (opz. filtro stato).", o(json!({"state":{"type":"string","enum":["bozza","assegnato","in_corso","sospeso","completato","annullato"]}}), json!([]))),
       ("get_consuntivo","Dettaglio di un consuntivo (ore/spese/totali) dato il suo id.", o(json!({"timesheet_id":{"type":"string"}}), json!(["timesheet_id"]))),
       ("add_diary_entry","Registra una nota di diario di lavoro.", o(json!({"body":{"type":"string"},"work_order_id":{"type":"string"}}), json!(["body"]))),
       ("add_incident_note","Aggiunge una nota alla timeline di un incidente.", o(json!({"incident_id":{"type":"string"},"text":{"type":"string"}}), json!(["incident_id","text"]))),
@@ -845,8 +910,8 @@ pub(crate) fn ag_catalog() -> Vec<(&'static str, &'static str, Value)> {
         o(json!({"query":{"type":"string","description":"testo libero: produttore, modello, o scopo"},"category":{"type":"string","enum":["personale","veicolo","asset","sensore","smartphone"]}}), json!(["query"]))),
       ("device_readiness","Stato di prontezza di un dispositivo (registrazione/assegnazione/connessione/protezione + segnali dichiarati e verificati). Dai l'external_id/IMEI del device.",
         o(json!({"device_external_id":{"type":"string"}}), json!(["device_external_id"]))),
-      ("onboard_device","Genera il Device Onboarding Kit per un modello a catalogo: crea device + credenziale di ingest + routing degli allarmi + (device personali) profilo di protezione. RICHIEDE CONFERMA dell'operatore. Fornisci model_code (da suggest_device_model), external_id/IMEI, e opz. worker_email, group_name, make_profile.",
-        o(json!({"model_code":{"type":"string"},"external_id":{"type":"string"},"label":{"type":"string"},"worker_email":{"type":"string"},"group_name":{"type":"string"},"make_profile":{"type":"boolean"}}), json!(["model_code","external_id"]))),
+      ("onboard_device","Genera il Device Onboarding Kit per un modello a catalogo: crea device + credenziale di ingest + routing degli allarmi + (device personali) profilo di protezione. RICHIEDE CONFERMA dell'operatore. Fornisci model_code (da suggest_device_model), external_id/IMEI, e opz. il lavoratore (worker_name: nome e cognome come nei dati, oppure worker_email), group_name, make_profile.",
+        o(json!({"model_code":{"type":"string"},"external_id":{"type":"string"},"label":{"type":"string"},"worker_name":{"type":"string"},"worker_email":{"type":"string"},"group_name":{"type":"string"},"make_profile":{"type":"boolean"}}), json!(["model_code","external_id"]))),
     ]
 }
 
@@ -861,7 +926,7 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
     match name {
         "query_incidents" => {
             let acl = ag_safety_scope(st, s, ESCALATION_MODS).await?; // IO-3
-            let state = gs("state").unwrap_or_else(|| "tutti".into());
+            let state = gs("state").map(|x| if x.eq_ignore_ascii_case("tutti") { "tutti".to_string() } else { ai_state_code(&x) }).unwrap_or_else(|| "tutti".into());
             let lim = gi("limit").unwrap_or(20).clamp(1,100);
             let mut t = tx!();
             // filtro sede nella query (prima del LIMIT): chi è ristretto riceve un elenco completo delle sue sedi
@@ -912,18 +977,27 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
             // Lotto 1 (P1-6): solo i sensori delle sedi dell'utente, come il Monitoraggio IoT (IO-26);
             // un sensore senza sede resta visibile. Filtro prima del LIMIT.
             let acl = acl_vec(st, s).await;
+            // revisione lotto 1 (art. 9): con un fornitore esterno gli alert su grandezze sanitarie restano fuori, con il motivo
+            let onprem = ai_conn(st, tid).await.is_some_and(|c| c.onprem);
             let mut t = tx!();
-            let rows = sqlx::query(&format!("SELECT a.kind,a.severity,a.state,a.metric,a.last_value,a.threshold,a.message,a.occurrences,a.opened_at,
+            let rows = sqlx::query(&format!("SELECT a.kind,a.severity,a.state,a.metric,a.last_value,a.threshold,a.message,a.occurrences,a.opened_at,a.rule_etype,
                     d.external_id, d.label FROM app.iot_alerts a LEFT JOIN app.devices d ON d.id=a.device_id
                     WHERE a.state<>'chiuso' AND ($1::uuid[] IS NULL OR d.site_id IS NULL OR d.site_id=ANY($1))
                     ORDER BY a.opened_at DESC LIMIT {lim}")).bind(&acl).fetch_all(&mut *t).await.map_err(|e| e.to_string())?;
             t.commit().await.ok();
-            Ok(json!(rows.iter().map(|r| json!({"tipo":ai_iot_kind_label(&r.get::<String,_>("kind")),"gravita":r.get::<String,_>("severity"),
+            let health = |r: &sqlx::postgres::PgRow| r.try_get::<Option<String>,_>("metric").ok().flatten().is_some_and(|m| is_health_metric(&m))
+                || r.try_get::<Option<String>,_>("rule_etype").ok().flatten().is_some_and(|e| is_art9_etype(&e));
+            let omitted = if onprem { 0 } else { rows.iter().filter(|r| health(r)).count() };
+            let rows: Vec<_> = rows.into_iter().filter(|r| onprem || !health(r)).collect();
+            let list: Vec<Value> = rows.iter().map(|r| json!({"tipo":ai_iot_kind_label(&r.get::<String,_>("kind")),"gravita":r.get::<String,_>("severity"),
                 "stato":r.get::<String,_>("state"),"grandezza":r.try_get::<String,_>("metric").ok(),
                 "valore":r.try_get::<f64,_>("last_value").ok(),"soglia":r.try_get::<f64,_>("threshold").ok(),
                 "messaggio":r.try_get::<String,_>("message").ok(),"occorrenze":r.try_get::<i32,_>("occurrences").ok(),
                 "dispositivo":r.try_get::<String,_>("label").ok().or_else(|| r.try_get::<String,_>("external_id").ok()),
-                "aperto":r.get::<Dt,_>("opened_at").to_rfc3339()})).collect::<Vec<_>>()))
+                "aperto":r.get::<Dt,_>("opened_at").to_rfc3339()})).collect();
+            if omitted == 0 { return Ok(json!(list)); }
+            Ok(json!({"alert":list,"omessi_dati_salute":omitted,
+                "nota":format!("{omitted} alert su dati sulla salute (battito, cadute…) non mostrati: con un fornitore AI esterno non si trattano (art. 9 GDPR), serve un server AI interno all'azienda")}))
         }
         "iot_device_telemetry" => {
             if !module_active(st, tid, "iot").await { return Err("modulo IoT non abilitato".into()); }
@@ -941,12 +1015,20 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
             let rows = sqlx::query("SELECT DISTINCT ON (key) key,ts,num,str,unit FROM app.device_telemetry WHERE device_id=$1 ORDER BY key,ts DESC LIMIT 50")
                 .bind(dev).fetch_all(&mut *t).await.map_err(|e| e.to_string())?;
             t.commit().await.ok();
-            Ok(json!({"dispositivo":ext,"valori":rows.iter().map(|r| json!({"grandezza":r.get::<String,_>("key"),
+            // revisione lotto 1 (art. 9): con un fornitore esterno le grandezze sanitarie restano fuori, con il motivo
+            let onprem = ai_conn(st, tid).await.is_some_and(|c| c.onprem);
+            let omitted: Vec<String> = if onprem { vec![] } else { rows.iter().map(|r| r.get::<String,_>("key")).filter(|k| is_health_metric(k)).collect() };
+            let rows: Vec<_> = rows.into_iter().filter(|r| onprem || !is_health_metric(&r.get::<String,_>("key"))).collect();
+            let nota = (!omitted.is_empty()).then(|| format!("{} grandezze sulla salute ({}) non mostrate: con un fornitore AI esterno non si trattano (art. 9 GDPR), serve un server AI interno all'azienda",
+                omitted.len(), omitted.join(", ")));
+            Ok(json!({"dispositivo":ext,"nota":nota,"valori":rows.iter().map(|r| json!({"grandezza":r.get::<String,_>("key"),
                 "valore":r.try_get::<f64,_>("num").ok().map(|v| json!(v)).or_else(|| r.try_get::<String,_>("str").ok().map(|v| json!(v))),
                 "unita":r.try_get::<String,_>("unit").ok(),"ts":r.get::<Dt,_>("ts").to_rfc3339()})).collect::<Vec<_>>()}))
         }
         "query_work_orders" => {
             if !module_active(st, tid, "interventi").await { return Err("modulo interventi non abilitato".into()); }
+            // revisione lotto 1: il modello vede gli stati in parole («In corso»): si riportano al codice
+            let gs = |k: &str| a.get(k).and_then(|v| v.as_str()).map(|x| ai_state_code(x)).filter(|x| !x.is_empty());
             // CA-10: chi non vede tutti gli ordini, dall'assistente vede solo i propri / del proprio gruppo
             if !is_planner(s) && !has_cap(s, "orders.view_all") {
                 let mut t = tx!();
@@ -1125,10 +1207,23 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
 /// Lavoratore (email) e gruppo di escalation (nome) del kit di attivazione: indicati e non trovati = errore.
 pub(crate) async fn dok_resolve_people(st: &AppState, tid: Uuid, a: &Value) -> Result<(Option<Uuid>, Option<Uuid>), String> {
     let gs = |k: &str| a.get(k).and_then(|v| v.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
-    let user_id = match gs("worker_email") {
-        Some(em) => Some(sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.users WHERE tenant_id=$1 AND lower(email)=lower($2)")
+    // revisione lotto 1: al fornitore AI le persone arrivano per nome (o «Persona N»), mai per email: il
+    // lavoratore si indica con l'email (scritta dall'operatore) o con quel nome, che deve essere univoco
+    let user_id = match gs("worker_email").or_else(|| gs("worker_name")) {
+        Some(em) if em.contains('@') => Some(sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.users WHERE tenant_id=$1 AND lower(email)=lower($2)")
             .bind(tid).bind(&em).fetch_optional(&st.owner_pool).await.map_err(|e| e.to_string())?
             .ok_or_else(|| format!("lavoratore «{em}» non trovato: controlla l'email"))?),
+        Some(nm) => {
+            let people = ai_people(st, tid).await;
+            let hits: Vec<&String> = people.iter().filter(|(_, n)| n.trim().eq_ignore_ascii_case(nm.trim())).map(|(e, _)| e).collect();
+            match hits.as_slice() {
+                [one] => Some(sqlx::query_scalar::<_,Uuid>("SELECT id FROM app.users WHERE tenant_id=$1 AND lower(email)=$2")
+                    .bind(tid).bind(one.as_str()).fetch_optional(&st.owner_pool).await.map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("lavoratore «{nm}» non trovato"))?),
+                [] => return Err(format!("lavoratore «{nm}» non trovato: indica il nome e cognome registrato o chiedi all'operatore l'email")),
+                _ => return Err(format!("più persone si chiamano «{nm}»: chiedi all'operatore quale (email o nome più preciso)")),
+            }
+        }
         None => None,
     };
     let group_id = match gs("group_name") {
@@ -1266,7 +1361,9 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
     if b.goal.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "richiesta vuota")); }
     let usage = ai_admit(&st, &s, "agent", &b.goal).await?; // AI-10: lunghezza e limiti di richieste
     audit(&st, tid, &s.email, "ai_agent_goal", json!({"len":b.goal.len()})).await;
-    let mut turns: Vec<AgTurn> = vec![AgTurn::User(b.goal.clone())];
+    let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
+    // revisione lotto 1: anche il testo scritto dall'operatore va al fornitore senza email (diventano nomi)
+    let mut turns: Vec<AgTurn> = vec![AgTurn::User(cx.text(&b.goal))];
     let mut actions: Vec<Value> = Vec::new();
     let mut pending: Vec<Value> = Vec::new();
     let mut answer: Option<String> = None;
@@ -1278,20 +1375,25 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
     let mut calls_made: i32 = 0;
     // Lotto 1 (P1-6): fuso, lingua, niente email al fornitore; attesa per chiamata e tetto complessivo
     // dell'esecuzione da Parametri della piattaforma; risposta finale vuota o troncata = errore in parole
-    let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
     let system = cx.sys(AG_SYSTEM);
     let (per_call, _) = AiClass::Agent.limits();
     let total = crate::settings::platform_int("ai.attesa_agente_totale_s").max(1) as u64;
     let started = std::time::Instant::now();
     let mut failure: Option<String> = None;
     let mut finished = false;
+    let total_msg = format!("l'agente ha superato il tempo massimo complessivo ({total} secondi) prima di concludere: le azioni già fatte sono elencate qui sotto");
+    // revisione lotto 1: il tetto complessivo vale per TUTTO (controllo dell'indirizzo del server, chiamata,
+    // strumenti): ogni passo gira dentro il tempo che resta
+    let left_of = |started: std::time::Instant| std::time::Duration::from_secs(total).saturating_sub(started.elapsed());
     for _step in 0..max_steps {
-        let left = total.saturating_sub(started.elapsed().as_secs());
-        if left == 0 { failure = Some(format!("l'agente ha superato il tempo massimo complessivo ({total} secondi) prima di concludere: le azioni già fatte sono elencate qui sotto")); break; }
+        let left = left_of(started);
+        if left.is_zero() { failure = Some(total_msg.clone()); break; }
         calls_made += 1;
-        let reply = match ai_complete(&st, &c, &system, &turns, per_call.min(left)).await {
-            Ok(r) => r,
-            Err(e) => { failure = Some(e); break; }
+        let total_binding = left.as_secs() < per_call;
+        let reply = match tokio::time::timeout(left, ai_complete(&st, &c, &system, &turns, per_call.min(left.as_secs().max(1)))).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => { failure = Some(if total_binding && e.contains("non ha risposto entro") { total_msg.clone() } else { e }); break; }
+            Err(_) => { failure = Some(total_msg.clone()); break; }
         };
         if reply.calls.is_empty() { answer = reply.text; finished = true; break; }
         let calls = reply.calls.clone();
@@ -1323,7 +1425,8 @@ pub async fn ai_agent(State(st): State<AppState>, h: HeaderMap, Json(b): Json<Ag
                     turns.push(AgTurn::ToolResult{ id: call.id.clone(), content: "In attesa di conferma dell'operatore; NON eseguito.".into() });
                     stop = true;
                 }
-                Some(m) => match ag_run(&st, &s, &call.name, &call.args).await {
+                Some(m) => match tokio::time::timeout(left_of(started), ag_run(&st, &s, &call.name, &call.args)).await
+                    .unwrap_or_else(|_| Err("strumento interrotto: tempo massimo complessivo dell'agente scaduto".into())) {
                     Ok(v) => { actions.push(json!({"name":call.name,"args":call.args,"wrote":m.writes,"result":v}));
                         if !m.writes { read_data = true; }
                         // Lotto 1: al fornitore etichette e orari locali, mai email
@@ -1464,7 +1567,7 @@ pub async fn ai_report_generate(State(st): State<AppState>, h: HeaderMap, Json(b
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
     let sys = cx.sys("Sei un analista di YouWorkforce. Scrivi un report chiaro e strutturato (titolo breve, \
         poi corpo con sezioni e numeri) usando SOLO i fatti forniti. Non inventare. Non proporre azioni sulla catena di sicurezza.");
-    let user = format!("Richiesta: {}\n\nFatti (grounding): {}", b.prompt, cx.facts(&facts));
+    let user = format!("Richiesta: {}\n\nFatti (grounding): {}", cx.text(&b.prompt), cx.facts(&facts));
     let body = ai_chat(&st, &c, AiClass::Button, &sys, &user).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
     let kind = b.kind.unwrap_or_else(|| "generico".into());
     let title = b.prompt.chars().take(80).collect::<String>();
@@ -2244,6 +2347,28 @@ mod lotto1_tests {
         assert!(is_art9_etype("man_down") && is_art9_etype("immobilita") && !is_art9_etype("sos"));
         assert!(AI_FEATURES.contains(&"dispatch_hint") && AI_PERSONAL_FEATURES.contains(&"dispatch_hint"));
         assert!(!ai_feature_default("dispatch_hint", true), "dati personali: spento di base");
+    }
+    #[test]
+    fn review_fixes() {
+        // email con «_» e altri caratteri ammessi: nessun pezzo resta, il nome si trova
+        let mut names = std::collections::HashMap::new();
+        names.insert("giulia_verdi@acme.it".to_string(), "Giulia Verdi".to_string());
+        names.insert("op@acme.it".to_string(), "Ugo".to_string());
+        assert_eq!(scrub_emails("scritto da giulia_verdi@acme.it.", &names), "scritto da Giulia Verdi.");
+        assert_eq!(scrub_emails("a x!y#z_w@altro.it b", &names), "a [email nascosta] b");
+        assert_eq!(scrub_emails("dell'op@acme.it", &names), "dell'Ugo");
+        // ragionamento senza tag di apertura (modelli che aprono <think> da soli)
+        assert_eq!(strip_think("penso a lungo...</think>\n\nRisposta vera."), ("Risposta vera.".to_string(), true));
+        assert!(openai_answer(&json!({"choices":[{"message":{"content":"solo ragionamento</think>"},"finish_reason":"stop"}]}), 100).unwrap_err().msg().contains("per ragionare"));
+        // dati sulla salute: elenco unico, confronto esatto
+        assert!(is_health_metric("heart_rate") && is_health_metric("SpO2") && is_health_metric("fall"));
+        assert!(!is_health_metric("heartbeat") && !is_health_metric("fallback") && !is_health_metric("temperature"));
+        assert!(is_health_scenario("health_care", "Sanita'", &[]) && is_health_scenario("x", "Logistica", &["heart_rate"]));
+        assert!(!is_health_scenario("air_quality", "Ambiente", &["pm25", "co2", "temperature"]));
+        assert!(!is_art9_etype("fallback") && is_art9_etype("caduta_rilevata"));
+        // stati: dalle etichette al codice
+        assert_eq!(ai_state_code("In corso"), "in_corso"); assert_eq!(ai_state_code("preso in carico"), "preso_in_carico");
+        assert_eq!(ai_state_code("assegnato"), "assegnato");
     }
 }
 

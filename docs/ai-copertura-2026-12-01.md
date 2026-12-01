@@ -236,3 +236,32 @@ sola chiamata, «Verifica collegamento» di acme): «collegato a server interno 
 1,8 s con il tetto di 4 096 token, trascrizione ancora HTTP 501. Dubbi per il PO: AI-L1-1
 (60 s con il server interno lento), AI-L1-2 (art. 9 in agente, report e assistente), AI-L1-3
 (smistamento visibile prima del lotto 2) in `docs/dubbi-po.md`.
+
+### Revisione del lotto 1 (01/12/2026)
+
+Una revisione indipendente del commit f7f720f ha trovato un difetto importante e alcuni minori, corretti
+in un commit a parte.
+
+- **Art. 9 aggirabile con i dati IoT sulla salute (importante).** Il controllo guardava solo il tipo
+  dell'allarme: l'analisi del cruscotto Health Care (battito, cadute, «valuta rischio clinico dei
+  pazienti»), la sintesi di un «Sensore critico» nato dal battito e gli strumenti IoT dell'agente
+  mandavano dati sanitari a un fornitore esterno. Ora c'è un elenco unico delle grandezze sanitarie
+  (`ai::HEALTH_METRICS`) e una regola unica per gli scenari sanitari (`is_health_scenario`): con un
+  fornitore esterno analisi del cruscotto rifiutata con il motivo (pulsante disattivato in console),
+  sintesi di un allarme nato da una grandezza sanitaria rifiutata (`incident_is_art9`), alert e valori
+  sanitari omessi dagli strumenti IoT dell'agente con una nota, grandezze sanitarie fuori dal suggerimento
+  delle regole sensori. In sede tutto consentito.
+- **Minori.** Email con `_` e gli altri caratteri ammessi sostituite per intero; lavoratore indicato per nome
+  nell'attivazione di un dispositivo (univoco, altrimenti l'agente chiede quale); stato degli interventi in
+  parole riportato al codice; tetto complessivo dell'agente vero (controllo del server e strumenti
+  compresi, messaggio «tempo massimo complessivo» quando scatta quello); `</think>` senza tag di apertura;
+  email tolte anche dal testo scritto dall'utente (agente, assistente, report, titolo dell'intervento).
+
+**Verifiche:** `qa/ai-foundations-e2e.sh` 59/59 (17 controlli nuovi: cruscotto Health Care, allarme da
+battito, strumenti IoT con dati sanitari, sia con fornitore esterno — rifiutati, nulla al fornitore finto —
+sia in sede — consentiti; sensore senza sede; email con `_`; testi dell'utente; lavoratore per nome e nome
+non univoco; stato in parole; tetto complessivo con un fornitore che risponde dopo 40 s: stop a 31 s);
+unità `ai::lotto1_tests` 4/4 (11/11 con AI e Parametri); stesse suite di prima tutte verdi (vedi sopra) e
+gate verdi. Giro cliccato 22/22: in più «Analisi AI» del cruscotto Health Care disattivata con il motivo
+art. 9 con fornitore esterno e funzionante con il server interno, e le richieste AI vere della console
+portano `x-yw-lang` (`it`, poi `en` dopo il cambio di lingua).
