@@ -89,6 +89,33 @@ Opt-out dei recapiti (ES-11/ES-13): lo STOP o il 9 confermato li annulla solo la
 codice confermato nell'app); l'amministratore può solo chiedere la riverifica (registro attività
 `contact_reverify_requested`), che non modifica dati di altre aziende.
 
+## Librerie, mappe e ricerca indirizzi (UI-06, decisione PO 30/11/2026)
+
+- **Librerie**: console, app del lavoratore e superadmin caricano tutte le librerie dal server
+  YouWorkforce (`/vendor`, con controllo d'integrità SRI). Aprire una pagina non contatta nessun
+  CDN: nessun terzo vede indirizzo IP, ora o pagina degli utenti.
+- **Mappe e ricerca degli indirizzi**: predefinito **nessun servizio esterno**. Le mappe mostrano
+  posizioni, aree e percorsi su sfondo neutro; «Trova sulla mappa dall'indirizzo» e «Mostra
+  indirizzo» sono spenti; «Apri in mappa» non c'è (resta «Copia coordinate»). Nessuna posizione e
+  nessun indirizzo escono dal browser.
+- **Se il superadmin imposta un servizio** (Superadmin → Parametri → Mappe e indirizzi): è il
+  **browser** dell'utente a contattarlo, mai il server YouWorkforce.
+  - servizio delle mappe: riceve l'indirizzo IP del browser e le tessere richieste, cioè la zona
+    guardata (che può coincidere con la posizione di un lavoratore in allarme);
+  - ricerca degli indirizzi: riceve l'indirizzo cercato (sedi, cantieri) o le coordinate dell'ultima
+    posizione di un dispositivo, solo quando l'operatore preme il pulsante;
+  - «Apri in mappa»: la mappa esterna riceve le coordinate dell'allarme o del dispositivo solo
+    quando l'operatore apre il link (nuova scheda, senza referrer).
+  Il fornitore scelto va indicato come **destinatario** nell'informativa privacy dell'azienda (e,
+  se tratta i dati per conto del titolare, nominato responsabile del trattamento). La politica di
+  sicurezza della console (CSP) blocca qualsiasi altro server: un errore di configurazione non
+  apre la strada ad altri destinatari. Ogni modifica è nel registro attività della piattaforma
+  (`platform_setting_set`).
+- **App del lavoratore, «Naviga»** (Lavoro sul campo, invariato in questo lotto): solo quando il
+  lavoratore lo tocca apre Google Maps (app o sito) con la destinazione, cioè la sede
+  dell'intervento (coordinate o indirizzo); da lì è Google a ricevere la destinazione e ciò che il
+  telefono condivide con la sua app. YouWorkforce non invia nulla da sé.
+
 ## Ritenzione dati
 
 `GET /api/gdpr/retention` → `{enabled, days, audit_min_days, note}`. Dal 29/11/2026 la

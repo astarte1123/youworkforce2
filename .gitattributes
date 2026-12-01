@@ -1,0 +1,2 @@
+# UI-06: librerie servite dalla console con hash SRI: mai conversioni di fine riga
+console/static/vendor/** -text

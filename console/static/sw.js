@@ -20,6 +20,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;                 // POST/PUT/… passano dritti
   const url = new URL(req.url);
   if (url.pathname.startsWith('/api/')) return;      // API mai in cache (dati live)
+  if (url.origin !== location.origin) return;        // UI-06: richieste verso altri server (sfondo mappe) dirette dal browser
   e.respondWith((async () => {
     try {
       const net = await fetch(req);

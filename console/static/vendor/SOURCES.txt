@@ -1,0 +1,28 @@
+# Librerie di terze parti servite dalla console (UI-06, decisione PO 30/11/2026).
+# Nessuna libreria si carica da CDN a runtime. Ogni file e' stato scaricato UNA volta dall'URL
+# indicato (la stessa versione esatta usata prima) e verificato: per JS/CSS con l'hash SRI che le
+# pagine avevano gia'; per il worker pdf.js e le immagini Leaflet con l'hash pubblicato dal CDN.
+# Il controllo qa/sri-check.sh ricalcola gli hash dei file referenziati dalle pagine a ogni CI.
+# Aggiornare una libreria = nuova cartella di versione + nuovo integrity nelle pagine.
+# percorso | licenza | origine | sha384 | verifica
+
+fullcalendar/6.1.15/index.global.min.js | MIT | https://cdnjs.cloudflare.com/ajax/libs/fullcalendar/6.1.15/index.global.min.js | sha384-B1OFx8Gy9GjPu8UbUyXbGQpzll9ubAUQ9agInFJ8NnD7nYG1u/CLR+Sqr5yifl4q | SRI dell'HTML
+jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js | MIT | https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js | sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3 | SRI dell'HTML
+jspdf/2.5.1/jspdf.umd.min.js | MIT | https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js | sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk | SRI dell'HTML
+jsqr/1.4.0/jsQR.min.js | Apache-2.0 | https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js | sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o | SRI dell'HTML
+leaflet-geoman-free/2.14.2/leaflet-geoman.css | MIT | https://cdn.jsdelivr.net/npm/@geoman-io/leaflet-geoman-free@2.14.2/dist/leaflet-geoman.css | sha384-Fq5b1lnuNcuOsrkxf8eo4BGke4vC83dmSNDZuHfud3CAkqnry0Fna/P/PK6+1IUG | SRI dell'HTML
+leaflet-geoman-free/2.14.2/leaflet-geoman.min.js | MIT | https://cdn.jsdelivr.net/npm/@geoman-io/leaflet-geoman-free@2.14.2/dist/leaflet-geoman.min.js | sha384-ukwyA0N/6a8LTfqaueT/2SOcfsC87FUQ2IZo9pBJgSPCSZFKpomHIK2CuiTzKbAC | SRI dell'HTML
+leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css | MIT | https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css | sha384-NyCa0nBOjmCqS9HwLKpE7yqy2HVG6PN/cDyAAIdPijDlUH6jCfqX6ydzXFTA/L/l | SRI dell'HTML
+leaflet.markercluster/1.5.3/MarkerCluster.min.css | MIT | https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css | sha384-uIZNAcoEHVWMk8LrCSX95DJk6FQzH6zG00LQC9BykRY1UKKpkDzDhbDLYQ1Ho3mI | SRI dell'HTML
+leaflet.markercluster/1.5.3/leaflet.markercluster.min.js | MIT | https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js | sha384-SIh+qcEBNMda8tT+rx66aCBuWtVYMVzRABqhK4eeQh4pjDHoRdVx8nYU4LQ5eGzI | SRI dell'HTML
+leaflet/1.9.4/images/layers-2x.png | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/layers-2x.png | sha384-+F2ZWK/HTpkV9kN2HnMGCQOTM/cnQJLs770FLOeHznwVWRfDESI8z4JwcGYmy2Au | hash pubblicato da data.jsdelivr.com per npm leaflet@1.9.4 (sha256)
+leaflet/1.9.4/images/layers.png | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/layers.png | sha384-80x85ZS+G189o0xL8E8D7BnfhuNss6EwUPHzG7e+qByRD2xnpxikZ6UQU4Re5nNy | hash pubblicato da data.jsdelivr.com per npm leaflet@1.9.4 (sha256)
+leaflet/1.9.4/images/marker-icon-2x.png | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png | sha384-bDEa1RhAAKIr/VQnMZ7gUhhXwmKYB4V0g8AsxOvCEPwGxfHCUEzAEMAEEzkjuxiA | hash pubblicato da data.jsdelivr.com per npm leaflet@1.9.4 (sha256)
+leaflet/1.9.4/images/marker-icon.png | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png | sha384-wg83fCOXjBtqzFAWhTL9Sd9vmLUNhfEEzfmNUX9zwv2igKlz/YQbdapF4ObdxF+R | hash pubblicato da data.jsdelivr.com per npm leaflet@1.9.4 (sha256)
+leaflet/1.9.4/images/marker-shadow.png | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png | sha384-dB8ivfvPGb1MSIzX8oWTakCxmq+VwqP/QL1TX4jT4INR3pM5T4FgF3Gx4mN3NTMq | hash pubblicato da data.jsdelivr.com per npm leaflet@1.9.4 (sha256)
+leaflet/1.9.4/leaflet.min.css | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css | sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb | SRI dell'HTML
+leaflet/1.9.4/leaflet.min.js | BSD-2-Clause | https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js | sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO | SRI dell'HTML
+pdf.js/3.11.174/pdf.min.js | Apache-2.0 | https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js | sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e | SRI dell'HTML
+pdf.js/3.11.174/pdf.worker.min.js | Apache-2.0 | https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js | sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2 | hash pubblicato da api.cdnjs.com (sha512)
+zxing-library/0.18.6/index.min.js | Apache-2.0 | https://cdn.jsdelivr.net/npm/@zxing/library@0.18.6/umd/index.min.js | sha384-TtsuxcGiK05VJdl5IpM/c6yjO35xVteBu9ZuED0SSz+dq2/tgdwNB/PrzzXIt9QK | SRI dell'HTML
+xlsx-0.20.3.full.min.js | Apache-2.0 | https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js | sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT | lotto AC-10 (SheetJS non pubblica su cdnjs)

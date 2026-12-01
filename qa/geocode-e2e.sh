@@ -11,6 +11,8 @@ C=$(curl -s -o /dev/null -w '%{http_code}' -b "$JO" -H 'x-tenant-slug: acme' "$B
 [ "$C" = "404" ] && ok "il server non espone più il geocoding (404)" || no "endpoint ancora attivo" "$C"
 [ "$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT to_regclass('app.geocode_cache') IS NULL" | tr -d '[:space:]')" = "t" ] \
   && ok "cache degli indirizzi eliminata dal database" || no "cache" "-"
-grep -q "nominatim.openstreetmap.org/reverse" console/static/app.html && grep -q "Mostra indirizzo" console/static/app.html \
-  && ok "la console chiede l'indirizzo dal browser, su richiesta" || no "console" "-"
+# UI-06 (decisione PO 30/11/2026): nessun servizio cablato (prima OpenStreetMap): lo imposta il superadmin
+# in Parametri della piattaforma, predefinito nessuno (prova completa in qa/console-po-e2e.sh)
+grep -q "geoReverseUrl(lat,lon)" console/static/app.html && grep -q "Mostra indirizzo" console/static/app.html && ! grep -q "nominatim.openstreetmap.org" console/static/app.html \
+  && ok "la console chiede l'indirizzo dal browser, su richiesta, al servizio impostato (nessuno cablato)" || no "console" "-"
 echo "== $PASS passed, $FAIL failed =="; exit $FAIL

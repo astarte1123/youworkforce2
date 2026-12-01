@@ -79,6 +79,11 @@ piattaforma IoT sono parte del prodotto, senza servizi esterni. Fanno eccezione 
 - i **canali che avvisano i reperibili** fuori dalla console: SMS e chiamate, Slack, email.
   Li configura il superadmin.
 
+Console, app e superadmin caricano tutte le librerie dal server YouWorkforce (nessun CDN), con il
+controllo d'integrità (SRI). Mappe e ricerca degli indirizzi non usano servizi esterni finché il
+superadmin non ne imposta uno (Parametri della piattaforma → *Mappe e indirizzi*): di base le mappe
+mostrano posizioni e aree su uno sfondo neutro e la ricerca degli indirizzi è spenta.
+
 Si accede da tre punti:
 
 | Dove | Per chi | Indirizzo tipico |
@@ -213,7 +218,9 @@ Ogni cosa ha un solo nome in tutta YW (elenco completo in [glossario](glossario.
 
 **Operatore centrale**
 1. Tieni aperta **Centrale allarmi** (scheda *Tutti*). Un nuovo allarme fa partire un suono e un
-   riquadro rosso da qualunque pagina.
+   riquadro rosso da qualunque pagina. Per SOS, uomo a terra, immobilità, check-in mancato e
+   perdita di contatto il suono si ripete finché qualcuno non prende in carico l'allarme. Se in alto
+   compare **«Audio disattivato — clicca per attivare»**, cliccalo subito.
 2. Apri l'allarme, guarda **dove si trova** il lavoratore, **prendilo in carico**.
 3. Gestisci l'emergenza, aggiungi note, **chiudi** con l'esito.
 
@@ -407,8 +414,11 @@ Il gruppo scelto nell'onboarding vale solo per quel lavoratore: non cambia l'ins
 allarmi del resto dell'azienda.
 
 **Scheda del dispositivo** (clic sulla riga):
-- **Ultima posizione** con batteria e **Mostra indirizzo**. L'indirizzo lo chiede il tuo browser a
-  OpenStreetMap solo quando premi il pulsante; il server non invia le posizioni all'esterno.
+- **Ultima posizione** con batteria, **Copia coordinate** e **Mostra indirizzo**. L'indirizzo lo
+  chiede il tuo browser, solo quando premi il pulsante, al servizio di ricerca indirizzi impostato
+  dal superadmin; di base non ce n'è nessuno e il pulsante è spento con la spiegazione. Il server
+  non invia le posizioni all'esterno. *Apri in mappa* c'è solo se il superadmin ha impostato una
+  mappa esterna.
 - **Stato / readiness**: cosa manca perché il dispositivo protegga davvero il lavoratore, e
   **SOS di prova**, che manda un SOS lungo il percorso reale: controlla che compaia in Centrale.
   Il SOS di prova verifica la catena di allarme, non il pulsante del badge: il segnale resta «da
@@ -764,11 +774,26 @@ Menu **Operatività → Centrale allarmi**.
 **Allarme in arrivo.** Da qualunque pagina della console: suono a tre impulsi, finestra rossa
 «NUOVO ALLARME» (accumula più allarmi) con tipo, lavoratore, sede e zona o posizione, riferimento
 e ora; riga lampeggiante. La Centrale si aggiorna da sola a ogni allarme nuovo, preso in carico o
-chiuso, senza perdere la ricerca, la scheda e la pagina che stai guardando. Il browser attiva l'audio dopo il primo
-clic sulla pagina: all'inizio del turno fai un clic qualsiasi.
+chiuso, senza perdere la ricerca, la scheda e la pagina che stai guardando.
+- **Allarmi salva-vita** (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): il
+  suono **si ripete** ogni 10 secondi (Parametri dell'azienda → *Suono dell'allarme salva-vita in
+  console: ripetizione*, da 3 a 60 s; non si può spegnere) **finché qualcuno non prende in carico**
+  l'allarme: da questa o da un'altra postazione, dall'app, rispondendo all'SMS o alla chiamata,
+  anche con «Prendi in carico tutti». Nella finestra c'è **Prendi in carico** su ogni salva-vita e la
+  nota «il suono si ripete finché qualcuno non lo prende in carico»; la riga presa in carico mostra
+  «✓ preso in carico». La finestra **non si chiude cliccando fuori** (un clic accidentale non la
+  nasconde): si chiude con **Chiudi** o **Vai alla Centrale**, ma il suono continua fino alla presa
+  in carico. Se la console viene ricaricata (anche da sola) con un salva-vita ancora aperto, finestra
+  e suono ripartono.
+- **Altri allarmi**: un solo suono; la finestra si chiude anche cliccando fuori.
+- **Audio disattivato.** Il browser blocca il suono finché non si fa un clic sulla pagina (per
+  esempio dopo un ricaricamento automatico o un riavvio del PC). In quel caso in alto compare
+  **«🔇 Audio disattivato — clicca per attivare»**: cliccalo e il suono torna attivo (il banner
+  sparisce).
 
 **Gestire un allarme** (clic sulla riga):
-- **Dove si trova**: *Apri piantina* (interno) o *Apri in mappa* (esterno);
+- **Dove si trova**: *Apri piantina* (interno); all'esterno **Copia coordinate** (da dettare ai
+  soccorsi) e *Apri in mappa* solo se il superadmin ha impostato una mappa esterna;
 - **Prendi in carico** — ferma l'escalation;
 - **Assegna** a un collega, **aggiungi una nota**;
 - **Chiudi** con l'esito (es. «risolto sul posto»);
@@ -966,7 +991,8 @@ SOS ancora da consegnare). Prima prova a inviare quello che è in attesa; se man
 conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / Annulla».
 
 ### Mappa
-La mappa (OpenStreetMap) mostra:
+La mappa mostra (sullo sfondo impostato dal superadmin; di base uno sfondo neutro a griglia,
+senza strade, perché nessun servizio esterno è attivo):
 - il **deposito** (D);
 - le **tappe numerate**, in rosso quella attuale;
 - il percorso tratteggiato;
@@ -1612,8 +1638,9 @@ Menu **Configurazione → Sedi e asset**.
 - **Sedi**: nome, indirizzo, posizione, fuso orario (vuoto = quello dell'azienda) e **indicazioni
   d'accesso** (visibili solo a pianificatore, amministratore e tecnico assegnato). **Trova sulla
   mappa dall'indirizzo** compila la posizione; trascina il segnaposto per il punto esatto
-  (cancello, ingresso). La ricerca dell'indirizzo la fa il tuo browser con OpenStreetMap; se non
-  funziona, posiziona a mano.
+  (cancello, ingresso). La ricerca dell'indirizzo la fa il tuo browser con il servizio impostato dal
+  superadmin; di base nessuno: il pulsante è spento con la spiegazione e la posizione si mette con
+  il segnaposto o con le coordinate.
 - **Orari della sede**: fasce in cui si può lavorare (giorni e ore, es. lun–ven 8:00–17:00; vuoto =
   sempre). Un intervento fuori orario viene segnalato e bloccato salvo «procedi comunque».
 - **Fuso orario dell'azienda** (predefinito Europa/Roma): vale per le ronde pianificate.
@@ -1976,7 +2003,8 @@ Rimuovendo uno scenario da un'azienda si elimina solo la sua sede demo, se vuota
 | L'app non sorveglia il silenzio | manca il modulo Forza lavoro e turni, o il lavoratore non ha iniziato il turno | attiva il modulo; il lavoratore preme Inizia turno |
 | L'immobilità non scatta mai | «solo durante il turno» senza modulo Forza lavoro e turni | togli la spunta nel profilo o attiva il modulo |
 | Falsi allarmi di silenzio dell'app | il telefono sospende l'app a schermo bloccato | inserisci il telefono del lavoratore (riceve il preavviso SMS); per chi è a rischio usa un badge |
-| Il suono dell'allarme in console non parte | il browser blocca l'audio prima del primo clic | fai un clic sulla pagina a inizio turno |
+| Il suono dell'allarme in console non parte | il browser blocca l'audio prima del primo clic | clicca il banner «Audio disattivato — clicca per attivare» in alto (o un punto qualsiasi della pagina) |
+| Le mappe hanno uno sfondo a griglia senza strade | nessun servizio delle mappe impostato (predefinito, nessun servizio esterno) | posizioni e aree sono esatte; per lo sfondo il superadmin imposta un servizio in Parametri della piattaforma → Mappe e indirizzi |
 | Nell'app mancano SOS e check-in | modulo Lone Worker non attivo | chiedi al superadmin |
 | Non posso timbrare l'entrata in cantiere | hai una presenza aperta altrove, oppure non sei nella squadra assegnata | timbra l'uscita dove indicato; chiedi al pianificatore |
 | Presenza «fuori area · da verificare» | eri oltre 500 metri dal cantiere o il GPS era impreciso | il responsabile la verifica; la presenza vale |
@@ -2041,6 +2069,10 @@ console, non da variabili d'ambiente.
     lungo arriva un solo allarme riepilogativo «N ronde non verificate durante il fermo del sistema»);
   - *Interventi* (se il modulo è attivo): **ora predefinita delle manutenzioni generate** (da 0 a 23,
     predefinito 9; un piano può avere un'ora propria);
+  - *Sicurezza del lavoratore*: **suono dell'allarme salva-vita in console: ripetizione** (da 3 a 60
+    secondi, predefinito 10; non si spegne): ogni quanti secondi la console suona di nuovo per un
+    SOS, uomo a terra, immobilità, check-in mancato o perdita di contatto finché qualcuno non lo
+    prende in carico;
   - *Accesso*: **durata dell'accesso alla console** (da 1 a 24 ore, predefinito 12: dopo queste ore
     dall'accesso la console chiede di nuovo la password) e **scadenza dell'accesso all'app del
     lavoratore per non utilizzo** (da 1 a 90 giorni, predefinito 30). L'app resta collegata mentre è
@@ -2071,6 +2103,23 @@ console, non da variabili d'ambiente.
   quanti minuti controllare le **previsioni MET Norway da aggiornare** (predefinito 5). Se il
   superadmin non li imposta valgono i valori dell'installazione e, in mancanza, il predefinito; la
   pagina dice quale valore è in uso.
+- **Superadmin → Parametri → Mappe e indirizzi** (predefinito di tutte le voci: **nessun servizio
+  esterno**):
+  - **Servizio delle mappe**: indirizzo https delle tessere con `{z}`, `{x}`, `{y}` (es.
+    `https://mappe.azienda.it/{z}/{x}/{y}.png`; niente `{s}`, niente http in chiaro). Vuoto = mappe di
+    console e app su sfondo neutro a griglia, con la nota «Sfondo della mappa non attivo» e la scala;
+    posizioni, aree e percorsi restano esatti. **Crediti dello sfondo**: il testo chiesto dalla
+    licenza del servizio (es. «© OpenStreetMap contributors»).
+  - **Servizio di ricerca degli indirizzi**: indirizzo https di un servizio compatibile con
+    Nominatim. Vuoto = **Trova sulla mappa dall'indirizzo** (sedi, cantieri) e **Mostra indirizzo**
+    (dispositivi) spenti con la spiegazione.
+  - **Pulsante «Apri in mappa»**: indirizzo di una mappa esterna con `{lat}` e `{lon}`. Vuoto = il
+    pulsante non c'è; resta **Copia coordinate**.
+  Il server della console ammette nella sua politica di sicurezza (CSP) **solo** i server impostati
+  qui, e li toglie quando si tolgono (entro una decina di secondi; le pagine aperte vanno
+  ricaricate). Impostare un servizio significa che i browser di operatori e lavoratori gli inviano
+  posizioni guardate o cercate e il proprio indirizzo IP: va indicato come destinatario
+  nell'informativa privacy dell'azienda.
 
 Ogni parametro mostra nome, spiegazione, limiti e valore predefinito; un valore fuori limiti viene
 rifiutato con un messaggio che riporta i limiti; «Ripristina predefinito» torna al valore di

@@ -34,6 +34,9 @@ pub enum Kind {
     Domain,
     /// elenco di indirizzi IP separati da virgole (vuoto = nessuno)
     IpList,
+    /// UI-06: indirizzo https di un servizio esterno con i segnaposto `need` (es. {z}/{x}/{y});
+    /// server senza segnaposto né credenziali (diventa una fonte ammessa nella CSP della console)
+    Template { need: &'static [&'static str], example: &'static str },
 }
 
 pub struct Param {
@@ -83,6 +86,11 @@ pub const PARAMS: &[Param] = &[
         label: "Notifica push del «Stai bene?» (immobilità)",
         help: "Acceso (1, consigliato): prima dell'allarme di immobilità il telefono del lavoratore riceve anche una notifica push, che si vede a schermo bloccato. La notifica passa dal servizio push del browser (Google, Apple o Mozilla) e contiene solo il testo «Stai bene?», nessun nome né posizione. Il lavoratore deve aver consentito le notifiche nell'app. Spento (0): il «Stai bene?» compare solo ad app aperta.",
         unit: "", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    // UI-11 (decisione PO 30/11/2026): suono ripetuto in console finché il salva-vita non è preso in carico
+    Param { key: "sicurezza.allarme_ripeti_s", scope: Scope::Tenant, module: None, section: "Sicurezza del lavoratore",
+        label: "Suono dell'allarme salva-vita in console: ripetizione",
+        help: "Quando arriva un SOS, un uomo a terra, un'immobilità, un check-in mancato o una perdita di contatto, la console suona di nuovo ogni tot secondi finché qualcuno (da qualsiasi postazione, dall'app o rispondendo all'avviso) non prende in carico l'allarme. Gli altri allarmi suonano una volta sola. Il suono non si può spegnere: si ferma solo con la presa in carico.",
+        unit: "secondi", kind: Kind::Int { min: 3, max: 60, zero_off: false }, default_int: 10, default_text: "", env_fallback: None },
     Param { key: "privacy.retention_days", scope: Scope::Tenant, module: None, section: "Privacy",
         label: "Conservazione dei dati",
         help: "Dopo quanti giorni si cancellano automaticamente allarmi chiusi, segnalazioni dei dispositivi non collegate ad allarmi, misure dei sensori IoT, alert IoT chiusi, comandi ai dispositivi già conclusi e report generati con l'AI. 0 = non cancellare mai. Il registro attività si conserva comunque almeno 365 giorni.",
@@ -265,6 +273,23 @@ pub const PARAMS: &[Param] = &[
         label: "Controllo delle previsioni MET Norway da aggiornare",
         help: "Ogni quanti minuti YouWorkforce controlla quali zone meteo hanno la previsione scaduta e la scarica di nuovo. Le zone non scadute non vengono richieste, come chiede MET Norway.",
         unit: "minuti", kind: Kind::Int { min: 1, max: 60, zero_off: false }, default_int: 5, default_text: "", env_fallback: None },
+    // UI-06 (decisione PO 30/11/2026): mappe e ricerca indirizzi, predefinito «nessun servizio esterno»
+    Param { key: "mappe.sfondo_url", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
+        label: "Servizio delle mappe (sfondo con strade ed edifici)",
+        help: "Indirizzo https delle tessere della mappa, con {z}, {x} e {y} al loro posto, per esempio https://mappe.azienda.it/{z}/{x}/{y}.png. Vuoto (predefinito) = nessun servizio esterno: le mappe di console e app mostrano posizioni, aree e percorsi su uno sfondo neutro senza strade. Con un servizio impostato, ogni browser che apre una mappa scarica le tessere da quel server, che vede l'indirizzo IP e la zona guardata: va indicato nell'informativa privacy. Le pagine già aperte vanno ricaricate.",
+        unit: "", kind: Kind::Template { need: &["{z}", "{x}", "{y}"], example: "https://mappe.azienda.it/{z}/{x}/{y}.png" }, default_int: 0, default_text: "", env_fallback: None },
+    Param { key: "mappe.sfondo_crediti", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
+        label: "Crediti dello sfondo delle mappe",
+        help: "Testo mostrato in basso a destra sulle mappe, come chiede la licenza del servizio delle mappe (es. «© OpenStreetMap contributors»).",
+        unit: "", kind: Kind::Text { max: 200 }, default_int: 0, default_text: "", env_fallback: None },
+    Param { key: "mappe.indirizzi_url", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
+        label: "Servizio di ricerca degli indirizzi",
+        help: "Indirizzo https di un servizio compatibile con Nominatim (es. https://indirizzi.azienda.it), usato da «Trova sulla mappa dall'indirizzo» (sedi e cantieri) e da «Mostra indirizzo» (ultima posizione di un dispositivo). Vuoto (predefinito) = nessun servizio esterno: questi pulsanti non sono attivi e la posizione si imposta con il segnaposto o con le coordinate. Con un servizio impostato, il browser invia a quel server l'indirizzo cercato o le coordinate del dispositivo: va indicato nell'informativa privacy.",
+        unit: "", kind: Kind::Template { need: &[], example: "https://indirizzi.azienda.it" }, default_int: 0, default_text: "", env_fallback: None },
+    Param { key: "mappe.link_esterno", scope: Scope::Platform, module: None, section: "Mappe e indirizzi",
+        label: "Pulsante «Apri in mappa»",
+        help: "Indirizzo di una mappa esterna con {lat} e {lon} al loro posto, aperto in una nuova scheda solo quando l'operatore preme «Apri in mappa» su un allarme o un dispositivo (es. https://mappe.azienda.it/?mlat={lat}&mlon={lon}). Vuoto (predefinito) = il pulsante non c'è e si usa «Copia coordinate».",
+        unit: "", kind: Kind::Template { need: &["{lat}", "{lon}"], example: "https://mappe.azienda.it/?mlat={lat}&mlon={lon}" }, default_int: 0, default_text: "", env_fallback: None },
     // ---------------- piattaforma: sicurezza dell'accesso (Fase P, 29/11/2026; prima valori fissi) ----
     Param { key: "sicurezza.accesso_tentativi_indirizzo", scope: Scope::Platform, module: None, section: "Sicurezza dell'accesso",
         label: "Tentativi sbagliati dallo stesso indirizzo",
@@ -463,6 +488,15 @@ fn validate(p: &Param, v: &Value) -> Result<Value, String> {
             if out.len() > 20 { return Err(format!("«{}»: al massimo 20 indirizzi", p.label)); }
             Ok(json!(out.join(", ")))
         }
+        Kind::Template { need, example } => {
+            let s = v.as_str().ok_or_else(|| format!("«{}»: serve un indirizzo", p.label))?.trim().trim_end_matches('/').to_string();
+            let bad = || format!("«{}»: indirizzo non valido, es. {example}", p.label);
+            if s.len() > 300 || s.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>\\`".contains(c)) { return Err(bad()); }
+            if !s.starts_with("https://") { return Err(format!("«{}»: serve un indirizzo https (cifrato), es. {example}", p.label)); }
+            if service_origin(&s).is_none() { return Err(bad()); }
+            if let Some(m) = need.iter().find(|n| !s.contains(**n)) { return Err(format!("«{}»: manca {m}, es. {example}", p.label)); }
+            Ok(json!(s))
+        }
         Kind::Domain => {
             let s = v.as_str().ok_or_else(|| format!("«{}»: serve un dominio", p.label))?.trim().to_lowercase();
             let ok = s.len() <= 120 && s.contains('.') && !s.starts_with('.') && !s.ends_with('.')
@@ -480,6 +514,7 @@ fn kind_json(k: &Kind) -> Value {
         Kind::Url => json!({"type":"url"}),
         Kind::Domain => json!({"type":"domain"}),
         Kind::IpList => json!({"type":"iplist"}),
+        Kind::Template { example, .. } => json!({"type":"template","example":example,"empty":"nessun servizio esterno"}),
     }
 }
 fn default_json(p: &Param) -> Value {
@@ -577,6 +612,37 @@ pub async fn public_policy() -> R {
     })))
 }
 
+/// UI-06: origine (https://server[:porta]) di un indirizzo di servizio; None se il server non è un
+/// nome/indirizzo semplice (segnaposto come {s}, credenziali, caratteri strani): così l'origine si può
+/// mettere tale e quale nella Content-Security-Policy della console.
+pub fn service_origin(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let (name, port) = match host.rsplit_once(':') { Some((n, p)) => (n, Some(p)), None => (host, None) };
+    let name_ok = !name.is_empty() && name.len() <= 253 && !name.starts_with('.') && !name.ends_with('.') && !name.starts_with('-')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    let port_ok = port.map(|p| !p.is_empty() && p.len() <= 5 && p.chars().all(|c| c.is_ascii_digit())
+        && p.parse::<u32>().map(|n| n > 0 && n < 65536).unwrap_or(false)).unwrap_or(true);
+    if name_ok && port_ok { Some(format!("https://{}", host.to_ascii_lowercase())) } else { None }
+}
+
+/// GET /api/map-services — pubblico (lo legge anche il server della console per la sua CSP):
+/// servizi di mappe e indirizzi impostati dal superadmin. Predefinito: nessuno (UI-06).
+pub async fn map_services() -> R {
+    let tiles = platform_text("mappe.sfondo_url");
+    let geo = platform_text("mappe.indirizzi_url");
+    let link = platform_text("mappe.link_esterno");
+    let t_or = service_origin(&tiles);
+    let g_or = service_origin(&geo);
+    let tiles_v = if t_or.is_some() { json!({"url": tiles, "attribution": platform_text("mappe.sfondo_crediti")}) } else { Value::Null };
+    let geo_v = if g_or.is_some() { json!({"url": geo}) } else { Value::Null };
+    let link_v = if service_origin(&link).is_some() { json!(link) } else { Value::Null };
+    let img: Vec<String> = t_or.iter().cloned().collect();
+    let mut connect: Vec<String> = g_or.iter().cloned().collect();
+    if let Some(t) = &t_or { if !connect.contains(t) { connect.push(t.clone()); } }
+    Ok(Json(json!({"tiles": tiles_v, "geocoding": geo_v, "link": link_v, "csp": {"img": img, "connect": connect}})))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,5 +689,26 @@ mod tests {
         assert_eq!(param("iot.rientro_campioni").unwrap().default_int, 3);
         // superadmin: mai sotto 12
         assert!(validate(param("sicurezza.password_superadmin_min").unwrap(), &json!(8)).is_err());
+        // UI-06: servizi di mappe e indirizzi, predefinito nessuno, solo https con server semplice
+        let t = param("mappe.sfondo_url").unwrap();
+        assert_eq!(t.default_text, "");
+        assert_eq!(validate(t, &json!("https://mappe.azienda.it/{z}/{x}/{y}.png")).unwrap(), json!("https://mappe.azienda.it/{z}/{x}/{y}.png"));
+        assert!(validate(t, &json!("http://mappe.azienda.it/{z}/{x}/{y}.png")).unwrap_err().contains("https"));
+        assert!(validate(t, &json!("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png")).is_err());
+        assert!(validate(t, &json!("https://mappe.azienda.it/{z}/{x}.png")).unwrap_err().contains("{y}"));
+        assert!(validate(t, &json!("https://user:pw@mappe.azienda.it/{z}/{x}/{y}.png")).is_err());
+        assert_eq!(service_origin("https://mappe.azienda.it/{z}/{x}/{y}.png;script-src").as_deref(), Some("https://mappe.azienda.it"), "nella CSP va solo l'origine");
+        assert!(validate(t, &json!("https://mappe.azienda.it/{z}/{x}/{y}.png 'unsafe-eval'")).is_err());
+        let g = param("mappe.indirizzi_url").unwrap();
+        assert_eq!(validate(g, &json!("https://indirizzi.azienda.it/")).unwrap(), json!("https://indirizzi.azienda.it"));
+        assert!(validate(param("mappe.link_esterno").unwrap(), &json!("https://m.it/?a={lat}")).unwrap_err().contains("{lon}"));
+        assert_eq!(service_origin("https://Mappe.Azienda.it:8443/{z}/{x}/{y}.png").as_deref(), Some("https://mappe.azienda.it:8443"));
+        assert_eq!(service_origin("https://a.it?x=1").as_deref(), Some("https://a.it"));
+        assert!(service_origin("https://a.it:99999/x").is_none());
+        assert!(service_origin("http://a.it/x").is_none());
+        assert!(service_origin("").is_none());
+        let r = param("sicurezza.allarme_ripeti_s").unwrap();
+        assert_eq!(r.default_int, 10);
+        assert!(validate(r, &json!(0)).is_err(), "il suono ripetuto non si spegne");
     }
 }

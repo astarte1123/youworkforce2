@@ -3,12 +3,16 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +34,8 @@ func main() {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	// SSE needs flushing + no response buffering
 	proxy.FlushInterval = 100 * time.Millisecond
+
+	watchMapOrigins(coreURL) // UI-06: server di mappe/indirizzi ammessi nella CSP
 
 	mux := http.NewServeMux()
 
@@ -57,16 +63,88 @@ func main() {
 
 // AC-08 (audit 30/11/2026): intestazioni di sicurezza su tutte le pagine della console.
 //   - nessuna pagina si può incorniciare da altri siti (clickjacking): frame-ancestors 'none' + X-Frame-Options;
-//   - script solo dalla console stessa e dai due CDN delle librerie (con integrity SRI nelle pagine);
+//   - UI-06 (decisione PO 30/11/2026): script, fogli di stile e worker SOLO dalla console stessa
+//     (librerie in /vendor, nessun CDN); immagini e connessioni verso terzi solo per i servizi di
+//     mappe e indirizzi impostati dal superadmin (Parametri della piattaforma; predefinito nessuno);
 //   - niente plugin, niente <base> esterni, form solo verso la console;
 //   - nosniff; Referrer-Policy: la console non manda percorsi e query (es. token d'invito) ad altri siti;
 //   - HSTS quando la richiesta arriva in HTTPS (diretta o dal proxy con X-Forwarded-Proto).
-const consoleCSP = "default-src 'self'; " +
-	"script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
-	"style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
-	"img-src 'self' data: blob: https:; font-src 'self' data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
-	"connect-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdnjs.cloudflare.com; " +
-	"media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+func consoleCSP(m mapOrigins) string {
+	img := "'self' data: blob:"
+	for _, o := range m.Img {
+		img += " " + o
+	}
+	conn := "'self'"
+	for _, o := range m.Connect {
+		conn += " " + o
+	}
+	return "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+		"img-src " + img + "; font-src 'self' data:; connect-src " + conn + "; worker-src 'self' blob:; " +
+		"media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
+
+// mapOrigins: server dei servizi di mappe/indirizzi ammessi nella CSP, letti dal core
+// (GET /api/map-services, pubblico). Aggiornati ogni 10 s in background: un cambio fatto dal
+// superadmin vale al prossimo caricamento delle pagine. Core irraggiungibile = si tiene l'ultimo
+// valore letto (all'avvio: nessun servizio esterno).
+type mapOrigins struct {
+	Img     []string `json:"img"`
+	Connect []string `json:"connect"`
+}
+
+var (
+	mapMu  sync.RWMutex
+	mapCur mapOrigins
+	// solo origini semplici https://server[:porta]: niente spazi, ';' o parole chiave CSP
+	originRe = regexp.MustCompile(`^https://[a-z0-9.-]+(:[0-9]{1,5})?$`)
+)
+
+func cleanOrigins(in []string) []string {
+	out := []string{}
+	for _, o := range in {
+		if originRe.MatchString(o) && len(out) < 4 {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func refreshMapOrigins(coreURL string) {
+	c := &http.Client{Timeout: 3 * time.Second}
+	r, err := c.Get(strings.TrimRight(coreURL, "/") + "/api/map-services")
+	if err != nil {
+		return
+	}
+	defer r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		return
+	}
+	var v struct {
+		CSP mapOrigins `json:"csp"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&v); err != nil {
+		return
+	}
+	n := mapOrigins{Img: cleanOrigins(v.CSP.Img), Connect: cleanOrigins(v.CSP.Connect)}
+	mapMu.Lock()
+	mapCur = n
+	mapMu.Unlock()
+}
+
+func watchMapOrigins(coreURL string) {
+	refreshMapOrigins(coreURL)
+	go func() {
+		for range time.Tick(10 * time.Second) {
+			refreshMapOrigins(coreURL)
+		}
+	}()
+}
+
+func currentMapOrigins() mapOrigins {
+	mapMu.RLock()
+	defer mapMu.RUnlock()
+	return mapCur
+}
 
 func securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,13 +154,13 @@ func securityHeaders(h http.Handler) http.Handler {
 			r.Header.Set("X-Forwarded-Proto", "https") // il core decide il cookie Secure da qui
 		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") { // le risposte del core hanno già le proprie
-			hd.Set("Content-Security-Policy", consoleCSP)
+			hd.Set("Content-Security-Policy", consoleCSP(currentMapOrigins()))
 			hd.Set("X-Frame-Options", "DENY")
 			hd.Set("X-Content-Type-Options", "nosniff")
 			if r.URL.Path == "/invite.html" {
 				hd.Set("Referrer-Policy", "no-referrer") // il link contiene il token d'invito
 			} else {
-				// le tessere della mappa (OpenStreetMap) chiedono l'origine; mai percorso e query
+				// le tessere della mappa (se un servizio è impostato) ricevono al più l'origine; mai percorso e query
 				hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			}
 			hd.Set("Permissions-Policy", "geolocation=(self), camera=(self), microphone=(self), payment=()")

@@ -6,8 +6,8 @@
 <link rel="apple-touch-icon" href="/youworkforce.webp">
 <link rel="manifest" href="/worker/manifest.webmanifest">
 <link rel="stylesheet" href="/app.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" crossorigin="anonymous" referrerpolicy="no-referrer">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="/vendor/leaflet/1.9.4/leaflet.min.css" integrity="sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb">
+<script src="/vendor/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO"></script>
 <style>
   /* App usata SOLO da telefono (verificata a 360px). FE-13: spaziature/colori dai token di app.css; restano
      in px solo misure senza token (raggi, pulsante SOS, miniature). Il rosso SOS è volutamente fisso
@@ -691,11 +691,11 @@ function renderDay(){ const D=DAY; if(!D) return;
   if(TAB==='mappa') renderMap(); }
 async function dayArrive(id){ try{ await api('/orders/'+id+'/arrive',{method:'POST',body:'{}'}); toast('Arrivo registrato','ok'); loadDay(DAY_OFF,true); loadOrders(); }catch(e){ toast(e,'bad'); } }
 async function dayStart(id,v){ try{ await api('/orders/'+id+'/start',{method:'POST',body:JSON.stringify({version:v})}); toast('Lavoro avviato','ok'); loadDay(DAY_OFF,true); loadOrders(); }catch(e){ toast(e,'bad'); } }
-// ---- mappa del percorso (Leaflet + OpenStreetMap, come la console) ----
+// ---- mappa del percorso (Leaflet, librerie dal server; sfondo come la console: servizio impostato o neutro) ----
 let WMAP=null, WLAYER=null, WSEL=0, WME=null;
 function renderMap(){ const box=$('#mapBox'); if(!box||!window.L) { if(box) box.innerHTML='<div class="pwrap"><div class="tcard">Mappa non disponibile senza rete.</div></div>'; return; }
   const D=DAY||{orders:[]}; const L=(D.orders||[]).filter(o=>o.site_lat!=null&&o.site_lon!=null);
-  if(!WMAP){ WMAP=window.L.map(box,{zoomControl:false,attributionControl:true}); window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(WMAP);
+  if(!WMAP){ WMAP=window.L.map(box,{zoomControl:false,attributionControl:true}); ywTiles(WMAP); // UI-06: sfondo dal servizio impostato, o neutro
     window.L.control.zoom({position:'topright'}).addTo(WMAP);
     try{ navigator.geolocation&&navigator.geolocation.getCurrentPosition(p=>{ WME=[p.coords.latitude,p.coords.longitude]; renderMap(); },()=>{}, {maximumAge:60000,timeout:8000}); }catch(e){} }
   if(WLAYER) WLAYER.remove(); WLAYER=window.L.layerGroup().addTo(WMAP);

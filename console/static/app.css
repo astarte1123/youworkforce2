@@ -413,3 +413,16 @@ tr.clk:focus-visible td{background:var(--brand-soft)}
   .fc .fc-toolbar{flex-wrap:wrap;gap:var(--s-6)}
   .fc .fc-toolbar-chunk{display:flex;flex-wrap:wrap;gap:var(--s-4)}
 }
+
+/* UI-06: mappa senza servizio delle mappe (predefinito «nessun servizio esterno»): sfondo neutro a griglia */
+.leaflet-container.map-neutral{background-color:var(--surface2);
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:var(--s-28) var(--s-28)}
+.leaflet-control.map-note{background:var(--surface);color:var(--mut);border:1px solid var(--line);border-radius:var(--s-6);
+  padding:var(--s-4) var(--s-8);font-size:.8em;max-width:min(26em,70vw);line-height:1.35;margin:0 0 var(--s-6) var(--s-6)}
+/* UI-11: banner «audio disattivato» (il browser blocca il suono finché non si clicca) */
+#almAudioBanner{position:fixed;top:var(--s-6);left:50%;transform:translateX(-50%);z-index:3100;display:flex;align-items:center;justify-content:center;gap:var(--s-8);
+  background:var(--warn);color:#111;font:inherit;font-weight:700;padding:var(--s-8) var(--s-16);border:none;border-radius:999px;box-shadow:var(--sh-lg);
+  max-width:calc(100vw - 2*var(--s-16));cursor:pointer}
+#almAudioBanner[hidden]{display:none}
+#almModal [hidden]{display:none!important}

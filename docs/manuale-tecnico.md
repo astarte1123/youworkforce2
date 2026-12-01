@@ -99,7 +99,18 @@ YW è autonomo. Le uniche connessioni verso l'esterno, tutte facoltative e confi
 | Fornitore AI (youworker.ai o altri) | assistente, agente, dettatura | Superadmin → tenant → Connessione AI |
 | MET Norway | previsioni meteo, se il tenant sceglie questa fonte | Console del tenant → Meteo → Fonte delle previsioni |
 | Autentika (YouCo) | login con l'account YouCo, in prova accanto alla password | Superadmin → tenant → Login con Autentika |
-| OpenStreetMap | sfondo delle mappe nel browser degli utenti | — |
+| Servizio delle mappe, ricerca indirizzi, «Apri in mappa» (UI-06) | sfondo delle mappe, «Trova sulla mappa dall'indirizzo», «Mostra indirizzo», link a una mappa esterna, chiesti dal **browser** degli utenti | Superadmin → Parametri → Mappe e indirizzi (predefinito: **nessuno**) |
+
+Le librerie della console, dell'app e del superadmin (Leaflet e plugin, FullCalendar, jsPDF,
+pdf.js col suo worker, jsQR, ZXing, SheetJS) sono servite dal server della console da
+`console/static/vendor/<libreria>/<versione>/`, mai da un CDN. Ogni file è stato scaricato una
+volta, alla stessa versione usata prima, e verificato con l'hash SRI già presente nelle pagine
+(worker di pdf.js e immagini di Leaflet con l'hash pubblicato dal CDN): elenco con origine, licenza
+e sha384 in `console/static/vendor/SOURCES.txt`. Le pagine li caricano con `integrity=`;
+`qa/sri-check.sh` (CI) ricalcola gli hash dei file serviti e fallisce se una pagina carica qualcosa
+da un altro server o se nel codice ricompare un CDN o un servizio di mappe cablato. Per aggiornare
+una libreria: nuova cartella di versione, nuovo `integrity` nelle pagine, riga in SOURCES.txt.
+`.gitattributes` esclude `vendor/` dalla conversione dei fine riga (altrimenti l'hash cambierebbe).
 
 ### Regole che non si discutono
 
@@ -160,7 +171,10 @@ Da fare una volta per server, prima di creare aziende.
   sicurezza del cliente (predefinito 30 giorni senza utilizzo; l'app in uso non scade mai a metà
   turno).
 - [ ] **Intestazioni di sicurezza** (lotto AC del 30/11/2026, nessuna configurazione): la console
-  manda CSP (`frame-ancestors 'none'`, script solo dalla console e dai due CDN, con integrity SRI),
+  manda CSP (`frame-ancestors 'none'`; script, stili, font e worker solo dalla console stessa,
+  librerie con integrity SRI; `img-src`/`connect-src` verso terzi solo per i server di mappe e
+  indirizzi impostati in Superadmin → Parametri → Mappe e indirizzi, letti dal core su
+  `GET /api/map-services` all'avvio e ogni 10 s; predefinito nessuno),
   `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy (`no-referrer` sulla pagina d'invito) e HSTS
   in HTTPS; il core le stesse sulle API. Timeout della console: 10 s sulle intestazioni, 120 s
   sulle connessioni inattive (lo stream in tempo reale non ha limite). Se un proxy davanti aggiunge

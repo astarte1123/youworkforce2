@@ -363,6 +363,52 @@ document.addEventListener('keydown', e=>{
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 
+// ---------- UI-06 (decisione PO 30/11/2026): mappe e indirizzi, predefinito «nessun servizio esterno» ----------
+// I servizi (sfondo delle mappe, ricerca indirizzi, link «Apri in mappa») li imposta il superadmin in
+// Parametri della piattaforma → Mappe e indirizzi; il core li espone in /api/map-services e il server
+// della console ammette nella CSP solo quei server. Senza servizi: mappe su sfondo neutro, niente ricerca.
+const MAPSVC_NONE={tiles:null,geocoding:null,link:null};
+let _MAPSVC=null, _MAPSVC_P=null;
+function mapServices(){
+  if(_MAPSVC) return Promise.resolve(_MAPSVC);
+  if(!_MAPSVC_P) _MAPSVC_P=fetch('/api/map-services',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).catch(()=>null)
+    .then(j=>{ if(j) _MAPSVC=j; _MAPSVC_P=null; return j||MAPSVC_NONE; });
+  return _MAPSVC_P;
+}
+function mapSvc(){ return _MAPSVC||MAPSVC_NONE; }
+try{ mapServices(); }catch(e){}
+const MAP_NOTE='Sfondo della mappa non attivo: nessun servizio esterno impostato. Posizioni e aree sono comunque esatte.';
+const MAP_NOTE_HELP='Il superadmin può impostare un servizio delle mappe in Parametri della piattaforma, sezione Mappe e indirizzi.';
+const GEO_OFF='Ricerca degli indirizzi non attiva: nessun servizio esterno impostato. Usa il segnaposto o le coordinate.';
+// Sfondo di una mappa Leaflet: il servizio impostato, oppure sfondo neutro + nota + scala.
+function ywTiles(map){
+  if(!map||typeof L==='undefined') return;
+  // senza strato di tessere la mappa non ha uno zoom massimo: lo fissiamo subito (raggruppamento dei
+  // segnaposti e fitBounds lo richiedono, anche prima che arrivi la risposta sui servizi)
+  try{ if(map.options.maxZoom==null) map.setMaxZoom(19); }catch(e){}
+  mapServices().then(s=>{ try{
+    if(!map.getContainer || !document.body.contains(map.getContainer())) return;
+    if(s.tiles&&s.tiles.url){ L.tileLayer(s.tiles.url,{maxZoom:19,attribution:esc(s.tiles.attribution||'')}).addTo(map); return; }
+    map.getContainer().classList.add('map-neutral');
+    const note=L.control({position:'bottomleft'});
+    note.onAdd=()=>{ const d=L.DomUtil.create('div','map-note'); d.textContent=MAP_NOTE; d.title=MAP_NOTE_HELP; return d; };
+    note.addTo(map); L.control.scale({imperial:false,position:'bottomright'}).addTo(map);
+  }catch(e){} });
+}
+function geoOn(){ return !!(mapSvc().geocoding&&mapSvc().geocoding.url); }
+function geoSearchUrl(q){ return geoOn()?mapSvc().geocoding.url+'/search?format=json&limit=1&q='+encodeURIComponent(q):null; }
+function geoReverseUrl(lat,lon){ return geoOn()?mapSvc().geocoding.url+'/reverse?format=jsonv2&zoom=18&addressdetails=0&lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lon):null; }
+// pulsante di ricerca indirizzo: attivo solo con un servizio impostato, altrimenti spento con spiegazione
+function geoBtn(onclick,label,style){
+  if(geoOn()) return `<button class="btn ghost small" type="button" style="${style||''}" onclick="${onclick}">${label}</button>`;
+  return `<button class="btn ghost small geo-off" type="button" style="${style||''}" disabled aria-describedby="geoOffNote">${label}</button><div id="geoOffNote" class="small mut">${esc(GEO_OFF)}</div>`;
+}
+// «Apri in mappa»: solo se il superadmin ha impostato una mappa esterna; altrimenti null
+function extMapUrl(lat,lon){ const t=mapSvc().link; if(!t||lat==null||lon==null||isNaN(Number(lat))||isNaN(Number(lon))) return null;
+  return t.split('{lat}').join(String(Number(lat))).split('{lon}').join(String(Number(lon))); }
+async function copyCoords(lat,lon){ const s=Number(lat).toFixed(6)+', '+Number(lon).toFixed(6);
+  try{ await navigator.clipboard.writeText(s); toast('Coordinate copiate','ok'); }catch(e){ toast(s,''); } }
+
 // ---------- Fase P (29/11/2026): parametri di funzionamento ----------
 // Registro unico nel core (core/src/settings.rs): nome, spiegazione, limiti, predefinito. Lo stesso
 // disegno serve la pagina «Parametri» dell'azienda (/settings/params) e quella del superadmin
@@ -372,7 +418,7 @@ function paramInput(p){
   const id='prm_'+p.key.replace(/\W/g,'_'); const k=p.kind||{};
   const v=p.value==null?'':p.value;
   if(k.type==='int') return `<input id="${id}" type="number" inputmode="numeric" step="1" min="${k.zero_off?0:k.min}" max="${k.max}" value="${esc(v)}" style="width:9em" aria-describedby="${id}_h"> <span class="small mut">${esc(p.unit||'')}</span>`;
-  const ph=k.type==='url'?'https://…':(k.type==='domain'?'esempio.it':'');
+  const ph=k.type==='template'?(k.example||''):k.type==='url'?'https://…':(k.type==='domain'?'esempio.it':'');
   return `<input id="${id}" type="${k.type==='url'?'url':'text'}" value="${esc(v)}" placeholder="${ph}" style="width:min(28em,100%)" aria-describedby="${id}_h">`;
 }
 function paramLimits(p){ const k=p.kind||{};
@@ -388,7 +434,7 @@ function paramsHtml(list, endpoint, reload){
   const secs=[...new Set(list.map(p=>p.section))];
   return secs.map(sec=>`<div class="card pad" style="margin-top:var(--s-12)"><h2>${esc(sec)}</h2>
     ${list.filter(p=>p.section===sec).map(p=>{ const id='prm_'+p.key.replace(/\W/g,'_');
-      const def=(p.default===''||p.default==null)?'<span>nessuno</span>':(esc(p.default)+(p.unit?` <span>${esc(p.unit)}</span>`:''));
+      const def=(p.default===''||p.default==null)?`<span>${esc((p.kind&&p.kind.empty)||'nessuno')}</span>`:(esc(p.default)+(p.unit?` <span>${esc(p.unit)}</span>`:''));
       const src=p.source?` · <b>${esc(PARAM_SRC[p.source]||p.source)}</b>`:(p.custom?' · <b>personalizzato</b>':' · <b>in uso il predefinito</b>');
       const who=p.updated_by?` · <span>${p.updated_at?'modificato da '+esc(p.updated_by)+' il '+esc(new Date(p.updated_at).toLocaleString(UI_LOCALE())):'modificato da '+esc(p.updated_by)}</span>`:'';
       return `<div style="border-top:1px solid var(--line);padding:var(--s-10) 0">

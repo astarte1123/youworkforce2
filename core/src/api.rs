@@ -884,7 +884,9 @@ pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
     let suspended = match s.tenant_id { Some(tid) => crate::superadmin::tenant_suspended(&st, tid).await, None => false };
     // AC-21/UI-12: accesso con password di un amministratore con Autentika attivo (solo allarmi)
     let pw_limited = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0) == 1;
-    Ok(Json(json!({"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice,
+    // UI-11: ogni quanti secondi la console ripete il suono di un salva-vita non preso in carico
+    let alarm_repeat_s = match s.tenant_id { Some(tid) => crate::settings::tenant_int(&st, tid, "sicurezza.allarme_ripeti_s").await.clamp(3, 60), None => 10 };
+    Ok(Json(json!({"alarm_repeat_s":alarm_repeat_s,"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice,
         "tenant_suspended":suspended,"suspended_msg": if suspended { Some(SUSPENDED_MSG) } else { None },
         "password_limited":pw_limited,"password_limited_msg": if pw_limited { Some(ADMIN_AUTENTIKA_MSG) } else { None }})))
 }

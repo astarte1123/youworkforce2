@@ -4,8 +4,9 @@
 // Ora con la rete si serve SEMPRE la versione nuova; la copia salvata serve solo senza rete, così
 // l'app (e il pulsante SOS con la sua coda) si apre anche offline. /api/* mai in cache: SOS e
 // allarmi sono sempre live.
-const RT = 'yw-worker-rt-v2'; // v2: notifiche push (SL-13)
-const SHELL = ['/worker/', '/worker/index.html', '/app.css', '/app.js', '/i18n.js', '/i18n-en.js', '/worker/manifest.webmanifest'];
+const RT = 'yw-worker-rt-v3'; // v2: notifiche push (SL-13); v3: Leaflet servito dal server (UI-06)
+const SHELL = ['/worker/', '/worker/index.html', '/app.css', '/app.js', '/i18n.js', '/i18n-en.js', '/worker/manifest.webmanifest',
+  '/vendor/leaflet/1.9.4/leaflet.min.js', '/vendor/leaflet/1.9.4/leaflet.min.css'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(RT).then(c => c.addAll(SHELL)).catch(() => {})); });
 self.addEventListener('activate', e => e.waitUntil((async () => {
   const ks = await caches.keys(); await Promise.all(ks.filter(k => k !== RT).map(k => caches.delete(k)));
@@ -16,6 +17,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const u = new URL(req.url);
   if (u.pathname.startsWith('/api/')) return;              // live only
+  if (u.origin !== location.origin) return;                // UI-06: altri server (sfondo mappe) diretti dal browser
   e.respondWith((async () => {
     try {
       const net = await fetch(req);

@@ -11,7 +11,9 @@ Nel form **Sede** (Utenti e sedi → Sedi) l'indirizzo si trasforma in posizione
 ## Self-contained: la geocodifica è lato BROWSER
 
 Per rispettare il principio «il server YW non chiama servizi esterni», la geocodifica avviene
-**nel browser dell'operatore** (fetch diretto a Nominatim/OpenStreetMap), non dal core. Il server
+**nel browser dell'operatore** (fetch diretto al servizio compatibile Nominatim impostato dal
+superadmin in Parametri → Mappe e indirizzi; UI-06, 30/11/2026: predefinito **nessuno**, pulsanti
+spenti con la spiegazione), non dal core. Il server
 riceve e salva solo lat/lon già risolti. Le tile della mappa sono le stesse OSM già usate altrove.
 Se la geocodifica non è disponibile (offline/blocco), si inserisce la posizione a mano o col
 segnaposto: nessuna dipendenza dura.

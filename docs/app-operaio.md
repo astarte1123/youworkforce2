@@ -40,7 +40,8 @@ L'app si compone dai moduli attivi.
   - check-in e posizione (`loneworker`); turni pianificati.
 - **Giornata vuota:** se oggi non ci sono interventi si apre da sola la prossima giornata; se è vuota
   anche quella, resta oggi.
-- **Mappa:** Leaflet e OpenStreetMap, come la console. Deposito, tappe numerate, percorso, posizione
+- **Mappa:** Leaflet servito dal server (nessun CDN) con lo sfondo impostato dal superadmin in
+  Parametri → Mappe e indirizzi (predefinito nessun servizio esterno: sfondo neutro), come la console. Deposito, tappe numerate, percorso, posizione
   del telefono, scheda della tappa.
 - **Icone:** disegnate, niente emoji per il meteo. Tema chiaro e scuro dai token di `app.css`.
 - **Cosa non cambia:** tutte le funzioni di prima (SOS, check-in, posizione, «Stai bene?», turni,

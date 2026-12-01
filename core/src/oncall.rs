@@ -2419,6 +2419,7 @@ pub async fn ingest_heartbeat(State(st): State<AppState>, Path(token): Path<Stri
     if state == "down" { if let Some(iid) = inc {
         let _ = sqlx::query("UPDATE app.incidents SET state='chiuso', closed_at=now(), outcome='heartbeat ripristinato' WHERE id=$1 AND tenant_id=$2 AND state<>'chiuso'").bind(iid).bind(tid).execute(&st.owner_pool).await;
         let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'transition',$3)").bind(tid).bind(iid).bind(json!({"to":"chiuso","outcome":"heartbeat ripristinato"})).execute(&st.owner_pool).await;
+        publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"incident_closed","incident_id":iid,"auto":true})}).await;
     }}
     (StatusCode::OK, "ok").into_response()
 }
@@ -2575,6 +2576,11 @@ pub async fn incidents_ack_all(State(st): State<AppState>, h: HeaderMap) -> R {
     }
     tx.commit().await.map_err(ise)?;
     let n = rows.len();
+    // UI-11: le altre postazioni smettono di suonare per questi allarmi (presa in carico live)
+    for r in &rows {
+        let iid: Uuid = r.get("id");
+        publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"incident_ack","incident_id":iid,"by":s.email,"bulk":true})}).await;
+    }
     audit(&st, tid, &s.email, "incidents_ack_all", json!({"count":n})).await;
     Ok(Json(json!({"ok":true,"acknowledged":n})))
 }
@@ -2609,6 +2615,10 @@ pub async fn incidents_close_all(State(st): State<AppState>, h: HeaderMap, Json(
     }
     tx.commit().await.map_err(ise)?;
     let n = rows.len();
+    for r in &rows {
+        let iid: Uuid = r.get("id");
+        publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"incident_closed","incident_id":iid,"bulk":true})}).await;
+    }
     audit(&st, tid, &s.email, "incidents_close_all", json!({"count":n,"salva_vita_inclusi":b.include_life_safety})).await;
     Ok(Json(json!({"ok":true,"closed":n,"life_safety_kept_open":kept})))
 }

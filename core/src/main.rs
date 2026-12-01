@@ -336,6 +336,7 @@ async fn run() -> anyhow::Result<()> {
         // tenant plane
         .route("/api/invite/check", get(api::check_invite))
         .route("/api/policy", get(settings::public_policy))
+        .route("/api/map-services", get(settings::map_services)) // UI-06: pubblico, anche per la CSP della console
         .route("/api/invite/accept", post(api::accept_invite))
         .route("/api/users/:id/invite", post(users::user_invite))
         .route("/api/users/:id/access", post(users::set_user_access)) // AC-13: disattiva/riattiva l'accesso
