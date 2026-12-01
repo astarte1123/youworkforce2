@@ -881,3 +881,5 @@ i.ic-dot-ok{background:var(--ok)} i.ic-dot-bad{background:var(--bad)}
 .row>.combo{width:auto;flex:0 1 auto}
 .row>.combo.grow,.row>select.grow,.row>input.grow{flex:1 1 200px}
 .row>select:not(.grow){width:auto}
+i.fab-i{width:22px;height:22px;margin:0}
+.tbl-tools.in-card .tbl-qw{flex:1 1 150px;min-width:140px}

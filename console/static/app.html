@@ -68,7 +68,7 @@ async function vSetup(v){
     <div class="grow"><div class="spread" style="gap:var(--s-8)"><b>${esc(i.title)}</b><span class="chip${i.done?' s-attivo':''}">${esc(i.detail)}</span></div>
       <div class="small mut" style="margin-top:var(--s-4)">${esc(i.why)}</div>
       ${i.done?'':`<button class="btn small" style="margin-top:var(--s-10)" onclick="location.hash='#/'+${JSON.stringify(i.link)}">${esc(i.cta)} →</button>`}</div></div></div>`;
-  v.innerHTML=`<div class="page-h"><div><h1>Configurazione</h1><div class="mut">${d.done} di ${d.total} passi completati${d.ready?' · tutto pronto 🎉':''}</div></div>
+  v.innerHTML=`<div class="page-h"><div><h1>Configurazione</h1><div class="mut">${d.done} di ${d.total} passi completati${d.ready?' · tutto pronto':''}</div></div>
     ${!d.ready?`<button class="btn" onclick="setupWizard()">Configurazione guidata</button>`:''}</div>
   <div class="card pad"><div class="setup-bar"><div style="width:${pct}%"></div></div>
     <div class="small mut" style="margin-top:var(--s-6)">${pct}% completato — i passi si aggiornano da soli man mano che configuri.</div></div>
@@ -78,7 +78,7 @@ async function vSetup(v){
 async function setupWizard(skip){
   const d=await api('/setup-status').catch(()=>null); if(!d) return;
   const missing=d.items.filter(i=>!i.done);
-  if(!missing.length){ closeDrawer&&closeDrawer(); toast('Configurazione completata 🎉','ok'); location.hash='#/setup'; return; }
+  if(!missing.length){ closeDrawer&&closeDrawer(); toast('Configurazione completata','ok'); location.hash='#/setup'; return; }
   const idx=Math.min(skip||0, missing.length-1); const i=missing[idx];
   drawer('Configurazione guidata', `<div class="col" style="gap:var(--s-12)">
     <div class="small mut">Passo ${idx+1} di ${missing.length} da completare</div>
@@ -218,7 +218,7 @@ const I18N={ en:{
   ck_none:"no active check-in",
   // Dispositivi
   dev_title:"Devices", dev_sub:"catalog, fleet", dev_add_guided:"+ Add (guided)", dev_add_manual:"manual",
-  dev_search:"🔎 Search: external ID, model, label, assignee, capabilities, last contact, onboarding…",
+  dev_search:"Search: external ID, model, label, assignee, capabilities, last contact, onboarding…",
   dev_count:"devices", dev_empty:"No devices. Use \"+ Add (guided)\".", dev_no_match:"No device matches the search.",
   col_extid:"Identifier", col_model:"Model", col_label:"Label", col_caps:"Capabilities", col_lastseen:"Last contact", col_onboarding:"Onboarding",
   // Mappe
@@ -266,7 +266,7 @@ const I18N_PH = {
   "GDPR (accesso e oblio), ritenzione e registro attività del tenant":"GDPR (access & erasure), retention and tenant activity log",
   "GDPR · dati personali":"GDPR · personal data","Ritenzione dati":"Data retention","Registro attività (audit log)":"Activity log (audit log)",
   "Stato":"Status","attivo":"active","anonimizzato":"anonymized","disattivata":"disabled",
-  "tutte le azioni":"all actions","Quando":"When","Attore":"Actor","Azione":"Action","Dettaglio":"Detail","filtra":"filter","azzera":"clear","⬇ esporta CSV":"⬇ export CSV","🔎 cerca (attore/azione/dettaglio)":"🔎 search (actor/action/detail)","attore (contiene)":"actor (contains)",
+  "tutte le azioni":"all actions","Quando":"When","Attore":"Actor","Azione":"Action","Dettaglio":"Detail","filtra":"filter","azzera":"clear","esporta CSV":"export CSV","cerca (attore/azione/dettaglio)":"search (actor/action/detail)","attore (contiene)":"actor (contains)",
   // campo: assegnazione a gruppo
   "Assegna a (persona)":"Assign to (person)","Assegna a (gruppo di persone)":"Assign to (people group)","Nuovo percorso di ronda":"New patrol route","Crea percorso":"Create route","Assegna a gruppo di persone (opz.)":"Assign to people group (opt.)",
   // intestazioni / sezioni
@@ -506,7 +506,7 @@ function renderShell(){
         <button class="btn-ico btn ghost" title="${t('logout','Esci')}" onclick="logout()">${ICON.logout}</button>
       </div>
       ${ME.impersonator?`<div style="background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--line-soft);padding:var(--s-8) var(--s-16);font-size:13px;display:flex;align-items:center;gap:var(--s-10)">
-        <b>👤 Stai impersonando</b> ${brandName()} come <b>${esc(ME.email)}</b> · supporto superadmin (${esc(ME.impersonator)})
+        <b><i class=ic-user></i>Stai impersonando</b> ${brandName()} come <b>${esc(ME.email)}</b> · supporto superadmin (${esc(ME.impersonator)})
         <button class="btn ghost small" style="margin-left:auto" onclick="stopImpersonate()">Esci impersonazione</button></div>`:''}
       ${ME.suspension_notice?banner('bad',`Sospensione del servizio programmata il ${esc(new Date(ME.suspension_notice.suspend_at).toLocaleString(LANG==='en'?'en-GB':'it-IT',{dateStyle:'full',timeStyle:'short'}))}.`,
         `Da quel momento la console si blocca e restano attivi solo gli allarmi salva-vita: SOS, uomo a terra, immobilità, check-in mancato e perdita di contatto continuano ad arrivare ai reperibili e in Centrale, e i lavoratori possono usare l'app di sicurezza.
@@ -522,7 +522,7 @@ function renderShell(){
   </div>
   <button id="fab" class="hide" onclick="toggleAI()" title="Assistente" aria-label="Apri l’assistente"
     style="position:fixed;right:22px;bottom:22px;z-index:45;width:56px;height:56px;border-radius:50%;border:none;
-    background:var(--ink);color:var(--ink-fg);box-shadow:var(--sh-lg);cursor:pointer;font-size:22px">✦</button>
+    background:var(--ink);color:var(--ink-fg);box-shadow:var(--sh-lg);cursor:pointer"><i class="ic-sparkles fab-i"></i></button>
   <div id="ai" class="card hide" style="position:fixed;right:22px;bottom:90px;z-index:46;width:min(400px,92vw);max-height:70vh;display:flex;flex-direction:column">
     <div class="card-h"><div class="row" style="gap:var(--s-8)"><b>Assistente</b><span class="tag sim">${AI_FEAT.assistant?'youworker.ai · sola lettura':'deterministico · sola lettura'}</span></div>
       <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente"><i class=ic-x></i></button></div>
@@ -1097,7 +1097,7 @@ async function renderDash(v){
   const hdr=`<div class="page-h"><div><h1>Panoramica</h1><div class="mut">${edit?'Trascina ⠿ per riordinare · attiva/nascondi · dimensione':'Panoramica dei moduli attivi'}</div></div>
     ${DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)">${edit
       ?`<button class="btn ghost" onclick="dashCancel()">Annulla</button><button class="btn" onclick="dashSave()">Salva layout</button>`
-      :`<button class="btn ghost" onclick="dashOrganize()">⚙ Organizza</button>`}</div>`:''}</div>`;
+      :`<button class="btn ghost" onclick="dashOrganize()"><i class=ic-sliders></i>Organizza</button>`}</div>`:''}</div>`;
   if(edit){
     v.innerHTML=hdr+`<div class="grid g2" id="dashGrid">${DASH_LAYOUT.map((w,i)=>dashEditTile(w,i)).join('')||'<div class="small mut">Nessun widget.</div>'}</div>`;
     bindDashDnD(v); return;
@@ -1110,7 +1110,7 @@ async function renderDash(v){
   const cards=vis.map((w,i)=>{ const def=DASH_WIDGETS[w.key]; const span=w.size==='full'?'grid-column:1/-1':'';
     return `<div class="card" style="${span}"><div class="card-h"><h2>${esc(def.title)}</h2>${def.goto?goLink('#/'+def.goto,'Apri'):''}</div><div class="card-b">${def.body(data[i])}</div></div>`;
   }).join('');
-  const acts=DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)"><button class="btn ghost" onclick="dashOrganize()">⚙ Organizza</button></div>`:'';
+  const acts=DASH_CANEDIT?`<div class="row" style="gap:var(--s-8)"><button class="btn ghost" onclick="dashOrganize()"><i class=ic-sliders></i>Organizza</button></div>`:'';
   v.innerHTML=dashHero((tasks&&tasks.items)||[], incs, ME, acts)+dashChart(incs)+`<div class="grid g2 dash-grid">${cards||'<div class="card pad"><div class="small mut">Nessun widget per i moduli attualmente attivi.</div></div>'}</div>`;
   v.querySelectorAll('[data-open-alarm]').forEach(b=>b.onclick=()=>dashOpenAlarm(b.dataset.id));
   bindRows(v);
@@ -1149,7 +1149,7 @@ function card(title,inner,gotoK){return `<div class="card"><div class="card-h"><
   <table class="table"><tbody>${inner}</tbody></table></div>`;}
 function incRow(i){return `<tr class="clk" data-inc="${i.id}"><td><b>${esc(etypeLabel(i.etype))}</b><div class="small mut">${esc(i.site||'—')}</div></td>
   <td>${chip(i.state)}</td></tr>`;}
-function ordRow(o){return `<tr class="clk-card" data-ord="${o.id}"><td><b>${esc(o.title)}</b><div class="small mut">${esc(o.site||'—')} · ${o.assignee?esc(o.assignee):o.group_name?'👥 '+esc(o.group_name):'<span style="color:var(--bad-ink)">da assegnare</span>'}</div></td>
+function ordRow(o){return `<tr class="clk-card" data-ord="${o.id}"><td><b>${esc(o.title)}</b><div class="small mut">${esc(o.site||'—')} · ${o.assignee?esc(o.assignee):o.group_name?'<i class=ic-users></i>'+esc(o.group_name):'<span style="color:var(--bad-ink)">da assegnare</span>'}</div></td>
   <td>${chip(o.state)}</td></tr>`;}
 function bindRows(v){
   $$('[data-inc]',v).forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
@@ -1894,7 +1894,7 @@ function calExport(fmt){
   }
 }
 // Generatore + suggerimento AI: applica un modello a più lavoratori; chi è in conflitto/assente viene
-// saltato. "✦ Suggerisci (AI)" propone combinazioni valide bilanciate che poi applichi.
+// saltato. «Suggerisci (AI)» propone combinazioni valide bilanciate che poi applichi.
 async function genTurni(){
   let users=[]; try{ users=await api('/users'); }catch(e){}
   const workers=users.filter(u=>['lavoratore','reperibile','operatore','responsabile','pianificatore'].includes(u.role));
@@ -1915,7 +1915,7 @@ async function genSuggest(){
   const box=$('#genMsg'); const uids=[...document.querySelectorAll('.gW:checked')].map(c=>c.value);
   const a=$('#gA').value, z=$('#gZ').value;
   if(!a||!z){ box.textContent='scegli intervallo'; box.style.color='var(--bad)'; return; }
-  box.textContent='✦ Calcolo proposta…'; box.style.color='var(--mut)';
+  box.textContent='Calcolo proposta…'; box.style.color='var(--mut)';
   try{ const r=await api('/shift-plans/suggest',{method:'POST',body:JSON.stringify({from:a,to:z,days_mask:genMask(),cov_start:$('#gS').value,cov_end:$('#gE').value,min_people:Number($('#gN').value)||1,candidates:uids.length?uids:null})});
     const p=r.proposals||[]; window._genProps=p;
     box.innerHTML=`<div class="card pad" style="background:var(--info-soft);margin-top:var(--s-6)"><div class="small mut">${ii('sparkles')}${esc(aiProvLab(r.provider))}</div><div>${esc(r.summary)}</div></div>`+
@@ -3074,7 +3074,6 @@ function wxSvg(c,sz){ sz=sz||22; const a=`width="${sz}" height="${sz}" viewBox="
   if(c==='nebbia') return `<svg ${a}><path d="M4 9h16M3 13h18M5 17h14"/></svg>`;
   if(c==='vento') return `<svg ${a}><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/></svg>`;
   return `<svg ${a}><path d="M17.5 19H8a5 5 0 1 1 1.6-9.7A6 6 0 0 1 21 12.5 3.5 3.5 0 0 1 17.5 19z"/></svg>`; }
-const WX_ICO={sereno:'☀️',poco_nuvoloso:'🌤️',nuvoloso:'☁️',coperto:'☁️',pioggia:'🌧️',pioggia_debole:'🌦️',temporale:'⛈️',neve:'❄️',nebbia:'🌫️',vento:'💨'};
 const WX_LAB={sereno:'sereno',poco_nuvoloso:'poco nuvoloso',nuvoloso:'nuvoloso',coperto:'coperto',pioggia:'pioggia',pioggia_debole:'pioggia debole',temporale:'temporale',neve:'neve',nebbia:'nebbia',vento:'vento forte'};
 const wxNum=x=>x==null?'—':String(Math.round(x*10)/10).replace('.',',');
 async function vMeteo(v){
@@ -3280,8 +3279,8 @@ function atForm(a){ a=a||{qualifications:[],assets:[]}; const v=$('#view'); cons
 function atWxLabel(w){ w=w||{}; const p=[];
   if(w.rain_max_mm!=null) p.push('pioggia ≤ '+wxNum(w.rain_max_mm)+' mm'); if(w.wind_max_kmh!=null) p.push('vento ≤ '+w.wind_max_kmh+' km/h');
   if(w.temp_min_c!=null) p.push('≥ '+w.temp_min_c+' °C'); if(w.temp_max_c!=null) p.push('≤ '+w.temp_max_c+' °C'); if(w.dry_hours_after) p.push(w.dry_hours_after+' h asciutte dopo');
-  if(w.safety) p.unshift('🛡 limiti di sicurezza');
-  return p.length?p.map(x=>`<span class="chip">${esc(x)}</span>`).join(' '):'<span class="mut">—</span>'; }
+  const sf=w.safety?'<span class="chip"><i class=ic-shield></i>limiti di sicurezza</span> ':'';
+  return (sf||p.length)?sf+p.map(x=>`<span class="chip">${esc(x)}</span>`).join(' '):'<span class="mut">—</span>'; }
 function atAssetRow(x){ return `<div class="row at-as" style="gap:var(--s-6);margin:var(--s-4) 0"><input class="at-k grow" value="${esc(x.kind||'')}" placeholder="tipo di mezzo"><input class="at-q" type="number" min="1" max="20" value="${x.qty||1}" style="width:80px">
   <button class="btn-ico btn ghost" type="button" onclick="this.closest('.at-as').remove()" aria-label="Rimuovi mezzo">${ICON.x}</button></div>`; }
 async function atSave(id){ const m=$('.cfg-msg'); const name=$('#atName').value.trim(); if(!name){ m.textContent='nome richiesto'; m.style.color='var(--bad)'; return; }
@@ -3318,7 +3317,7 @@ async function apiForce(path, opts){
     return await api(path, {...opts, headers:{...(opts.headers||{}), 'x-force':'1'}});
   }
 }
-// Elenco di vincoli: ⛔ duri (bloccano salvo «Forza»), ⚠ avvisi.
+// Elenco di vincoli: duri (bloccano salvo «Forza») e avvisi.
 function vioHtml(list, compact){ list=list||[]; if(!list.length) return compact?'':'<div class="small" style="color:var(--ok)">'+ii('check')+'Nessun conflitto con patentini, mezzi, orari della sede e assenze.</div>';
   return list.map(x=>`<div class="small" style="color:${x.hard?'var(--bad)':'var(--warn,#b8860b)'};margin:2px 0">${ii('alert')}${esc(x.message)}</div>`).join(''); }
 function vioBadge(list){ if(!list||!list.length) return ''; const hard=list.some(x=>x.hard);
@@ -3337,7 +3336,7 @@ function orderCheckLive(orderId){ clearTimeout(_ochkT); _ochkT=setTimeout(async(
   const b=orderFormBody(); b.order_id=orderId||null;
   try{ const r=await api('/orders/check',{method:'POST',body:JSON.stringify(b)});
     const est=r.estimated_minutes?`<div class="small mut">Durata stimata: <b>${fmtMin(r.estimated_minutes)}</b>${(!$('#o_se').value&&r.scheduled_end)?` · fine prevista ${new Date(r.scheduled_end).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'})}`:''}</div>`:'';
-    const h=r.history_estimate; const hist=(h&&h.basis!=='standard'&&h.minutes)?`<div class="small" style="margin:2px 0">📊 Dallo storico: <b>${fmtMin(h.minutes)}</b>${h.p80_minutes?` (fino a ${fmtMin(h.p80_minutes)} nell'80% dei casi)`:''} · ${esc(h.explanation)}
+    const h=r.history_estimate; const hist=(h&&h.basis!=='standard'&&h.minutes)?`<div class="small" style="margin:2px 0"><i class=ic-chart></i>Dallo storico: <b>${fmtMin(h.minutes)}</b>${h.p80_minutes?` (fino a ${fmtMin(h.p80_minutes)} nell'80% dei casi)`:''} · ${esc(h.explanation)}
       ${$('#o_ss').value?` <button type="button" class="btn ghost sm" onclick="orderUseHist(${h.minutes})">Usa questa durata</button>`:''}</div>`:'';
     box.innerHTML=est+hist+vioHtml(r.violations);
   }catch(e){ box.innerHTML='<div class="small mut">'+esc(friendlyError(e))+'</div>'; } },350); }
@@ -3533,7 +3532,7 @@ async function comSave(){
 function comGeoFields(o){ o=o||{}; return `
   <div class="card-inset" style="padding:var(--s-8)">
     <label class="small mut">Indirizzo del cantiere<input id="cmAddr" value="${esc(o.address||'')}" placeholder="Via del cantiere 1, Milano"></label>
-    ${geoBtn('comGeocode()','📍 Trova sulla mappa dall\'indirizzo','margin-top:var(--s-6)')}
+    ${geoBtn('comGeocode()','<i class=ic-pin></i>Trova sulla mappa dall\'indirizzo','margin-top:var(--s-6)')}
     <div class="map-box" id="cmGeoMap" style="height:200px;overflow:hidden;margin-top:var(--s-6)"></div>
     <div class="small mut" style="margin-top:var(--s-4)">Serve per vedere il cantiere sulla <b>Mappa cantieri</b>. Trascina il segnaposto per la posizione esatta.</div>
     <div class="row" style="gap:var(--s-8);margin-top:var(--s-4)"><label class="small mut grow">Lat<input id="cmLat" type="number" step="any" value="${o.lat!=null?o.lat:''}" oninput="comGeoSync()"></label>
@@ -3564,7 +3563,7 @@ async function comGeocode(){
     const lat=parseFloat(j[0].lat), lon=parseFloat(j[0].lon);
     $('#cmLat').value=lat.toFixed(6); $('#cmLon').value=lon.toFixed(6);
     if(window._cmGeoMap&&window._cmGeoMark){ window._cmGeoMark.setLatLng([lat,lon]); window._cmGeoMap.setView([lat,lon],17); }
-    if(m){ m.textContent='posizione trovata ✓ — controlla col segnaposto'; m.style.color='var(--ok,green)'; }
+    if(m){ m.textContent='posizione trovata — controlla col segnaposto'; m.style.color='var(--ok,green)'; }
   }catch(e){ if(m){m.textContent='ricerca non riuscita: imposta a mano';m.style.color='var(--bad)';} }
 }
 // Editor posizione per una commessa ESISTENTE (dalla scheda).
@@ -4039,7 +4038,7 @@ async function orderLines(wo){
     ||`<tr><td colspan="5" class="empty">Nessuna voce</td></tr>`;
   box.innerHTML=`<table class="table"><thead><tr><th>Voce</th><th style="text-align:right">Q.tà</th><th style="text-align:right">Prezzo</th><th style="text-align:right">Totale</th><th></th></tr></thead>
     <tbody>${rows}</tbody><tfoot><tr><td colspan="3" style="text-align:right"><b>Totale</b></td><td style="text-align:right"><b>${eur(d.total)}</b></td><td></td></tr></tfoot></table>
-    ${d.prices_hidden?'<div class="small mut" style="margin:var(--s-4) 0">🔒 Prezzi riservati a chi vede i costi: le voci che aggiungi prendono il prezzo dal listino.</div>':''}
+    ${d.prices_hidden?'<div class="small mut" style="margin:var(--s-4) 0"><i class=ic-lock></i>Prezzi riservati a chi vede i costi: le voci che aggiungi prendono il prezzo dal listino.</div>':''}
     <button class="btn ghost small" onclick="orderLineAdd('${wo}')">+ aggiungi voce</button>`;
 }
 async function orderLineAdd(wo){
@@ -4387,7 +4386,7 @@ async function ordSigSave(id){ const c=$('#ordSig'); if(!c)return;
     }catch(e){ toast(e,'bad'); } }, 'image/png');
 }
 async function aiOrderBrief(id,btn){ const box=$('#aiOrdOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
-  try{ const r=await api('/orders/'+id+'/ai-assist'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai — proposta d'aiuto</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.brief)}</div></div>`; }
+  try{ const r=await api('/orders/'+id+'/ai-assist'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut"><i class=ic-sparkles></i>youworker.ai — proposta d'aiuto</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.brief)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function editOrder(o){
   const F=await orderFormData();
@@ -4500,7 +4499,7 @@ async function openTimesheet(id){
     ${AI_FEAT.consuntivi_summary?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-12)"><button class="btn ghost small" onclick="aiTsSummary('${id}',this)">${icon('sparkles')}Sintesi AI</button></div><div id="aiTsOut"></div>`:''}`);
 }
 async function aiTsSummary(id,btn){ const box=$('#aiTsOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
-  try{ const r=await api('/timesheets/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
+  try{ const r=await api('/timesheets/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut"><i class=ic-sparkles></i>youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function addLine(id){ const rate=$('#l_rate'); try{
   await api('/timesheets/'+id+'/lines',{method:'POST',body:JSON.stringify({activity:$('#l_act').value,work_date:$('#l_date').value,
@@ -5492,7 +5491,7 @@ async function ruleDel(id){ if(!await askConfirm('Eliminare la regola?'))return;
   try{ await api('/sensor-rules/'+id,{method:'DELETE'}); toast('Eliminata','ok'); renderSensorRules(); }catch(e){ toast(e,'bad'); } }
 // ---------------- AI · youworker.ai (impostazioni per-processo) ----------------
 const AI_FEAT_LAB={
-  assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (fab <i class=ic-sparkles></i>). Senza AI resta il piano deterministico.'],
+  assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (pulsante dell’assistente in basso a destra). Senza AI resta il piano deterministico.'],
   agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata.'],
   incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (in Centrale allarmi).'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
@@ -5575,7 +5574,7 @@ async function vAgente(v){
   <div class="card pad">
     <div class="field"><label>Cosa deve fare l'agente?</label>
       <textarea id="agGoal" rows="3" placeholder="es. «controlla i check-in scaduti e registra una nota di diario», «riepiloga gli allarmi aperti del sito Milano in un report»"></textarea></div>
-    <button class="btn" onclick="agentRun(this)">✦ Esegui</button>
+    <button class="btn" onclick="agentRun(this)"><i class=ic-sparkles></i>Esegui</button>
     <div id="agOut" style="margin-top:var(--s-12)"></div></div>
   <div class="card pad" style="margin-top:var(--s-16)"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Report AI</h2></div>
     <div class="row" style="gap:var(--s-6);align-items:flex-end;flex-wrap:wrap">
@@ -5736,7 +5735,7 @@ function dashWidget(w){
   const v=w.value;
   if(w.kind==='status'){ const on=(v===true||v==='true');
     return wCard(wHead(w)+`<div style="display:flex;align-items:center;gap:var(--s-10);margin-top:var(--s-6)">
-      <div style="width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:22px;background:${v==null?'var(--line)':(on?'var(--bad)':'var(--ok)')};color:#fff">${v==null?'·':(on?'!':'✓')}</div>
+      <div style="width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:22px;background:${v==null?'var(--line)':(on?'var(--bad)':'var(--ok)')};color:#fff">${v==null?'·':(on?'!':'<i class=ic-check></i>')}</div>
       <div><div style="font-weight:800;font-size:17px">${v==null?'—':(on?'Allarme':'Normale')}</div><div class="small mut">${v==null?'nessun dato':(on?'intervento richiesto':'tutto regolare')}</div></div></div>`);
   }
   const num=(typeof v==='number')?v:(v!=null&&!isNaN(parseFloat(v))?parseFloat(v):null);
@@ -5803,7 +5802,7 @@ async function renderScenarioDash(code){
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
   box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${d.device_count} dispositivi demo${d.generated?' · <span class="chip s-attivo">generato da descrizione+immagini</span>':''}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
-      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button>`:''}</div>
+      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)"><i class=ic-sparkles></i>Analisi AI</button>`:''}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
     <div id="scnAiOut"></div>
     ${dashKpis(d.kpis)}
@@ -5819,7 +5818,7 @@ async function renderScenarioDash(code){
 function gnum(mv){ if(!mv||mv.value==null)return null; const v=mv.value; return typeof v==='number'?v:(isNaN(parseFloat(v))?null:parseFloat(v)); }
 function siloMetricRow(lbl,mv){ if(!mv)return''; const v=gnum(mv); const bad=mv.tripped;
   return `<div class="spread small" style="padding:var(--s-3) 0"><span class="mut">${esc(lbl)}</span>
-    <span style="font-weight:700;color:${bad?'var(--bad)':'inherit'}">${v==null?'—':fmtNum(v)}${esc(mv.unit||'')}${bad?' ⚠':''}</span></div>`; }
+    <span style="font-weight:700;color:${bad?'var(--bad)':'inherit'}">${v==null?'—':fmtNum(v)}${esc(mv.unit||'')}${bad?' <i class=ic-alert></i>':''}</span></div>`; }
 function siloCard(code,s){
   const m=s.metrics||{};
   const lvlM=m.crop_level, tempM=m.temperature;
@@ -5865,7 +5864,7 @@ function renderGroupedDash(code,d){
   const inc=(d.incidents||[]).length?`<div class="card pad" style="margin-top:var(--s-14)"><div class="card-h" style="padding:0 0 var(--s-8)"><h2>Allarmi recenti</h2></div>
     <table class="table"><tbody>${d.incidents.map(i=>`<tr><td><b>${esc(etypeLabel(i.etype))}</b></td><td>${chip(i.state)}</td><td class="small mut">${new Date(i.at).toLocaleString(UI_LOCALE())}</td></tr>`).join('')}</tbody></table></div>`:'';
   box.innerHTML=`<div class="spread" style="margin-bottom:var(--s-10)"><div class="small mut">${esc(d.sector)} · ${esc(d.group_label||'Gruppi')}: ${(d.silos||[]).length}${d.device_count?'':' (attiva la demo dal superadmin)'}</div>
-      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)">✦ Analisi AI</button>`:''}</div>
+      ${AI_FEAT.scenario_analysis===true&&(hasCap('iot.manage')||hasCap('config.view'))?`<button class="btn ghost small" onclick="scnAiAnalysis('${code}',this)"><i class=ic-sparkles></i>Analisi AI</button>`:''}</div>
     ${d.narrative?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="small mut">${esc(d.narrative)}</div></div>`:''}
     <div id="scnAiOut"></div>
     ${dashKpis(d.kpis)}
@@ -6752,14 +6751,14 @@ async function vAnagrafiche(v){
   v._users=users;
   v.innerHTML=`<div class="page-h"><div><h1>${t('anag_title','Sedi e asset')}</h1><div class="mut">luoghi di lavoro, mezzi e attrezzature · le persone sono in ${goLink('#/utenti-ruoli','Persone e permessi')}</div></div></div>
   <div class="grid g2">
-    <div class="card"><div class="card-h"><h2>Sedi (${sites.length})</h2><span>${hasCap('settings.manage')?'<button class="btn ghost small" onclick="tenantTzEdit()">🕒 fuso orario</button> ':''}<button class="btn ghost small" onclick="siteForm()">+ aggiungi</button></span></div>
+    <div class="card"><div class="card-h"><h2>Sedi (${sites.length})</h2><span>${hasCap('settings.manage')?'<button class="btn ghost small" onclick="tenantTzEdit()"><i class=ic-clock></i>fuso orario</button> ':''}<button class="btn ghost small" onclick="siteForm()">+ aggiungi</button></span></div>
       <table class="table" data-export="sedi"><thead><tr><th>Nome</th><th>Indirizzo</th><th></th></tr></thead>
-      <tbody>${sites.map(s=>`<tr class="clk" onclick='siteForm(${jattr(s)})'><td>${esc(s.name)}</td><td class="small mut">${esc(s.address||'—')}${(s.lat!=null&&s.lon!=null)?' · 📍':''}${s.access_notes?' · 🔑':''}${s.timezone?' · 🕒 '+esc(s.timezone):''}</td>
+      <tbody>${sites.map(s=>`<tr class="clk" onclick='siteForm(${jattr(s)})'><td>${esc(s.name)}</td><td class="small mut">${esc(s.address||'—')}${(s.lat!=null&&s.lon!=null)?' <i class=ic-pin title="posizione sulla mappa"></i>':''}${s.access_notes?' <i class=ic-key title="note di accesso"></i>':''}${s.timezone?' <i class=ic-clock></i>'+esc(s.timezone):''}</td>
         <td style="text-align:right"><button class="btn-ico btn ghost" onclick="event.stopPropagation();siteDel('${s.id}')">${ICON.x}</button></td></tr>`).join('')
         ||emptyRow(3, ICON.building, 'Nessuna sede', 'Le sedi sono i luoghi di lavoro: a loro colleghi dispositivi, turni e allarmi. Aggiungine una.', {fn:'siteForm()',label:'+ Aggiungi sede'})}</tbody></table></div>
   </div>
-  <div class="card pad" style="margin-top:var(--s-16)"><div class="small">👥 <b>Squadre</b>: sono i <b>gruppi di persone</b> (tipo «squadra»), uguali per turni, cantieri, interventi, ronde e permessi. Si gestiscono in ${goLink('#/utenti-ruoli','Utenti e ruoli → Gruppi')}.</div></div>
-  <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Mezzi e attrezzature (${assets.length})</h2><span>${ACTIVE_MODS.has('mezzi')?'<button class="btn ghost small" onclick="bookingsView()">📅 prenotazioni</button> ':''}<button class="btn ghost small" onclick="assetNew()">+ nuovo mezzo</button></span></div>
+  <div class="card pad" style="margin-top:var(--s-16)"><div class="small"><i class=ic-users></i><b>Squadre</b>: sono i <b>gruppi di persone</b> (tipo «squadra»), uguali per turni, cantieri, interventi, ronde e permessi. Si gestiscono in ${goLink('#/utenti-ruoli','Utenti e ruoli → Gruppi')}.</div></div>
+  <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Mezzi e attrezzature (${assets.length})</h2><span>${ACTIVE_MODS.has('mezzi')?'<button class="btn ghost small" onclick="bookingsView()"><i class=ic-calendar></i>prenotazioni</button> ':''}<button class="btn ghost small" onclick="assetNew()">+ nuovo mezzo</button></span></div>
     <table class="table" data-export="asset-mezzi"><thead><tr><th>Nome</th><th>Tipo</th><th>Matricola/targa</th><th>${ACTIVE_MODS.has('mezzi')?'Stato':'Sede'}</th><th></th></tr></thead>
     <tbody>${assets.map(a=>`<tr class="clk" data-asset='${jattr(a)}'><td><b>${esc(a.name)}</b></td><td><span class="chip">${esc(ASSET_KIND_LABELS[a.kind]||humanizeCode(a.kind)||'—')}</span></td><td class="small mut">${esc(a.identifier||'—')}</td><td class="small">${ACTIVE_MODS.has('mezzi')?assetStatusHtml(a):`<span class="mut">${esc(a.site||'—')}</span>`}</td>
       <td style="text-align:right"><button class="btn-ico btn ghost" onclick="event.stopPropagation();assetDel('${a.id}')">${ICON.x}</button></td></tr>`).join('')
@@ -6795,7 +6794,7 @@ async function assetForm(a){ a=a||{}; const mz=ACTIVE_MODS.has('mezzi');
 function assetNew(){ assetForm(null); }
 async function dlLoad(aid){ const el=$('#asDl'); if(!el)return;
   try{ const D=await api('/assets/'+aid+'/deadlines');
-    el.innerHTML=D.map(d=>`<div class="spread" style="margin:2px 0"><span class="${d.done_at?'mut':''}">${d.done_at?'✓ ':''}${esc(d.kind)} · ${new Date(d.due_date+'T00:00:00').toLocaleDateString(UI_LOCALE())}</span>
+    el.innerHTML=D.map(d=>`<div class="spread" style="margin:2px 0"><span class="${d.done_at?'mut':''}">${d.done_at?'<i class=ic-check></i>':''}${esc(d.kind)} · ${new Date(d.due_date+'T00:00:00').toLocaleDateString(UI_LOCALE())}</span>
       <span>${d.done_at?'':`<button class="btn ghost small" type="button" onclick="dlDone('${d.id}','${aid}')">fatta</button>`}<button class="btn-ico btn ghost" type="button" onclick="dlDel('${d.id}','${aid}')" aria-label="Elimina scadenza">${ICON.x}</button></span></div>`).join('')||'nessuna scadenza';
   }catch(e){ el.textContent=friendlyError(e); } }
 async function dlAdd(aid){ const d=$('#dlDate').value; if(!d) return toast('scegli la data','warn');
@@ -6898,7 +6897,7 @@ async function vPrivacyAudit(v){
   <div class="card pad" style="margin-top:0"><div class="spread"><div><h2>GDPR · dati personali</h2><div class="small mut">esporta i dati di una persona (diritto d'accesso) o anonimizzala (diritto all'oblio, preserva lo storico).</div></div>
     </div>
     <div class="row" style="gap:var(--s-8);margin-top:var(--s-10);flex-wrap:wrap">
-      <input id="gdQ" class="small" placeholder="🔎 cerca email" onkeydown="if(event.key==='Enter')gdReload()">
+      <input id="gdQ" class="small" placeholder="cerca email" onkeydown="if(event.key==='Enter')gdReload()">
       <select id="gdRole" class="small" onchange="gdReload()"><option value="">tutti i ruoli</option>${roles.map(r=>`<option value="${esc(r)}">${esc(roleLabel(r))}</option>`).join('')}</select>
       <select id="gdStatus" class="small" onchange="gdReload()"><option value="">tutti gli stati</option><option value="active">attivi</option><option value="anonymized">anonimizzati</option></select>
       <select id="gdLimit" class="small" onchange="gdReload()"><option>50</option><option selected>100</option><option>200</option><option>500</option></select>
@@ -6914,7 +6913,7 @@ async function vPrivacyAudit(v){
   <div class="card pad" style="margin-top:var(--s-16)"><div class="spread"><div><h2>Registro attività (audit log)</h2><div class="small mut">azioni tracciate nel tenant. Sola lettura.</div></div>
     </div>
     <div class="row" style="gap:var(--s-8);margin-top:var(--s-10);flex-wrap:wrap">
-      <input id="auQ" class="small" placeholder="🔎 cerca (attore/azione/dettaglio)" onkeydown="if(event.key==='Enter')auditReload()">
+      <input id="auQ" class="small" placeholder="cerca (attore/azione/dettaglio)" onkeydown="if(event.key==='Enter')auditReload()">
       <select id="auAction" class="small" onchange="auditReload()"><option value="">tutte le azioni</option>${actions.map(a=>[a,auditLabel(a)]).sort((x,y)=>x[1].localeCompare(y[1],'it')).map(([a,l])=>`<option value="${esc(a)}">${esc(l)}</option>`).join('')}</select>
       <input id="auActor" class="small" placeholder="attore (contiene)" onkeydown="if(event.key==='Enter')auditReload()">
       <input id="auSince" class="small" type="date" title="da" onchange="auditReload()">
@@ -7146,7 +7145,7 @@ const CAP_LABELS={
   'dashboard.manage':   ['Dashboard · Organizzare','Abilitare, ordinare e dimensionare i widget della dashboard.'],
 };
 // CA-11: sezione economica non visibile a questo utente
-function costsHidden(t){ return `<div><h3 style="margin:0">${esc(t)}</h3><div class="small mut" style="margin-top:var(--s-6)">🔒 Dati economici riservati: li vede chi pianifica o chi ha il permesso «Costi · Vedere».</div></div>`; }
+function costsHidden(t){ return `<div><h3 style="margin:0">${esc(t)}</h3><div class="small mut" style="margin-top:var(--s-6)"><i class=ic-lock></i>Dati economici riservati: li vede chi pianifica o chi ha il permesso «Costi · Vedere».</div></div>`; }
 function capLabel(code){ return (CAP_LABELS[code]||[code,''])[0]; }
 function capHelp(code){ return (CAP_LABELS[code]||[code,''])[1]; }
 // Form UNICO (drawer) per creare/modificare un ruolo personalizzato: nome + descrizione +
@@ -7259,7 +7258,7 @@ async function userNew(){ const P=await policy();
 function inviteShow(email, inv){
   const url=location.origin+inv.invite_path;
   drawer('Link di accesso · '+esc(email),`<div class="col" style="gap:var(--s-10)">
-    ${inv.emailed?'<div class="small">✉️ Link inviato per email.</div>':'<div class="small">Consegna questo link alla persona (per esempio in un messaggio). Vale <b>${inv.valid_days||7} giorni</b> e si usa <b>una volta sola</b>: con il link sceglie la sua password.</div>'}
+    ${inv.emailed?'<div class="small"><i class=ic-inbox></i>Link inviato per email.</div>':'<div class="small">Consegna questo link alla persona (per esempio in un messaggio). Vale <b>${inv.valid_days||7} giorni</b> e si usa <b>una volta sola</b>: con il link sceglie la sua password.</div>'}
     <label class="small mut">Link<input id="invUrl" readonly value="${esc(url)}"></label>
     <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#invUrl').value).then(()=>toast('Link copiato','ok'),()=>{$('#invUrl').select();})">Copia il link</button></div>`);
 }
@@ -7345,7 +7344,7 @@ function siteForm(s){ s=s||{};
   drawer(s.id?'Sede · '+esc(s.name):'Nuova sede', `<div class="col" style="gap:var(--s-10)">
     <label class="small mut">Nome<input id="stName" value="${esc(s.name||'')}"></label>
     <label class="small mut">Indirizzo<input id="stAddr" value="${esc(s.address||'')}" placeholder="Via Roma 10, Milano"></label>
-    ${geoBtn('siteGeocode()','📍 Trova sulla mappa dall\'indirizzo')}
+    ${geoBtn('siteGeocode()','<i class=ic-pin></i>Trova sulla mappa dall\'indirizzo')}
     <div class="map-box" id="stMap" style="height:220px;overflow:hidden"></div>
     <div class="small mut">Trascina il segnaposto per correggere la posizione esatta (cancello, ingresso cantiere).</div>
     <div class="row" style="gap:var(--s-8)"><label class="small mut grow">Lat<input id="stLat" type="number" step="any" value="${s.lat!=null?s.lat:''}" oninput="siteSyncMarker()"></label>
@@ -7395,7 +7394,7 @@ async function siteGeocode(){
     const lat=parseFloat(j[0].lat), lon=parseFloat(j[0].lon);
     $('#stLat').value=lat.toFixed(6); $('#stLon').value=lon.toFixed(6);
     if(STMAP&&STMARK){ STMARK.setLatLng([lat,lon]); STMAP.setView([lat,lon],17); }
-    if(m){ m.textContent='posizione trovata ✓ — controlla e correggi col segnaposto se serve'; m.style.color='var(--ok,green)'; }
+    if(m){ m.textContent='posizione trovata — controlla e correggi col segnaposto se serve'; m.style.color='var(--ok,green)'; }
   }catch(e){ if(m){m.textContent='geocodifica non disponibile: inserisci lat/lon o trascina il segnaposto';m.style.color='var(--bad)';} }
 }
 async function siteSave(id){ const m=$('.cfg-msg'); const name=$('#stName').value.trim(); if(!name){ m.textContent='nome richiesto'; m.style.color='var(--bad)'; return; }
@@ -7516,7 +7515,7 @@ async function covCheck(){
     if(!box)return;
     box.innerHTML = g.length? `<div class="small" style="color:var(--bad-ink);margin-top:var(--s-8)"><b>${g.length} giorni scoperti (prossimi 14):</b></div>`+
       g.map(x=>`<div class="small">· ${x.date} · ${esc(x.site||'ovunque')} ${esc(x.window)} — ci sono ${x.have}/${x.need}</div>`).join('')
-      : '<div class="small" style="color:var(--ok,green);margin-top:var(--s-8)">✓ Copertura ok nei prossimi 14 giorni.</div>';
+      : '<div class="small" style="color:var(--ok,green);margin-top:var(--s-8)"><i class=ic-check></i>Copertura ok nei prossimi 14 giorni.</div>';
   }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function covFairness(){
@@ -7675,7 +7674,7 @@ async function askAI(){
 // ---------------- drawer ----------------
 let _drawerReturn=null;
 function drawer(title,html){ const d=$('#drawer'); _drawerReturn=document.activeElement;
-  // PO 01/12/2026: su telefono il pannello copre lo schermo: in alto «Indietro» (pulsante vero) al posto della sola ✕
+  // PO 01/12/2026: su telefono il pannello copre lo schermo: in alto «Indietro» (pulsante vero) al posto della sola X
   d.innerHTML=`<div class="dh">${backBtn('Indietro','closeDrawer()','dh-back')}<h2 id="drawerTitle">${title}</h2>
   <button type="button" class="btn-ico btn ghost dh-x" onclick="closeDrawer()" aria-label="Chiudi">${ICON.x}</button></div><div class="db">${html}</div>`;
   d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-labelledby','drawerTitle');

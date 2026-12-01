@@ -115,6 +115,8 @@ has('.btn.warn', /color:var\(--ink-fg\)/, 'testo --ink-fg (in scuro il bianco su
     + 'beaconIcon deviceIndoorIcon devicePlacedIcon renderIndoor fpOpen configIndoor gfNewForm geofencePanel gfEditShape gfAssoc popupHtml vDispositivi wizardStart '
     + 'wizardStep2 scanDevice iotActivateStart iotActivateRun dokBulkRun dokKitShow devEdit devReadiness devLinkBody devReport devTrail vConnettori renderSensorRules '
     + 'vProfili vGruppi hbLoad ocCalendar ocContacts ocUserRules ocAbsences srcBox grpAssignLoad grpCalendar vIotMonitor').split(' ');
+  // tutta la console (02/12/2026): nessuna emoji usata come icona in app.html
+  { const all = html.match(new RegExp(EMO.source, 'gu')) || []; chk(all.length === 0, `app.html: ${all.length} emoji usate come icone (${[...new Set(all)].slice(0, 8).join(' ')})`); }
   for (const f of FIELD.concat(SAFETY)) { const b = grab(f); chk(b, `funzione ${f} non trovata`); const e = b && b.match(EMO);
     chk(!e, `${f}: emoji usata come icona «${e && e[0]}» (usa icon()/ii())`); } }
 has('.table th', /color:var\(--mut\)/, 'intestazioni grigie');
