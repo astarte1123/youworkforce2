@@ -408,7 +408,7 @@ function renderLogin(){
           <button class="btn block lg" id="go">${t('login_signin','Accedi')}</button>
           <button class="btn ghost block lg" id="goAut" style="display:none" title="Accesso con l'account YouCo (Autentika)">${t('login_autentika','Login con Autentika')}</button>
           <div class="small mut" id="autHint" style="display:none">Amministratori: entrate con «Login con Autentika» (verifica in due passaggi). Con la password chi amministra può solo gestire gli allarmi.</div>
-          <div class="small" id="msg" style="color:var(--bad);min-height:18px"></div>
+          <div class="small" id="msg" style="color:var(--bad-ink);min-height:18px"></div>
           <div class="row" style="justify-content:flex-end;margin-top:var(--s-4)">${langSelect()}</div>
         </div>
         <div id="demoQuick" style="display:none">
@@ -916,8 +916,8 @@ function incidentAlert(d){
     m.style.cssText='position:fixed;inset:0;z-index:3000;display:flex;align-items:flex-start;justify-content:center;padding:8vh var(--s-16) var(--s-16);background:rgba(0,0,0,.45)';
     m.innerHTML=`<div class="card" role="alertdialog" aria-modal="true" aria-labelledby="almTitle" style="max-width:460px;width:100%;overflow:hidden;border:2px solid var(--bad);box-shadow:var(--sh-lg,0 10px 40px rgba(0,0,0,.3))">
       <div class="alm-hd" style="background:var(--bad);color:#fff;padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
-        🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad);border:none"></span></div>
-      <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
+        🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad-ink);border:none"></span></div>
+      <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad-ink);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
         <div id="almList" class="col" aria-live="assertive" style="gap:var(--s-8);max-height:48vh;overflow:auto"></div>
         <div class="row" style="gap:var(--s-8);justify-content:flex-end;margin-top:var(--s-12)">
           <button class="btn ghost" onclick="almClose()">Chiudi</button>
@@ -1070,7 +1070,7 @@ function card(title,inner,gotoK){return `<div class="card"><div class="card-h"><
   <table class="table"><tbody>${inner}</tbody></table></div>`;}
 function incRow(i){return `<tr class="clk" data-inc="${i.id}"><td><b>${esc(etypeLabel(i.etype))}</b><div class="small mut">${esc(i.site||'—')}</div></td>
   <td>${chip(i.state)}</td></tr>`;}
-function ordRow(o){return `<tr class="clk-card" data-ord="${o.id}"><td><b>${esc(o.title)}</b><div class="small mut">${esc(o.site||'—')} · ${o.assignee?esc(o.assignee):o.group_name?'👥 '+esc(o.group_name):'<span style="color:var(--bad)">da assegnare</span>'}</div></td>
+function ordRow(o){return `<tr class="clk-card" data-ord="${o.id}"><td><b>${esc(o.title)}</b><div class="small mut">${esc(o.site||'—')} · ${o.assignee?esc(o.assignee):o.group_name?'👥 '+esc(o.group_name):'<span style="color:var(--bad-ink)">da assegnare</span>'}</div></td>
   <td>${chip(o.state)}</td></tr>`;}
 function bindRows(v){
   $$('[data-inc]',v).forEach(r=>r.onclick=()=>openIncident(r.dataset.inc));
@@ -1097,9 +1097,9 @@ async function vIotMonitor(v){
   const chip=(lab,val,col)=>`<span style="display:inline-block;padding:var(--s-4) var(--s-10);border-radius:10px;background:${col};color:#fff;font-size:13px;margin-right:var(--s-6)">${lab}: <b>${val}</b></span>`;
   const cards = devs.map(x=>{
     const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
-      : `<span style="color:var(--bad)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
+      : `<span style="color:var(--bad-ink)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
     const wd = x.has_watchdog ? '' : ' <span class="mut" style="font-size:11px" title="Questo sensore non ha una soglia di silenzio e l\'avviso predefinito dell\'azienda è spento (Parametri): se smette di trasmettere nessuno viene avvisato">nessun controllo di silenzio impostato</span>';
-    const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--bad);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
+    const al = x.open_alerts>0 ? `<a href="#/iot-alerts" style="color:var(--bad-ink);font-weight:600">${x.open_alerts} alert</a>` : '<span class="mut" style="font-size:12px">nessun alert</span>';
     const vals = (x.metrics||[]).map(m=>`<div class="row" style="justify-content:space-between;gap:var(--s-10)"><span class="mut" style="font-size:12px">${esc(m.label||m.metric)}</span><b>${m.value!=null?esc(m.value):'—'} ${esc(m.unit||'')}</b></div>`).join('') || '<div class="mut" style="font-size:12px">Nessuna misura ancora</div>';
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
     return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
@@ -1354,7 +1354,7 @@ async function incCloseAll(btn){ const o=await askPrompt('Esito di chiusura per 
     toast(r.closed+' chiusi'+(r.life_safety_kept_open?` · ${r.life_safety_kept_open} salva-vita lasciati aperti`:''),'ok'); route(); }catch(e){ toast(e,'bad'); } }
 async function aiCheckinAnomaly(btn){ const box=$('#aiCkOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="padding:0 var(--s-16) var(--s-8)">youworker.ai analizza i check-in…</div>';
   try{ const r=await api('/checkin/ai-anomaly'); box.innerHTML=`<div class="card pad" style="margin:0 var(--s-16) var(--s-10);background:var(--info-soft)"><div class="small mut">✦ youworker.ai (${r.count} mancati check-in / 14gg)</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);padding:0 var(--s-16) var(--s-8)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);padding:0 var(--s-16) var(--s-8)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Vista reperibile/responsabile: gli incidenti aperti che devono prendere in carico.
 // Il reperibile riceve l'escalation (SMS/voce) e qui vede e gestisce l'allarme.
 // FE-1: «I miei allarmi» in tempo reale. Scheda «Miei» = assegnati a me o per cui sono stato avvisato;
@@ -1453,7 +1453,7 @@ async function openIncident(id){
 }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Timeline leggibile per operatori non tecnici: etichette in italiano, niente JSON grezzo.
 const TL_LAB={
   notify_requested:'📣 Allarme in uscita verso la reperibilità',
@@ -1626,7 +1626,7 @@ async function runAlarmReport(){
           ${kpi('alert','Totale',sm.totale)}${kpi('alert','Critici',sm.critici)}${kpi('clipboard','Aperti',sm.aperti)}${kpi('receipt','Presi in carico',sm.presi_in_carico+'/'+sm.totale)}${kpi('clock','Tempo medio risposta',fmtResp(sm.ack_medio_s))}</div>
           <div class="small mut" style="margin-top:var(--s-8)">Periodo ${fmtD(d.from)} — ${fmtD(d.to)}</div></div>
         <table class="table" data-export="report-allarmi"><thead><tr><th>Aperto il</th><th>Tipo</th><th>Stato</th><th>Preso in carico</th><th>Risposta</th><th>Chiuso il</th><th>Sede</th><th>Assegnato a</th><th>Esito</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function pdfAlarms(){
   try{
@@ -1667,7 +1667,7 @@ async function runMoveReport(){
       <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Presenza</h2>
         <button class="btn ghost small" onclick="downloadFile('/reports/presence.csv?${rng}','presenza.csv')">CSV</button></div>
         <table class="table"><thead><tr><th>Quando</th><th>Evento</th><th>Dispositivo</th><th>Geofence</th></tr></thead><tbody>${ev}</tbody></table></div>`;
-  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ out.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 
 // ---------------- Mappa (Leaflet/OpenStreetMap) ----------------
@@ -1957,10 +1957,10 @@ async function loadAlarmsOnMap(){
       <div class="small">${a.indoor?'🏭 indoor · '+esc(a.zone||'zona non mappata'):'📍 outdoor'} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
       <div class="small mut">${a.device?('📟 '+esc(a.device)):''}${a.person?(' · 👤 '+esc(a.person)):''}</div></div>`;
     side.innerHTML=`<h2 style="margin-bottom:var(--s-4)">Allarmi (${al.length})</h2>${ALARM_LEGEND}
-      ${noGeo.length?`<div class="small" style="color:var(--bad);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div></div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
+      ${noGeo.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div></div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
       ${al.filter(a=>a.lat!=null).map(row).join('')||(noGeo.length?'':'<div class="small mut">Nessun allarme nel periodo.</div>')}
       ${window._alarmGfOn?geofencePanel(window._ALARM_GF||[], window._mapAdmin):''}`;
-  }catch(err){ side.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(err))+'</div>'; }
+  }catch(err){ side.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(err))+'</div>'; }
 }
 let _alarmHi=null, _alarmHiT=null, _alarmTipM=null;
 function _selAlarmRow(id){
@@ -2171,7 +2171,7 @@ async function fpOpen(){
     }catch(e){}
     $('#mapSide').innerHTML=`<h2 style="margin-bottom:var(--s-8)">${esc(f.name)}</h2>
       <div class="small mut">${beacons.length} beacon · ${placedDevs.length} dispositivi fissi${window._fpGfOn?` · ${gfs.length} geofence`:''} · ${(devHere||[]).length} indoor (live) · ${w}×${h}px</div>
-      ${alarmsHere.length?`<div class="small" style="color:var(--bad);margin:var(--s-10) 0 var(--s-6)">🚨 ${alarmsHere.length} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga</div>
+      ${alarmsHere.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-10) 0 var(--s-6)">🚨 ${alarmsHere.length} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga</div>
         ${alarmsHere.map(a=>`<div class="clk-card alarm-row" data-aid="${a.id}" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)" onclick="focusIndoorAlarm('${a.id}')">
           <div class="spread"><b class="small">${esc(a.label||etypeLabel(a.etype))}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div>
           <div class="small">🏭 ${esc(a.zone||'zona')}${a.beacon_uid?` · beacon <span class="mono">${esc(a.beacon_uid)}</span>`:''} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
@@ -2183,7 +2183,7 @@ async function fpOpen(){
       if(window._fpGfOn) setupGeofenceTools(FPMAP,{xy:true, fid:id});
       FPMAP.on('click',e=>{ if(window._bkPlace) fpPlaceAt(e.latlng, id); });
     }
-  }catch(e){ host.innerHTML='<div class="pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ host.innerHTML='<div class="pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 function drawIndoorGeofence(g,lg){
   let layer=null;
@@ -2412,7 +2412,7 @@ function gfPopupActions(g,admin){ if(!admin)return'';
     <a href="#" onclick="gfRename('${g.id}');return false">✎ Rinomina</a>
     <a href="#" onclick="gfEditShape('${g.id}');return false">✥ Modifica forma</a>
     <a href="#" onclick="gfAssoc('${g.id}');return false">🔗 Associa</a>
-    <a href="#" style="color:var(--bad)" onclick="gfDel('${g.id}');return false">🗑 Elimina</a></div>`;
+    <a href="#" style="color:var(--bad-ink)" onclick="gfDel('${g.id}');return false">🗑 Elimina</a></div>`;
 }
 // Pannello di gestione aree (identico per i due modi mappa e per le piantine).
 function geofencePanel(GF,admin){ if(!admin)return'';
@@ -2420,7 +2420,7 @@ function geofencePanel(GF,admin){ if(!admin)return'';
     <div class="small mut" style="margin-bottom:var(--s-8)">Rinomina, colore, modifica forma, associa dispositivi/eventi o elimina. Disegna nuove aree con gli strumenti ⬡.</div>
     ${GF.length?GF.map(g=>`<div data-gf="${g.id}" style="border:1px solid var(--line);border-radius:10px;padding:var(--s-8);margin-bottom:var(--s-6);transition:background .12s,border-color .12s">
       <div class="spread"><b class="small" style="cursor:pointer" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')">📍 ${esc(g.name)}</b><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
-      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
+      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad-ink)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
       <div class="row" style="gap:var(--s-6);flex-wrap:wrap;align-items:center">
         <button class="btn ghost small" onclick="gfEditShape('${g.id}')">✥ Forma</button>
         <button class="btn ghost small" onclick="gfRename('${g.id}')">✎ Rinomina</button>
@@ -2797,7 +2797,7 @@ function apRunHtml(R,canEdit){
       ${Object.keys(days).sort().map(k=>`<div style="margin-top:var(--s-8)"><b class="small">${day(days[k][0].start)}</b>
         <table class="table" style="margin-top:var(--s-4)"><tbody>${days[k].map(i=>`<tr>${draft?`<td style="width:24px"><input type="checkbox" class="apSel" value="${i.order_id}" ${i.applied?'disabled':'checked'}></td>`:''}
           <td class="small" style="white-space:nowrap"><b>${t(i.start)}–${t(i.end)}</b>${i.travel_minutes?`<div class="mut">🚐 ${i.travel_minutes} min</div>`:''}</td>
-          <td class="small"><b>${esc(i.title)}</b>${i.assets.length?`<div class="mut">🚜 ${i.assets.map(esc).join(', ')}</div>`:''}${(i.violations||[]).length?vioHtml(i.violations,true):''}${i.stale?'<div class="small" style="color:var(--warn,#b8860b)">⚠ intervento modificato dopo la proposta</div>':''}${i.apply_error?`<div class="small" style="color:var(--bad)">⛔ ${esc(i.apply_error)}</div>`:''}</td>
+          <td class="small"><b>${esc(i.title)}</b>${i.assets.length?`<div class="mut">🚜 ${i.assets.map(esc).join(', ')}</div>`:''}${(i.violations||[]).length?vioHtml(i.violations,true):''}${i.stale?'<div class="small" style="color:var(--warn,#b8860b)">⚠ intervento modificato dopo la proposta</div>':''}${i.apply_error?`<div class="small" style="color:var(--bad-ink)">⛔ ${esc(i.apply_error)}</div>`:''}</td>
           <td class="small">${changed(i)}${i.applied?' <span class="chip" style="color:var(--ok,#16a34a)">applicato</span>':''}</td></tr>`).join('')}</tbody></table></div>`).join('')}</details>`; }).join('');
   return `<div class="card pad" style="margin-top:var(--s-16)">
     <div class="spread"><h2>Proposta ${R.source==='nativo'?'del motore di base':'del motore esterno «'+esc(R.engine)+'»'} · ${new Date(R.from).toLocaleDateString(UI_LOCALE(),{day:'2-digit',month:'2-digit'})} – ${new Date(new Date(R.to)-1).toLocaleDateString(UI_LOCALE(),{day:'2-digit',month:'2-digit'})}</h2>
@@ -2960,7 +2960,7 @@ async function vMeteo(v){
       ||emptyRow(6,null,'Nessun intervento a rischio','Nei prossimi 7 giorni la previsione rispetta i limiti meteo dei tipi di attività.',null)}</tbody></table></div>
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Previsioni per zona</h2></div><div style="overflow-x:auto">
     <table class="table"><thead><tr><th>Zona</th>${days.map(d=>{ const x=new Date(d+'T12:00:00'); return `<th style="text-align:center">${dn[x.getDay()]} ${d.slice(8,10)}/${d.slice(5,7)}</th>`; }).join('')}</tr></thead>
-    <tbody>${F.zones.map(z=>`<tr class="clk" data-wz="${z.id}"><td><b>${esc(z.name)}</b><div class="small mut">${z.sites.length} sedi${z.issued_at?' · '+dt(z.issued_at):''}</div>${metno&&zst[z.id]&&zst[z.id].error?`<div class="small" style="color:var(--bad)">⚠ ${esc(zst[z.id].error)}</div>`:''}</td>
+    <tbody>${F.zones.map(z=>`<tr class="clk" data-wz="${z.id}"><td><b>${esc(z.name)}</b><div class="small mut">${z.sites.length} sedi${z.issued_at?' · '+dt(z.issued_at):''}</div>${metno&&zst[z.id]&&zst[z.id].error?`<div class="small" style="color:var(--bad-ink)">⚠ ${esc(zst[z.id].error)}</div>`:''}</td>
       ${days.map(d=>cell(z.days.find(x=>x.date===d))).join('')}</tr>`).join('')
       ||emptyRow(8,ICON.sun,'Nessuna zona meteo','Crea le zone (es. Milano Nord, Monza) con la posizione: ogni sede usa la zona più vicina. Le previsioni arrivano dalla fonte scelta qui sotto.',canEdit?{fn:'wxZoneForm()',label:'+ Zona meteo'}:null)}</tbody></table></div>
     ${metnoCredit?`<div class="small mut" style="padding:var(--s-8) var(--s-12)">Dati meteo: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (Istituto meteorologico norvegese), licenza <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</div>`:''}</div>
@@ -3083,7 +3083,7 @@ async function impRun(){ const f=$('#impFile').files[0]; const out=$('#impOut');
     const d=await r.json().catch(()=>null); if(!r.ok) throw new Error((d&&d.error)||('HTTP '+r.status));
     out.innerHTML=`<div class="card pad"><b>${IMPORT_ENT[ent]}: ${d.rows} righe</b> · <span style="color:var(--ok,#16a34a)">${d.created} nuove</span> · ${d.updated} aggiornate${d.with_warnings?` · ${d.with_warnings} con avvisi`:''} · <span style="color:${d.errors.length?'var(--bad)':'inherit'}">${d.errors.length} con errori</span>
       ${d.errors.length?`<table class="table" style="margin-top:var(--s-8)"><thead><tr><th>Riga</th><th>Codice</th><th>Errore</th></tr></thead><tbody>${d.errors.slice(0,200).map(e=>`<tr><td>${e.row}</td><td class="mono small">${esc(e.ref||'')}</td><td class="small">${esc(e.error)}</td></tr>`).join('')}</tbody></table>`:''}</div>`;
-  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; } }
+  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; } }
 // ===== Fase 1: catalogo dei tipi di attività =====
 async function vAttivita(v){
   const [R,quals]=await Promise.all([api('/activity-types').catch(loadFail),ACTIVE_MODS.has('qualifiche')?api('/qualifications').catch(()=>[]):Promise.resolve([])]);
@@ -3217,7 +3217,7 @@ function renderOrdini(v){
   const nowT=Date.now(); const upcoming=sched.find(o=>new Date(o.scheduled_start).getTime()>=nowT);
   const overdue=sched.filter(o=>new Date(o.scheduled_end||o.scheduled_start).getTime()<nowT).length;
   const nextLbl=upcoming?new Date(upcoming.scheduled_start).toLocaleDateString(UI_LOCALE(),{weekday:'short',day:'2-digit',month:'short'}):'—';
-  const asgLabel=o=>o.assignee?esc(o.assignee):(o.group_name?('👥 '+esc(o.group_name)):'<span style="color:var(--bad)">da assegnare</span>');
+  const asgLabel=o=>o.assignee?esc(o.assignee):(o.group_name?('👥 '+esc(o.group_name)):'<span style="color:var(--bad-ink)">da assegnare</span>');
   const dayCol=o=>{ const dt=new Date(o.scheduled_start); const today=new Date().toDateString()===dt.toDateString();
     return today?'<b>oggi</b>':dt.toLocaleDateString(UI_LOCALE(),{weekday:'short',day:'2-digit',month:'short'}); };
   const hhmm=o=>new Date(o.scheduled_start).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
@@ -3230,7 +3230,7 @@ function renderOrdini(v){
     // Tabella standard (data-export) -> ricerca + CSV/PDF + paginazione automatiche, come le altre.
     const arow=o=>`<tr class="clk" data-ord="${o.id}"><td class="small nowrap">${dayCol(o)}</td><td class="small">${hhmm(o)}</td><td><b>${esc(o.title)}</b></td><td class="small">${esc(o.client_name||o.site||'—')}</td><td>${asgLabel(o)}</td><td>${priBadge(o.priority)}</td><td>${chip(o.state)}</td></tr>`;
     body=`<div class="card"><div class="card-h"><div><h2>Agenda appuntamenti</h2>
-        <div class="small mut">${sched.length} in programma · prossimo: <b>${nextLbl}</b>${overdue?` · <span style="color:var(--bad)">${overdue} scaduti e non chiusi</span>`:''}${toAssign?` · <span style="color:var(--bad)">${toAssign} da assegnare</span>`:''}</div></div></div>
+        <div class="small mut">${sched.length} in programma · prossimo: <b>${nextLbl}</b>${overdue?` · <span style="color:var(--bad-ink)">${overdue} scaduti e non chiusi</span>`:''}${toAssign?` · <span style="color:var(--bad-ink)">${toAssign} da assegnare</span>`:''}</div></div></div>
       <table class="table" data-export="agenda-interventi"><thead><tr><th>Giorno</th><th>Ora</th><th>Titolo</th><th>Cliente/Sede</th><th>Assegnatario</th><th>Priorità</th><th>Stato</th></tr></thead>
       <tbody>${sched.map(arow).join('')||emptyRow(7, ICON.clipboard, 'Nessun appuntamento', 'Dai una data a un intervento «Da pianificare» per vederlo qui.', null)}</tbody></table></div>`;
   } else if(ORD_TAB==='closed'){
@@ -3481,7 +3481,7 @@ async function openCommessa(id){
     <table class="table" style="margin-top:var(--s-6)"><thead><tr><th>Persona</th><th>Entrata</th><th>Uscita</th></tr></thead><tbody>${presRows}</tbody></table></div>`;
   // C3 — costi vs budget
   const cs=c.cost||{}; const costiRows=(c.costi||[]).map(k=>`<tr><td class="small">${esc(k.description)}<div class="small mut">${esc(COSTO_CAT[k.category]||humanizeCode(k.category))} · ${esc(k.cost_date)}</div></td><td style="text-align:right">${eur(k.amount)}</td><td style="text-align:right">${pl?`<button class="btn-ico btn ghost" aria-label="Elimina costo" onclick="costoDel('${id}','${k.id}')">${ICON.x}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="3" class="empty">Nessun costo</td></tr>`;
-  const vClass=cs.variance==null?'':(cs.variance>=0?'color:var(--ok,#16a34a)':'color:var(--bad)');
+  const vClass=cs.variance==null?'':(cs.variance>=0?'color:var(--ok,#16a34a)':'color:var(--bad-ink)');
   const costiSection=c.costs_hidden?costsHidden('Costi e budget'):`<div><div class="spread"><h3 style="margin:0">Costi e budget</h3>${pl?`<button class="btn ghost small" onclick="costoNew('${id}')">+ costo</button>`:''}</div>
     <div class="row" style="gap:var(--s-8);align-items:center;margin:var(--s-8) 0">${planner?`<label class="small mut">Costo orario manodopera (€)<input id="cmRate" type="number" step="0.01" value="${c.labor_rate||0}" style="width:min(110px,100%)"> <button class="btn ghost small" onclick="comRate('${id}')">salva</button></label>`:`<span class="small mut">Costo orario: ${eur(c.labor_rate)}</span>`}</div>
     <table class="table"><tbody>
@@ -3954,7 +3954,7 @@ async function vDispatch(v){
   const dnames=['lun','mar','mer','gio','ven','sab','dom'];
   const schedOn=d=>O.filter(o=>o.scheduled_start && ymdLocal(o.scheduled_start)===d && o.state!=='annullato')
     .sort((a,b)=>new Date(a.scheduled_start)-new Date(b.scheduled_start));
-  const who=o=>o.group_name?'👥 '+esc(o.group_name):o.assignee?esc(o.assignee.split('@')[0]):'<span style="color:var(--bad)">da assegnare</span>';
+  const who=o=>o.group_name?'👥 '+esc(o.group_name):o.assignee?esc(o.assignee.split('@')[0]):'<span style="color:var(--bad-ink)">da assegnare</span>';
   const weekCols=weekDays.map((d,i)=>{ const list=schedOn(d);
     return `<div class="card pad" style="min-width:170px;flex:1;${d===today?'outline:2px solid var(--ink)':''}">
       <div class="spread"><span class="small" style="font-weight:600">${dnames[i]} ${d.slice(8,10)}/${d.slice(5,7)}</span><span class="chip">${list.length}</span></div>
@@ -3968,7 +3968,7 @@ async function vDispatch(v){
   const step=mode==='week'?7:1;
   v.innerHTML=`<div class="page-h"><div><h1>Agenda tecnici</h1><div class="mut">dispatch degli interventi per squadra e per persona · ${todays.length} il ${day.slice(8,10)}/${day.slice(5,7)}, ${O.filter(o=>o.scheduled_start&&o.state!=='annullato').length} nella settimana</div></div>
     <span class="row" style="gap:var(--s-8);flex-wrap:wrap;align-items:center">${toggle}<button class="btn ghost small" onclick="(function(){$('#view')._day='${shift(-step)}';route();})()" aria-label="Precedente">‹</button><input type="date" style="width:auto" value="${day}" onchange="(function(e){$('#view')._day=e;route();})(this.value)"><button class="btn ghost small" onclick="(function(){$('#view')._day='${shift(step)}';route();})()" aria-label="Successivo">›</button><button class="btn ghost small" onclick="dispCSV()">⬇ CSV</button></span></div>
-  ${nChk?`<div class="card pad" style="margin-bottom:var(--s-14);border-color:var(--bad)"><b style="color:var(--bad)">⛔ ${nChk} interventi della settimana con vincoli non rispettati</b><div class="small mut">patentino mancante o scaduto, mezzo fermo o già prenotato, fuori dall'orario della sede, persona assente: passa il mouse su ⛔ per il motivo.</div></div>`:''}
+  ${nChk?`<div class="card pad" style="margin-bottom:var(--s-14);border-color:var(--bad)"><b style="color:var(--bad-ink)">⛔ ${nChk} interventi della settimana con vincoli non rispettati</b><div class="small mut">patentino mancante o scaduto, mezzo fermo o già prenotato, fuori dall'orario della sede, persona assente: passa il mouse su ⛔ per il motivo.</div></div>`:''}
   ${nWx?`<div class="card pad clk" style="margin-bottom:var(--s-14);border-color:var(--warn,#b8860b)" onclick="location.hash='#/meteo'"><b style="color:var(--warn,#b8860b)">🌧️ ${nWx} interventi della settimana con avviso meteo</b><div class="small mut">la previsione supera i limiti del tipo di attività: apri Meteo per il primo giorno buono e lo spostamento.</div></div>`:''}
   <div class="card" style="margin-bottom:var(--s-14)"><div class="card-h"><h2>Da assegnare (${unassigned.length})</h2></div><div style="padding:0 var(--s-12) var(--s-12)">${unRows}${unassigned.length>50?`<div class="small mut">… e altri ${unassigned.length-50}: vedi Interventi → Da pianificare</div>`:''}</div></div>
   ${mode==='week'
@@ -4026,7 +4026,7 @@ function reqOpen(id){ const v=$('#view'); const r=(v._reqs||[]).find(x=>x.id===i
     ${reqFields(r,clients)}
     ${conv?`<div class="mut small">Richiesta già convertita in intervento: non modificabile.</div>`:`<button class="btn" onclick="reqUpdate('${id}')">Salva modifiche</button>`}
     ${stBtns.length?`<div class="row" style="gap:var(--s-8);flex-wrap:wrap">${stBtns.join('')}</div>`:''}
-    <button class="btn ghost small" style="color:var(--bad)" onclick="reqDel('${id}')">Elimina richiesta</button>
+    <button class="btn ghost small" style="color:var(--bad-ink)" onclick="reqDel('${id}')">Elimina richiesta</button>
     <div class="cfg-msg small"></div></div>`); }
 async function reqUpdate(id){ const m=$('.cfg-msg'); const b=reqBody(); if(!b.title){m.textContent='titolo richiesto';m.style.color='var(--bad)';return;}
   try{await api('/requests/'+id,{method:'POST',body:JSON.stringify(b)}); toast('Richiesta aggiornata','ok'); closeDrawer(); route();}catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }
@@ -4204,7 +4204,7 @@ async function ordAttLoad(id){ const el=$('#ordAtt'); if(!el)return;
         <a href="${url}" target="_blank" rel="noopener">${prev}</a>
         <div class="grow small"><b>${esc(ATT_KIND_LAB[a.kind]||humanizeCode(a.kind)||'Allegato')}</b> ${esc(a.filename||'')}${a.caption?' · '+esc(a.caption):''}<div class="mut">${new Date(a.created_at).toLocaleString(UI_LOCALE())}</div></div>
         <button class="btn-ico btn ghost" onclick="ordAttDel('${a.id}','${id}')">${ICON.x}</button></div>`; }).join('')||'<div class="small mut">nessun allegato</div>';
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function ordAttUpload(id){ const f=$('#ordFile'); const file=f&&f.files&&f.files[0]; if(!file){ toast('Scegli un file','bad'); return; }
   if(file.size>10e6){ toast('File troppo grande (max 10MB)','bad'); return; }
   const kind=file.type.startsWith('image/')?'photo':'doc';
@@ -4234,7 +4234,7 @@ async function ordSigSave(id){ const c=$('#ordSig'); if(!c)return;
 }
 async function aiOrderBrief(id,btn){ const box=$('#aiOrdOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/orders/'+id+'/ai-assist'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai — proposta d'aiuto</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.brief)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function editOrder(o){
   const F=await orderFormData();
   drawer('Modifica intervento', `<div class="col">${orderFormFields(o,F.sites,F.workers,F.groups,F.clients,F.atypes,F.assets)}
@@ -4264,7 +4264,7 @@ async function ordSuggestTech(id,v){
     drawer('Suggerisci tecnico',`<div class="col" style="gap:var(--s-8)">
       <div class="card pad" style="background:var(--info-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · giorno ${esc(r.day)}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
       ${rows}</div>`);
-  }catch(e){ drawer('Suggerisci tecnico',`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); }
+  }catch(e){ drawer('Suggerisci tecnico',`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`); }
 }
 async function ordAct(id,act,v){ try{await api('/orders/'+id+'/'+act,{method:'POST',body:JSON.stringify({version:v})}); toast('Aggiornato','ok'); closeDrawer(); route();}catch(e){toast(e,'bad');} }
 async function ordComplete(id,v){ const o=await askPrompt('Esito?','completato'); if(o==null)return;
@@ -4347,7 +4347,7 @@ async function openTimesheet(id){
 }
 async function aiTsSummary(id,btn){ const box=$('#aiTsOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
   try{ const r=await api('/timesheets/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
-  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
+  catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 async function addLine(id){ const rate=$('#l_rate'); try{
   await api('/timesheets/'+id+'/lines',{method:'POST',body:JSON.stringify({activity:$('#l_act').value,work_date:$('#l_date').value,
     minutes:Number($('#l_min').value),rate_cents:(rate&&rate.value)?Math.round(Number(rate.value)*100):null})});
@@ -4395,7 +4395,7 @@ async function vModuli(v){
 // Schema-driven config: fetch the module's tools, render a form per field type.
 async function openModuleConfig(code,name){
   let tools; try{ tools=await api('/modules/'+code+'/tools'); }
-  catch(e){ drawer(esc(name), `<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); return; }
+  catch(e){ drawer(esc(name), `<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`); return; }
   if(!tools.length){ drawer(esc(name), '<div class="small mut">Nessuno strumento configurabile disponibile per questo tenant.</div>'); return; }
   const body = tools.map(t=>{
     const fields=((t.schema&&t.schema.fields)||[]).map(f=>{
@@ -4489,7 +4489,7 @@ async function wizardStart(){
     </div>
     <div id="wzList" class="col" style="gap:var(--s-8);margin-top:var(--s-12)"></div>`);
   const run=async()=>{ const p=new URLSearchParams({q:$('#wzQ').value,manufacturer:$('#wzMan').value,category:$('#wzCat').value,scope:'safety'});
-    let L; try{ L=await api('/catalog/devices?'+p); }catch(e){ $('#wzList').innerHTML=`<div class="small" style="color:var(--bad)">Errore nel caricare il catalogo: ${esc(friendlyError(e))}</div>`; return; }
+    let L; try{ L=await api('/catalog/devices?'+p); }catch(e){ $('#wzList').innerHTML=`<div class="small" style="color:var(--bad-ink)">Errore nel caricare il catalogo: ${esc(friendlyError(e))}</div>`; return; }
     const box=$('#wzList');
     box.innerHTML=L.map(m=>`<div class="card pad clk-card" onclick='wizardStep2(${jattr(m)})'>
       <div class="spread"><b>${esc(m.manufacturer)} ${esc(m.model_name)}</b>${m.recommended?'<span class="chip s-attivo">consigliato</span>':''}</div>
@@ -4715,7 +4715,7 @@ async function iotActivateRun(){
     if(c.protocol==='lorawan'){ how=`<div class="small">Imposta su TTN/ChirpStack il <b>webhook di uplink</b>:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.webhook_url)}</code>
       ${c.header_name?`<div class="small">e aggiungi l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}`; }
     else if(c.protocol==='mqtt'){ how=`<div class="small">${esc(c.note||'')}</div>
-        ${c.port?`<div class="small">Server: <code>${esc(location.hostname)}</code> · porta: <code>${esc(c.port)}</code> · ${c.tls?'collegamento cifrato (TLS)':'<b style="color:var(--bad)">collegamento NON cifrato</b>'}</div>`:''}
+        ${c.port?`<div class="small">Server: <code>${esc(location.hostname)}</code> · porta: <code>${esc(c.port)}</code> · ${c.tls?'collegamento cifrato (TLS)':'<b style="color:var(--bad-ink)">collegamento NON cifrato</b>'}</div>`:''}
         <div class="small">Topic: <code>${esc(c.topic)}</code><br>Username: <code>${esc(c.username)}</code></div>`; }
     else { how=`<div class="small">Invia una <b>POST JSON</b> a ogni misura a questo indirizzo:</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${origin}${esc(c.url)}</code>
         ${c.header_name?`<div class="small">con l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}
@@ -4752,17 +4752,17 @@ async function dokBulkStart(){
 function dokBulkPick(m){ DOKB.model=m; $('#bkModelLbl').textContent=m.manufacturer+' '+m.model_name+' ('+m.category+')'; $('#bkModelLbl').classList.remove('mut'); $('#bkModels').innerHTML=''; $('#bkQ').value=''; }
 async function dokBulkRun(){
   const out=$('#bkOut');
-  if(!DOKB.model){ out.innerHTML='<span style="color:var(--bad)">Scegli prima un modello.</span>'; return; }
+  if(!DOKB.model){ out.innerHTML='<span style="color:var(--bad-ink)">Scegli prima un modello.</span>'; return; }
   const rows=$('#bkRows').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{ const [ext,em]=l.split(',').map(x=>(x||'').trim()); return em?{external_id:ext,worker_email:em}:{external_id:ext}; });
-  if(!rows.length){ out.innerHTML='<span style="color:var(--bad)">Nessuna riga.</span>'; return; }
+  if(!rows.length){ out.innerHTML='<span style="color:var(--bad-ink)">Nessuna riga.</span>'; return; }
   out.innerHTML='<span class="mut">Censimento di '+rows.length+' dispositivi…</span>';
   try{ const r=await api('/devices/onboarding-kit/bulk',{method:'POST',body:JSON.stringify({default_model_code:DOKB.model.model_code,default_group:$('#bkGrp').value||null,make_profile:$('#bkProf').checked,rows})});
     const csv=r.results.filter(x=>x.ok).map(x=>x.external_id+','+(x.token||'')+','+(x.ingress_url||'')).join('\n');
     out.innerHTML=`<div class="card pad"><b>${r.created}</b> creati · <b>${r.failed}</b> falliti (su ${r.total})
       ${csv?`<div style="margin-top:var(--s-6)"><button class="btn ghost small" onclick="navigator.clipboard.writeText('external_id,token,ingress_url\\n'+${JSON.stringify(csv)});toast('CSV token copiato','ok')">📋 Copia CSV (external_id,token,ingress)</button></div>`:''}
-      <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line);padding:var(--s-3) 0">${x.ok?'✓':'<span style="color:var(--bad)">✗</span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
+      <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line);padding:var(--s-3) 0">${x.ok?'✓':'<span style="color:var(--bad-ink)">✗</span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad-ink)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
     toast(r.created+' dispositivi censiti','ok'); route();
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 // Guida di collegamento GUIDATA per protocollo: l'utente deve capire in pochi secondi cosa fare,
 // senza gergo. Per i device NATIVI (Teltonika TCP, identità = IMEI già registrato) niente token.
 function iotSetupGuide(r){
@@ -4949,7 +4949,7 @@ async function devIot(id){ const el=$('#iotBox'); if(!el)return; el.textContent=
       <div class="small mut" style="margin-top:var(--s-10)">Comando / RPC</div>
       <div class="row" style="gap:var(--s-6)"><input id="iotCmd" class="grow small" placeholder="metodo (es. setOutput)"><input id="iotParams" class="grow small" placeholder='params JSON (opz.)'><button class="btn ghost small" onclick="devCmdSend('${id}')">invia</button></div>
       <div style="margin-top:var(--s-6)">${cmds===null?'<div class="small mut">Lo storico dei comandi è visibile a chi gestisce i dispositivi.</div>':cmdRows}</div>`;
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devSharedSave(id){ let vals; try{ vals=JSON.parse($('#iotShared').value||'{}'); }catch(e){ return toast('JSON non valido','bad'); }
   try{ await api('/iot/devices/'+id+'/attributes',{method:'POST',body:JSON.stringify({scope:'shared',values:vals})}); toast('Config salvata','ok'); devIot(id);}catch(e){toast(e,'bad');} }
 async function devCmdSend(id){ const method=$('#iotCmd').value.trim(); if(!method)return toast('metodo richiesto','warn');
@@ -4960,7 +4960,7 @@ async function devTelem(id){ const el=$('#telemBox'); if(!el)return; el.textCont
   try{ const t=await api('/iot/devices/'+id+'/telemetry/latest');
     if(!t.length){ el.innerHTML='<span class="mut">Nessuna telemetria ricevuta.</span>'; return; }
     el.innerHTML='<div class="row" style="flex-wrap:wrap;gap:var(--s-6)">'+t.map(x=>{const v=x.num!=null?x.num:esc(x.str||'');const u=x.unit?' '+esc(x.unit):'';const m=x.metric?` <span class="mut">→ ${esc(x.metric)}</span>`:'';return `<span class="tag" title="${new Date(x.ts).toLocaleString(UI_LOCALE())}"><b>${esc(x.key)}</b>: ${v}${u}${m}</span>`;}).join('')+'</div>';
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 // Mappa di normalizzazione: chiave grezza del device -> metrica standard (con unità) + scala/offset.
 let _iotMetrics=null;
 // Template riga a livello di modulo: NON va inlineato dentro un attributo onclick (contiene virgolette
@@ -4983,7 +4983,7 @@ async function devMap(id){ const el=$('#mapBox'); if(!el)return; el.textContent=
         <button class="btn ghost small" onclick="devMapAddRow()">+ riga</button>
         <button class="btn small" onclick="devMapSave('${id}')">Salva mappa</button></div>
       <div class="small mut" style="margin-top:var(--s-4)">valore_standard = scala × valore_grezzo + offset (es. 255 con scala 0.1 → 25.5)</div>`;
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devMapSave(id){ const rows=[...document.querySelectorAll('#mapRows .mapRow')].map(r=>({
       raw_key:r.querySelector('.mapRaw').value.trim(), metric:r.querySelector('select.mapMet').value,
       scale:parseFloat(r.querySelector('.mapScale').value)||1, offset:parseFloat(r.querySelector('.mapOff').value)||0
@@ -5002,10 +5002,10 @@ async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
         ${chip('protezione', st.protezione, ['attiva'])}</div>
       <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → ✓ verificati):</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4)">${sig}</div>
-      ${r.model_unknown?'<div class="small" style="color:var(--bad);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
+      ${r.model_unknown?'<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
       ${r.din1_default_sos?`<div class="small" id="din1Hint" style="color:${r.category==='veicolo'?'var(--bad)':'var(--warn)'};margin-top:var(--s-6)"><span>⚠ Ingresso 1 (DIN1) = SOS: per questo dispositivo manca la mappa degli ingressi, quindi un segnale su DIN1 apre un SOS salva-vita.</span> <span>${r.category==='veicolo'?'Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: ogni accensione diventerebbe un SOS. Chiedi al gestore della piattaforma di impostare la mappa degli ingressi.':'Se DIN1 non è il pulsante di emergenza, chiedi al gestore della piattaforma di impostare la mappa degli ingressi.'}</span></div>`:''}
       <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
-  }catch(e){ el.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (allarme con escalation).'))return;
   try{ const r=await api('/devices/'+id+'/test-sos',{method:'POST'}); toast('SOS di prova inviato: controlla che l’allarme compaia in Centrale','ok'); setTimeout(()=>devReadiness(id),800); }
   catch(e){ toast(e,'bad'); } }
@@ -5048,7 +5048,7 @@ function devLinkBody(d){
   const fmt=t=>new Date(t).toLocaleString(UI_LOCALE());
   if(d.connected_since) return `<div style="color:var(--ok,green)">✓ <b>Collegato adesso</b> · da ${esc(fmt(d.connected_since))}</div>
     <div class="small mut">Il badge è in linea con YouWorkforce. Posizioni e allarmi arrivano in tempo reale.</div>`;
-  if(d.rejected) return `<div style="color:var(--bad)">✕ <b>Il badge prova a collegarsi ma viene rifiutato</b></div>
+  if(d.rejected) return `<div style="color:var(--bad-ink)">✕ <b>Il badge prova a collegarsi ma viene rifiutato</b></div>
     <div class="small">Motivo: ${esc(d.rejected.reason_label||'rifiutato')} · ultimo tentativo ${esc(fmt(d.rejected.last_at))} · ${d.rejected.attempts} tentativi</div>
     <div class="small mut">${d.rejected.reason==='conteso'?'Lo stesso IMEI risulta registrato anche in un\'altra azienda: contatta l\'assistenza per risolvere.'
       :d.rejected.reason==='modulo_spento'?'Nessun modulo dispositivi attivo per la tua azienda: chiedi all\'amministratore di sistema di attivarlo.'
@@ -5063,7 +5063,7 @@ function devLinkCard(d){ return `<div class="card pad" style="margin-top:var(--s
 async function devLinkCheck(id){ const box=$('#devLink'); if(box) box.innerHTML='<span class="small mut">verifico…</span>';
   try{ const all=await api('/devices'); const d=(all||[]).find(x=>x.id===id);
     if(box) box.innerHTML=d?devLinkBody(d):'<span class="small mut">dispositivo non trovato</span>'; }
-  catch(e){ if(box) box.innerHTML=`<span class="small" style="color:var(--bad)">${esc(friendlyError(e))}</span>`; } }
+  catch(e){ if(box) box.innerHTML=`<span class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</span>`; } }
 // Stessa regola del watchdog del silenzio: soglia silence_after_s del tenant (0 = controllo spento).
 function devOnlineChip(d){
   if(d.service_state&&d.service_state!=='in_servizio') return `<span class="chip" title="non monitorato">${SERVICE_LABELS[d.service_state]||esc(d.service_state)}</span>`;
@@ -5084,7 +5084,7 @@ async function devCmd(id,type){ const m=$('#cmdMsg'); if(m){m.textContent='invio
   }catch(e){ if(m){m.textContent=friendlyError(e);m.style.color='var(--bad)';} toast(e,'bad'); } }
 async function devCmds(id){ const el=$('#cmdHist'); if(!el)return;
   try{ const H=await api('/devices/'+id+'/commands');
-    el.innerHTML = H.length? H.map(c=>`<div>${new Date(c.created_at).toLocaleString(UI_LOCALE())} · <b>${esc(humanizeCode(c.ctype)||'Comando')}</b> · ${c.status_code===200?'<span style="color:var(--ok,green)">'+esc(c.result||'inviato')+'</span>':'<span style="color:var(--bad)">'+esc(c.result||'non inviato')+'</span>'} <span class="mut">(${esc((c.actor||'').split('@')[0])})</span></div>`).join('')
+    el.innerHTML = H.length? H.map(c=>`<div>${new Date(c.created_at).toLocaleString(UI_LOCALE())} · <b>${esc(humanizeCode(c.ctype)||'Comando')}</b> · ${c.status_code===200?'<span style="color:var(--ok,green)">'+esc(c.result||'inviato')+'</span>':'<span style="color:var(--bad-ink)">'+esc(c.result||'non inviato')+'</span>'} <span class="mut">(${esc((c.actor||'').split('@')[0])})</span></div>`).join('')
       : 'nessun comando inviato'; }catch(e){ el.textContent=friendlyError(e); } }
 async function devCmdTypes(id){ const el=$('#cmdBtns'); if(!el)return;
   try{ const T=await api('/devices/'+id+'/command-types');
@@ -5096,11 +5096,11 @@ async function devTelemetry(id){ const out=$('#devTelemOut'); if(!out)return; ou
     const named=Object.entries(a).filter(([k])=>k!=='io'&&a[k]!=null).map(([k,v])=>`<span class="tag">${esc(k)}: ${esc(String(v))}</span>`).join(' ');
     const raw=Object.entries(io).map(([k,v])=>`<span class="chip">IO ${esc(k)}=${esc(String(v))}</span>`).join(' ');
     out.innerHTML=(named||raw)?(named+(raw?'<div style="margin-top:var(--s-4)">'+raw+'</div>':'')):'<span class="mut">nessuna telemetria registrata</span>';
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devGprsSend(id,cmd){ const out=$('#gprsOut'); if(!cmd)return; out.innerHTML='<span class="mut">invio «'+esc(cmd)+'»…</span>';
   try{ const r=await api('/devices/'+id+'/gprs-command',{method:'POST',body:JSON.stringify({command:cmd})});
     out.innerHTML='<span style="color:var(--ok,green)">risposta: '+esc(r.response||'(vuota)')+'</span>'; toast('Comando eseguito','ok');
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; toast(e,'bad'); } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; toast(e,'bad'); } }
 async function devGprs(id){ return devGprsSend(id,($('#gprsCmd').value||'').trim()); }
 async function devGprsPreset(id,cmd){ const i=$('#gprsCmd'); if(i)i.value=cmd; return devGprsSend(id,cmd); }
 function _repRange(){ const to=new Date(); const from=new Date(Date.now()-7*864e5);
@@ -5109,7 +5109,7 @@ async function devReport(id,kind){ const out=$('#devRepOut'); if(!out)return; ou
   const r=_repRange();
   try{ const env=await api('/devices/'+id+'/report/'+kind+'?from='+r.from+'&to='+r.to+'&envelope=1');
     // risultato parziale: troppe posizioni nell'intervallo, i calcoli si fermano a covered_until
-    const warn=env.partial?`<div class="card pad" style="border-color:var(--bad);margin-bottom:var(--s-8)"><b style="color:var(--bad)">⚠ Risultato parziale</b>
+    const warn=env.partial?`<div class="card pad" style="border-color:var(--bad);margin-bottom:var(--s-8)"><b style="color:var(--bad-ink)">⚠ Risultato parziale</b>
       <div class="small">Nell'intervallo ci sono più di ${env.max_points} posizioni: i dati coprono solo fino a ${env.covered_until?new Date(env.covered_until).toLocaleString(UI_LOCALE()):'—'}. Distanze, tragitti e soste sono incompleti. Riduci l'intervallo.</div></div>`:'';
     const d=kind==='summary'?(env.summary||{}):env.items;
     if(kind==='summary'){
@@ -5119,7 +5119,7 @@ async function devReport(id,kind){ const out=$('#devRepOut'); if(!out)return; ou
     if(!arr.length){ out.innerHTML='<span class="mut">Nessun dato negli ultimi 7 giorni.</span>'; return; }
     out.innerHTML=warn+'<table class="table" data-export="report-'+kind+'"><thead><tr><th>Inizio</th><th>Fine</th><th>'+(kind==='trips'?'Distanza':'Durata')+'</th></tr></thead><tbody>'+
       arr.slice(0,20).map(t=>`<tr><td>${new Date(t.start).toLocaleString(UI_LOCALE())}</td><td>${new Date(t.end).toLocaleString(UI_LOCALE())}</td><td>${kind==='trips'?((t.distance_m/1000).toFixed(1)+' km'):(Math.round((t.duration_s||0)/60)+' min')}</td></tr>`).join('')+'</tbody></table>';
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 function devReportCsv(id,kind){ const r=_repRange();
   window.open('/api/devices/'+id+'/report/'+kind+'?from='+r.from+'&to='+r.to+'&csv=true','_blank'); }
 // TA-15 / UI-06: l'indirizzo lo chiede il BROWSER al servizio di ricerca indirizzi impostato dal
@@ -5226,7 +5226,7 @@ async function vConnettori(v){
       <button class="btn ghost small" onclick="tokNew()">+ genera token</button></div>
     <table class="table" data-export="credenziali-ingest"><thead><tr><th>Sorgente</th><th>Credenziale</th><th>Dispositivo</th><th>Scadenza</th><th>Ultimo uso</th><th>Stato</th><th></th></tr></thead>
     <tbody>${T.map(t=>{
-      const st=t.revoked?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">revocato</span>':(t.expired?'<span class="tag" style="background:var(--warn-soft);color:var(--warn)">scaduto</span>':'<span class="chip s-attivo">attivo</span>');
+      const st=t.revoked?'<span class="tag" style="background:var(--bad-soft);color:var(--bad-ink)">revocato</span>':(t.expired?'<span class="tag" style="background:var(--warn-soft);color:var(--warn)">scaduto</span>':'<span class="chip s-attivo">attivo</span>');
       const copy=t.hashed?'':` <a onclick="navigator.clipboard&&navigator.clipboard.writeText(${jattr(t.token)})&&toast('Copiato','ok')">copia</a>`;
       const hh=t.hashed?' <span class="tag mut" title="salvato solo come hash; il segreto è stato mostrato alla creazione">hash</span>':'';
       return `<tr><td>${esc(devSrcLab(t.source))}</td>
@@ -5352,7 +5352,7 @@ const AI_FEAT_LAB={
 };
 const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis'];
 async function vAI(v){ AI_VIEW=v;
-  let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; return; }
+  let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
   // AI-07 (decisione PO 30/11/2026): l'avviso nomina il fornitore e il server a cui vanno i dati
   AI_PROV={label:d.provider_label||'', host:d.host||'', provider:d.provider||''};
@@ -5452,7 +5452,7 @@ async function agentRun(btn){
           <button class="btn ghost small" onclick="this.closest('.spread').remove()">Annulla</button></div></div>`).join('')+`</div>`; }
     if(!h) h='<div class="small mut">Nessuna azione.</div>';
     box.innerHTML=h;
-  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 let AG_PENDING=[];
@@ -5475,7 +5475,7 @@ async function reportGen(btn){
   try{ const r=await api('/ai/reports/generate',{method:'POST',body:JSON.stringify({prompt,kind})});
     box.innerHTML=`<div class="card pad" style="background:var(--info-soft)"><b>${esc(r.title)}</b> <span class="chip">${esc(repKindLab(r.kind))}</span><div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.body)}</div></div>`;
     loadReports();
-  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 async function loadReports(){ const box=$('#repList'); if(!box)return;
@@ -5643,7 +5643,7 @@ function dashMulti(widgets){
 async function renderScenarioDash(code){
   const box=$('#dashBox'); box.innerHTML='<div class="skel" style="height:200px"></div>';
   if(DASHMAP){ try{DASHMAP.remove();}catch(e){} DASHMAP=null; }
-  let d; try{ d=await api('/scenarios/'+code+'/dashboard'); }catch(e){ box.innerHTML=`<div class="card pad" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; return; }
+  let d; try{ d=await api('/scenarios/'+code+'/dashboard'); }catch(e){ box.innerHTML=`<div class="card pad" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; return; }
   if(d.grouped && (d.silos||[]).length){ return renderGroupedDash(code,d); }
   const cards=(d.widgets||[]).map(dashWidget).join('')||'<div class="small mut">Nessun widget.</div>';
   const geo=(d.devices||[]).filter(x=>x.lat!=null&&x.lon!=null);
@@ -5736,7 +5736,7 @@ async function scnAiAnalysis(code,btn){
   const out=$('#scnAiOut'); if(!out)return; btn.disabled=true; out.innerHTML='<div class="small mut" style="margin-bottom:var(--s-10)">Analisi AI in corso…</div>';
   try{ const r=await api('/scenarios/'+code+'/ai-analysis',{method:'POST',body:JSON.stringify({save:true})});
     out.innerHTML=`<div class="card pad" style="background:var(--info-soft);margin-bottom:var(--s-12)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))} · ${esc(r.ai_focus||'')} ${r.report_id?'· salvato come report':''}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`;
-  }catch(e){ out.innerHTML=`<div class="small" style="color:var(--bad);margin-bottom:var(--s-10)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ out.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-bottom:var(--s-10)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 async function aiSuggestRules(btn){
@@ -5744,7 +5744,7 @@ async function aiSuggestRules(btn){
   try{ const r=await api('/sensor-rules/suggest',{method:'POST'});
     box.innerHTML=`<div class="card pad" style="margin-bottom:var(--s-10);background:var(--info-soft)"><div class="small mut">✦ Proposte da <b>youworker.ai</b> (su ${r.observed} campioni) — da valutare e creare manualmente:</div>
       <div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.suggestion)}</div></div>`;
-  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`; }
+  }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
 }
 // Policy eventi dei dispositivi GPS: per ogni tipo di evento, ignora / registra / allarme.
@@ -5761,7 +5761,7 @@ async function gpsPolicy(btn){
     out.innerHTML=`<div class="card pad" style="margin-top:var(--s-10);background:var(--bg2)">
       <div class="small mut" style="margin-bottom:var(--s-6)">SOS, caduta, immobilità e perdita di contatto sono sempre allarmi. Qui decidi per gli altri eventi.</div>
       ${rows}<button class="btn small" style="margin-top:var(--s-8)" onclick="gpsPolicySave()">Salva</button></div>`;
-  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ out.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function gpsPolicySave(){
   const events={}; Object.keys(GPS_EVENT_LABELS).forEach(k=>{ const el=$('#tep_'+k); if(el) events[k]=el.value; });
@@ -5787,7 +5787,7 @@ async function vTrigger(v){
   const d=await api('/safety/triggers').catch(e=>({error:friendlyError(e)}));
   if(d.error){ v.innerHTML=`<div class="page-h"><h1>${t('trigger_title','Eventi che generano allarmi')}</h1></div><div class="card pad">${esc(d.error)}</div>`; return; }
   const c=d.config||{};
-  const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">critico → allarme</span>':'<span class="tag mut">solo registrato</span>';
+  const badge=t=>t?'<span class="tag" style="background:var(--bad-soft);color:var(--bad-ink)">critico → allarme</span>':'<span class="tag mut">solo registrato</span>';
   const PRI_W={3:'Alta',2:'Media',1:'Bassa'};
   // Priorità per tipo: i salva-vita si scelgono qui (alta/media, mai sotto media); l'SOS ha il suo campo sotto.
   const priCell=x=>{ if(!x.critical) return '<span class="mut">—</span>';
@@ -5893,7 +5893,7 @@ async function vProfili(v){
             <input data-im="min_move_m" type="number" min="2" max="500" value="${im.min_move_m||15}" class="small"></label>
           <label class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-14)"><input type="checkbox" data-im="shift_only" ${im.shift_only!==false?'checked':''}> Solo durante il turno</label>
         </div>
-        ${!ACTIVE_MODS.has('workforce')?`<div class="small" style="margin-top:var(--s-6);color:var(--bad)">Il modulo <b>Forza lavoro e turni</b> non è attivo: con «Solo durante il turno» l'immobilità non scatterà mai. Togli la spunta o chiedi di attivare il modulo.</div>`:''}</div>`; })()}
+        ${!ACTIVE_MODS.has('workforce')?`<div class="small" style="margin-top:var(--s-6);color:var(--bad-ink)">Il modulo <b>Forza lavoro e turni</b> non è attivo: con «Solo durante il turno» l'immobilità non scatterà mai. Togli la spunta o chiedi di attivare il modulo.</div>`:''}</div>`; })()}
       <div style="border-top:1px solid var(--line);margin-top:var(--s-10);padding-top:var(--s-8)">
         <div class="spread"><b class="small">Lavoratori (${(p.members||[]).length}) · ${p.devices_covered} dispositivi coperti</b></div>
         ${mem}
@@ -6207,14 +6207,14 @@ async function hbLoad(btn){ const out=$('#hbOut'); out.innerHTML='<span class="m
   try{ const r=await api('/heartbeat-monitors');
     const list=(r.monitors||[]).map(m=>`<div class="col small" style="border:1px solid var(--line);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)">
       <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(m.name)}</b>
-        <span>${m.state==='down'?'<span style="color:var(--bad)">⛔ down</span>':'<span style="color:var(--ok,green)">✓ ok</span>'} · timeout ${Math.round(m.timeout_s/60)}m
+        <span>${m.state==='down'?'<span style="color:var(--bad-ink)">⛔ down</span>':'<span style="color:var(--ok,green)">✓ ok</span>'} · timeout ${Math.round(m.timeout_s/60)}m
         <button class="btn-ico btn ghost" onclick="hbDel('${m.id}')">${ICON.x}</button></div>
       <code style="word-break:break-all">${esc(m.url)}</code> <button class="btn ghost small" onclick="navigator.clipboard.writeText('${m.url}');toast('Copiato','ok')">copia</button></div>`).join('')||'<div class="mut small">nessun monitor</div>';
     out.innerHTML=`${list}<div class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-6)">
       <input id="hbName" placeholder="nome" style="width:min(120px,100%)"> timeout <input id="hbTo" type="number" min="1" value="15" style="width:56px"> min
       gruppo <select id="hbGrp" class="small"><option value="">(routing/default)</option>${grpOpts()}</select>
       <button class="btn small" onclick="hbAdd()">Crea</button></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function hbAdd(){ const name=$('#hbName').value.trim(); if(!name){toast('nome richiesto','bad');return;}
   const body={name, timeout_min:+$('#hbTo').value||15, group_id:$('#hbGrp').value||null};
   try{ await api('/heartbeat-monitors',{method:'POST',body:JSON.stringify(body)}); toast('Creato','ok'); hbLoad(); }catch(e){ toast(e,'bad'); } }
@@ -6228,7 +6228,7 @@ async function inbLoad(btn){ const out=$('#inbOut'); out.innerHTML='<span class=
     out.innerHTML=`${list}<div class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-6)">
       gruppo <select id="inbGrp" class="small"><option value="">(routing/default)</option>${grpOpts()}</select>
       <button class="btn small" onclick="inbAdd()">Genera indirizzo</button></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function inbAdd(){ try{ await api('/email-inboxes',{method:'POST',body:JSON.stringify({group_id:$('#inbGrp').value||null})}); toast('Indirizzo generato','ok'); inbLoad(); }catch(e){ toast(e,'bad'); } }
 async function inbDel(id){ if(!await askConfirm('Eliminare l\'indirizzo?'))return; try{ await api('/email-inboxes/'+id,{method:'DELETE'}); inbLoad(); }catch(e){ toast(e,'bad'); } }
 async function ocTempScheds(btn){
@@ -6250,7 +6250,7 @@ async function ocTempScheds(btn){
           <label class="small" style="display:inline-flex;gap:var(--s-4);align-items:center"><input type="checkbox" id="tsGaps"> consenti buchi</label>
           <button class="btn small" onclick="ocTsSave('${gid}')">Crea pianificazione</button></div>
         <div class="small faint">Mentre è attiva, SOLO l'utente del blocco corrente riceve gli allarmi del gruppo. Se i blocchi non coprono tutta la finestra serve "consenti buchi".</div></div>`;
-  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 function ocTsAddBlock(){ const uopts=(window._users||[]).map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('');
   const d=document.createElement('div'); d.className='row tsblk'; d.style.cssText='gap:var(--s-4);align-items:center;margin-top:var(--s-3)';
@@ -6267,7 +6267,7 @@ async function escDelivReport(btn){ const out=$('#escDiagOut'); out.innerHTML='<
   try{ const r=await api('/escalation/delivery'); const bs=r.by_state||{};
     out.innerHTML=`<b>Consegne (7gg):</b> ${Object.keys(bs).length?Object.entries(bs).map(([k,v])=>`${esc(stateLabel(k))}: ${v}`).join(' · '):'nessuna'} · ${r.sink_configured?'invio reale configurato':'modalità di prova (nessun messaggio reale inviato)'}
       ${(r.recent||[]).length?'<div style="margin-top:var(--s-6)">'+r.recent.slice(0,8).map(x=>`<div class="mut">${esc(x.channel?cmKindLab(x.channel):'')} → ${esc(x.state?stateLabel(x.state):'')} ${esc(x.to_value||'')}</div>`).join('')+'</div>':''}`; }
-  catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function ocSettingsSave(btn){
   const body={voice_fallback_on:$('#ocVoice').checked, voice_fallback_min:+($('#ocVoiceMin').value||5), status_updates_on:$('#ocStatus').checked};
   try{ await api('/oncall-settings',{method:'POST',body:JSON.stringify(body)}); toast('Salvato','ok'); }
@@ -6279,7 +6279,7 @@ async function ocMaint(hours){
   try{ const r=await api('/oncall-maintenance',{method:'POST',body:JSON.stringify({hours})});
     out.innerHTML = r.active?`<span style="color:var(--warn,var(--warn))">⏸ Manutenzione attiva su ${r.services} servizi fino alle ${new Date(r.until).toLocaleString(UI_LOCALE())}</span>`
       :`<span style="color:var(--ok,green)">▶ Manutenzione terminata (${r.services} servizi)</span>`; }
-  catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 async function ocCalendar(btn, rotate){
   try{ const r=await api('/oncall-calendar/url'+(rotate?'?rotate=1':'')); const full=location.origin+r.url;
@@ -6306,7 +6306,7 @@ async function ocContacts(btn){
       <b class="small">${esc(m.email)}</b>
       <div class="row small" style="gap:var(--s-6);align-items:center;flex-wrap:wrap;margin-top:var(--s-4)">
         <span class="tag">tel</span> <span>${m.phone?esc(m.phone):'<i class="mut">nessun numero</i>'}</span>
-        ${m.opted_out?'<span style="color:var(--bad)">⛔ SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
+        ${m.opted_out?'<span style="color:var(--bad-ink)">⛔ SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
         ${m.voice_off?'<span style="color:var(--warn,var(--warn))">📵 chiamate disattivate dalla persona (tasto 9): riceve solo SMS</span>':''}
         ${(m.opted_out||m.voice_off)?`<button class="btn ghost small" onclick="ocReactivate('${m.user_id}')" title="Manda alla persona la richiesta di riattivare gli avvisi: solo lei può farlo (risposta START o codice dall'app)">chiedi riverifica</button>`
           :(m.phone?`<button class="btn ghost small" onclick="ocCmVerify('${m.user_id}')">invia codice</button>
@@ -6316,7 +6316,7 @@ async function ocContacts(btn){
       <details style="margin-top:var(--s-6)" ontoggle="if(this.open)ocUserRules('${m.user_id}')"><summary class="small mut" style="cursor:pointer">⚙ Recapiti aggiuntivi e regole di notifica</summary>
         <div id="ur_${m.user_id}" class="small mut" style="margin-top:var(--s-6)">apri per caricare…</div></details>
     </div>`).join('')||'<div class="small mut">Nessun reperibile. Aggiungi membri ai gruppi di escalation.</div>'; }
-  catch(e){ out.innerHTML='<span class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 async function ocCmVerify(uid){ try{ const r=await api('/oncall-contacts/verify',{method:'POST',body:JSON.stringify({user_id:uid})}); toast('Codice inviato ('+(r.delivery||'')+')','ok'); }catch(e){ toast(e,'bad'); } }
 async function ocCmCode(uid){ const c=await askPrompt('Codice ricevuto?'); if(!c)return; try{ await api('/oncall-contacts/code',{method:'POST',body:JSON.stringify({user_id:uid,code:String(c).trim()})}); toast('Recapito verificato','ok'); ocContacts(); }catch(e){ toast(e,'bad'); } }
@@ -6332,7 +6332,7 @@ async function ocUserRules(uid){
   try{ const r=await api('/oncall-contacts/'+uid+'/methods');
     const cms=(r.methods||[]).map(c=>`<div class="row small" style="gap:var(--s-6);align-items:center;margin-bottom:var(--s-3)">
       <span class="tag">${esc(cmKindLab(c.kind))}</span> <span>${esc(c.value)}</span>${c.label?` <span class="mut">(${esc(c.label)})</span>`:''}
-      ${c.disabled?'<span style="color:var(--bad)">⛔</span>':(c.verified?'<span style="color:var(--ok,green)">✓</span>':`<button class="btn ghost small" onclick="ocCmV('${uid}','${c.id}')">verifica</button>`)}
+      ${c.disabled?'<span style="color:var(--bad-ink)">⛔</span>':(c.verified?'<span style="color:var(--ok,green)">✓</span>':`<button class="btn ghost small" onclick="ocCmV('${uid}','${c.id}')">verifica</button>`)}
       <button class="btn ghost small" onclick="ocCmT('${uid}','${c.id}')">prova</button>
       <button class="btn-ico btn ghost" onclick="ocCmDel('${uid}','${c.id}')">${ICON.x}</button></div>`).join('')||'<div class="mut">nessun recapito aggiuntivo</div>';
     const su=(r.status_pref===null||r.status_pref===undefined)?'inherit':(r.status_pref?'on':'off');
@@ -6356,7 +6356,7 @@ async function ocUserRules(uid){
           <option value="on" ${su==='on'?'selected':''}>attivo</option>
           <option value="off" ${su==='off'?'selected':''}>disattivo</option></select>
         <span class="mut">effettivo: ${r.status_effective?'on':'off'}</span></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function ocCmV(uid,id){ try{ const r=await api('/oncall-contacts/methods/'+id+'/verify',{method:'POST'}); toast('Codice inviato ('+(r.delivery||'')+')','ok');
   const c=await askPrompt('Codice ricevuto?'); if(!c)return; await api('/oncall-contacts/methods/'+id+'/code',{method:'POST',body:JSON.stringify({code:String(c).trim()})}); toast('Verificato','ok'); ocUserRules(uid); }catch(e){ toast(e,'bad'); } }
 async function ocCmT(uid,id){ try{ const r=await api('/oncall-contacts/methods/'+id+'/test',{method:'POST'}); toast('Prova inviata ('+(r.delivery||'')+')','ok'); }catch(e){ toast(e,'bad'); } }
@@ -6383,7 +6383,7 @@ async function ocAbsences(btn){
         Sostituto <select id="absAdd" class="small"><option value="">—</option>${(window._users||[]).filter(u=>['reperibile','operatore','tenant_admin'].includes(u.role)).map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select>
         dal <input id="absS" type="date"> al <input id="absE" type="date">
         <button class="btn small" onclick="ocAbsAdd('${gid}')">Aggiungi</button></div>`;
-  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  }catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 function ocAbsEdit(o){ window._absEditId=o.id;
   const sE=$('#absS'), eE=$('#absE'), rE=$('#absRem'), aE=$('#absAdd');
@@ -6450,7 +6450,7 @@ async function grpShiftsLoad(gid){ const out=$('#shf_'+gid); out.innerHTML='<spa
   try{ const r=await api('/groups/'+gid+'/shifts?days=30');
     window._shf[gid]={shifts:r.shifts||[], view:(window._shf[gid]||{}).view||'list', user:(window._shf[gid]||{}).user||''};
     grpShiftsRender(gid);
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 function grpShiftsRender(gid){
   const S=window._shf[gid]||{shifts:[],view:'list',user:''};
   let shifts=S.shifts; if(S.user) shifts=shifts.filter(s=>(s.oncall||[]).includes(S.user));
@@ -6506,7 +6506,7 @@ async function grpAssignLoad(gid){ const out=$('#asg_'+gid); out.innerHTML='<spa
         <button class="btn small" onclick="asgAdd('${gid}')">+ assegnazione</button></div>
       <div class="small faint">Ogni assegnazione aggiunge i suoi membri ai reperibili quando la sua finestra (giorni+orario, ora locale) è attiva. "a turni" = ruota i membri dell'assegnazione. Vuoto = 24h.</div>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><button class="btn ghost small" onclick="grpCalendar('${gid}')">📅 URL iCal del gruppo</button><span id="gcal_${gid}" class="small" style="word-break:break-all"></span></div></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function asgAdd(gid){ let days=''; for(let i=0;i<7;i++){ days+=($('#asgd_'+gid+'_'+i)?.checked)?'1':'0'; }
   const body={label:$('#asgL_'+gid).value||'', cov_days:days, cov_start:$('#asgS_'+gid).value||null, cov_end:$('#asgE_'+gid).value||null,
     mode:$('#asgMode_'+gid).value, oncall_type:$('#asgType_'+gid).value};
@@ -6533,7 +6533,7 @@ async function grpPolicyLoad(gid){
   try{ const r=await api('/groups/'+gid+'/policy');
     window._pol[gid]={steps:(r.steps||[]).map(s=>({delay_min:s.delay_min,channel:s.channel,target_kind:s.target_kind||'oncall',target_group_id:s.target_group_id||'',target_user_id:s.target_user_id||'',target_slack:s.target_slack||''})), repeat:r.repeat||0};
     grpPolicyRender(gid);
-  }catch(e){ $('#pol_'+gid).innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; }
+  }catch(e){ $('#pol_'+gid).innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
 }
 function polTargetPicker(gid,i,s){
   const P=`window._pol['${gid}'].steps[${i}]`;
@@ -6588,7 +6588,7 @@ async function grpHandoffLoad(gid){
       <div class="row small" style="gap:var(--s-4);align-items:center;margin-top:var(--s-4)">
         <input id="hob_${gid}" placeholder="nota per il turno entrante" style="flex:1">
         <button class="btn ghost small" onclick="grpHandoffAdd('${gid}')">+ nota</button></div>`;
-  }catch(e){ out.innerHTML='<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>'; } }
+  }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function grpHandoffAdd(gid){ const body=$('#hob_'+gid).value.trim(); if(!body){toast('scrivi la nota','bad');return;}
   try{ await api('/groups/'+gid+'/handoff-notes',{method:'POST',body:JSON.stringify({body})}); grpHandoffLoad(gid); }catch(e){ toast(e,'bad'); } }
 async function grpHandoffDel(gid,id){ try{ await api('/handoff-notes/'+id,{method:'DELETE'}); grpHandoffLoad(gid); }catch(e){ toast(e,'bad'); } }
@@ -6657,7 +6657,7 @@ async function bookingsView(off){ off=off||0;
   const days=Array.from({length:7},(_,i)=>{ const d=new Date(mon); d.setDate(mon.getDate()+i); return d; });
   const same=(a,b)=>a.toDateString()===b.toDateString();
   const hm=t=>new Date(t).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
-  const rows=A.filter(a=>a.status!=='dismesso').map(a=>`<tr><td><b class="small">${esc(a.name)}</b><div class="small mut">${esc(a.kind||'')}${a.status==='fermo'?' · <span style="color:var(--bad)">fermo</span>':''}</div></td>
+  const rows=A.filter(a=>a.status!=='dismesso').map(a=>`<tr><td><b class="small">${esc(a.name)}</b><div class="small mut">${esc(a.kind||'')}${a.status==='fermo'?' · <span style="color:var(--bad-ink)">fermo</span>':''}</div></td>
     ${days.map(d=>{ const L=B.filter(b=>b.asset_id===a.id&&same(new Date(b.starts_at),d));
       return `<td class="small" style="vertical-align:top">${L.map(b=>`<div title="${esc(b.order_title||b.note||'')}" style="border-left:3px solid var(--info);padding-left:4px;margin:2px 0">${hm(b.starts_at)}–${hm(b.ends_at)}<div class="mut">${esc(b.group_name||((b.user||'').split('@')[0])||b.order_title||'')}</div></div>`).join('')}</td>`; }).join('')}</tr>`).join('');
   drawer('Prenotazioni mezzi', `<div class="spread" style="margin-bottom:var(--s-8)"><button class="btn ghost small" onclick="bookingsView(${off-1})">‹ settimana prima</button>
@@ -7006,7 +7006,7 @@ async function crForm(r){
   if(!cat.length){ cat=Object.keys(CAP_LABELS).map(code=>({code})); }
   const cur=new Set(r.capabilities||[]);
   const capRow=c=>{ const code=c.code; const checked=cur.has(code)?'checked':'';
-    const warn = code==='admin' ? ' style="color:var(--bad)"' : '';
+    const warn = code==='admin' ? ' style="color:var(--bad-ink)"' : '';
     return `<label class="row" style="gap:var(--s-10);align-items:flex-start;padding:var(--s-8);border:1px solid var(--line);border-radius:8px">
       <input type="checkbox" class="rcap" value="${code}" ${checked} style="margin-top:var(--s-3)">
       <span><b${warn}>${esc(capLabel(code))}</b><div class="small mut">${esc(capHelp(code)||c.desc||'')}</div></span></label>`; };
@@ -7362,10 +7362,10 @@ async function covCheck(){
   try{ const r=await api('/coverage/check?from='+from.toISOString()+'&to='+to.toISOString());
     const g=r.gaps||[];
     if(!box)return;
-    box.innerHTML = g.length? `<div class="small" style="color:var(--bad);margin-top:var(--s-8)"><b>${g.length} giorni scoperti (prossimi 14):</b></div>`+
+    box.innerHTML = g.length? `<div class="small" style="color:var(--bad-ink);margin-top:var(--s-8)"><b>${g.length} giorni scoperti (prossimi 14):</b></div>`+
       g.map(x=>`<div class="small">· ${x.date} · ${esc(x.site||'ovunque')} ${esc(x.window)} — ci sono ${x.have}/${x.need}</div>`).join('')
       : '<div class="small" style="color:var(--ok,green);margin-top:var(--s-8)">✓ Copertura ok nei prossimi 14 giorni.</div>';
-  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 async function covFairness(){
   const box=$('#covGaps'); if(box) box.innerHTML='<div class="small mut">Calcolo…</div>';
@@ -7374,7 +7374,7 @@ async function covFairness(){
       `<table class="table" data-export="carico-lavoro"><thead><tr><th>Persona</th><th>Ore</th><th>Turni</th><th>Weekend</th><th>Notti</th></tr></thead><tbody>`+
       p.map(x=>`<tr><td class="small">${esc(x.email)}</td><td>${x.hours}</td><td>${x.shifts}</td><td>${x.weekend}</td><td>${x.nights}</td></tr>`).join('')+`</tbody></table>`
       : '<div class="small mut" style="margin-top:var(--s-8)">Nessun turno nel periodo.</div>';
-  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad)">'+esc(friendlyError(e))+'</div>'; }
+  }catch(e){ if(box) box.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; }
 }
 function qualNew(){ simpleCreateDrawer('Nuova qualifica','Nome qualifica','es. Patentino carrello, Primo soccorso', v=>api('/qualifications',{method:'POST',body:JSON.stringify({name:v})})); }
 async function qualDel(id){ if(!await askConfirm('Eliminare la qualifica? (decadono le assegnazioni e i requisiti sui turni)'))return;
@@ -7472,7 +7472,7 @@ async function spSubs(p){
     drawer('Sostituti per il turno',`<div class="col" style="gap:var(--s-8)">
       <div class="card pad" style="background:var(--info-soft)"><div class="small mut">✦ ${esc(aiProvLab(r.provider))}</div><div style="margin-top:var(--s-4)">${esc(r.summary)}</div></div>
       ${rows}</div>`);
-  }catch(e){ drawer('Sostituti',`<div class="small" style="color:var(--bad)">${esc(friendlyError(e))}</div>`); }
+  }catch(e){ drawer('Sostituti',`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`); }
 }
 async function spApplySub(p,uid,email){
   if(!await askConfirm('Riassegnare il turno a '+email+'? (il turno attuale viene annullato)'))return;
@@ -7517,7 +7517,7 @@ async function askAI(){
     const src=(r.sources||[]).length?`<div class="small mut" style="margin-top:var(--s-6)">Fonti: ${r.sources.map(s=>`<span class="tag">${esc(humanizeCode(s.type)||"Fonte")}${s.site?' · '+esc(s.site):''}${s.title?' · '+esc(s.title):''}</span>`).join(' ')}</div>`:'';
     const per=r.period?`<span class="tag">${esc(r.period)}</span>`:'';
     aiBubble(`${esc(r.answer)}<div class="small mut" style="margin-top:var(--s-6)">${per} <span class="tag sim">${esc(aiProvLab(r.provider))}</span></div>${src}`,false);
-  }catch(e){ wait.remove(); aiBubble('<span style="color:var(--bad)">'+esc(friendlyError(e))+'</span>',false); }
+  }catch(e){ wait.remove(); aiBubble('<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>',false); }
 }
 
 // ---------------- drawer ----------------

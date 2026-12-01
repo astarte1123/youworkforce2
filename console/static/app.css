@@ -5,19 +5,22 @@
 @font-face{font-family:"Inter";src:url("/vendor/inter/4.1/InterVariable.woff2") format("woff2");
   font-weight:100 900;font-style:normal;font-display:swap}
 :root{
-  --bg:#f5f7fb; --bg2:#eef1f7; --surface:#ffffff; --surface2:#f8fafc;
+  --bg:#F6F6F7; --bg2:#F0F1F4; --surface:#FFFFFF; --surface2:#F0F1F4;
   /* UX fase 0 (01/12/2026): --faint/--ok/--warn/--info scuriti per il contrasto AA (>=4.5:1) del
      testo su bianco e sulle rispettive tinte -soft (prima 2.8-3.4:1: intestazioni di tabella e chip). */
-  --fg:#0f1b2d; --mut:#5b6b85; --faint:#66738c; --line:#e2e8f3;
-  --brand:#e2001a; --brand-ink:#b10015; --brand-soft:#fde6ea; --brand2:#ff4d88;
-  --ok:#0b7a50; --ok-soft:#dcf5ea; --warn:#9a5a06; --warn-soft:#fdf0d4;
-  --bad:#c81e3a; --bad-soft:#fbe0e5; --info:#1f6aa8; --info-soft:#def0fb;
-  --off:#5b6b85; --off-soft:#eef1f6;
+  --fg:#111318; --mut:#646979; --faint:#646979; --line-soft:#ECEDF0; --bad-ink:#C2203A; --r-pill:999px; --line:#E6E7EB;
+  --brand:#E2001A; --brand-ink:#b10015; --brand-soft:#fde6ea; --brand2:#ff4d88;
+  --ok:#0F7B4F; --ok-soft:#E7F6EE; --warn:#8A4B00; --warn-soft:#FEF4E6;
+  --bad:#D92D3F; --bad-soft:#FDECEE; --info:#2459D6; --info-soft:#EAF0FD;
+  --off:#646979; --off-soft:#F0F1F4;
+  /* Grafica «Essenziale» (B, 01/12/2026): grigi neutri, inchiostro quasi nero per le azioni, rosso solo
+     pericolo (--bad pieno; --bad-ink per il testo rosso, piu' scuro, leggibile su bianco e su --bad-soft).
+     Valori controllati da qa/look-b-check.sh. */
   /* UX fase 1 (01/12/2026): il ROSSO non fa più tre lavori. Azioni = INCHIOSTRO (--ink); marchio
      (--brand) solo logo, accesso e segno della voce di menu attiva; rosso = pericolo (--bad).
      Fuoco da tastiera e link in blu (--focus/--link): il rosso del fuoco sembrava un errore. */
-  --ink:#1b2331; --ink-hover:#2c3647; --ink-fg:#ffffff; --ink-soft:#e6e9ef;
-  --focus:#1f6aa8; --link:#1f6aa8;
+  --ink:#111318; --ink-hover:#2A2D36; --ink-fg:#FFFFFF; --ink-soft:#ECEDF0;
+  --focus:#2459D6; --link:#2459D6;
   /* Scala tipografica a 7 passi (prima 24 dimensioni diverse). Pesi: 400 · 500 · 600 · 700. */
   --fs-xs:12px; --fs-sm:13px; --fs-md:14px; --fs-lg:16px; --fs-xl:18px; --fs-2xl:24px; --fs-num:30px;
   /* UX fase 0: livelli di sovrapposizione con nome (prima 19 valori sparsi). Leaflet arriva a 1000.
@@ -25,7 +28,7 @@
      < schermo intero (scanner) < avvisi salva-vita (SOS non consegnato, «Chiama 112», «Stai bene?»). */
   --z-sticky:20; --z-scrim:1100; --z-drawer:1200; --z-nav-scrim:1400; --z-nav:1500;
   --z-dialog:2000; --z-toast:2500; --z-alarm:3000; --z-fullscreen:9000; --z-critical:10000;
-  --r:14px; --r-sm:9px; --r-lg:20px; --sp:16px;
+  --r:16px; --r-sm:10px; --r-lg:20px; --sp:16px;
   /* Gutter orizzontale unico di una card: intestazioni, corpo, bordi tabella e note di sezione
      partono tutti da qui. Unica fonte di verità, niente padding hardcoded nel markup. */
   --gutter:24px;
@@ -34,8 +37,8 @@
      scala (es. 6->8, 10->12) si fa QUI, in un punto solo, con verifica visiva. */
   --s-2:2px; --s-3:3px; --s-4:4px; --s-5:5px; --s-6:6px; --s-8:8px; --s-10:10px;
   --s-12:12px; --s-14:14px; --s-16:16px; --s-18:18px; --s-20:20px; --s-24:24px; --s-28:28px;
-  --sh:0 1px 2px rgba(16,32,64,.06),0 6px 20px rgba(16,32,64,.06);
-  --sh-lg:0 10px 40px rgba(16,32,64,.16);
+  --sh:0 1px 2px rgba(16,24,40,.05),0 0 0 1px var(--line-soft);
+  --sh-lg:0 12px 32px rgba(16,24,40,.08);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   /* Palette DATI (dataviz skill, validata CVD light/dark). Serie categoriche in ORDINE FISSO
@@ -46,36 +49,36 @@
   --st-good:#0ca30c; --st-warning:#fab219; --st-serious:#ec835a; --st-critical:#d03b3b;
 }
 :root[data-theme="dark"],:root.dark{
-  --bg:#0b1220; --bg2:#0f1726; --surface:#141d30; --surface2:#1a2436;
-  --fg:#e9eef8; --mut:#9aa7c2; --faint:#8593b3; --line:#243049;
-  --brand:#ff3b57; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
-  --ok:#2ed896; --ok-soft:#10301f; --warn:#f2c14e; --warn-soft:#352a12;
-  --bad:#ff6476; --bad-soft:#3a1720; --info:#5bb7f0; --info-soft:#12263a;
-  --off:#9aa7c2; --off-soft:#1f2a3e;
-  --ink:#e9eef8; --ink-hover:#ffffff; --ink-fg:#0b1220; --ink-soft:#243049;
-  --focus:#5bb7f0; --link:#7cc4f4;
+  --bg:#0E1015; --bg2:#1F232C; --surface:#171A21; --surface2:#1F232C;
+  --fg:#ECEEF2; --mut:#A3A9B6; --faint:#A3A9B6; --line-soft:#232833; --bad-ink:#FF6B78; --line:#2A2F3A;
+  --brand:#FF4257; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
+  --ok:#4FCF9C; --ok-soft:#11301F; --warn:#F2B866; --warn-soft:#3A2A12;
+  --bad:#FF6B78; --bad-soft:#3A1A20; --info:#7FA6F5; --info-soft:#152647;
+  --off:#A3A9B6; --off-soft:#1F232C;
+  --ink:#ECEEF2; --ink-hover:#FFFFFF; --ink-fg:#111318; --ink-soft:#2A2F3A;
+  --focus:#7FA6F5; --link:#7FA6F5;
   --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
   --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767;
   --seq-100:#cde2fb; --seq-200:#9ec5f4; --seq-300:#6da7ec; --seq-400:#3987e5; --seq-500:#256abf; --seq-600:#184f95; --seq-700:#0d366b;
   --st-good:#0ca30c; --st-warning:#fab219; --st-serious:#ec835a; --st-critical:#d03b3b;
-  --sh:0 1px 2px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.35);
-  --sh-lg:0 16px 50px rgba(0,0,0,.55);
+  --sh:0 1px 2px rgba(0,0,0,.4),0 0 0 1px var(--line-soft);
+  --sh-lg:0 16px 40px rgba(0,0,0,.45);
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0b1220; --bg2:#0f1726; --surface:#141d30; --surface2:#1a2436;
-  --fg:#e9eef8; --mut:#9aa7c2; --faint:#8593b3; --line:#243049;
-  --brand:#ff3b57; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
-  --ok:#2ed896; --ok-soft:#10301f; --warn:#f2c14e; --warn-soft:#352a12;
-  --bad:#ff6476; --bad-soft:#3a1720; --info:#5bb7f0; --info-soft:#12263a;
-  --off:#9aa7c2; --off-soft:#1f2a3e;
-  --ink:#e9eef8; --ink-hover:#ffffff; --ink-fg:#0b1220; --ink-soft:#243049;
-  --focus:#5bb7f0; --link:#7cc4f4;
+  --bg:#0E1015; --bg2:#1F232C; --surface:#171A21; --surface2:#1F232C;
+  --fg:#ECEEF2; --mut:#A3A9B6; --faint:#A3A9B6; --line-soft:#232833; --bad-ink:#FF6B78; --line:#2A2F3A;
+  --brand:#FF4257; --brand-ink:#ff8097; --brand-soft:#3a1420; --brand2:#ff6fa3;
+  --ok:#4FCF9C; --ok-soft:#11301F; --warn:#F2B866; --warn-soft:#3A2A12;
+  --bad:#FF6B78; --bad-soft:#3A1A20; --info:#7FA6F5; --info-soft:#152647;
+  --off:#A3A9B6; --off-soft:#1F232C;
+  --ink:#ECEEF2; --ink-hover:#FFFFFF; --ink-fg:#111318; --ink-soft:#2A2F3A;
+  --focus:#7FA6F5; --link:#7FA6F5;
   --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
   --series-5:#d55181; --series-6:#0ca30c; --series-7:#9085e9; --series-8:#e66767;
   --seq-100:#cde2fb; --seq-200:#9ec5f4; --seq-300:#6da7ec; --seq-400:#3987e5; --seq-500:#256abf; --seq-600:#184f95; --seq-700:#0d366b;
   --st-good:#0ca30c; --st-warning:#fab219; --st-serious:#ec835a; --st-critical:#d03b3b;
-  --sh:0 1px 2px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.35);
-  --sh-lg:0 16px 50px rgba(0,0,0,.55);
+  --sh:0 1px 2px rgba(0,0,0,.4),0 0 0 1px var(--line-soft);
+  --sh-lg:0 16px 40px rgba(0,0,0,.45);
 }}
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -112,7 +115,7 @@ a{color:var(--link);text-decoration:none} a:hover{text-decoration:underline}
 .btn.ghost.on:hover{background:var(--ink-hover)}
 .btn.ok{background:var(--ok);color:#fff} .btn.ok:hover{background:var(--ok);filter:brightness(1.08)}
 .btn.warn{background:var(--warn);color:#fff} .btn.warn:hover{background:var(--warn);filter:brightness(1.08)}
-.btn.bad,.btn.danger{background:var(--surface);color:var(--bad);border-color:var(--bad)}
+.btn.bad,.btn.danger{background:var(--surface);color:var(--bad-ink);border-color:var(--bad)}
 .btn.bad:hover,.btn.danger:hover{background:var(--bad-soft)}
 .btn.sm,.btn.small{padding:var(--s-6) var(--s-12);font-size:var(--fs-sm);border-radius:8px}
 .btn.lg{padding:14px 22px;font-size:var(--fs-lg)}
@@ -174,14 +177,14 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .kpi .l{font-size:var(--fs-xs);color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-top:var(--s-4)}
 .kpi .ico{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--bg2);color:var(--fg);margin-bottom:var(--s-10)}
 /* UX fase 1: KPI unico (kpiTile() in app.js). .alert = il numero chiede un'azione; .clk = porta alla lista. */
-.kpi.alert{border-color:var(--bad)} .kpi.alert .n{color:var(--bad)}
+.kpi.alert{border-color:var(--bad)} .kpi.alert .n{color:var(--bad-ink)}
 .kpi.clk{cursor:pointer;transition:border-color .12s} .kpi.clk:hover{border-color:var(--mut)}
 .kpi .s{font-size:var(--fs-sm);color:var(--mut);margin-top:var(--s-2)}
 .kpi .n.sm{font-size:var(--fs-xl)}
 /* superadmin usava .v/.k al posto di .n/.l: stesse regole, nessuna ridefinizione locale */
 .kpi .v{font-size:var(--fs-2xl);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
 .kpi .k{font-size:var(--fs-xs);color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.05em;margin-top:var(--s-2)}
-.kpi.bad .v{color:var(--bad)} .kpi.warn .v{color:var(--warn)} .kpi.ok .v{color:var(--ok)}
+.kpi.bad .v{color:var(--bad-ink)} .kpi.warn .v{color:var(--warn)} .kpi.ok .v{color:var(--ok)}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s-12);margin-bottom:var(--s-14)}
 /* numero dentro un riquadro della dashboard */
 .kpi-inline{display:flex;align-items:center;gap:var(--s-12);padding:var(--s-2) var(--s-2) var(--s-10)}
@@ -189,7 +192,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .kpi-inline .ico svg{width:20px;height:20px}
 .kpi-inline .n{font-size:var(--fs-2xl);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .kpi-inline .l{font-size:var(--fs-xs);color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin-top:var(--s-2)}
-.kpi-inline.alert .n{color:var(--bad)} .kpi-inline.alert .ico{background:var(--bad-soft);color:var(--bad)}
+.kpi-inline.alert .n{color:var(--bad-ink)} .kpi-inline.alert .ico{background:var(--bad-soft);color:var(--bad-ink)}
 /* UX fase 1: SCHEDE, componente unico (prima solo nel superadmin). Cambiano vista sotto il titolo;
    per filtrare la stessa lista si usa .seg. Markup: <div class="tabs" role="tablist"><button class="tab on"
    role="tab" aria-selected="true">…</button></div>. La .subnav della console ha lo stesso aspetto. */
@@ -213,13 +216,13 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
    Toni: critico (pieno: richiede intervento), negativo, attenzione, informazione, positivo, spento.
    qa/state-tones-check.sh fallisce se uno stato di STATE_LABELS resta senza tono. */
 .s-critico,.s-escalato{background:var(--bad);color:#fff;border-color:transparent}
-.s-aperto,.s-scaduto,.s-failed,.s-error,.s-down,.s-fuori_servizio,.s-da_correggere,.s-bad,.chip.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.s-aperto,.s-scaduto,.s-failed,.s-error,.s-down,.s-fuori_servizio,.s-da_correggere,.s-bad,.chip.bad{background:var(--bad-soft);color:var(--bad-ink);border-color:transparent}
 .s-aperta,.s-in_revisione,.s-in_attesa,.s-sospeso,.s-incompleto,.s-degradato,.s-in_disattivazione{background:var(--warn-soft);color:var(--warn);border-color:transparent}
 .s-preso_in_carico,.s-in_corso,.s-assegnato,.s-da_configurare,.s-pianificato,.s-pending,.s-sent,.s-in_flight{background:var(--info-soft);color:var(--info);border-color:transparent}
 .s-chiuso,.s-chiusa,.s-completato,.s-completata,.s-approvato,.s-attivo,.s-confermato,.s-in_servizio,.s-done,.s-acked,.s-ok,.chip.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
 .s-annullato,.s-annullata,.s-non_abilitato,.s-terminato,.s-bozza{background:var(--off-soft);color:var(--off);border-color:transparent}
 .sev{font-weight:700}
-.pri3{color:var(--bad)} .pri2{color:var(--warn)} .pri1{color:var(--info)}
+.pri3{color:var(--bad-ink)} .pri2{color:var(--warn)} .pri1{color:var(--info)}
 /* UX fase 1: GRAVITÀ a parole, con icona e colore (sevBadge() in app.js). Sostituisce i pallini ●●●,
    priBadge, iotaSevBadge. Solo «critica» è piena: è l'unico badge che deve saltare all'occhio. */
 .sev-b{display:inline-flex;align-items:center;gap:var(--s-4);font-size:var(--fs-xs);font-weight:600;padding:var(--s-2) var(--s-8);border-radius:999px;white-space:nowrap;line-height:1.5}
@@ -239,7 +242,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .banner .b-t{font-weight:600} .banner .b-body{flex:1;min-width:0}
 .banner.info{background:var(--info-soft)} .banner.info>svg{color:var(--info)}
 .banner.warn{background:var(--warn-soft)} .banner.warn>svg{color:var(--warn)}
-.banner.bad{background:var(--bad-soft)} .banner.bad>svg{color:var(--bad)}
+.banner.bad{background:var(--bad-soft)} .banner.bad>svg{color:var(--bad-ink)}
 .banner.in-page{border:none;border-radius:var(--r-sm);margin-bottom:var(--s-12)}
 
 /* ---- strumenti tabella: ricerca + export (CSV/Excel/PDF/Markdown) + paginazione ---- */
@@ -297,7 +300,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 /* ---- riga incidente APERTO (non ancora preso in carico): evidenziata + lampeggiante ---- */
 tr.inc-live td{animation:incBlink 1.15s ease-in-out infinite}
 tr.inc-live td:first-child{box-shadow:inset 4px 0 0 var(--bad)}
-tr.inc-live b{color:var(--bad)}
+tr.inc-live b{color:var(--bad-ink)}
 @keyframes incBlink{0%,100%{background:transparent}50%{background:var(--bad-soft)}}
 @media (prefers-reduced-motion:reduce){ tr.inc-live td{animation:none;background:var(--bad-soft)} }
 
@@ -521,7 +524,7 @@ tr.clk:focus-visible td{background:var(--bg2)}
 .inc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s-12);margin-bottom:var(--s-10)}
 .inc-timer{text-align:right;flex:none}
 .inc-timer b{display:block;font-family:var(--mono);font-size:var(--fs-2xl);font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
-.inc-timer.hot b{color:var(--bad)}
+.inc-timer.hot b{color:var(--bad-ink)}
 .inc-timer span{font-size:var(--fs-xs);color:var(--mut)}
 .inc-esc{display:flex;gap:var(--s-8);align-items:center;font-size:var(--fs-sm);color:var(--mut);margin-bottom:var(--s-12)}
 .inc-esc svg{width:16px;height:16px;flex:none}
@@ -533,12 +536,12 @@ tr.clk:focus-visible td{background:var(--bg2)}
 .inc-kv{display:grid;grid-template-columns:auto 1fr;gap:var(--s-6) var(--s-14);font-size:var(--fs-sm);margin:var(--s-12) 0}
 .inc-kv dt{color:var(--mut)} .inc-kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .inc-sec{margin-top:var(--s-12)} .inc-sec h3{font-size:var(--fs-sm);margin-bottom:var(--s-4)}
-td.since-live{color:var(--bad);font-weight:600;font-variant-numeric:tabular-nums}
+td.since-live{color:var(--bad-ink);font-weight:600;font-variant-numeric:tabular-nums}
 /* UX fase 3: «Assegnati a me» del reperibile. L'allarme più urgente in grande, azioni a portata di pollice */
 .alarm-hero{background:var(--bad);color:#fff;border-radius:var(--r);padding:var(--s-16);margin-bottom:var(--s-14);display:flex;flex-direction:column;gap:var(--s-6)}
 .alarm-hero .ah-top{display:flex;justify-content:space-between;align-items:center;gap:var(--s-8)}
 .alarm-hero .ah-k{font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.alarm-hero .sev-b{background:#fff;color:var(--bad);box-shadow:none}
+.alarm-hero .sev-b{background:#fff;color:var(--bad-ink);box-shadow:none}
 .alarm-hero .ah-who{font-size:var(--fs-xl);font-weight:700}
 .alarm-hero .ah-where{font-size:var(--fs-sm);opacity:.95} .alarm-hero .mut{color:inherit;opacity:.9}
 .alarm-hero .ah-time{font-size:var(--fs-sm)} .alarm-hero .ah-time b{font-family:var(--mono);font-size:var(--fs-2xl);font-variant-numeric:tabular-nums;margin-right:var(--s-4)}
