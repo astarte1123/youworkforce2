@@ -110,7 +110,12 @@ has('.btn.warn', /color:var\(--ink-fg\)/, 'testo --ink-fg (in scuro il bianco su
   // aree convertite: Lavoro sul campo (pagine e schede di dettaglio)
   const FIELD = ['vRichieste', 'vOrdini', 'vCalendario', 'vDispatch', 'vTurni', 'renderTurni', 'vAutoplan', 'apRunHtml', 'pilotHtml', 'vMeteo', 'vRonde', 'ronView',
     'vVigilanza', 'vConsuntivi', 'openTimesheet', 'vOre', 'vClienti', 'vContratti', 'vCantieri', 'openCommessa', 'vListino', 'openOrder', 'vioHtml', 'vioBadge', 'genTurni', 'spSubs'];
-  for (const f of FIELD) { const b = grab(f); chk(b, `funzione ${f} non trovata`); const e = b && b.match(EMO);
+  // Sicurezza: centrale, mappa e piantine, dispositivi, regole, reperibilità
+  const SAFETY = ('incidentAlert almWho vCentrale incCard incLoc vMieiAllarmi aiIncidentSummary runAlarmReport alarmIcon alarmPopup alarmTip loadAlarmsOnMap renderDevices '
+    + 'beaconIcon deviceIndoorIcon devicePlacedIcon renderIndoor fpOpen configIndoor gfNewForm geofencePanel gfEditShape gfAssoc popupHtml vDispositivi wizardStart '
+    + 'wizardStep2 scanDevice iotActivateStart iotActivateRun dokBulkRun dokKitShow devEdit devReadiness devLinkBody devReport devTrail vConnettori renderSensorRules '
+    + 'vProfili vGruppi hbLoad ocCalendar ocContacts ocUserRules ocAbsences srcBox grpAssignLoad grpCalendar vIotMonitor').split(' ');
+  for (const f of FIELD.concat(SAFETY)) { const b = grab(f); chk(b, `funzione ${f} non trovata`); const e = b && b.match(EMO);
     chk(!e, `${f}: emoji usata come icona «${e && e[0]}» (usa icon()/ii())`); } }
 has('.table th', /color:var\(--mut\)/, 'intestazioni grigie');
 has('.table th', /text-transform:uppercase/, 'intestazioni maiuscole');

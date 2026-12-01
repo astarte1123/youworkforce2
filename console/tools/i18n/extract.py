@@ -42,6 +42,7 @@ def good(s):
 phr, tpl = set(), set()
 DYN = re.compile(r"\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}")
 ICO = re.compile(r"\$\{(?:icon|ii|wxSvg)\([^{}]*\)\}")
+ICOTAG = re.compile(r"<i class=ic-[\w-]+></i>")
 
 
 def add_tpl(t):
@@ -57,6 +58,7 @@ def numbered(s, pat):
 
 for f in PAGES:
     src = open(os.path.join(ROOT, f), encoding='utf-8').read()
+    src = ICOTAG.sub('', src)  # <i class=ic-nome></i>: icona, non testo
     cands = []
     for m in re.finditer(r">([^<>`]{2,400})<", src):
         # le icone dentro il testo (${icon('x')}, ${ii('x')}, ${wxSvg(...)}) non sono testo: si tolgono

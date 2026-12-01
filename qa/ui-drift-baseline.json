@@ -1,8 +1,8 @@
 {
- "app.html · style inline": 1336,
- "app.html · colori esadecimali": 67,
- "app.html · emoji": 216,
- "app.html · font-size px a mano": 40,
+ "app.html · style inline": 1334,
+ "app.html · colori esadecimali": 66,
+ "app.html · emoji": 49,
+ "app.html · font-size px a mano": 33,
  "superadmin.html · style inline": 7,
  "superadmin.html · colori esadecimali": 4,
  "superadmin.html · emoji": 12,
@@ -12,7 +12,7 @@
  "index.html · emoji": 27,
  "index.html · font-size px a mano": 37,
  "app.js · style inline": 13,
- "app.js · colori esadecimali": 4,
+ "app.js · colori esadecimali": 3,
  "app.js · emoji": 0,
  "app.js · font-size px a mano": 2,
  "app.css · rosso del marchio (var(--brand))": 1

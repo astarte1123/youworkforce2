@@ -209,7 +209,7 @@ const I18N={ en:{
   "nav_anagrafiche":"Sites and assets","nav_ai":"AI · youworker.ai","nav_moduli":"Modules and AI",
   // Centrale allarmi
   cen_title:"Alarm center", cen_tab_open:"Open", cen_tab_closed:"Closed", cen_tab_all:"All",
-  cen_search:"🔎 Search: type, site, assignee, status, priority, reference…",
+  cen_search:"Search: type, site, assignee, status, priority, reference…",
   cen_ackall:"Acknowledge all", cen_closeall:"Close all",
   cen_empty:"No incidents in this view", cen_checkins:"Active check-ins",
   cen_incidents:"incidents", cen_checkins_n:"check-ins", cen_expired:"expired", cen_live:"live",
@@ -227,7 +227,7 @@ const I18N={ en:{
   alarms_n:"Alarms", none_period:"No alarm in the period.",
   // Piantine
   fp_floorplan:"Floor plan", fp_place:"Place on floor plan", fp_place_choose:"— choose beacon or device —",
-  fp_place_btn:"📍 on the map", fp_config:"⚙ Configure indoor floor plan", fp_none:"— none —",
+  fp_place_btn:"on the map", fp_config:"Configure indoor floor plan", fp_none:"— none —",
   // nav mancanti
   "nav_ronde":"Patrols","nav_utenti-ruoli":"People and permissions","nav_privacy-audit":"Privacy & audit",
   priv_title:"Privacy & audit",
@@ -505,7 +505,7 @@ function renderShell(){
         <button id="themeBtn" class="btn-ico btn ghost" title="Tema" onclick="toggleTheme()">${themeIconHtml()}</button>
         <button class="btn-ico btn ghost" title="${t('logout','Esci')}" onclick="logout()">${ICON.logout}</button>
       </div>
-      ${ME.impersonator?`<div style="background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--line);padding:var(--s-8) var(--s-16);font-size:13px;display:flex;align-items:center;gap:var(--s-10)">
+      ${ME.impersonator?`<div style="background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--line-soft);padding:var(--s-8) var(--s-16);font-size:13px;display:flex;align-items:center;gap:var(--s-10)">
         <b>👤 Stai impersonando</b> ${brandName()} come <b>${esc(ME.email)}</b> · supporto superadmin (${esc(ME.impersonator)})
         <button class="btn ghost small" style="margin-left:auto" onclick="stopImpersonate()">Esci impersonazione</button></div>`:''}
       ${ME.suspension_notice?banner('bad',`Sospensione del servizio programmata il ${esc(new Date(ME.suspension_notice.suspend_at).toLocaleString(LANG==='en'?'en-GB':'it-IT',{dateStyle:'full',timeStyle:'short'}))}.`,
@@ -525,10 +525,10 @@ function renderShell(){
     background:var(--ink);color:var(--ink-fg);box-shadow:var(--sh-lg);cursor:pointer;font-size:22px">✦</button>
   <div id="ai" class="card hide" style="position:fixed;right:22px;bottom:90px;z-index:46;width:min(400px,92vw);max-height:70vh;display:flex;flex-direction:column">
     <div class="card-h"><div class="row" style="gap:var(--s-8)"><b>Assistente</b><span class="tag sim">${AI_FEAT.assistant?'youworker.ai · sola lettura':'deterministico · sola lettura'}</span></div>
-      <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente">✕</button></div>
+      <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente"><i class=ic-x></i></button></div>
     <div id="aiLog" class="card-b" style="overflow:auto;flex:1;display:flex;flex-direction:column;gap:var(--s-10)">
       <div class="small mut">Chiedi in linguaggio naturale. Es: «check-in scaduti al sito Milano», «ricostruisci l'ultimo allarme», «interventi attivi».</div></div>
-    <div class="card-h" style="border-top:1px solid var(--line);border-bottom:none">
+    <div class="card-h" style="border-top:1px solid var(--line-soft);border-bottom:none">
       <input id="aiQ" aria-label="Domanda all’assistente" placeholder="Scrivi una domanda…" onkeydown="if(event.key==='Enter')askAI()">
       <button class="btn" onclick="askAI()">Invia</button></div>
   <div id="navScrim" onclick="toggleNav(false)"></div>`;
@@ -868,7 +868,7 @@ function almAudioBanner(){
   if(!b){ if(!_almCtx) return;
     b=document.createElement('button'); b.id='almAudioBanner'; b.type='button'; b.hidden=true;
     b.setAttribute('role','alert');
-    b.textContent='🔇 Audio disattivato — clicca per attivare';
+    b.textContent='Audio disattivato — clicca per attivare';
     b.title='Il browser blocca il suono finché non fai un clic sulla pagina: senza audio un allarme salva-vita non si sente.';
     b.addEventListener('click',()=>_almAudio());
     document.body.appendChild(b); }
@@ -925,8 +925,8 @@ function incidentAlert(d){
     m.style.cssText='position:fixed;inset:0;z-index:3000;display:flex;align-items:flex-start;justify-content:center;padding:8vh var(--s-16) var(--s-16);background:rgba(0,0,0,.45)';
     m.innerHTML=`<div class="card" role="alertdialog" aria-modal="true" aria-labelledby="almTitle" style="max-width:460px;width:100%;overflow:hidden;border:2px solid var(--bad);box-shadow:var(--sh-lg,0 10px 40px rgba(0,0,0,.3))">
       <div class="alm-hd" style="background:var(--bad);color:var(--ink-fg);padding:var(--s-12) var(--s-16);font-weight:800;display:flex;align-items:center;gap:var(--s-8);font-size:15px">
-        🚨 <span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad-ink);border:none"></span></div>
-      <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad-ink);font-weight:700">🔔 Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
+        <i class=ic-alert></i><span id="almTitle">NUOVO ALLARME</span><span id="almN" class="chip" style="margin-left:auto;background:var(--surface);color:var(--bad-ink);border:none"></span></div>
+      <div class="card-b"><div id="almRingNote" class="small" hidden style="margin-bottom:var(--s-8);color:var(--bad-ink);font-weight:700"><i class=ic-bell></i>Allarme salva-vita: il suono si ripete finché qualcuno non lo prende in carico.</div>
         <div id="almList" class="col" aria-live="assertive" style="gap:var(--s-8);max-height:min(64vh,calc(100vh - 16rem));overflow:auto"></div>
         <div class="row" style="gap:var(--s-8);justify-content:flex-end;margin-top:var(--s-12)">
           <button class="btn ghost" onclick="almClose()">Chiudi</button>
@@ -948,8 +948,8 @@ function incidentAlert(d){
   pos.dataset.seq=String(++ALM_SEQ); row.append(body,pos);
   const fill=i=>{ const taken=row.dataset.taken==='1';
     body.innerHTML=`<b>${esc(label)}</b>${almWho(i)}<div class="small mut">rif. ${esc(incRef(i.correlation)||'—')} · ${when}</div>
-      <div class="row" style="gap:var(--s-6);margin-top:var(--s-6);align-items:center"><span class="chip alm-taken" ${taken?'':'hidden'}>✓ preso in carico</span>
-      ${ls&&!taken?`<button class="btn bad small alm-ack" onclick='almAck(${jattr(d.incident_id)},this,event)'>🙋 Prendi in carico</button>`:''}</div>`;
+      <div class="row" style="gap:var(--s-6);margin-top:var(--s-6);align-items:center"><span class="chip alm-taken" ${taken?'':'hidden'}><i class=ic-check></i>preso in carico</span>
+      ${ls&&!taken?`<button class="btn bad small alm-ack" onclick='almAck(${jattr(d.incident_id)},this,event)'><i class=ic-user></i>Prendi in carico</button>`:''}</div>`;
     almPos(pos,i); };
   fill(d);
   if(d.incident_id) row.onclick=()=>{ almClose(); openIncident(d.incident_id); };
@@ -959,7 +959,7 @@ function incidentAlert(d){
   const n=list.children.length, nb=m.querySelector('#almN'); if(nb)nb.textContent=(n>1?n+' allarmi':'1 allarme');
   if(ls) almRingStart(d.incident_id); else almPopupState();
 }
-function almWho(i){ const w=i.worker?`👤 ${esc(i.worker)}`:`<span class="mut">lavoratore non indicato</span>`;
+function almWho(i){ const w=i.worker?`<i class=ic-user></i>${esc(i.worker)}`:`<span class="mut">lavoratore non indicato</span>`;
   const loc=(i.site||i.zone||i.floorplan_name||i.lat!=null)?incLoc(i):'';
   const site=(i.site&&(i.lat!=null||i.indoor||i.zone))?' · '+esc(i.site):'';
   return `<div class="small">${w}${loc?' · '+loc:''}${site}</div>`; }
@@ -1001,13 +1001,13 @@ const DASH_WIDGETS={
       return dKpi('receipt','In revisione',r)+dTbl(T.slice(0,6).map(t=>`<tr class="clk" data-ts="${t.id}"><td><b>${esc(t.owner||'—')}</b><div class="small mut">${esc(t.order_title||'')}</div></td><td>${chip(t.state)}</td></tr>`).join('')||emptyRow('Nessun consuntivo')); } },
   rounds:{ title:'Ronde', goto:'ronde', load:()=>api('/patrol-routes').catch(()=>null),
     body:R=>{ if(!R)return dMut(); const act=(R||[]).filter(x=>x.active!==false).length;
-      return dKpi('route','Percorsi di ronda attivi',act)+dTbl((R||[]).slice(0,6).map(r=>`<tr><td><b>${esc(r.name)}</b><div class="small mut">${esc(r.site||'—')}</div></td><td>${r.assigned_group?('👥 '+esc(r.group_name||'')):''}</td></tr>`).join('')||emptyRow('Nessun percorso di ronda')); } },
+      return dKpi('route','Percorsi di ronda attivi',act)+dTbl((R||[]).slice(0,6).map(r=>`<tr><td><b>${esc(r.name)}</b><div class="small mut">${esc(r.site||'—')}</div></td><td>${r.assigned_group?('<i class=ic-users></i>'+esc(r.group_name||'')):''}</td></tr>`).join('')||emptyRow('Nessun percorso di ronda')); } },
   // Fase 1: scadenziario (patentini delle persone e scadenze dei mezzi). UI-17: orizzonte e preavviso
   // dai Parametri dell'azienda (sezione Scadenze), non più 60/30 giorni fissi
   deadlines:{ title:'Scadenze', goto:'anagrafiche', load:()=>api('/deadlines').catch(()=>null),
     body:D=>{ if(!D)return dMut(); const it=D.items||[]; const past=it.filter(x=>x.days_left<0).length; const warn=D.warn_days??30;
       return dKpi('clock','Scadute',past,past?'pri3':'')+`<div class="small mut" style="margin:calc(-1 * var(--s-4)) 0 var(--s-6)">${it.length-past} in scadenza nei prossimi ${D.days??60} giorni</div>`
-        +dTbl(it.slice(0,6).map(x=>`<tr><td><b>${esc(x.what)}</b><div class="small mut">${x.kind==='qualifica'?'👤 ':'🚜 '}${esc(x.who)}</div></td>
+        +dTbl(it.slice(0,6).map(x=>`<tr><td><b>${esc(x.what)}</b><div class="small mut">${x.kind==='qualifica'?'<i class=ic-user></i>':'<i class=ic-truck></i>'}${esc(x.who)}</div></td>
           <td class="small nowrap" style="color:${x.days_left<0?'var(--bad)':x.days_left<=warn?'var(--warn,#b8860b)':'inherit'}">${x.days_left<0?'scaduta da '+(-x.days_left)+' gg':'tra '+x.days_left+' gg'}</td></tr>`).join('')||emptyRow('Nessuna scadenza vicina')); } },
   shifts:{ title:'Turni', goto:'turni', load:()=>api('/shift-plans').catch(()=>null),
     body:P=>{ if(!P)return dMut(); const fut=(P||[]).filter(p=>p.state!=='annullato');
@@ -1173,7 +1173,6 @@ function iotDur(sec){ sec=Math.max(0,Math.round(Number(sec)||0)); const en=(type
 async function vIotMonitor(v){
   let d; try{ d=await api('/iot/monitor'); }catch(e){ v.innerHTML='<div class="card pad">Impossibile caricare il monitoraggio IoT.</div>'; return; }
   const sm=d.summary||{}; const devs=d.devices||[];
-  const chip=(lab,val,col)=>`<span style="display:inline-block;padding:var(--s-4) var(--s-10);border-radius:10px;background:${col};color:#fff;font-size:13px;margin-right:var(--s-6)">${lab}: <b>${val}</b></span>`;
   const cards = devs.map(x=>{
     const stat = x.online ? '<span style="color:var(--ok)">● Online</span>'
       : `<span style="color:var(--bad-ink)">● Offline</span> <span class="mut" style="font-size:12px">(${iotAgo(x.seconds_since)})</span>`;
@@ -1183,13 +1182,14 @@ async function vIotMonitor(v){
     const primLab = (x.metrics||[]).find(m=>m.metric===x.primary);
     return `<div class="card" style="padding:var(--s-14);min-width:240px;flex:1 1 240px">
       <div class="row" style="justify-content:space-between;gap:var(--s-6)"><b style="min-width:0;overflow-wrap:anywhere">${(x.name||x.external_id||'').replace(/</g,'&lt;')}</b><span style="flex:none">${stat}${wd}</span></div>
-      <div class="mut" style="font-size:12px;margin:var(--s-2) 0 var(--s-8)">${x.site?('📍 '+esc(x.site)):'&nbsp;'} · ${al}</div>
+      <div class="mut" style="font-size:12px;margin:var(--s-2) 0 var(--s-8)">${x.site?('<i class=ic-pin></i>'+esc(x.site)):'&nbsp;'} · ${al}</div>
       ${vals}
       <div style="margin-top:var(--s-8)">${sparkSvg(x.spark)} <span class="mut" style="font-size:11px">${primLab?esc(primLab.label||x.primary):''} (trend)</span></div>
     </div>`;
-  }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → ⚡ Attiva per un lavoro.</div>';
+  }).join('') || '<div class="card pad">Nessun dispositivo IoT. Attivane uno da Dispositivi → <i class=ic-bolt></i>Attiva per un lavoro.</div>';
   v.innerHTML=`<div class="page-h"><div><h1>Monitoraggio IoT</h1><div class="mut">Stato dei dispositivi IoT, ultimi valori e tendenza · live</div></div>
-      <div class="row">${chip('Totali',sm.total||0,'var(--off)')}${chip('Online',sm.online||0,'var(--ok)')}${chip('Offline',sm.offline||0,'var(--bad)')}${chip('Allarmi aperti',sm.open_alerts||0,'var(--warn)')}</div></div>
+      </div>
+    <div class="kpi-grid fill">${kpiTile({n:sm.total||0,label:'Totali',ico:'device'})}${kpiTile({n:sm.online||0,label:'Online',ico:'signal'})}${kpiTile({n:sm.offline||0,label:'Offline',ico:'alert',alert:(sm.offline||0)>0})}${kpiTile({n:sm.open_alerts||0,label:'Allarmi aperti',ico:'bell',alert:(sm.open_alerts||0)>0,href:'#/centrale/iot'})}</div>
     <div class="small mut" style="margin-bottom:var(--s-10)">${sm.silence_default_s>0?`Un sensore senza una sua soglia di silenzio risulta offline, con un allarme IoT, dopo ${iotDur(sm.silence_default_s)} senza dati.`:'Per i sensori senza una loro soglia di silenzio l\'avviso predefinito è spento.'} Si cambia in Parametri → Sensori IoT.</div>
     <div class="row" style="flex-wrap:wrap;gap:var(--s-12);align-items:stretch">${cards}</div>`;
 }
@@ -1279,7 +1279,7 @@ async function vCentrale(v){
   // Pagina salvavita: se gli allarmi non arrivano NON si mostra una centrale vuota.
   if(isLoadFail(I)) return pageLoadError(v, t('cen_title','Centrale allarmi'), I);
   const ckErr=isLoadFail(CK0)?CK0.__loadErr:null; const CK=ckErr?[]:CK0;
-  const onc = OC.available ? `<span class="chip s-attivo wrap" title="reperibili di turno in questo momento">📞 reperibili ora: ${(OC.oncall||[]).map(o=>esc(o.user)).join(', ')||'nessuno'}</span>` : '';
+  const onc = OC.available ? `<span class="chip s-attivo wrap" title="reperibili di turno in questo momento"><i class=ic-phone></i>reperibili ora: ${(OC.oncall||[]).map(o=>esc(o.user)).join(', ')||'nessuno'}</span>` : '';
   const canBulk = ['operatore','tenant_admin'].includes(ME.role);
   const open = I.filter(i=>i.state!=='chiuso').length;
   const bulk = (canBulk && open>0) ? `<button class="btn ghost small" onclick="incAckAll(this)">${t('cen_ackall','Prendi in carico tutti')}</button>
@@ -1294,7 +1294,7 @@ async function vCentrale(v){
   <div class="cen-split"><div class="cen-list">
     <div class="cen-filters">
       <div class="seg" id="cenTabs"></div>
-      <input id="incSearch" class="cen-q" placeholder="${t('cen_search','🔎 Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()">
+      <input id="incSearch" class="cen-q" placeholder="${t('cen_search','Cerca: tipo, sede, assegnato, stato, priorità, riferimento…')}" value="${esc(CEN.q)}" oninput="CEN.q=this.value;CEN.page=1;cenRender()">
       <div class="tbl-tools cen-tools">${exportBar('#incList','centrale-allarmi')}</div>
     </div>
     <div class="inc-list" id="incList"></div>
@@ -1304,7 +1304,7 @@ async function vCentrale(v){
   <aside class="cen-detail" id="cenDetail" aria-label="Allarme selezionato"><div class="cen-empty">${icon('bell')}<div>Seleziona un allarme per vedere chi è, dove si trova, da quanto aspetta e chi è stato avvisato.</div></div></aside>
   </div>
   ${ckOn?`<div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>${t('cen_checkins','Check-in attivi')}</h2>
-    ${AI_FEAT.checkin_anomaly?`<button class="btn ghost small" onclick="aiCheckinAnomaly(this)">✦ Anomalie check-in (AI)</button>`:''}</div>
+    ${AI_FEAT.checkin_anomaly?`<button class="btn ghost small" onclick="aiCheckinAnomaly(this)"><i class=ic-sparkles></i>Anomalie check-in (AI)</button>`:''}</div>
     <div id="aiCkOut"></div>
     <table class="table" data-export="centrale-check-in"><thead><tr><th>${t('col_worker','Lavoratore')}</th><th>${t('col_site','Sede')}</th><th>${t('col_due','Scadenza')}</th><th>${t('col_status','Stato')}</th></tr></thead>
     <tbody id="ckBody">${ckRows(CK)}</tbody></table></div>`:''}`;
@@ -1386,7 +1386,7 @@ function incCard(i, selected, words){
       aria-label="${esc(etLab(i.etype))}${i.worker?' · '+esc(i.worker):''} · ${esc(SEV_LAB[sevLevel(i.priority||0)]||'')} · ${esc(stateLabel(i.state))}${i.opened_at?' · aperto da '+esc(sinceTxt(i.opened_at)):''}">
     <span class="ic-ico t-${tone}">${icon(etypeIcon(i.etype))}</span>
     <div class="ic-main">
-      <div class="ic-t">${esc(etLab(i.etype))}${who?` <span class="ic-who">· ${who}</span>`:''}${i.attribution_uncertain?' <span class="ic-warn" title="attribuzione lavoratore da verificare">⚠</span>':''}</div>
+      <div class="ic-t">${esc(etLab(i.etype))}${who?` <span class="ic-who">· ${who}</span>`:''}${i.attribution_uncertain?' <span class="ic-warn" title="attribuzione lavoratore da verificare"><i class=ic-alert></i></span>':''}</div>
       <div class="ic-s">${incLoc(i)}</div>
       ${meta?`<div class="ic-s">${meta}</div>`:''}
     </div>
@@ -1436,15 +1436,15 @@ function incPanel(title,html){
 function incLoc(i){
   if(i.indoor || i.floorplan_name || i.zone || i.beacon_uid){
     // ogni parte nel suo elemento: così «Interno», «piano …», «zona …» si traducono (prima un testo unico misto ai dati)
-    const b=[]; if(i.floorplan_name)b.push('🏢 <span data-noi18n>'+esc(i.floorplan_name)+'</span>'); if(i.floor)b.push(`<span>piano ${esc(i.floor)}</span>`);
+    const b=[]; if(i.floorplan_name)b.push('<i class=ic-building></i><span data-noi18n>'+esc(i.floorplan_name)+'</span>'); if(i.floor)b.push(`<span>piano ${esc(i.floor)}</span>`);
     if(i.zone)b.push(`<span>zona ${esc(i.zone)}</span>`); else if(i.beacon_uid)b.push(`<span>beacon ${esc(i.beacon_uid)}</span>`);
-    return '📍 <span>Interno</span>' + (b.length?(' — '+b.join(' · ')):'');
+    return '<i class=ic-pin></i><span>Interno</span>' + (b.length?(' — '+b.join(' · ')):'');
   }
   // PO 01/12/2026: niente coordinate nel testo (a una persona non dicono nulla): il punto si vede sulla
   // mappa della scheda («Dove si trova») o col pulsante «Mostra sulla mappa»
   if(i.lat!=null&&i.lon!=null){ const a=i.accuracy_m?Math.round(i.accuracy_m):null;
-    return '<span aria-hidden="true">🛰</span> <span>'+(a?`Esterno, posizione GPS (precisione circa ${a} m)`:'Esterno, posizione GPS')+'</span>'; }
-  if(i.site) return '🏢 '+esc(i.site)+(i.site_address?(' · '+esc(i.site_address)):'');
+    return '<span aria-hidden="true"><i class=ic-sat></i></span> <span>'+(a?`Esterno, posizione GPS (precisione circa ${a} m)`:'Esterno, posizione GPS')+'</span>'; }
+  if(i.site) return '<i class=ic-building></i>'+esc(i.site)+(i.site_address?(' · '+esc(i.site_address)):'');
   return '<span class="mut">posizione non disponibile</span>';
 }
 // UI-06: «Apri in mappa» solo con una mappa esterna impostata dal superadmin; sempre «Copia coordinate»
@@ -1472,7 +1472,7 @@ async function incCloseAll(btn){ const o=await askPrompt('Esito di chiusura per 
   try{ const r=await api('/incidents/close-all',{method:'POST',body:JSON.stringify({outcome:o,include_life_safety:incl})});
     toast(r.closed+' chiusi'+(r.life_safety_kept_open?` · ${r.life_safety_kept_open} salva-vita lasciati aperti`:''),'ok'); route(); }catch(e){ toast(e,'bad'); } }
 async function aiCheckinAnomaly(btn){ const box=$('#aiCkOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="padding:0 var(--s-16) var(--s-8)">youworker.ai analizza i check-in…</div>';
-  try{ const r=await api('/checkin/ai-anomaly'); box.innerHTML=`<div class="card pad" style="margin:0 var(--s-16) var(--s-10);background:var(--info-soft)"><div class="small mut">✦ youworker.ai (${r.count} mancati check-in / 14gg)</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`; }
+  try{ const r=await api('/checkin/ai-anomaly'); box.innerHTML=`<div class="card pad" style="margin:0 var(--s-16) var(--s-10);background:var(--info-soft)"><div class="small mut"><i class=ic-sparkles></i>youworker.ai (${r.count} mancati check-in / 14gg)</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.analysis)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);padding:0 var(--s-16) var(--s-8)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Vista reperibile/responsabile: gli incidenti aperti che devono prendere in carico.
 // Il reperibile riceve l'escalation (SMS/voce) e qui vede e gestisce l'allarme.
@@ -1490,7 +1490,7 @@ async function vMieiAllarmi(v){
   const list = (tab==='miei'?miei:aperti).slice().sort((a,b)=>((a.state==='aperto'?0:1)-(b.state==='aperto'?0:1))||((b.priority||0)-(a.priority||0))||(Date.parse(a.opened_at||0)-Date.parse(b.opened_at||0)));
   const canResp=can(['operatore','tenant_admin','reperibile','responsabile'],'incidents.handle');
   const hero=list.find(i=>i.state==='aperto');
-  const onc = OC.available ? `<span class="chip s-attivo wrap" title="reperibili di turno">📞 di turno: ${(OC.oncall||[]).map(o=>esc(o.user)).join(', ')||'nessuno'}</span>` : '';
+  const onc = OC.available ? `<span class="chip s-attivo wrap" title="reperibili di turno"><i class=ic-phone></i>di turno: ${(OC.oncall||[]).map(o=>esc(o.user)).join(', ')||'nessuno'}</span>` : '';
   v.innerHTML=`<div class="page-h"><div><h1>Allarmi assegnati a me</h1><div class="mut">${miei.length} miei · ${aperti.length} aperti in tutto · <span id="liveWrap"></span></div></div><div>${onc}</div></div>
   <div class="seg" style="margin-bottom:var(--s-10)">
     <button class="seg-btn ${tab==='miei'?'on':''}" onclick="MIEI_TAB='miei';route()">Miei <span class="seg-n">${miei.length}</span></button>
@@ -1571,26 +1571,26 @@ async function openIncident(id){
   const pe=document.getElementById('incPos'); const pp=posFromInc(i); if(pe&&posHas(pp)) posMap(pe,pp);
 }
 async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut" style="margin-top:var(--s-6)">youworker.ai…</div>';
-  try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut">✦ youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
+  try{ const r=await api('/incidents/'+id+'/ai-summary'); box.innerHTML=`<div class="card pad" style="margin-top:var(--s-6);background:var(--info-soft)"><div class="small mut"><i class=ic-sparkles></i>youworker.ai</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.summary)}</div></div>`; }
   catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">${esc(friendlyError(e))}</div>`; } finally{ btn.disabled=false; } }
 // Timeline leggibile per operatori non tecnici: etichette in italiano, niente JSON grezzo.
 const TL_LAB={
-  notify_requested:'📣 Allarme in uscita verso la reperibilità',
-  notify_dispatched:'✅ Consegnato al sistema di reperibilità',
-  alarm_closed:'🟢 Allarme rientrato (chiuso)',
-  human_ack:'🙋 Preso in carico',
-  transition:'🔁 Cambio stato',
-  assegnazione:'👤 Assegnazione',
-  note:'📝 Nota',
-  notify_failed:'⛔ Notifica non riuscita — ritentativo in corso',
+  notify_requested:'<i class=ic-bell></i>Allarme in uscita verso la reperibilità',
+  notify_dispatched:'<i class=ic-check></i>Consegnato al sistema di reperibilità',
+  alarm_closed:'<i class=ic-dot-ok></i>Allarme rientrato (chiuso)',
+  human_ack:'<i class=ic-user></i>Preso in carico',
+  transition:'<i class=ic-repeat></i>Cambio stato',
+  assegnazione:'<i class=ic-user></i>Assegnazione',
+  note:'<i class=ic-edit></i>Nota',
+  notify_failed:'<i class=ic-alert></i>Notifica non riuscita — ritentativo in corso',
   // audit 30/11: righe dell'escalation nativa (prima comparivano come codici, senza dettaglio)
-  esc_delivery:'📤 Reperibili avvisati',
-  esc_delivery_failed:'⛔ Avviso a un reperibile non riuscito',
-  esc_nessun_destinatario:'⚠ Nessun reperibile raggiungibile',
-  esc_rete_ultima_istanza:'🛟 Rete di ultima istanza avviata',
-  esc_ack_inbound:'📞 Risposta del reperibile',
-  dedup_suppressed:'🔁 Segnalazione ripetuta unita a questo allarme',
-  attribution_uncertain:'⚠ Lavoratore da verificare',
+  esc_delivery:'<i class=ic-bell></i>Reperibili avvisati',
+  esc_delivery_failed:'<i class=ic-alert></i>Avviso a un reperibile non riuscito',
+  esc_nessun_destinatario:'<i class=ic-alert></i>Nessun reperibile raggiungibile',
+  esc_rete_ultima_istanza:'<i class=ic-shield></i>Rete di ultima istanza avviata',
+  esc_ack_inbound:'<i class=ic-phone></i>Risposta del reperibile',
+  dedup_suppressed:'<i class=ic-repeat></i>Segnalazione ripetuta unita a questo allarme',
+  attribution_uncertain:'<i class=ic-alert></i>Lavoratore da verificare',
 };
 const FB_REASON={fuori_copertura:'fuori dalla fascia di copertura del gruppo',nessun_gruppo:'nessun gruppo di escalation per questo allarme',
   escalation_esaurita:'nessuno ha preso in carico entro la sequenza',irraggiungibili:'nessun reperibile raggiungibile'};
@@ -1728,7 +1728,7 @@ async function runAlarmReport(){
     const rows=(d.rows||[]).map(r=>`<tr>
       <td class="small">${fmtD(r.opened_at)}</td>
       <td>${esc(r.label)}${ALARM_ETYPES.indexOf(r.etype)>=0&&r.priority>=3?' <span class="chip s-critico">critico</span>':''}</td>
-      <td class="small">${r.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</td>
+      <td class="small">${r.state==='chiuso'?'<i class=ic-dot-ok></i>chiuso':'<i class=ic-dot-bad></i>aperto'}</td>
       <td class="small">${r.ack_at?fmtD(r.ack_at):'<span class="mut">non preso</span>'}</td>
       <td class="small">${fmtResp(r.response_s)}</td>
       <td class="small">${r.closed_at?fmtD(r.closed_at):'<span class="mut">aperto</span>'}</td>
@@ -1985,37 +1985,37 @@ function setMapMode(m){ MAPMODE=m; route(); }
 // ---- Modalità ALLARMI ----
 function alarmIcon(a){
   const sev=(a.etype==='sos'||a.etype==='man_down');
-  const emo = a.etype==='sos'?'🆘':a.etype==='man_down'?'🧍':'⚠️';
+  const emo = a.etype==='sos'?'<b class="mk-sos">SOS</b>':a.etype==='man_down'?'<i class=ic-activity></i>':'<i class=ic-alert></i>';
   const bg = sev?'#dc2626':'#ea580c';
   if(a.indoor){
     // pin INDOOR: badge quadrato con bordo blu (chiaramente diverso dall'outdoor)
     return L.divIcon({className:'', iconSize:[30,30], iconAnchor:[15,15],
-      html:`<div style="background:${bg};border:3px solid var(--info);border-radius:6px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.45)"><span style="filter:grayscale(0)">🏭</span></div>`});
+      html:`<div class="mk" style="background:${bg};border:3px solid var(--info);border-radius:6px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 5px rgba(0,0,0,.45)"><i class="ic-building mk-i"></i></div>`});
   }
   // pin OUTDOOR: cerchio bianco con l'emoji dell'allarme
   return L.divIcon({className:'', iconSize:[28,28], iconAnchor:[14,14],
-    html:`<div style="background:${bg};border:3px solid #fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.45)">${emo}</div>`});
+    html:`<div class="mk" style="background:${bg};border:3px solid #fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 5px rgba(0,0,0,.45)">${emo}</div>`});
 }
 const ALARM_LEGEND=`<div class="small mut" style="display:flex;gap:var(--s-14);align-items:center;margin:var(--s-4) 0 var(--s-8)">
   <span style="display:inline-flex;align-items:center;gap:var(--s-5)"><span style="width:16px;height:16px;background:var(--bad);border:2px solid #fff;border-radius:50%;display:inline-block"></span> outdoor (GPS)</span>
   <span style="display:inline-flex;align-items:center;gap:var(--s-5)"><span style="width:16px;height:16px;background:var(--bad);border:2px solid var(--info);border-radius:4px;display:inline-block"></span> indoor (beacon/zona)</span></div>`;
 function alarmPopup(a){
   const where=a.indoor
-    ? '🏭 <b>indoor</b> · '+esc(a.zone||'zona non mappata')+(a.beacon_uid?(' <span style="color:var(--mut)">['+esc(a.beacon_uid)+']</span>'):'')
-    : '📍 outdoor · '+(a.lat!=null?`${a.site?esc(a.site):'posizione GPS'}${a.accuracy_m?` · precisione circa ${Math.round(a.accuracy_m)} m`:''} `:'posizione non disponibile');
+    ? '<i class=ic-building></i><b>indoor</b> · '+esc(a.zone||'zona non mappata')+(a.beacon_uid?(' <span style="color:var(--mut)">['+esc(a.beacon_uid)+']</span>'):'')
+    : '<i class=ic-pin></i>outdoor · '+(a.lat!=null?`${a.site?esc(a.site):'posizione GPS'}${a.accuracy_m?` · precisione circa ${Math.round(a.accuracy_m)} m`:''} `:'posizione non disponibile');
   return `<b>${esc(a.label)}</b><br>
-    <span style="color:var(--mut)">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</span><br>
+    <span style="color:var(--mut)">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'<i class=ic-dot-ok></i>chiuso':'<i class=ic-dot-bad></i>aperto'}</span><br>
     ${where}<br>
-    ${a.device?('📟 '+esc(a.device)+'<br>'):''}
-    ${a.person?('👤 '+esc(a.person)+'<br>'):'<span style="color:var(--mut)">persona non associata al dispositivo</span><br>'}
+    ${a.device?('<i class=ic-device></i>'+esc(a.device)+'<br>'):''}
+    ${a.person?('<i class=ic-user></i>'+esc(a.person)+'<br>'):'<span style="color:var(--mut)">persona non associata al dispositivo</span><br>'}
     <div class="pop-acts"><button type="button" class="btn sm" onclick="openIncident('${a.id}')">Apri allarme</button>${a.lat!=null&&!a.indoor?`<button type="button" class="btn ghost sm" onclick="copyCoords(${Number(a.lat)},${Number(a.lon)})">Copia coordinate</button>`:''}</div>`;
 }
 // Riepilogo compatto mostrato come TOOLTIP sul pin (meno invasivo del popup) quando si seleziona
 // un allarme dall'elenco. Il popup completo resta disponibile cliccando direttamente il pin.
 function alarmTip(a){
-  const emo = a.etype==='sos'?'🆘':a.etype==='man_down'?'🧍':'⚠️';
-  return `<b>${emo} ${esc(a.label)}</b><br><span style="opacity:.75">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</span>`
-    + (a.person?`<br>👤 ${esc(a.person)}`:'') + (a.device?`<br>📟 ${esc(a.device)}`:'');
+  const emo = a.etype==='sos'?'<b class="mk-sos">SOS</b>':a.etype==='man_down'?'<i class=ic-activity></i>':'<i class=ic-alert></i>';
+  return `<b>${emo} ${esc(a.label)}</b><br><span style="opacity:.75">${new Date(a.opened_at).toLocaleString(UI_LOCALE())} · ${a.state==='chiuso'?'<i class=ic-dot-ok></i>chiuso':'<i class=ic-dot-bad></i>aperto'}</span>`
+    + (a.person?`<br><i class=ic-user></i>${esc(a.person)}`:'') + (a.device?`<br><i class=ic-device></i>${esc(a.device)}`:'');
 }
 async function renderAlarms(admin){
   admin = admin!==undefined?admin:can(['tenant_admin'],'devices.admin'); window._mapAdmin=admin;
@@ -2074,10 +2074,10 @@ async function loadAlarmsOnMap(){
     if(pts.length) MAP.fitBounds(pts,{padding:[40,40],maxZoom:16});
     const row=a=>`<div class="clk-card alarm-row b-box" data-aid="${a.id}" onclick="focusAlarm('${a.id}',${a.lat},${a.lon})" style="margin-bottom:var(--s-6)">
       <div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div>
-      <div class="small">${a.indoor?'🏭 indoor · '+esc(a.zone||'zona non mappata'):'📍 outdoor'} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
-      <div class="small mut">${a.device?('📟 '+esc(a.device)):''}${a.person?(' · 👤 '+esc(a.person)):''}</div></div>`;
+      <div class="small">${a.indoor?'<i class=ic-building></i>indoor · '+esc(a.zone||'zona non mappata'):'<i class=ic-pin></i>outdoor'} · ${a.state==='chiuso'?'<i class=ic-dot-ok></i>chiuso':'<i class=ic-dot-bad></i>aperto'}</div>
+      <div class="small mut">${a.device?('<i class=ic-device></i>'+esc(a.device)):''}${a.person?(' · <i class=ic-user></i>'+esc(a.person)):''}</div></div>`;
     side.innerHTML=`<h2 style="margin-bottom:var(--s-4)">Allarmi (${al.length})</h2>${ALARM_LEGEND}
-      ${noGeo.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-6) 0">⚠ ${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “⚙ Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;border:1px dashed var(--bad);border-radius:8px;padding:var(--s-8);margin-bottom:var(--s-6)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div>${posFpOn(posFromInc(a))?posBtn(posFromInc(a)):''}</div>`).join('')}<hr style="border:none;border-top:1px solid var(--line);margin:var(--s-8) 0">`:''}
+      ${noGeo.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-6) 0"><i class=ic-alert></i>${noGeo.length} indoor senza posizione (beacon non mappato) — registra la zona in “<i class=ic-sliders></i>Zone indoor”:</div>${noGeo.map(a=>`<div class="alarm-row b-box" data-aid="${a.id}" onclick="focusAlarm('${a.id}',null,null)" style="cursor:pointer;background:var(--bad-soft)"><div class="spread"><b class="small">${esc(a.label)}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div><div class="small">beacon <span class="mono">${esc(a.beacon_uid||'—')}</span> · ${a.device?esc(a.device):''} · <span class="mut">senza posizione GPS</span></div>${posFpOn(posFromInc(a))?posBtn(posFromInc(a)):''}</div>`).join('')}<hr style="border:none;border-top:1px solid var(--line-soft);margin:var(--s-8) 0">`:''}
       ${al.filter(a=>a.lat!=null).map(row).join('')||(noGeo.length?'':'<div class="small mut">Nessun allarme nel periodo.</div>')}
       ${window._alarmGfOn?geofencePanel(window._ALARM_GF||[], window._mapAdmin):''}`;
   }catch(err){ side.innerHTML='<div class="small" style="color:var(--bad-ink)">'+esc(friendlyError(err))+'</div>'; }
@@ -2122,7 +2122,7 @@ async function renderDevices(admin){
   const [D0,GF,PR]=await Promise.all([api('/devices').catch(()=>[]),api('/geofences').catch(()=>[]),api('/presence').catch(()=>[])]);
   const D=D0.filter(d=>d.last_lat!=null&&d.last_lon!=null);
   $('#mapCtl').innerHTML=admin?`<span class="small mut">Disegna geofence:</span>
-    <button class="btn ghost small" id="fhBtn" onclick="toggleFreehand(this)">✎ Mano libera</button>
+    <button class="btn ghost small" id="fhBtn" onclick="toggleFreehand(this)"><i class=ic-edit></i>Mano libera</button>
     <label class="small mut" style="display:inline-flex;align-items:center;gap:var(--s-4)">Colore <input type="color" value="${window._gfColor||'#16a34a'}" onchange="window._gfColor=this.value" style="width:34px;height:26px;padding:var(--s-2)"></label>
     <span class="small mut">(o usa gli strumenti ⬡ in alto a sinistra)</span>`:'';
   const GFo=GF.filter(g=>!g.floorplan_id);
@@ -2135,10 +2135,10 @@ async function renderDevices(admin){
   MAP.addLayer(CLUSTER);
   if(pts.length) MAP.fitBounds(pts,{padding:[40,40],maxZoom:15});
   $('#mapSide').innerHTML=`<h2 style="margin-bottom:var(--s-4)">Presenza</h2>
-    <div class="small mut" style="margin-bottom:var(--s-8)">Qui i dispositivi con posizione GPS (outdoor). Quelli al chiuso compaiono nella vista <b>🏭 Indoor</b> sulle piantine.</div>
+    <div class="small mut" style="margin-bottom:var(--s-8)">Qui i dispositivi con posizione GPS (outdoor). Quelli al chiuso compaiono nella vista <b><i class=ic-building></i>Indoor</b> sulle piantine.</div>
     ${PR.length?PR.map(p=>`<div class="b-box" style="margin-bottom:var(--s-6)">
     <b class="small">${esc(p.device||p.external_id)}</b><div class="small mut">${esc(p.geofence)} · da ${new Date(p.since).toLocaleTimeString(UI_LOCALE())}</div>
-    ${p.user?`<div class="small mut">👤 ${esc(p.user)}</div>`:''}</div>`).join(''):'<div class="small mut">Nessun dispositivo dentro una geofence.</div>'}
+    ${p.user?`<div class="small mut"><i class=ic-user></i>${esc(p.user)}</div>`:''}</div>`).join(''):'<div class="small mut">Nessun dispositivo dentro una geofence.</div>'}
     ${geofencePanel(GFo,admin)}`;
   if(admin) setupGeofenceTools(MAP,{geo:true});
 }
@@ -2192,12 +2192,12 @@ function endFreehand(){ if(!FH||!MAP)return; MAP.off('mousedown',FH.onDown); MAP
 // indoor: polygon points=[[x,y],...], circle={cx,cy,radius} (unità pixel).
 let FPMAP=null, FPSEL=null;
 function beaconIcon(){ return L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],
-  html:`<div style="background:var(--info);border:2px solid #fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:11px;box-shadow:0 1px 4px rgba(0,0,0,.4)">📡</div>`}); }
+  html:`<div class="mk" style="background:var(--info);border:2px solid #fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4)"><i class="ic-signal mk-i"></i></div>`}); }
 function deviceIndoorIcon(){ return L.divIcon({className:'',iconSize:[24,24],iconAnchor:[12,12],
-  html:`<div style="background:#0f766e;border:2px solid #fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.4)">📟</div>`}); }
+  html:`<div class="mk" style="background:#0f766e;border:2px solid #fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4)"><i class="ic-device mk-i"></i></div>`}); }
 // dispositivo posizionato MANUALMENTE (punto fisso): quadrato ambra, distinto dal live (cerchio teal)
 function devicePlacedIcon(){ return L.divIcon({className:'',iconSize:[24,24],iconAnchor:[12,12],
-  html:`<div style="background:var(--warn);border:2px solid #fff;border-radius:6px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.4)">📟</div>`}); }
+  html:`<div class="mk" style="background:var(--warn);border:2px solid #fff;border-radius:6px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4)"><i class="ic-device mk-i"></i></div>`}); }
 async function fpImageUrl(id){ const r=await fetch('/api/floorplans/'+id+'/image',{headers:{'x-tenant-slug':store.slug},credentials:'include'}); if(!r.ok) throw new Error('immagine piantina non disponibile'); const b=await r.blob(); return URL.createObjectURL(b); }
 async function renderIndoor(admin,selectId){
   $('#mapSub').textContent='piantine indoor · beacon';
@@ -2209,16 +2209,16 @@ async function renderIndoor(admin,selectId){
   $('#mapCtl').innerHTML=`<div class="field"><label>${t('fp_floorplan','Piantina')}</label><select id="fpSel" onchange="fpOpen()">${FP.length?FP.map(f=>`<option value="${f.id}" ${f.id===sel?'selected':''}>${esc(f.name)}</option>`).join(''):`<option value="">${t('fp_none','— nessuna —')}</option>`}</select></div>`
     +(admin&&FP.length?`<div class="field" style="flex:1 1 340px;min-width:280px"><label>${t('fp_place','Posiziona sulla piantina')}</label>
         <div class="row" style="gap:var(--s-6);flex-wrap:nowrap;align-items:stretch"><select id="fpPlaceSel" class="grow"><option value="">${t('fp_place_choose','— scegli beacon o dispositivo —')}</option></select>
-        <button class="btn ghost small" id="fpPlaceBtn" onclick="fpArmPlace(this)" style="flex:none;white-space:nowrap">${t('fp_place_btn','📍 sulla mappa')}</button></div></div>`:'')
+        <button class="btn ghost small" id="fpPlaceBtn" onclick="fpArmPlace(this)" style="flex:none;white-space:nowrap"><i class=ic-pin></i>${t('fp_place_btn','sulla mappa')}</button></div></div>`:'')
     +(gfOn&&FP.length?`<div class="field"><label>${t('gf_color','Colore area Geofence')}</label><input type="color" value="${window._gfColor||'#16a34a'}" onchange="window._gfColor=this.value" title="${t('gf_color','Colore area Geofence')}" style="height:40px;padding:var(--s-3);width:min(120px,100%);cursor:pointer"></div>`:'')
     +(admin&&FP.length?`<div class="field" style="margin-left:auto"><label>&nbsp;</label><button class="btn ghost small" onclick="geofenceAlarmsSet(${gfOn?'false':'true'})" title="${gfOn?'Nascondi aree geofence':'Mostra aree geofence'}" style="flex:none">${gfOn?'▣ Nascondi aree geofence':'▢ Mostra aree geofence'}</button></div>`:'')
-    +(admin&&FP.length?`<div class="field"><label>&nbsp;</label><button class="btn ghost small" onclick="configIndoor()" style="flex:none">${t('fp_config','⚙ Configura piantina indoor')}</button></div>`:'');
+    +(admin&&FP.length?`<div class="field"><label>&nbsp;</label><button class="btn ghost small" onclick="configIndoor()" style="flex:none"><i class=ic-sliders></i>${t('fp_config','Configura piantina indoor')}</button></div>`:'');
   if(FP.length){ fpOpen(); }
   else {
     if(FPMAP){ try{FPMAP.remove();}catch(e){} FPMAP=null; }
-    $('#map').innerHTML=`<div class="pad mut" style="height:68vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:var(--s-24)">Nessuna piantina indoor configurata.${admin?' Aprila da <b>⚙ Configura piantina indoor</b> per caricare una mappa (immagine o PDF) e registrare i beacon.':' Chiedi all’amministratore di configurarla.'}</div>`;
+    $('#map').innerHTML=`<div class="pad mut" style="height:68vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:var(--s-24)">Nessuna piantina indoor configurata.${admin?' Aprila da <b><i class=ic-sliders></i>Configura piantina indoor</b> per caricare una mappa (immagine o PDF) e registrare i beacon.':' Chiedi all’amministratore di configurarla.'}</div>`;
     $('#mapSide').innerHTML='';
-    if(admin) $('#mapCtl').innerHTML=`<button class="btn" onclick="configIndoor()">⚙ Configura piantina indoor</button>`;
+    if(admin) $('#mapCtl').innerHTML=`<button class="btn" onclick="configIndoor()"><i class=ic-sliders></i>Configura piantina indoor</button>`;
   }
 }
 async function fpOpen(){
@@ -2238,13 +2238,13 @@ async function fpOpen(){
     const beacons=(B||[]).filter(b=>b.floorplan_id===id && b.x!=null && b.y!=null);
     const bl=L.layerGroup().addTo(FPMAP);
     beacons.forEach(b=> L.marker([b.y,b.x],{icon:beaconIcon()})
-      .bindPopup(`<b>📡 ${esc(b.zone_name)}</b><br><span style="color:var(--mut)">beacon ${esc(b.beacon_uid)}</span>${window._fpAdmin?`<div class="pop-acts"><button type="button" class="btn ghost sm" onclick="beaconUnplace('${b.id}')">Rimuovi dalla piantina</button></div>`:''}`).addTo(bl));
+      .bindPopup(`<b><i class=ic-signal></i>${esc(b.zone_name)}</b><br><span style="color:var(--mut)">beacon ${esc(b.beacon_uid)}</span>${window._fpAdmin?`<div class="pop-acts"><button type="button" class="btn ghost sm" onclick="beaconUnplace('${b.id}')">Rimuovi dalla piantina</button></div>`:''}`).addTo(bl));
     // dispositivi posizionati MANUALMENTE su questa piantina (punto fisso)
     const devLabel=d=>esc(d.label||d.external_id||'dispositivo');
     const placedDevs=(DV||[]).filter(d=>d.floorplan_id===id && d.fp_x!=null && d.fp_y!=null);
     const pdl=L.layerGroup().addTo(FPMAP);
     placedDevs.forEach(d=> L.marker([d.fp_y,d.fp_x],{icon:devicePlacedIcon()})
-      .bindPopup(`<b>📟 ${devLabel(d)}</b><br><span style="color:var(--mut)">${esc(d.model_name||(d.source?devSrcLab(d.source):''))}${d.user_email?(' · 👤 '+esc(d.user_email)):''}</span>${window._fpAdmin?`<div class="pop-acts"><button type="button" class="btn ghost sm" onclick="deviceUnplace('${d.id}')">Rimuovi dalla piantina</button></div>`:''}`).addTo(pdl));
+      .bindPopup(`<b><i class=ic-device></i>${devLabel(d)}</b><br><span style="color:var(--mut)">${esc(d.model_name||(d.source?devSrcLab(d.source):''))}${d.user_email?(' · <i class=ic-user></i>'+esc(d.user_email)):''}</span>${window._fpAdmin?`<div class="pop-acts"><button type="button" class="btn ghost sm" onclick="deviceUnplace('${d.id}')">Rimuovi dalla piantina</button></div>`:''}`).addTo(pdl));
     // Selettore UNICO di posizionamento: beacon (ancore di zona) + dispositivi (asset tracciati),
     // raggruppati con <optgroup>. Il value porta il prefisso b:/d: per distinguere il tipo.
     const psel=document.getElementById('fpPlaceSel');
@@ -2258,8 +2258,8 @@ async function fpOpen(){
         return `<option value="d:${d.id}">${devLabel(d)}${d.model_name?(' · '+esc(d.model_name)):''}${here?' (già qui)':elsewhere?' (altra piantina)':''}</option>`;
       }).join('');
       psel.innerHTML=`<option value="">${t('fp_place_choose','— scegli beacon o dispositivo —')}</option>`
-        +(bOpts?`<optgroup label="📡 Beacon (zone)">${bOpts}</optgroup>`:'')
-        +(dOpts?`<optgroup label="📟 Dispositivi">${dOpts}</optgroup>`:'')
+        +(bOpts?`<optgroup label="Beacon (zone)">${bOpts}</optgroup>`:'')
+        +(dOpts?`<optgroup label="Dispositivi">${dOpts}</optgroup>`:'')
         +((!bOpts&&!dOpts)?'<option value="" disabled>nessun beacon/dispositivo registrato</option>':'');
     }
     const gfs=(GFs||[]).filter(g=>g.floorplan_id===id);
@@ -2287,17 +2287,17 @@ async function fpOpen(){
       const dl=L.layerGroup().addTo(FPMAP);
       (devHere||[]).forEach(d=>{ if(d.x==null)return;
         L.marker([d.y+ (0), d.x],{icon:deviceIndoorIcon(),zIndexOffset:500})
-          .bindPopup(`<b>📟 ${esc(d.device||'dispositivo')}</b><br>${d.person?('👤 '+esc(d.person)+'<br>'):''}🏭 ${esc(d.zone)}<br><span style="color:var(--mut)">ultima posizione indoor: ${new Date(d.at).toLocaleString(UI_LOCALE())}</span>`).addTo(dl); });
+          .bindPopup(`<b><i class=ic-device></i>${esc(d.device||'dispositivo')}</b><br>${d.person?('<i class=ic-user></i>'+esc(d.person)+'<br>'):''}<i class=ic-building></i>${esc(d.zone)}<br><span style="color:var(--mut)">ultima posizione indoor: ${new Date(d.at).toLocaleString(UI_LOCALE())}</span>`).addTo(dl); });
     }catch(e){}
     $('#mapSide').innerHTML=`<h2 style="margin-bottom:var(--s-8)">${esc(f.name)}</h2>
       <div class="small mut">${beacons.length} beacon · ${placedDevs.length} dispositivi fissi${window._fpGfOn?` · ${gfs.length} geofence`:''} · ${(devHere||[]).length} indoor (live) · ${w}×${h}px</div>
-      ${alarmsHere.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-10) 0 var(--s-6)">🚨 ${alarmsHere.length} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga</div>
+      ${alarmsHere.length?`<div class="small" style="color:var(--bad-ink);margin:var(--s-10) 0 var(--s-6)"><i class=ic-alert></i>${alarmsHere.length} allarme/i su questa piantina (ultimi 7gg) — clicca un pin o una riga</div>
         ${alarmsHere.map(a=>`<div class="clk-card alarm-row b-box" data-aid="${a.id}" onclick="focusIndoorAlarm('${a.id}')" style="margin-bottom:var(--s-6)">
           <div class="spread"><b class="small">${esc(a.label||etypeLabel(a.etype))}</b><span class="small mut">${new Date(a.opened_at).toLocaleString(UI_LOCALE())}</span></div>
-          <div class="small">🏭 ${esc(a.zone||'zona')}${a.beacon_uid?` · beacon <span class="mono">${esc(a.beacon_uid)}</span>`:''} · ${a.state==='chiuso'?'🟢 chiuso':'🔴 aperto'}</div>
-          <div class="small mut">${a.person?('👤 '+esc(a.person)):''}${a.device?(' · 📟 '+esc(a.device)):''}</div></div>`).join('')}`
+          <div class="small"><i class=ic-building></i>${esc(a.zone||'zona')}${a.beacon_uid?` · beacon <span class="mono">${esc(a.beacon_uid)}</span>`:''} · ${a.state==='chiuso'?'<i class=ic-dot-ok></i>chiuso':'<i class=ic-dot-bad></i>aperto'}</div>
+          <div class="small mut">${a.person?('<i class=ic-user></i>'+esc(a.person)):''}${a.device?(' · <i class=ic-device></i>'+esc(a.device)):''}</div></div>`).join('')}`
         :'<div class="small mut" style="margin-top:var(--s-8)">Nessun allarme indoor su questa piantina negli ultimi 7gg.</div>'}
-      ${window._fpAdmin?`<div class="small mut" style="margin-top:var(--s-10)">• <b>📍 Posiziona beacon / dispositivo</b>: scegli un'entità registrata, poi clicca sulla piantina.${window._fpGfOn?'<br>• Disegna geofence con gli strumenti ⬡ in alto a sinistra (cerchio, rettangolo, poligono).':''}</div>`:''}
+      ${window._fpAdmin?`<div class="small mut" style="margin-top:var(--s-10)">• <b><i class=ic-pin></i>Posiziona beacon / dispositivo</b>: scegli un'entità registrata, poi clicca sulla piantina.${window._fpGfOn?'<br>• Disegna geofence con gli strumenti ⬡ in alto a sinistra (cerchio, rettangolo, poligono).':''}</div>`:''}
       ${window._fpGfOn?geofencePanel(gfs, window._fpAdmin):''}`;
     if(window._fpAdmin){
       if(window._fpGfOn) setupGeofenceTools(FPMAP,{xy:true, fid:id});
@@ -2326,7 +2326,7 @@ function fpPlaceParse(){ const sel=document.getElementById('fpPlaceSel'); const 
   const m=/^([bd]):(.+)$/.exec(v); return m?{kind:m[1]==='d'?'device':'beacon', id:m[2]}:null; }
 function fpArmPlace(btn){
   const p=fpPlaceParse();
-  if(!p){ toast('Scegli prima un beacon o un dispositivo registrato (⚙ Configura indoor)','bad'); return; }
+  if(!p){ toast('Scegli prima un beacon o un dispositivo registrato (<i class=ic-sliders></i>Configura indoor)','bad'); return; }
   const on=!(window._place&&window._place.kind===p.kind&&window._place.id===p.id);
   window._place = on?p:null; window._bkPlace=on; btn.classList.toggle('ok',on);
   toast(on?('Clicca sulla piantina nel punto del '+(p.kind==='device'?'dispositivo':'beacon')):'Posizionamento annullato','ok');
@@ -2391,11 +2391,11 @@ async function configIndoor(){
   const siteOpts=['<option value="">— nessuna sede —</option>'].concat(S.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`)).join('');
   const fpRows=FP.map(f=>`<tr><td class="small">${esc(f.name)}</td><td class="small mut">${f.width}×${f.height}</td><td class="small">${esc(f.site||'—')}</td>
     <td style="white-space:nowrap"><button class="btn ghost small" onclick="fpRename('${f.id}')">Rinomina</button>
-      <button class="btn ghost small" onclick="fpDel('${f.id}')">✕</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nessuna piantina.</td></tr>';
+      <button class="btn ghost small" onclick="fpDel('${f.id}')"><i class=ic-x></i></button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nessuna piantina.</td></tr>';
   const bkRows=B.map(b=>`<tr><td class="small mono">${esc(b.beacon_uid)}</td><td class="small">${esc(b.zone_name)}</td>
     <td class="small">${esc(b.site||'—')}${b.floor?(' · p.'+esc(b.floor)):''}</td>
-    <td class="small">${b.floorplan_id?'📌 su piantina':(b.lat!=null?'📍 geo':'<span class="mut">non posizionato</span>')}</td>
-    <td><button class="btn ghost small" onclick="beaconDel('${b.id}')">✕</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nessun beacon registrato.</td></tr>';
+    <td class="small">${b.floorplan_id?'<i class=ic-pin></i>su piantina':(b.lat!=null?'<i class=ic-pin></i>geo':'<span class="mut">non posizionato</span>')}</td>
+    <td><button class="btn ghost small" onclick="beaconDel('${b.id}')"><i class=ic-x></i></button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nessun beacon registrato.</td></tr>';
   drawer('Configura indoor', `
     <h3 style="margin:var(--s-2) 0 var(--s-8)">Piantine</h3>
     <div class="small mut" style="margin-bottom:var(--s-8)">Carica le mappe interne (immagine o PDF). Poi in Mappa/Piantine le selezioni e posizioni i beacon registrati.</div>
@@ -2510,8 +2510,8 @@ function gfNewForm(geom, kind, opts){ opts=opts||{};
     <label class="small mut">Tipo area / allarme
       <select id="gfnAlert">
         <option value="">Nessun allarme — solo presenza / registro</option>
-        <option value="enter">🚫 Zona vietata — allarme all'INGRESSO</option>
-        <option value="exit">🛡️ Area sicura — allarme all'USCITA</option>
+        <option value="enter">Zona vietata — allarme all'INGRESSO</option>
+        <option value="exit">Area sicura — allarme all'USCITA</option>
       </select></label>
     <div class="small mut">Con l'allarme attivo, l'attraversamento in quella direzione apre un allarme con escalation. Potrai cambiare tipo ed eventi anche dopo, da «Associa».</div>
     <label class="row small" style="gap:var(--s-8);align-items:center">Colore
@@ -2534,7 +2534,7 @@ function gfRefresh(id){ if(gfIsIndoor(id)){ if(typeof fpOpen==='function') fpOpe
 // Blocco azioni (identico su mappa e piantine) per il popup Leaflet: pulsanti veri (PO 01/12/2026, prima link di testo)
 function gfPopupActions(g,admin){ if(!admin)return'';
   return `<div class="pop-acts" style="align-items:center">
-    <label style="display:inline-flex;align-items:center;gap:var(--s-3)">🎨<input type="color" value="${g.color||'#16a34a'}" onchange="gfColor('${g.id}',this.value)" style="width:26px;height:22px;padding:var(--s-2)" aria-label="Colore dell’area"></label>
+    <label style="display:inline-flex;align-items:center;gap:var(--s-3)"><input type="color" value="${g.color||'#16a34a'}" onchange="gfColor('${g.id}',this.value)" style="width:26px;height:22px;padding:var(--s-2)" aria-label="Colore dell’area"></label>
     <button type="button" class="btn ghost sm" onclick="gfRename('${g.id}')">Rinomina</button>
     <button type="button" class="btn ghost sm" onclick="gfEditShape('${g.id}')">Modifica forma</button>
     <button type="button" class="btn ghost sm" onclick="gfAssoc('${g.id}')">Associa</button>
@@ -2545,14 +2545,14 @@ function geofencePanel(GF,admin){ if(!admin)return'';
   return `<h2 style="margin:var(--s-14) 0 var(--s-4)">Aree (geofence)</h2>
     <div class="small mut" style="margin-bottom:var(--s-8)">Rinomina, colore, modifica forma, associa dispositivi/eventi o elimina. Disegna nuove aree con gli strumenti ⬡.</div>
     ${GF.length?GF.map(g=>`<div class="b-box" data-gf="${g.id}" style="margin-bottom:var(--s-6);transition:background .12s,border-color .12s">
-      <div class="spread"><button type="button" class="go-link small" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')">📍 ${esc(g.name)}</button><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
-      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad-ink)">🚨 allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
+      <div class="spread"><button type="button" class="go-link small" title="Mostra e zooma l'area sulla mappa" onclick="gfFocus('${g.id}')"><i class=ic-pin></i>${esc(g.name)}</button><span class="chip" style="background:${g.color||'var(--ok)'};color:#fff;border:none">${esc(gfKindLab(g.kind))}</span></div>
+      <div class="small mut" style="margin:var(--s-4) 0">${(g.device_ids||[]).length} dispositivi · ${(g.etypes||[]).length} eventi${g.alert_on?` · <span style="color:var(--bad-ink)"><i class=ic-alert></i>allarme in ${g.alert_on==='enter'?'ingresso':'uscita'}</span>`:''}</div>
       <div class="row" style="gap:var(--s-6);flex-wrap:wrap;align-items:center">
-        <button class="btn ghost small" onclick="gfEditShape('${g.id}')">✥ Forma</button>
-        <button class="btn ghost small" onclick="gfRename('${g.id}')">✎ Rinomina</button>
+        <button class="btn ghost small" onclick="gfEditShape('${g.id}')"><i class=ic-move></i>Forma</button>
+        <button class="btn ghost small" onclick="gfRename('${g.id}')"><i class=ic-edit></i>Rinomina</button>
         <input type="color" value="${g.color||'#16a34a'}" onchange="gfColor('${g.id}',this.value)" title="Colore area" style="width:30px;height:26px;padding:var(--s-2);border:1px solid var(--line);border-radius:6px;cursor:pointer">
-        <button class="btn ghost small" onclick="gfAssoc('${g.id}')">🔗 Associa</button>
-        <button class="btn ghost small" onclick="gfDel('${g.id}')">🗑 Elimina</button></div></div>`).join(''):'<div class="small mut">Nessuna area. Disegnane una con gli strumenti ⬡.</div>'}`;
+        <button class="btn ghost small" onclick="gfAssoc('${g.id}')"><i class=ic-link></i>Associa</button>
+        <button class="btn ghost small" onclick="gfDel('${g.id}')"><i class=ic-trash></i>Elimina</button></div></div>`).join(''):'<div class="small mut">Nessuna area. Disegnane una con gli strumenti ⬡.</div>'}`;
 }
 async function gfRename(id,cur){ if(cur==null){ const g=gfFromCache(id); cur=g?g.name:''; }
   const name=await askPrompt('Nuovo nome della geofence:',cur); if(name==null)return; if(!name.trim())return toast('Nome vuoto','warn');
@@ -2565,7 +2565,7 @@ function gfEditShape(id){ const layer=GF_LAYERS[id]; if(!layer||!layer.pm){ toas
     bar.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2000;background:var(--surface);border:0;box-shadow:var(--sh-lg);border-radius:12px;padding:var(--s-8) var(--s-12);box-shadow:var(--sh-lg);display:flex;gap:var(--s-8);align-items:center';
     document.body.appendChild(bar); }
   bar.innerHTML=`<span class="small">Trascina per spostare/ridimensionare l'area</span>
-    <button class="btn small" onclick="gfSaveShape('${id}')">💾 Salva forma</button>
+    <button class="btn small" onclick="gfSaveShape('${id}')"><i class=ic-check></i>Salva forma</button>
     <button class="btn ghost small" onclick="gfCancelShape('${id}')">Annulla</button>`;
 }
 function gfCloseEditBar(){ const b=document.getElementById('gfEditBar'); if(b)b.remove(); }
@@ -2584,7 +2584,7 @@ async function gfAssoc(id,name){
   const evHtml=GF_ETYPES.map(k=>[k,etypeLabel(k)]).map(([k,l])=>`<label class="row small" style="gap:var(--s-8);padding:var(--s-3) 0"><input type="checkbox" class="gfe" value="${k}" ${selE.has(k)?'checked':''}> ${esc(l)}</label>`).join('');
   drawer('Associazioni · '+esc(name),`
     <div class="small mut" style="margin-bottom:var(--s-10)">Collega a questa area i dispositivi IoT che vi appartengono e i tipi di evento rilevanti/monitorati nella zona.</div>
-    <h3 style="margin:var(--s-8) 0">🚨 Allarme su attraversamento</h3>
+    <h3 style="margin:var(--s-8) 0"><i class=ic-alert></i>Allarme su attraversamento</h3>
     <label class="small mut">Quando genera un allarme (allarme con escalation)
       <select id="gfAlertOn">
         <option value="" ${!g.alert_on?'selected':''}>— nessuno (solo presenza/log) —</option>
@@ -2614,8 +2614,8 @@ async function addCircle(lat,lon){
 }
 function popupHtml(d){
   return `<b>${esc(d.label||d.external_id)}</b><br>
-    ${d.last_battery!=null?'🔋 '+Math.round(d.last_battery)+'% · ':''}${d.last_pos_at?new Date(d.last_pos_at).toLocaleString(UI_LOCALE()):''}<br>
-    ${d.user_email?'👤 '+esc(d.user_email)+'<br>':''}
+    ${d.last_battery!=null?'<i class=ic-battery></i>'+Math.round(d.last_battery)+'% · ':''}${d.last_pos_at?new Date(d.last_pos_at).toLocaleString(UI_LOCALE()):''}<br>
+    ${d.user_email?'<i class=ic-user></i>'+esc(d.user_email)+'<br>':''}
     <div class="pop-acts"><button type="button" class="btn sm" id="trailBtn_${d.id}">Percorso recente</button><button type="button" class="btn ghost sm" onclick="copyCoords(${Number(d.last_lat)},${Number(d.last_lon)})">Copia coordinate</button></div>`;
 }
 async function drawTrail(id){
@@ -3427,7 +3427,7 @@ async function vCantieri(v){
 // Mappa cantieri: pin caschetto per i cantieri aperti + dispositivi nei siti + (se Lone Worker) allarmi.
 let CANTMAP=null;
 function hardhatDivIcon(color){ return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],
-  html:`<div style="width:30px;height:30px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);font-size:16px">🪖</div>`}); }
+  html:`<div class="mk" style="width:30px;height:30px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)"><i class="ic-hardhat mk-i"></i></div>`}); }
 async function vMappaCantieri(v){
   v.innerHTML=`<div class="page-h"><div><h1>Mappa cantieri</h1><div class="mut">cantieri aperti, dispositivi e (se attivo) allarmi Lone Worker</div></div></div>
     <div class="row" style="gap:var(--s-12);align-items:flex-start;flex-wrap:wrap">
@@ -4591,10 +4591,10 @@ async function vDispositivi(v){
   v._sites=sites; v._users=users;
   const seen=d=>d.last_seen?`<span title="${esc(d.last_etype||'')}">${new Date(d.last_seen).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>`:'<span class="mut">mai</span>';
   const prov=p=>{ if(!p)return''; const m={attivo:'s-attivo',in_attesa_primo_fix:'',configurato:''}; const lab={in_attesa_primo_fix:'attesa 1° fix',configurato:'configurato',attivo:'attivo'}; return `<span class="chip ${m[p]||''}">${lab[p]||p}</span>`; };
-  const who=d=> d.asset_name?('🚚 '+esc(d.asset_name)) : d.user_email?('👤 '+esc(d.user_email)) : '—';
+  const who=d=> d.asset_name?('<i class=ic-truck></i>'+esc(d.asset_name)) : d.user_email?('<i class=ic-user></i>'+esc(d.user_email)) : '—';
   const model=d=> d.model_code?esc((d.manufacturer||'')+' '+(d.model_name||'')):'<span class="mut">generico</span>';
   v.innerHTML=`<div class="page-h"><div><h1>${t('dev_title','Dispositivi')}</h1><div class="mut">${D.length} ${t('dev_count','dispositivi')} · ${t('dev_sub','catalogo, flotta')}</div></div>
-    <div class="row" style="gap:var(--s-8)"><button class="btn" onclick="iotActivateStart()">⚡ Attiva per un lavoro (IoT)</button>
+    <div class="row" style="gap:var(--s-8)"><button class="btn" onclick="iotActivateStart()"><i class=ic-bolt></i>Attiva per un lavoro (IoT)</button>
       <button class="btn ghost" onclick="wizardStart()">${t('dev_add_guided','+ Aggiungi (guidato)')}</button>
       <button class="btn ghost" onclick="dokBulkStart()">⇪ Import massivo</button>
       <button class="btn ghost" onclick="devEdit(null)">${t('dev_add_manual','manuale')}</button></div></div>
@@ -4629,13 +4629,13 @@ let WZ={q:'',manufacturer:'',category:''};
 const CAT_LABELS={personale:'Lavoratore (SOS/uomo a terra)',smartphone:'Smartphone / app',veicolo:'Veicolo / flotta',asset:'Asset / attrezzatura',sensore:'Sensore IoT',altro:'Altro (GPS)'};
 const catLabel=c=>CAT_LABELS[c]||humanizeCode(c);
 // Wizard "Aggiungi dispositivo": PERIMETRO SICUREZZA/CAMPO (tracker). I sensori IoT hanno il loro
-// percorso dedicato ("⚡ Attiva per un lavoro"). Il catalogo GPS generico (2174 modelli) non compare in
+// percorso dedicato («Attiva per un lavoro»). Il catalogo GPS generico (2174 modelli) non compare in
 // elenco: emerge solo se si digita una ricerca, così il catalogo curato non viene annegato.
 async function wizardStart(){
   WZ={q:'',manufacturer:'',category:''};
   let facets={manufacturers:[],categories:[]}; try{ facets=await api('/catalog/facets?scope=safety'); }catch(e){}
   drawer('Aggiungi dispositivo · 1/2 catalogo', `
-    <div class="small mut" style="margin-bottom:var(--s-8)">Tracker per <b>Sicurezza Lavoratore</b> e <b>Lavoro sul campo</b>. Per i <b>sensori IoT</b> usa invece “⚡ Attiva per un lavoro”.</div>
+    <div class="small mut" style="margin-bottom:var(--s-8)">Tracker per <b>Sicurezza Lavoratore</b> e <b>Lavoro sul campo</b>. Per i <b>sensori IoT</b> usa invece “<i class=ic-bolt></i>Attiva per un lavoro”.</div>
     <div class="row" style="gap:var(--s-6);flex-wrap:wrap">
       <input id="wzQ" class="grow" placeholder="Cerca modello / produttore… (digita per includere tutto il catalogo GPS)">
       <select id="wzMan"><option value="">Tutti i produttori</option>${facets.manufacturers.map(m=>`<option>${esc(m)}</option>`).join('')}</select>
@@ -4667,7 +4667,7 @@ async function wizardStep2(m){
       <label class="small mut">IMEI / uniqueId
         <div class="row" style="gap:var(--s-6)">
           <input id="wzExt" class="grow" placeholder="es. 862205051234567">
-          <button type="button" class="btn ghost small" onclick="scanDevice('wzExt')" title="Leggi QR o barcode dal dispositivo">📷 Scansiona</button>
+          <button type="button" class="btn ghost small" onclick="scanDevice('wzExt')" title="Leggi QR o barcode dal dispositivo"><i class=ic-camera></i>Scansiona</button>
         </div></label>
       <label class="small mut">Etichetta<input id="wzLab" placeholder="es. Badge Mario"></label>
       <label class="small mut">Assegna a
@@ -4679,13 +4679,13 @@ async function wizardStep2(m){
         <input id="wzAsset" list="wzAssetList" placeholder="nome o matricola…" autocomplete="off">
         <datalist id="wzAssetList">${assets.map(a=>`<option value="${esc(a.name)}">`).join('')}</datalist></label>
       <div class="divider" style="margin:var(--s-6) 0"></div>
-      <div class="small mut"><b>⚙ Onboarding Kit</b> — oltre al dispositivo genera credenziale di ingest, routing degli allarmi del modello e (per i device personali) un profilo di protezione. I segnali vengono dedotti dalla <b>tipologia d'uso</b> (${esc(m.category)}).</div>
+      <div class="small mut"><b><i class=ic-sliders></i>Onboarding Kit</b> — oltre al dispositivo genera credenziale di ingest, routing degli allarmi del modello e (per i device personali) un profilo di protezione. I segnali vengono dedotti dalla <b>tipologia d'uso</b> (${esc(m.category)}).</div>
       <label class="small mut">Gruppo di escalation per gli allarmi
         <select id="wzGrp"><option value="">(routing globale / default)</option>${groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></label>
       <label class="row small" style="gap:var(--s-8)"><input type="checkbox" id="wzProf" checked> Crea/attacca un profilo di protezione (dispositivi personali)</label>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)">
         <button class="btn ghost" onclick='wizardSave("${esc(m.model_code)}")'>Attiva solo il dispositivo</button>
-        <button class="btn" onclick='wizardKit("${esc(m.model_code)}")'>⚙ Genera Onboarding Kit</button></div>
+        <button class="btn" onclick='wizardKit("${esc(m.model_code)}")'><i class=ic-sliders></i>Genera Onboarding Kit</button></div>
       <div class="cfg-msg small"></div></div>`);
   const sync=()=>{ const k=$('#wzKind').value; $('#wzUserWrap').classList.toggle('hide',k!=='user'); $('#wzAssetWrap').classList.toggle('hide',k!=='asset'); };
   $('#wzKind').onchange=sync; sync();
@@ -4747,7 +4747,7 @@ function scanSetZoom(z){ SCAN.z=Math.max(1,Math.min(5,z));
 }
 async function scanToggleTorch(){ if(!SCAN.track)return;
   try{ SCAN.torchOn=!SCAN.torchOn; await SCAN.track.applyConstraints({advanced:[{torch:SCAN.torchOn}]});
-    const b=document.getElementById('scanTorch'); if(b)b.textContent=SCAN.torchOn?'🔦 ON':'🔦 Torcia';
+    const b=document.getElementById('scanTorch'); if(b)b.textContent=SCAN.torchOn?'Torcia accesa':'Torcia';
   }catch(e){ toast('Torcia non supportata da questa camera','warn'); }
 }
 function scanAim(ev){ const el=SCAN.vid; if(!el)return; const r=el.getBoundingClientRect();
@@ -4788,7 +4788,7 @@ async function scanDevice(inputId){
     +'<span>Zoom</span><input id="scanZoom" type="range" min="1" max="5" step="0.5" value="1" style="width:min(140px,100%)">'
     +'<span id="scanZlab" style="min-width:34px">1.0×</span>'
     +'<label class="row" style="gap:4px"><input id="scanAuto" type="checkbox" checked> auto</label>'
-    +'<button id="scanTorch" class="btn ghost small" onclick="scanToggleTorch()">🔦 Torcia</button></div>'
+    +'<button id="scanTorch" class="btn ghost small" onclick="scanToggleTorch()">Torcia</button></div>'
     +'<button class="btn ghost" onclick="scanStop()">Chiudi</button>';
   document.body.appendChild(ov);
   const vid=document.getElementById('scanVid'); SCAN.vid=vid;
@@ -4835,13 +4835,13 @@ async function scanDevice(inputId){
   },100);
 }
 // DOK massivo: censisce N device da una lista (un IMEI per riga, opz. ,email-lavoratore).
-// ⚡ Attivazione IoT zero-touch: scegli il LAVORO (blueprint) -> tutto si configura da solo.
+// Attivazione IoT zero-touch: scegli il LAVORO (blueprint) -> tutto si configura da solo.
 async function iotActivateStart(){
   let bps=[]; try{ bps=await api('/iot/blueprints'); }catch(e){ toast(e,'bad'); return; }
   if(!bps.length){ toast('Nessun blueprint disponibile','bad'); return; }
   const proto={http:'HTTP',mqtt:'MQTT',lorawan:'LoRaWAN'};
   const opt=b=>`<option value="${b.code}">${esc(b.name)} — ${proto[b.protocol]||b.protocol}</option>`;
-  drawer('⚡ Attiva un dispositivo per un lavoro', `<div class="col" style="gap:var(--s-10)">
+  drawer('<i class=ic-bolt></i>Attiva un dispositivo per un lavoro', `<div class="col" style="gap:var(--s-10)">
       <div class="small mut">Scegli <b>che lavoro</b> deve fare il dispositivo: la piattaforma crea tutto da sola (credenziale, normalizzazione dei dati, soglie) e ti dà le istruzioni per collegarlo.</div>
       <label class="small">Lavoro<select id="bpSel" class="in" onchange="iotBpInfo()">${bps.map(opt).join('')}</select></label>
       <div id="bpInfo" class="small mut"></div>
@@ -4856,7 +4856,7 @@ function iotBpInfo(){ const el=document.getElementById('bpInfo'); if(!el)return;
   el.innerHTML=`${esc(b.job)}<br><span class="mut">Misura: ${(b.metrics||[]).join(', ')||'—'}</span>`;
   // sensori reali agganciati a questo lavoro: l'admin sceglie l'hardware, il resto si configura
   const ms=document.getElementById('bpModel'); if(ms){ const mods=b.models||[];
-    ms.innerHTML='<option value="">— sensore generico —</option>'+mods.map(m=>`<option value="${m.model_code}">${esc(m.manufacturer)} ${esc(m.model_name)}${m.recommended?' ★':''}</option>`).join('');
+    ms.innerHTML='<option value="">— sensore generico —</option>'+mods.map(m=>`<option value="${m.model_code}">${esc(m.manufacturer)} ${esc(m.model_name)}${m.recommended?' · consigliato':''}</option>`).join('');
     ms.parentElement.style.display = mods.length ? '' : 'none';
   } }
 async function iotActivateRun(){
@@ -4875,8 +4875,8 @@ async function iotActivateRun(){
         ${c.header_name?`<div class="small">con l'<b>intestazione HTTP</b> (il segreto non va nell'indirizzo):</div><code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(c.header_name)}: ${esc(c.header_value)}</code>`:''}
         <div class="small mut">corpo es.: <code>${esc(JSON.stringify(c.body_example||{values:{}}))}</code></div>`; }
     document.getElementById('bpOut').innerHTML=`<div class="card pad note ok" style="margin-top:var(--s-8)">
-        <b>✓ Attivato.</b> Dispositivo pronto a ricevere dati normalizzati${r.rules_added?` · ${r.rules_added} soglia/e di default`:''}.
-        <div class="small" style="margin-top:var(--s-6)">🔑 Token (copialo ora, non sarà più mostrato):</div>
+        <b><i class=ic-check></i>Attivato.</b> Dispositivo pronto a ricevere dati normalizzati${r.rules_added?` · ${r.rules_added} soglia/e di default`:''}.
+        <div class="small" style="margin-top:var(--s-6)"><i class=ic-key></i>Token (copialo ora, non sarà più mostrato):</div>
         <code class="small" style="display:block;word-break:break-all;margin:var(--s-3) 0;padding:var(--s-4) var(--s-6);background:var(--panel2,#0002);border-radius:4px">${esc(r.token)}</code>
         <div class="small" style="margin-top:var(--s-6)">Come collegarlo:</div>${how}</div>`;
     toast('Dispositivo attivato','ok'); if(typeof loadDevices==='function') loadDevices();
@@ -4913,8 +4913,8 @@ async function dokBulkRun(){
   try{ const r=await api('/devices/onboarding-kit/bulk',{method:'POST',body:JSON.stringify({default_model_code:DOKB.model.model_code,default_group:$('#bkGrp').value||null,make_profile:$('#bkProf').checked,rows})});
     const csv=r.results.filter(x=>x.ok).map(x=>x.external_id+','+(x.token||'')+','+(x.ingress_url||'')).join('\n');
     out.innerHTML=`<div class="card pad"><b>${r.created}</b> creati · <b>${r.failed}</b> falliti (su ${r.total})
-      ${csv?`<div style="margin-top:var(--s-6)"><button class="btn ghost small" onclick="navigator.clipboard.writeText('external_id,token,ingress_url\\n'+${JSON.stringify(csv)});toast('CSV token copiato','ok')">📋 Copia CSV (external_id,token,ingress)</button></div>`:''}
-      <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line);padding:var(--s-3) 0">${x.ok?'✓':'<span style="color:var(--bad-ink)">✗</span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad-ink)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
+      ${csv?`<div style="margin-top:var(--s-6)"><button class="btn ghost small" onclick="navigator.clipboard.writeText('external_id,token,ingress_url\\n'+${JSON.stringify(csv)});toast('CSV token copiato','ok')"><i class=ic-clipboard></i>Copia CSV (external_id,token,ingress)</button></div>`:''}
+      <div style="max-height:200px;overflow:auto;margin-top:var(--s-6)">${r.results.map(x=>`<div class="small" style="border-bottom:1px solid var(--line-soft);padding:var(--s-3) 0">${x.ok?'<i class=ic-check></i>':'<span style="color:var(--bad-ink)"><i class=ic-x></i></span>'} <span class="mono">${esc(x.external_id)}</span> ${x.ok?('· '+esc(x.category||'')):'· <span style="color:var(--bad-ink)">'+esc(x.error||'')+'</span>'}</div>`).join('')}</div></div>`;
     toast(r.created+' dispositivi censiti','ok'); route();
   }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 // Guida di collegamento GUIDATA per protocollo: l'utente deve capire in pochi secondi cosa fare,
@@ -4940,7 +4940,7 @@ function iotSetupGuide(r){
         'Incolla l\'indirizzo server qui sopra e imposta l\'identificativo uguale a quello del dispositivo.',
         'Avvia il servizio nell\'app: la posizione inizia ad arrivare.',
       ],
-      note:'⚠ L\'app OsmAnd non sa inviare intestazioni: la credenziale è dentro l\'indirizzo e può finire nei registri dei server intermedi e nella cronologia del telefono. Non condividere l\'indirizzo; se esce dal telefono revoca la credenziale e generane una nuova.' };
+      note:'<i class=ic-alert></i>L\'app OsmAnd non sa inviare intestazioni: la credenziale è dentro l\'indirizzo e può finire nei registri dei server intermedi e nella cronologia del telefono. Non condividere l\'indirizzo; se esce dal telefono revoca la credenziale e generane una nuova.' };
   }
   return { title:'Punta il dispositivo al server', token_needed:false,
     primary:{label:'Server dati', value:host},
@@ -4958,7 +4958,7 @@ function dokKitShow(r,keep){ // keep: resta sulla pagina (es. Agente AI)
   const steps=(S.steps||[]).map((s,i)=>`<div class="row" style="gap:var(--s-8);align-items:flex-start;margin:var(--s-4) 0"><span class="chip s-attivo" style="min-width:20px;text-align:center">${i+1}</span><div class="small">${esc(s)}</div></div>`).join('');
   const prim=S.primary?`<div class="row" style="gap:var(--s-8);align-items:center;margin-top:var(--s-8);flex-wrap:wrap">
       <div><div class="small mut">${esc(S.primary.label||'')}</div><div class="mono" style="word-break:break-all">${esc(S.primary.value||'')}</div></div>
-      <button class="btn" onclick="navigator.clipboard.writeText(${jattr(S.primary.value||'')});toast('Copiato','ok')">📋 Copia</button></div>`:'';
+      <button class="btn" onclick="navigator.clipboard.writeText(${jattr(S.primary.value||'')});toast('Copiato','ok')"><i class=ic-clipboard></i>Copia</button></div>`:'';
   // canali grezzi SOLO come ripiego avanzato, nascosti di default
   const adv=`<details style="margin-top:var(--s-4)"><summary class="small mut" style="cursor:pointer">Altre opzioni (avanzate: chiave e invio JSON HTTP)</summary>
     <div class="card pad" style="margin-top:var(--s-6)">
@@ -4972,10 +4972,10 @@ function dokKitShow(r,keep){ // keep: resta sulla pagina (es. Agente AI)
       <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr((r.ingress_header||'X-Ingest-Token')+': '+(r.token||''))});toast('Intestazione copiata','ok')">copia intestazione</button>
       ${r.osmand_url?`<div class="small mut" style="margin-top:var(--s-8)">HTTP OsmAnd manuale (template)</div>
       <div class="mono small" style="word-break:break-all;margin:var(--s-4) 0">${esc(r.osmand_url)}</div>
-      <div class="small" style="color:var(--warn);margin:var(--s-4) 0">⚠ ${esc(r.osmand_warning||'')}</div>
+      <div class="small" style="color:var(--warn);margin:var(--s-4) 0"><i class=ic-alert></i>${esc(r.osmand_warning||'')}</div>
       <button class="btn ghost small" onclick="navigator.clipboard.writeText(${jattr(r.osmand_url)});toast('URL OsmAnd copiato','ok')">copia URL OsmAnd</button>`:''}
     </div></details>`;
-  drawer('✅ Dispositivo pronto · '+esc(r.manufacturer||'')+' '+esc(r.model_name||''), `<div class="col" style="gap:var(--s-10)">
+  drawer('<i class=ic-check></i>Dispositivo pronto · '+esc(r.manufacturer||'')+' '+esc(r.model_name||''), `<div class="col" style="gap:var(--s-10)">
     <div class="card pad"><div class="spread"><b>${esc(r.manufacturer||'')} ${esc(r.model_name||'')}</b><span class="chip">${esc(r.category_label||r.category)}</span></div>
       <div class="small mut" style="margin-top:var(--s-4)">Identificativo <span class="mono">${esc(r.external_id)}</span> · già registrato in YouWorkforce</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-6)">${et}</div>
@@ -4983,13 +4983,13 @@ function dokKitShow(r,keep){ // keep: resta sulla pagina (es. Agente AI)
         :(r.profile_id?'<div class="small mut" style="margin-top:var(--s-4)">Gli allarmi di questo lavoratore vanno al gruppo scelto (profilo di protezione). L\'instradamento degli altri non cambia.</div>'
         :`<div class="small mut" style="margin-top:var(--s-4)">${(r.routed_etypes||[]).length?'Tipi di allarme senza gruppo ora instradati al gruppo scelto: '+r.routed_etypes.map(e=>esc(etypeLabel(e))).join(', ')+'.':''}
            ${(r.routing_kept||[]).length?' Già instradati a un gruppo (invariati, valgono per tutta l\'azienda): '+r.routing_kept.map(e=>esc(etypeLabel(e))).join(', ')+'. Per mandare solo questo lavoratore al gruppo scelto crea il profilo di protezione.':''}</div>`)}
-      ${r.profile_id?`<div class="small" style="margin-top:var(--s-4);color:var(--ok,green)">✓ Profilo di protezione creato/aggiornato.</div>`:''}</div>
+      ${r.profile_id?`<div class="small" style="margin-top:var(--s-4);color:var(--ok,green)"><i class=ic-check></i>Profilo di protezione creato/aggiornato.</div>`:''}</div>
     <div class="card pad note ok">
       <b>${esc(S.title||'Come collegarlo')}</b>
       ${steps}
       ${prim}
       ${S.note?`<div class="small mut" style="margin-top:var(--s-8)">${esc(S.note)}</div>`:''}
-      ${S.token_needed?`<div class="small" style="margin-top:var(--s-8);color:var(--warn)">⚠ Copia ora i dati di collegamento: la credenziale si mostra una sola volta e dopo non sarà più visibile.</div>`:''}
+      ${S.token_needed?`<div class="small" style="margin-top:var(--s-8);color:var(--warn)"><i class=ic-alert></i>Copia ora i dati di collegamento: la credenziale si mostra una sola volta e dopo non sarà più visibile.</div>`:''}
     </div>
     ${adv}
     <button class="btn" onclick="closeDrawer();${keep?'':'route()'}">Fatto</button></div>`);
@@ -5019,7 +5019,7 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
   const opt=(arr,sel,val,lab)=>`<option value="">—</option>`+arr.map(x=>`<option value="${x[val]}" ${x[val]===sel?'selected':''}>${esc(x[lab])}</option>`).join('');
   const posBlock = (!isNew && d.last_lat!=null && d.last_lon!=null) ? `
     <div class="card pad" style="margin-bottom:var(--s-12)">
-      <div class="spread"><b>Ultima posizione</b>${d.last_battery!=null?`<span class="tag">🔋 ${Math.round(d.last_battery)}%</span>`:''}</div>
+      <div class="spread"><b>Ultima posizione</b>${d.last_battery!=null?`<span class="tag"><i class=ic-battery></i>${Math.round(d.last_battery)}%</span>`:''}</div>
       ${d.last_pos_at?`<div class="small mut mt-4">Aggiornata il ${new Date(d.last_pos_at).toLocaleString(UI_LOCALE())}</div>`:''}
       <div id="devPos"></div>
       ${attrChips(d.last_attributes)}
@@ -5032,7 +5032,7 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
   const iotBlock = (!isNew && d.id) ? `<div class="card pad" style="margin-bottom:var(--s-12)"><b class="small">Attributi & comandi (IoT)</b><div id="iotBox" class="small mut" style="margin-top:var(--s-6)">carico…</div></div>` : '';
   drawer(isNew?'Nuovo dispositivo':'Modifica dispositivo', posBlock+telemBlock+mapBlock+iotBlock+`
     ${!isNew && d.id?`<div class="card pad" style="margin-bottom:var(--s-12)"><div class="spread"><b class="small">Stato / readiness</b>
-      <button class="btn ghost small" onclick="devTestSos('${d.id}')" title="Invia un SOS di prova sul percorso reale">🆘 SOS di prova</button></div>
+      <button class="btn ghost small" onclick="devTestSos('${d.id}')" title="Invia un SOS di prova sul percorso reale"><i class=ic-alert></i>SOS di prova</button></div>
       <div id="dokReady" class="small mut" style="margin-top:var(--s-8)">carico…</div></div>`:''}
     <div class="col" style="gap:var(--s-10)">
     <label class="small mut">Identificativo del dispositivo (IMEI, codice del badge o nome del sensore)<input id="dEx" value="${esc(d.external_id||'')}"></label>
@@ -5066,10 +5066,10 @@ function devEdit(d){ DEVM={code:(d&&d.model_code)||null};
     ${(!isNew && d.source==='gps')?`<div class="card pad" style="margin-top:var(--s-8)">
        <b class="small">Percorsi e soste (ultimi 7 giorni)</b>
        <div class="row" style="gap:var(--s-6);margin-top:var(--s-6);flex-wrap:wrap">
-         <button class="btn ghost small" onclick="devReport('${d.id}','trips')">🚶 Tragitti</button>
+         <button class="btn ghost small" onclick="devReport('${d.id}','trips')"><i class=ic-route></i>Tragitti</button>
          <button class="btn ghost small" onclick="devReport('${d.id}','stops')">⏸ Soste</button>
-         <button class="btn ghost small" onclick="devReport('${d.id}','summary')">📊 Riepilogo</button>
-         <button type="button" class="btn ghost small" onclick="devReportCsv('${d.id}','trips')">⬇ CSV tragitti</button></div>
+         <button class="btn ghost small" onclick="devReport('${d.id}','summary')"><i class=ic-chart></i>Riepilogo</button>
+         <button type="button" class="btn ghost small" onclick="devReportCsv('${d.id}','trips')"><i class=ic-download></i>CSV tragitti</button></div>
        <div id="devRepOut" class="small" style="margin-top:var(--s-6)"></div>
        <div class="spread" style="margin-top:var(--s-10)"><b class="small">Telemetria IO (ultimo fix)</b><button class="btn ghost small" onclick="devTelemetry('${d.id}')">mostra</button></div>
        <div id="devTelemOut" class="small mut" style="margin-top:var(--s-4)"></div>
@@ -5126,7 +5126,7 @@ function _iotMapLine(rk,m,sc,of){ return `<div class="row mapRow" style="gap:var
         <select class="in small mapMet">${_iotMapOpts(m)}</select>
         <input class="in small mapScale" title="scala" value="${sc!=null?sc:1}" style="width:60px">
         <input class="in small mapOff" title="offset" value="${of!=null?of:0}" style="width:60px">
-        <button class="btn ghost small" onclick="this.closest('.mapRow').remove()">✕</button></div>`; }
+        <button class="btn ghost small" onclick="this.closest('.mapRow').remove()"><i class=ic-x></i></button></div>`; }
 function devMapAddRow(){ const box=document.getElementById('mapRows'); if(!box)return;
   box.insertAdjacentHTML('beforeend', _iotMapLine('', _iotMetrics&&_iotMetrics[0]&&_iotMetrics[0].metric, 1, 0)); }
 async function devMap(id){ const el=$('#mapBox'); if(!el)return; el.textContent='carico…';
@@ -5147,18 +5147,18 @@ async function devMapSave(id){ const rows=[...document.querySelectorAll('#mapRow
 async function devReadiness(id){ const el=$('#dokReady'); if(!el)return;
   try{ const r=await api('/devices/'+id+'/readiness');
     const st=r.states||{}; const chip=(k,v,okset)=>`<span class="chip ${okset.includes(v)?'s-attivo':''}" title="${k}">${k}: ${esc(humanizeCode(v))}</span>`;
-    const sig=(r.signals||[]).map(s=>`<span class="tag" style="${s.verified?'':'opacity:.55'}">${s.verified?'✓':'·'} ${esc(etypeLabel(s.etype))}${s.console_test_only?' <span class="small mut" title="Provato solo con il pulsante «SOS di prova» della console: la catena di allarme funziona, il segnale del dispositivo non è ancora arrivato">(solo prova da console)</span>':''}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza dichiarato</span>';
+    const sig=(r.signals||[]).map(s=>`<span class="tag" style="${s.verified?'':'opacity:.55'}">${s.verified?'<i class=ic-check></i>':'·'} ${esc(etypeLabel(s.etype))}${s.console_test_only?' <span class="small mut" title="Provato solo con il pulsante «SOS di prova» della console: la catena di allarme funziona, il segnale del dispositivo non è ancora arrivato">(solo prova da console)</span>':''}</span>`).join('')||'<span class="small mut">nessun segnale di sicurezza dichiarato</span>';
     el.innerHTML=`<div class="row" style="flex-wrap:wrap;gap:var(--s-4)">
         <span class="chip s-attivo">${esc(r.category_label||r.category)}</span>
         ${chip('registrazione', st.registrazione?'sì':'no', ['sì'])}
         ${chip('assegnazione', st.assegnazione?'sì':'no', ['sì'])}
         ${chip('connessione', st.connessione, ['online'])}
         ${chip('protezione', st.protezione, ['attiva'])}</div>
-      <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → ✓ verificati):</div>
+      <div class="small mut" style="margin:var(--s-6) 0 var(--s-2)">Segnali (dichiarati → <i class=ic-check></i>verificati):</div>
       <div class="row" style="flex-wrap:wrap;gap:var(--s-4)">${sig}</div>
-      ${r.model_unknown?'<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)">⚠ Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
-      ${r.din1_default_sos?`<div class="small" id="din1Hint" style="color:${r.category==='veicolo'?'var(--bad)':'var(--warn)'};margin-top:var(--s-6)"><span>⚠ Ingresso 1 (DIN1) = SOS: per questo dispositivo manca la mappa degli ingressi, quindi un segnale su DIN1 apre un SOS salva-vita.</span> <span>${r.category==='veicolo'?'Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: ogni accensione diventerebbe un SOS. Chiedi al gestore della piattaforma di impostare la mappa degli ingressi.':'Se DIN1 non è il pulsante di emergenza, chiedi al gestore della piattaforma di impostare la mappa degli ingressi.'}</span></div>`:''}
-      <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)">✓ Pronto</span>':'⏳ In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
+      ${r.model_unknown?'<div class="small" style="color:var(--bad-ink);margin-top:var(--s-6)"><i class=ic-alert></i>Modello sconosciuto: SOS e uomo a terra di questo badge non vengono riconosciuti. Modifica il dispositivo e scegli il modello.</div>':''}
+      ${r.din1_default_sos?`<div class="small" id="din1Hint" style="color:${r.category==='veicolo'?'var(--bad)':'var(--warn)'};margin-top:var(--s-6)"><span><i class=ic-alert></i>Ingresso 1 (DIN1) = SOS: per questo dispositivo manca la mappa degli ingressi, quindi un segnale su DIN1 apre un SOS salva-vita.</span> <span>${r.category==='veicolo'?'Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: ogni accensione diventerebbe un SOS. Chiedi al gestore della piattaforma di impostare la mappa degli ingressi.':'Se DIN1 non è il pulsante di emergenza, chiedi al gestore della piattaforma di impostare la mappa degli ingressi.'}</span></div>`:''}
+      <div class="small ${r.ready?'':'mut'}" style="margin-top:var(--s-6)">${r.ready?'<span style="color:var(--ok,green)"><i class=ic-check></i>Pronto</span>':'<i class=ic-clock></i>In attesa di verifica: '+((r.missing_signals||[]).map(e=>esc(etypeLabel(e))).join(', ')||'—')}</div>`;
   }catch(e){ el.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function devTestSos(id){ if(!await askConfirm('Inviare un SOS di PROVA? Percorre il flusso reale (allarme con escalation).'))return;
   try{ const r=await api('/devices/'+id+'/test-sos',{method:'POST'}); toast('SOS di prova inviato: controlla che l’allarme compaia in Centrale','ok'); setTimeout(()=>devReadiness(id),800); }
@@ -5200,9 +5200,9 @@ async function devScnSave(id){ try{ await api('/devices/'+id+'/scenario',{method
 // Collegamento del badge: connesso adesso (TCP aperto), ultimo contatto, oppure rifiutato e perché.
 function devLinkBody(d){
   const fmt=t=>new Date(t).toLocaleString(UI_LOCALE());
-  if(d.connected_since) return `<div style="color:var(--ok,green)">✓ <b>Collegato adesso</b> · da ${esc(fmt(d.connected_since))}</div>
+  if(d.connected_since) return `<div style="color:var(--ok,green)"><i class=ic-check></i><b>Collegato adesso</b> · da ${esc(fmt(d.connected_since))}</div>
     <div class="small mut">Il badge è in linea con YouWorkforce. Posizioni e allarmi arrivano in tempo reale.</div>`;
-  if(d.rejected) return `<div style="color:var(--bad-ink)">✕ <b>Il badge prova a collegarsi ma viene rifiutato</b></div>
+  if(d.rejected) return `<div style="color:var(--bad-ink)"><i class=ic-x></i><b>Il badge prova a collegarsi ma viene rifiutato</b></div>
     <div class="small">Motivo: ${esc(d.rejected.reason_label||'rifiutato')} · ultimo tentativo ${esc(fmt(d.rejected.last_at))} · ${d.rejected.attempts} tentativi</div>
     <div class="small mut">${d.rejected.reason==='conteso'?'Lo stesso IMEI risulta registrato anche in un\'altra azienda: contatta l\'assistenza per risolvere.'
       :d.rejected.reason==='modulo_spento'?'Nessun modulo dispositivi attivo per la tua azienda: chiedi all\'amministratore di sistema di attivarlo.'
@@ -5263,7 +5263,7 @@ async function devReport(id,kind){ const out=$('#devRepOut'); if(!out)return; ou
   const r=_repRange();
   try{ const env=await api('/devices/'+id+'/report/'+kind+'?from='+r.from+'&to='+r.to+'&envelope=1');
     // risultato parziale: troppe posizioni nell'intervallo, i calcoli si fermano a covered_until
-    const warn=env.partial?`<div class="card pad note bad" style="margin-bottom:var(--s-8)"><b style="color:var(--bad-ink)">⚠ Risultato parziale</b>
+    const warn=env.partial?`<div class="card pad note bad" style="margin-bottom:var(--s-8)"><b style="color:var(--bad-ink)"><i class=ic-alert></i>Risultato parziale</b>
       <div class="small">Nell'intervallo ci sono più di ${env.max_points} posizioni: i dati coprono solo fino a ${env.covered_until?new Date(env.covered_until).toLocaleString(UI_LOCALE()):'—'}. Distanze, tragitti e soste sono incompleti. Riduci l'intervallo.</div></div>`:'';
     const d=kind==='summary'?(env.summary||{}):env.items;
     if(kind==='summary'){
@@ -5305,17 +5305,17 @@ async function devDel(id){ if(!await askConfirm('Eliminare il dispositivo?'))ret
   try{ await api('/devices/'+id,{method:'DELETE'}); toast('Eliminato','ok'); closeDrawer(); route(); }catch(e){toast(e,'bad');} }
 // Telemetria device: whitelist di attributi utili con etichette/icone.
 const ATTR_DEF=[
-  ['ignition','🔑','Quadro',v=>v?'acceso':'spento'],
-  ['motion','🏃','Movimento',v=>v?'sì':'no'],
-  ['heartRate','❤️','Freq. cardiaca',v=>Math.round(v)+' bpm'],
-  ['steps','👣','Passi',v=>Math.round(v)],
-  ['temperature','🌡️','Temperatura',v=>v+'°C'],
-  ['deviceTemp','🌡️','Temp. dispositivo',v=>v+'°C'],
-  ['humidity','💧','Umidità',v=>Math.round(v)+'%'],
-  ['odometer','🧭','Odometro',v=>Math.round(v/1000)+' km'],
-  ['rssi','📶','Segnale',v=>v],
-  ['sat','🛰️','Satelliti',v=>v],
-  ['charge','🔌','In carica',v=>v?'sì':'no'],
+  ['ignition','<i class=ic-key></i>','Quadro',v=>v?'acceso':'spento'],
+  ['motion','<i class=ic-activity></i>','Movimento',v=>v?'sì':'no'],
+  ['heartRate','<i class=ic-heart></i>','Freq. cardiaca',v=>Math.round(v)+' bpm'],
+  ['steps','<i class=ic-route></i>','Passi',v=>Math.round(v)],
+  ['temperature','<i class=ic-gauge></i>','Temperatura',v=>v+'°C'],
+  ['deviceTemp','<i class=ic-gauge></i>','Temp. dispositivo',v=>v+'°C'],
+  ['humidity','<i class=ic-gauge></i>','Umidità',v=>Math.round(v)+'%'],
+  ['odometer','<i class=ic-route></i>','Odometro',v=>Math.round(v/1000)+' km'],
+  ['rssi','<i class=ic-signal></i>','Segnale',v=>v],
+  ['sat','<i class=ic-sat></i>','Satelliti',v=>v],
+  ['charge','<i class=ic-plug></i>','In carica',v=>v?'sì':'no'],
 ];
 function attrChips(a){ if(!a||typeof a!=='object')return '';
   const out=ATTR_DEF.filter(([k])=>a[k]!==undefined&&a[k]!==null).map(([k,ic,lab,fmt])=>
@@ -5331,7 +5331,7 @@ async function devTrail(id){ const el=$('#trail'); if(!el)return; el.textContent
     const pe=document.getElementById('devPos'), d0=P[0];
     if(pe){ if(DEVPOS) DEVPOS.destroy(); DEVPOS=posMap(pe,{lat:d0.lat, lon:d0.lon, tone:'info', trail:P.map(p=>[p.lat,p.lon]).reverse()}); }
     el.innerHTML = `<div class="small mut">Le ultime posizioni sono la linea sulla mappa: scegli un orario per vedere dov’era.</div>`
-      + P.map((p,k)=>`<button type="button" class="btn ghost small mt-4" onclick="devTrailAt(${k})">${new Date(p.fixed_at).toLocaleString(UI_LOCALE())}${p.battery!=null?' · 🔋'+Math.round(p.battery)+'%':''}</button>`).join(' '); }
+      + P.map((p,k)=>`<button type="button" class="btn ghost small mt-4" onclick="devTrailAt(${k})">${new Date(p.fixed_at).toLocaleString(UI_LOCALE())}${p.battery!=null?' · <i class=ic-battery></i>'+Math.round(p.battery)+'%':''}</button>`).join(' '); }
   catch(e){ el.textContent=friendlyError(e); } }
 function devTrailAt(k){ const p=DEVTRAIL[k]; if(p&&DEVPOS&&DEVPOS.move) DEVPOS.move(p.lat,p.lon); }
 
@@ -5365,7 +5365,7 @@ async function vConnettori(v){
       <li>Teltonika (GH-5200, FMB, TMT…): server <span class="mono">${esc(host)}</span>, porta TCP <span class="mono">5027</span>. Il dispositivo si riconosce dall'IMEI, nessuna chiave da copiare.</li>
       <li>Smartphone (protocollo OsmAnd): indirizzo pronto nella scheda del dispositivo, dopo l'aggiunta guidata.</li>
       <li>Altri tracker o gateway: invio JSON HTTP a <span class="mono">${esc(origin)}/api/ingress/gps</span> con una chiave di collegamento.</li></ul>
-    <div class="row" style="gap:var(--s-8);margin-top:var(--s-10)"><button class="btn ghost small" onclick="openModuleConfig('gps','Localizzazione GPS e badge')">⚙ Soglie e allarmi</button>
+    <div class="row" style="gap:var(--s-8);margin-top:var(--s-10)"><button class="btn ghost small" onclick="openModuleConfig('gps','Localizzazione GPS e badge')"><i class=ic-sliders></i>Soglie e allarmi</button>
       <button class="btn ghost small" onclick="gpsPolicy(this)">Come trattare gli eventi</button></div>
     <div id="gpsPolicyOut"></div></div>`:''}
   <div class="card" style="margin-top:var(--s-16)"><div class="card-h"><h2>Chiavi di collegamento</h2></div>
@@ -5390,7 +5390,7 @@ async function vConnettori(v){
       <td style="text-align:right;white-space:nowrap">${t.revoked?'':`<button class="btn ghost small" onclick="tokRevoke(${jattr(t.token)})">revoca</button> `}<button class="btn-ico btn ghost" onclick="tokDel(${jattr(t.token)})">${ICON.x}</button></td></tr>`}).join('')
       ||`<tr><td colspan="7" class="empty">nessun token</td></tr>`}</tbody></table>
     <div class="small mut" style="margin-top:var(--s-8)">Il tenant deriva sempre dalla credenziale. <b>Lega un token a un dispositivo</b> per attribuire i dati a quel dispositivo e impedire che un payload si spacci per un altro. Il segreto dei token nuovi è salvato <b>solo come hash</b>: copialo alla creazione. Revoca = blocco immediato; scadenza = blocco automatico.</div></div></div>
-  ${ACTIVE_MODS.has('iot')?`<div class="card pad" style="margin-top:var(--s-16)"><div class="small">⚙️ Le <b>regole dei sensori</b> (soglie che aprono un allarme di sicurezza o un allarme IoT) sono in ${goLink('#/regole-sensori','IoT → Regole sensori')}.</div></div>`:''}`;
+  ${ACTIVE_MODS.has('iot')?`<div class="card pad" style="margin-top:var(--s-16)"><div class="small"><i class=ic-sliders></i>Le <b>regole dei sensori</b> (soglie che aprono un allarme di sicurezza o un allarme IoT) sono in ${goLink('#/regole-sensori','IoT → Regole sensori')}.</div></div>`:''}`;
   // segreto mostrato UNA sola volta subito dopo la creazione (poi solo hash a riposo)
   if(window._newToken){ const box=$('#newTokBox'); const tk=window._newToken; window._newToken=null;
     if(box){ box.innerHTML=`<div class="card pad note ok" style="background:var(--ok-soft)">
@@ -5439,10 +5439,10 @@ async function renderSensorRules(){
   const opLab=o=>(RULE_OPS.find(x=>x[0]===o)||[o,o])[1];
   const numeric=o=>!['is_true','is_false'].includes(o);
   box.innerHTML=`<div class="card pad"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Regole sensori (IoT)</h2>
-    <button class="btn ghost small" onclick="aiSuggestRules(this)">✦ Suggerisci regole (AI)</button></div>
+    <button class="btn ghost small" onclick="aiSuggestRules(this)"><i class=ic-sparkles></i>Suggerisci regole (AI)</button></div>
     <div id="srSuggest"></div>
     <div class="small mut" style="margin-bottom:var(--s-8)">Trasformano la telemetria in allarmi, in modo parametrico: <b>metrica</b> (chiave nel payload) + <b>operatore</b> + <b>soglia</b> → <b>evento</b>. Gli eventi critici aprono un allarme IoT; con Sicurezza Lavoratore attiva aprono anche un allarme in Centrale con la sua escalation. Ogni regola vale per tutti i dispositivi o solo per uno, un modello, una sede o uno scenario. Si valutano <b>tutte</b> le regole: se più regole scattano insieme vale la più grave.</div>
-    <div class="small mut" id="srLifeNote" style="margin-bottom:var(--s-8)">⚠ L'evento «Uomo a terra» è salva-vita: apre sempre l'allarme in Centrale con escalation, anche senza Sicurezza Lavoratore, e si può scegliere solo se l'azienda ha una catena di escalation (un gruppo predefinito in Escalation e reperibilità).</div>
+    <div class="small mut" id="srLifeNote" style="margin-bottom:var(--s-8)"><i class=ic-alert></i>L'evento «Uomo a terra» è salva-vita: apre sempre l'allarme in Centrale con escalation, anche senza Sicurezza Lavoratore, e si può scegliere solo se l'azienda ha una catena di escalation (un gruppo predefinito in Escalation e reperibilità).</div>
     <table class="table" data-export="regole-sensori"><thead><tr><th>Metrica</th><th>Condizione</th><th>Evento</th><th>Vale per</th><th>Etichetta</th><th></th></tr></thead>
     <tbody>${R.map(r=>`<tr class="clk" onclick='ruleEdit(${jattr(r)})'><td class="mono small">${esc(r.metric)}</td>
       <td class="small">${opLab(r.op)}${numeric(r.op)?' '+(r.threshold??''):''}</td>
@@ -5492,7 +5492,7 @@ async function ruleDel(id){ if(!await askConfirm('Eliminare la regola?'))return;
   try{ await api('/sensor-rules/'+id,{method:'DELETE'}); toast('Eliminata','ok'); renderSensorRules(); }catch(e){ toast(e,'bad'); } }
 // ---------------- AI · youworker.ai (impostazioni per-processo) ----------------
 const AI_FEAT_LAB={
-  assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (fab ✦). Senza AI resta il piano deterministico.'],
+  assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (fab <i class=ic-sparkles></i>). Senza AI resta il piano deterministico.'],
   agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata.'],
   incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (in Centrale allarmi).'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
@@ -5520,7 +5520,7 @@ async function vAI(v){ AI_VIEW=v;
       :'Non configurata: il superadmin deve impostare base URL + API key di youworker.ai. Finché è assente, i processi AI restano spenti e la suite usa il piano deterministico locale (manuale/check-in/SOS sempre attivi).'}</div></div>
   <div class="card pad"><div class="card-h" style="padding:0 0 var(--s-10)"><h2>Processi AI</h2></div>
     <div class="col" style="gap:var(--s-10)">${AI_FEAT_ORDER.map(k=>{const L=AI_FEAT_LAB[k]||[k,''];const on=!!F[k];return `
-      <div class="spread" style="align-items:flex-start;gap:var(--s-12);padding:var(--s-8) 0;border-bottom:1px solid var(--line)">
+      <div class="spread" style="align-items:flex-start;gap:var(--s-12);padding:var(--s-8) 0;border-bottom:1px solid var(--line-soft)">
         <div><b>${esc(L[0])}</b>${AI_PERSONAL.includes(k)?' <span class="chip" title="Invia al provider AI dati personali: si attiva solo dopo l’avviso privacy">dati personali</span>':''}<div class="small mut">${esc(L[1])}</div>${U[k]?`<div class="small" style="color:var(--warn)">${esc(U[k])}</div>`:''}</div>
         <label class="switch"><input type="checkbox" ${on?'checked':''} ${conf&&!U[k]?'':'disabled'} onchange="aiFeatSet('${k}',this)" aria-label="${esc(L[0])}"><span class="sl"></span></label>
       </div>`;}).join('')}</div>
@@ -5594,7 +5594,7 @@ async function agentRun(btn){
     if(r.answer) h+=`<div class="card pad" style="background:var(--info-soft);margin-bottom:var(--s-10)"><div class="small mut">${ii('sparkles')}${esc(aiProvLab(r.provider))}</div><div style="white-space:pre-wrap;margin-top:var(--s-4)">${esc(r.answer)}</div></div>`;
     if((r.actions||[]).length){ h+=`<div class="small mut" style="margin:var(--s-6) 0">Azioni eseguite:</div>`+r.actions.map(a=>{
       const okw=a.error?`<span class="chip s-da_correggere">errore: ${esc(a.error)}</span>`:(a.wrote?'<span class="chip s-attivo">scritto su DB</span>':'<span class="chip">lettura</span>');
-      const ar=agArgs(a.args); return `<div class="spread" style="padding:var(--s-4) 0;border-bottom:1px solid var(--line)"><span>${esc(agLab(a.name))}${ar?`<div class="small mut">${esc(ar)}</div>`:''}</span>${okw}</div>`;}).join(''); }
+      const ar=agArgs(a.args); return `<div class="spread" style="padding:var(--s-4) 0;border-bottom:1px solid var(--line-soft)"><span>${esc(agLab(a.name))}${ar?`<div class="small mut">${esc(ar)}</div>`:''}</span>${okw}</div>`;}).join(''); }
     // IO-2: le proposte restano in memoria JS (mai serializzate dentro un attributo HTML)
     AG_PENDING=r.pending||[];
     if(AG_PENDING.length){ h+=`<div class="card pad" style="background:var(--warn-soft);margin-top:var(--s-10)"><b class="small">Conferma richiesta</b>`+AG_PENDING.map((p,i)=>`
@@ -5894,7 +5894,7 @@ async function scnAiAnalysis(code,btn){
 async function aiSuggestRules(btn){
   const box=$('#srSuggest'); if(!box)return; btn.disabled=true; box.innerHTML='<div class="small mut">youworker.ai analizza la telemetria recente…</div>';
   try{ const r=await api('/sensor-rules/suggest',{method:'POST'});
-    box.innerHTML=`<div class="card pad" style="margin-bottom:var(--s-10);background:var(--info-soft)"><div class="small mut">✦ Proposte da <b>youworker.ai</b> (su ${r.observed} campioni) — da valutare e creare manualmente:</div>
+    box.innerHTML=`<div class="card pad" style="margin-bottom:var(--s-10);background:var(--info-soft)"><div class="small mut"><i class=ic-sparkles></i>Proposte da <b>youworker.ai</b> (su ${r.observed} campioni) — da valutare e creare manualmente:</div>
       <div style="white-space:pre-wrap;margin-top:var(--s-6)">${esc(r.suggestion)}</div></div>`;
   }catch(e){ box.innerHTML=`<div class="small" style="color:var(--bad-ink)">${esc(friendlyError(e))}</div>`; }
   finally{ btn.disabled=false; }
@@ -6013,7 +6013,7 @@ async function vProfili(v){
     // SL-01: gli allarmi salva-vita non si spengono da un profilo (il core li ignora comunque)
     const trg=PROF_TRIGGERS.map(([k,lab])=>k==='geofence'
       ?`<label class="tag" style="cursor:pointer;display:inline-flex;gap:var(--s-4);align-items:center"><input type="checkbox" data-trg="${k}" ${tg[k]===false?'':'checked'}> ${esc(lab)}</label>`
-      :`<span class="tag" style="display:inline-flex;gap:var(--s-4);align-items:center" title="Allarme salva-vita: sempre attivo, non si spegne da un profilo">🔒 ${esc(lab)}</span>`).join(' ')
+      :`<span class="tag" style="display:inline-flex;gap:var(--s-4);align-items:center" title="Allarme salva-vita: sempre attivo, non si spegne da un profilo"><i class=ic-lock></i>${esc(lab)}</span>`).join(' ')
       +`<div class="small mut" style="margin-top:var(--s-4)">SOS, uomo a terra, immobilità e check-in mancato sono sempre attivi per tutti: un profilo può spegnere solo gli allarmi di area.</div>`;
     const mem=(p.members||[]).map(m=>`<div class="row small" style="justify-content:space-between;margin-top:var(--s-4)">
         <span>${esc(m.email)} <span class="mut">· ${m.devices} dispositivi</span></span>
@@ -6032,7 +6032,7 @@ async function vProfili(v){
       </div>
       <div class="small mut" style="margin:var(--s-8) 0 var(--s-4)">Eventi attivi</div><div>${trg}</div>
       ${(()=>{ const im=p.immobility||{enabled:false,after_s:300,prewarn_s:60,min_move_m:15,shift_only:true}; return `
-      <div style="border-top:1px solid var(--line);margin-top:var(--s-10);padding-top:var(--s-8)">
+      <div style="border-top:1px solid var(--line-soft);margin-top:var(--s-10);padding-top:var(--s-8)">
         <label class="row small" style="gap:var(--s-6);align-items:center"><input type="checkbox" data-im="enabled" ${im.enabled?'checked':''}> <b>Rileva l'immobilità</b></label>
         <div class="small mut" style="margin:var(--s-4) 0 var(--s-6)">Se il lavoratore resta fermo oltre la soglia parte un allarme <b>Immobilità prolungata</b>.
           Prima, sull'app, compare «Stai bene?»: toccando «Sto bene» il conteggio riparte. Vale con badge in servizio o app attiva che trasmettono.</div>
@@ -6046,7 +6046,7 @@ async function vProfili(v){
           <label class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-14)"><input type="checkbox" data-im="shift_only" ${im.shift_only!==false?'checked':''}> Solo durante il turno</label>
         </div>
         ${!ACTIVE_MODS.has('workforce')?`<div class="small" style="margin-top:var(--s-6);color:var(--bad-ink)">Il modulo <b>Forza lavoro e turni</b> non è attivo: con «Solo durante il turno» l'immobilità non scatterà mai. Togli la spunta o chiedi di attivare il modulo.</div>`:''}</div>`; })()}
-      <div style="border-top:1px solid var(--line);margin-top:var(--s-10);padding-top:var(--s-8)">
+      <div style="border-top:1px solid var(--line-soft);margin-top:var(--s-10);padding-top:var(--s-8)">
         <div class="spread"><b class="small">Lavoratori (${(p.members||[]).length}) · ${p.devices_covered} dispositivi coperti</b></div>
         ${mem}
         <div class="row" style="gap:var(--s-6);margin-top:var(--s-8)"><select id="pSel_${p.id}" class="grow small">${users.map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select>
@@ -6174,13 +6174,13 @@ async function vGruppi(v){
     <div class="card pad"><h2 style="margin-bottom:var(--s-10)">Gruppi</h2>
       ${G.groups.map(g=>`<div class="b-box" style="margin-bottom:var(--s-8)">
         <div class="spread"><b>${esc(g.name)}</b><button class="btn-ico btn ghost" onclick="grpDel('${g.id}')">${ICON.x}</button></div>
-        <div class="small mut" style="margin:var(--s-6) 0">${g.members.map(m=>`<span class="tag" ${m.via_name?`title="dal gruppo di persone «${esc(m.via_name)}»"`:''}>${esc(m.email)} (${m.position})${m.via_name?' 👥':''}</span>`).join(' ')||'nessun membro'}</div>
+        <div class="small mut" style="margin:var(--s-6) 0">${g.members.map(m=>`<span class="tag" ${m.via_name?`title="dal gruppo di persone «${esc(m.via_name)}»"`:''}>${esc(m.email)} (${m.position})${m.via_name?' <i class=ic-users></i>':''}</span>`).join(' ')||'nessun membro'}</div>
         ${srcBox('grp', g.id, g.sources||[], G.people_groups||[])}
         <div class="row" style="gap:var(--s-6)"><select id="mSel_${g.id}" class="grow small">${users.map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select>
           <button class="btn ghost small" onclick="grpAdd('${g.id}')">+ membro</button></div>
         ${g.members.map(m=>`<div class="row small" style="justify-content:space-between;margin-top:var(--s-4)"><span>${esc(m.email)}</span>
           <span>${g.oncall_mode==='turni'?`<button class="btn ghost small" title="imposta subito reperibile" onclick="grpSetActive('${g.id}','${m.user_id}')">attiva ora</button> `:''}${m.via_name?`<span class="small mut" title="Si toglie dal gruppo di persone o scollegando il gruppo">da «${esc(m.via_name)}»</span>`:`<button class="btn-ico btn ghost" onclick="grpRm('${g.id}','${m.user_id}')">${ICON.x}</button>`}</span></div>`).join('')}
-        <div style="border-top:1px solid var(--line);margin-top:var(--s-8);padding-top:var(--s-8)">
+        <div style="border-top:1px solid var(--line-soft);margin-top:var(--s-8);padding-top:var(--s-8)">
           <div class="row small" style="gap:var(--s-6);align-items:center;flex-wrap:wrap">
             <span class="mut">Reperibilità:</span>
             <select id="ocMode_${g.id}" class="small" onchange="grpOncallToggle('${g.id}')">
@@ -6193,12 +6193,12 @@ async function vGruppi(v){
             <button class="btn ghost small" onclick="grpOncallSave('${g.id}')">Salva</button>
           </div>
           <div class="gsub" data-g="${g.id}">
-            <button class="gsub-b" data-k="cover" onclick="grpSub('${g.id}','cover')">⚙ Copertura·handoff·Slack</button>
-            <button class="gsub-b" data-k="policy" onclick="grpSub('${g.id}','policy')">⛓ Policy</button>
-            <button class="gsub-b" data-k="label" onclick="grpSub('${g.id}','label')">🏷 Label</button>
-            <button class="gsub-b" data-k="playbook" onclick="grpSub('${g.id}','playbook')">📋 Playbook</button>
-            <button class="gsub-b" data-k="assign" onclick="grpSub('${g.id}','assign')">👥 Assegnazioni</button>
-            <button class="gsub-b" data-k="shifts" onclick="grpSub('${g.id}','shifts')">📅 Turni</button>
+            <button class="gsub-b" data-k="cover" onclick="grpSub('${g.id}','cover')"><i class=ic-sliders></i>Copertura·handoff·Slack</button>
+            <button class="gsub-b" data-k="policy" onclick="grpSub('${g.id}','policy')"><i class=ic-link></i>Policy</button>
+            <button class="gsub-b" data-k="label" onclick="grpSub('${g.id}','label')"><i class=ic-tag></i>Label</button>
+            <button class="gsub-b" data-k="playbook" onclick="grpSub('${g.id}','playbook')"><i class=ic-clipboard></i>Playbook</button>
+            <button class="gsub-b" data-k="assign" onclick="grpSub('${g.id}','assign')"><i class=ic-users></i>Assegnazioni</button>
+            <button class="gsub-b" data-k="shifts" onclick="grpSub('${g.id}','shifts')"><i class=ic-calendar></i>Turni</button>
           </div>
           <div class="gsub-p" data-g="${g.id}" data-k="cover" hidden>
             <div class="col small" style="gap:var(--s-8);margin-top:var(--s-8)">
@@ -6280,7 +6280,7 @@ async function vGruppi(v){
           <button class="btn ghost small" onclick="ocMaint(0)">Termina</button></div>
         <div id="ocMaintOut" class="small mut" style="margin-top:var(--s-6)"></div>
         <h3 style="margin:var(--s-14) 0 var(--s-8)">Il mio calendario reperibilità</h3>
-        <button class="btn ghost small" onclick="ocCalendar(this)">📅 Genera URL (Apple/Google Calendar)</button>
+        <button class="btn ghost small" onclick="ocCalendar(this)"><i class=ic-calendar></i>Genera URL (Apple/Google Calendar)</button>
         <div id="ocCalOut" class="small" style="margin-top:var(--s-6);word-break:break-all"></div>
       </div>
     </div>
@@ -6359,7 +6359,7 @@ async function hbLoad(btn){ const out=$('#hbOut'); out.innerHTML='<span class="m
   try{ const r=await api('/heartbeat-monitors');
     const list=(r.monitors||[]).map(m=>`<div class="col small b-box" style="margin-bottom:var(--s-6)">
       <div class="row" style="justify-content:space-between;align-items:center"><b>${esc(m.name)}</b>
-        <span>${m.state==='down'?'<span style="color:var(--bad-ink)">⛔ down</span>':'<span style="color:var(--ok,green)">✓ ok</span>'} · timeout ${Math.round(m.timeout_s/60)}m
+        <span>${m.state==='down'?'<span style="color:var(--bad-ink)"><i class=ic-alert></i>down</span>':'<span style="color:var(--ok,green)"><i class=ic-check></i>ok</span>'} · timeout ${Math.round(m.timeout_s/60)}m
         <button class="btn-ico btn ghost" onclick="hbDel('${m.id}')">${ICON.x}</button></div>
       <code style="word-break:break-all">${esc(m.url)}</code> <button class="btn ghost small" onclick="navigator.clipboard.writeText('${m.url}');toast('Copiato','ok')">copia</button></div>`).join('')||'<div class="mut small">nessun monitor</div>';
     out.innerHTML=`${list}<div class="row small" style="gap:var(--s-6);align-items:center;margin-top:var(--s-6)">
@@ -6395,7 +6395,7 @@ async function ocTempScheds(btn){
         <button class="btn ghost small" onclick="ocTsDel('${s.id}','${gid}')">${ICON.x}</button></div>`; }).join('')||'<div class="small mut">Nessuna pianificazione temporanea.</div>';
     const uopts=(window._users||[]).map(u=>`<option value="${u.id}">${esc(u.email)}</option>`).join('');
     out.innerHTML=`${list}
-      <div class="col small" style="gap:var(--s-4);margin-top:var(--s-8);border-top:1px solid var(--line);padding-top:var(--s-8)">
+      <div class="col small" style="gap:var(--s-4);margin-top:var(--s-8);border-top:1px solid var(--line-soft);padding-top:var(--s-8)">
         <div class="row" style="gap:var(--s-6);align-items:center;flex-wrap:wrap">dal <input id="tsS" type="datetime-local"> al <input id="tsE" type="datetime-local"></div>
         <div id="tsBlocks"><div class="row tsblk" style="gap:var(--s-4);align-items:center;margin-top:var(--s-3)"><select class="small tsu">${uopts}</select> per <input type="number" class="tsh" min="1" value="12" style="width:56px"> ore</div></div>
         <div class="row" style="gap:var(--s-6);align-items:center"><button class="btn ghost small" onclick="ocTsAddBlock()">+ blocco</button>
@@ -6439,7 +6439,7 @@ async function ocCalendar(btn, rotate){
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)">
         <button class="btn ghost small" onclick="navigator.clipboard.writeText('${full}');toast('Copiato','ok')">copia</button>
         <button class="btn ghost small" onclick="ocCalRotate(this)">↻ ruota token</button>
-        <button class="btn ghost small" onclick="ocCalendarRevoke()">🗑 revoca</button>
+        <button class="btn ghost small" onclick="ocCalendarRevoke()"><i class=ic-trash></i>revoca</button>
       </div>`;
     if(rotate) toast('Token ruotato','ok'); }
   catch(e){ toast(e,'bad'); }
@@ -6458,14 +6458,14 @@ async function ocContacts(btn){
       <b class="small">${esc(m.email)}</b>
       <div class="row small" style="gap:var(--s-6);align-items:center;flex-wrap:wrap;margin-top:var(--s-4)">
         <span class="tag">tel</span> <span>${m.phone?esc(m.phone):'<i class="mut">nessun numero</i>'}</span>
-        ${m.opted_out?'<span style="color:var(--bad-ink)">⛔ SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)">✓ verificato</span>':'<span style="color:var(--warn,var(--warn))">⏳ da verificare</span>')}
-        ${m.voice_off?'<span style="color:var(--warn,var(--warn))">📵 chiamate disattivate dalla persona (tasto 9): riceve solo SMS</span>':''}
+        ${m.opted_out?'<span style="color:var(--bad-ink)"><i class=ic-alert></i>SMS disattivati dalla persona (STOP)</span>':(m.verified?'<span style="color:var(--ok,green)"><i class=ic-check></i>verificato</span>':'<span style="color:var(--warn,var(--warn))"><i class=ic-clock></i>da verificare</span>')}
+        ${m.voice_off?'<span style="color:var(--warn,var(--warn))"><i class=ic-phone></i>chiamate disattivate dalla persona (tasto 9): riceve solo SMS</span>':''}
         ${(m.opted_out||m.voice_off)?`<button class="btn ghost small" onclick="ocReactivate('${m.user_id}')" title="Manda alla persona la richiesta di riattivare gli avvisi: solo lei può farlo (risposta START o codice dall'app)">chiedi riverifica</button>`
           :(m.phone?`<button class="btn ghost small" onclick="ocCmVerify('${m.user_id}')">invia codice</button>
         <button class="btn ghost small" onclick="ocCmCode('${m.user_id}')">inserisci codice</button>
         <button class="btn ghost small" onclick="ocCmTest('${m.user_id}')">prova</button>`:'<span class="small mut">imposta il telefono nella scheda utente</span>')}
       </div>
-      <details style="margin-top:var(--s-6)" ontoggle="if(this.open)ocUserRules('${m.user_id}')"><summary class="small mut" style="cursor:pointer">⚙ Recapiti aggiuntivi e regole di notifica</summary>
+      <details style="margin-top:var(--s-6)" ontoggle="if(this.open)ocUserRules('${m.user_id}')"><summary class="small mut" style="cursor:pointer"><i class=ic-sliders></i>Recapiti aggiuntivi e regole di notifica</summary>
         <div id="ur_${m.user_id}" class="small mut" style="margin-top:var(--s-6)">apri per caricare…</div></details>
     </div>`).join('')||'<div class="small mut">Nessun reperibile. Aggiungi membri ai gruppi di escalation.</div>'; }
   catch(e){ out.innerHTML='<span class="small" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; }
@@ -6484,7 +6484,7 @@ async function ocUserRules(uid){
   try{ const r=await api('/oncall-contacts/'+uid+'/methods');
     const cms=(r.methods||[]).map(c=>`<div class="row small" style="gap:var(--s-6);align-items:center;margin-bottom:var(--s-3)">
       <span class="tag">${esc(cmKindLab(c.kind))}</span> <span>${esc(c.value)}</span>${c.label?` <span class="mut">(${esc(c.label)})</span>`:''}
-      ${c.disabled?'<span style="color:var(--bad-ink)">⛔</span>':(c.verified?'<span style="color:var(--ok,green)">✓</span>':`<button class="btn ghost small" onclick="ocCmV('${uid}','${c.id}')">verifica</button>`)}
+      ${c.disabled?'<span style="color:var(--bad-ink)"><i class=ic-alert></i></span>':(c.verified?'<span style="color:var(--ok,green)"><i class=ic-check></i></span>':`<button class="btn ghost small" onclick="ocCmV('${uid}','${c.id}')">verifica</button>`)}
       <button class="btn ghost small" onclick="ocCmT('${uid}','${c.id}')">prova</button>
       <button class="btn-ico btn ghost" onclick="ocCmDel('${uid}','${c.id}')">${ICON.x}</button></div>`).join('')||'<div class="mut">nessun recapito aggiuntivo</div>';
     const su=(r.status_pref===null||r.status_pref===undefined)?'inherit':(r.status_pref?'on':'off');
@@ -6526,7 +6526,7 @@ async function ocAbsences(btn){
   const members=(grp?grp.members:[]);
   try{ const r=await api('/oncall-overrides?group_id='+gid);
     const list=(r.overrides||[]).map(o=>`<div class="row small b-box" style="justify-content:space-between;margin-bottom:var(--s-4)">
-      <span>${o.remove_email?('➖ '+esc(o.remove_email)):''}${o.add_email?(' ➕ '+esc(o.add_email)):''} · ${new Date(o.start).toLocaleDateString(UI_LOCALE())}→${new Date(o.end).toLocaleDateString(UI_LOCALE())}</span>
+      <span>${o.remove_email?('− '+esc(o.remove_email)):''}${o.add_email?(' + '+esc(o.add_email)):''} · ${new Date(o.start).toLocaleDateString(UI_LOCALE())}→${new Date(o.end).toLocaleDateString(UI_LOCALE())}</span>
       <span><button class="btn ghost small" onclick='ocAbsEdit(${jattr(o)})'>modifica</button>
       <button class="btn-ico btn ghost" onclick="ocAbsDel('${o.id}')">${ICON.x}</button></span></div>`).join('')||'<div class="small mut">Nessuna assenza.</div>';
     out.innerHTML=`${r.note?`<div class="small mut">${esc(r.note)}</div>`:list}
@@ -6586,7 +6586,7 @@ function srcBox(kind, id, sources, people){
   const free=people.filter(g=>!linked.has(g.id));
   return `<div class="small" style="margin:var(--s-6) 0">
     <span class="mut">Membri dai gruppi di persone:</span>
-    ${sources.map(x=>`<span class="tag">👥 ${esc(x.name)} <button type="button" class="btn-x" onclick='srcDel(${jattr(kind)},${jattr(id)},${jattr(x.user_group_id)})' aria-label="Scollega ${esc(x.name)}" title="Scollega ${esc(x.name)}">${icon('x')}</button></span>`).join(' ')||'<span class="mut">nessuno</span>'}
+    ${sources.map(x=>`<span class="tag"><i class=ic-users></i>${esc(x.name)} <button type="button" class="btn-x" onclick='srcDel(${jattr(kind)},${jattr(id)},${jattr(x.user_group_id)})' aria-label="Scollega ${esc(x.name)}" title="Scollega ${esc(x.name)}">${icon('x')}</button></span>`).join(' ')||'<span class="mut">nessuno</span>'}
     ${free.length?`<span class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><select id="src_${kind}_${id}" class="small" aria-label="Gruppo di persone da collegare">${free.map(g=>`<option value="${esc(g.id)}">${esc(g.name)} (${g.members})</option>`).join('')}</select>
       <button class="btn ghost small" onclick='srcAdd(${jattr(kind)},${jattr(id)})'>+ collega</button></span>`:''}</div>`;
 }
@@ -6613,7 +6613,7 @@ function grpShiftsRender(gid){
     <select class="small" onchange="grpShiftsUser('${gid}',this.value)"><option value="">tutti</option>${users.map(u=>`<option value="${u}" ${S.user===u?'selected':''}>${esc(u)}</option>`).join('')}</select></div>`;
   let body;
   if(S.view==='cal'){ body=grpShiftsCalendar(shifts); }
-  else { body=shifts.map(s=>`<div class="row small" style="gap:var(--s-6);border-bottom:1px solid var(--line);padding:var(--s-3) 0">
+  else { body=shifts.map(s=>`<div class="row small" style="gap:var(--s-6);border-bottom:1px solid var(--line-soft);padding:var(--s-3) 0">
       <span style="min-width:200px">${new Date(s.start).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} → ${new Date(s.end).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>
       <span>${(s.oncall||[]).map(esc).join(', ')}</span></div>`).join('')||'<div class="mut">nessun turno</div>'; }
   $('#shf_'+gid).innerHTML=ctrl+body;
@@ -6649,7 +6649,7 @@ async function grpAssignLoad(gid){ const out=$('#asg_'+gid); out.innerHTML='<spa
         <div class="row small" style="gap:var(--s-4);margin-top:var(--s-4)"><select id="asgm_${a.id}" class="small">${uopts}</select>
           <button class="btn ghost small" onclick="asgMemAdd('${gid}','${a.id}')">+ membro</button></div></div>`;
     }).join('')||'<div class="mut">Nessuna assegnazione. Aggiungi coperture (es. weekend, notte).</div>';
-    out.innerHTML=`${list}<div class="col small" style="gap:var(--s-4);border-top:1px solid var(--line);padding-top:var(--s-8);margin-top:var(--s-4)">
+    out.innerHTML=`${list}<div class="col small" style="gap:var(--s-4);border-top:1px solid var(--line-soft);padding-top:var(--s-8);margin-top:var(--s-4)">
       <div class="row" style="gap:var(--s-4);align-items:center;flex-wrap:wrap"><input id="asgL_${gid}" placeholder="nome (es. Weekend)" style="width:min(130px,100%)">
         <select id="asgMode_${gid}" class="small"><option value="tutti">tutti insieme</option><option value="turni">a turni</option></select>
         <select id="asgType_${gid}" class="small"><option value="hourly">orario</option><option value="daily">giorn.</option><option value="weekly" selected>settim.</option><option value="monthly">mensile</option></select>
@@ -6657,7 +6657,7 @@ async function grpAssignLoad(gid){ const out=$('#asg_'+gid); out.innerHTML='<spa
         dalle <input id="asgS_${gid}" type="time"> alle <input id="asgE_${gid}" type="time">
         <button class="btn small" onclick="asgAdd('${gid}')">+ assegnazione</button></div>
       <div class="small faint">Ogni assegnazione aggiunge i suoi membri ai reperibili quando la sua finestra (giorni+orario, ora locale) è attiva. "a turni" = ruota i membri dell'assegnazione. Vuoto = 24h.</div>
-      <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><button class="btn ghost small" onclick="grpCalendar('${gid}')">📅 URL iCal del gruppo</button><span id="gcal_${gid}" class="small" style="word-break:break-all"></span></div></div>`;
+      <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><button class="btn ghost small" onclick="grpCalendar('${gid}')"><i class=ic-calendar></i>URL iCal del gruppo</button><span id="gcal_${gid}" class="small" style="word-break:break-all"></span></div></div>`;
   }catch(e){ out.innerHTML='<span style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</span>'; } }
 async function asgAdd(gid){ let days=''; for(let i=0;i<7;i++){ days+=($('#asgd_'+gid+'_'+i)?.checked)?'1':'0'; }
   const body={label:$('#asgL_'+gid).value||'', cov_days:days, cov_start:$('#asgS_'+gid).value||null, cov_end:$('#asgE_'+gid).value||null,
@@ -6667,7 +6667,7 @@ async function grpCalendar(gid,rotate){ try{ const r=await api('/groups/'+gid+'/
   $('#gcal_'+gid).innerHTML=`<code>${esc(full)}</code>
     <button class="btn ghost small" onclick="navigator.clipboard.writeText('${full}');toast('Copiato','ok')">copia</button>
     <button class="btn ghost small" onclick="grpCalRotate('${gid}')">↻ ruota</button>
-    <button class="btn ghost small" onclick="grpCalendarRevoke('${gid}')">🗑 revoca</button>`;
+    <button class="btn ghost small" onclick="grpCalendarRevoke('${gid}')"><i class=ic-trash></i>revoca</button>`;
   if(rotate) toast('Token ruotato','ok'); }catch(e){ toast(e,'bad'); } }
 async function grpCalRotate(gid){ if(await askConfirm('Rigenerare il token del gruppo? Il vecchio URL smetterà di funzionare.')) grpCalendar(gid,1); }
 async function grpCalendarRevoke(gid){ if(!await askConfirm('Revocare il feed del gruppo? L\'URL attuale smetterà di funzionare.'))return;
