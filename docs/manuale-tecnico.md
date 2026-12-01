@@ -491,6 +491,77 @@ Lotto 1 AI «Fondamenta» (P1-6, 01/12/2026), tutto in `core/src/ai.rs` (sezione
 - e2e: `qa/ai-foundations-e2e.sh` (59 controlli, finto fornitore locale che registra le richieste);
   unità `ai::lotto1_tests` (4).
 
+Lotto 2 AI «Centrale» (P1-1 + P1-3, 01/12/2026), codice in `core/src/ai_centrale.rs`, mig 0194:
+- **Contesto di un allarme** (`incident_context`, lo stesso per `GET /api/incidents/:id/ai-summary` e per
+  lo smistamento): tipo, stato, priorità, sede, ora di apertura e da quanto è aperto in parole, descrizione
+  del tipo dal catalogo (`catalogs::event_description`), salva-vita sì/no, esito, lavoratore da verificare;
+  lavoratore (nome e ruolo, mai l'email); dispositivo (nome, batteria in %, ultimo contatto
+  `GREATEST(last_seen_at,last_pos_at,last_telemetry_at)` e da quanto, stato del servizio); **posizione in
+  parole** (al chiuso con piantina/piano/zona, all'aperto con la precisione del GPS, oppure la sede; mai
+  coordinate); catena di avviso (`esc_alert_state` in parole: passo, ultimo avviso, ripetizioni, gruppo) e
+  indicazioni del gruppo (`alarm_groups.playbook`); gruppo dell'allarme risolto come il motore
+  (`forced_group_id`, profilo di protezione, `alarm_routing`, gruppo predefinito); reperibili adesso del
+  gruppo (o di tutti i gruppi) da `esc_native_oncall_contacts` con `st.clock`; colleghi con turno in corso
+  nella stessa sede; ultime 15 voci di cronologia con il dettaglio in parole (`tl_text`, mai numeri di
+  telefono); allarmi precedenti dello stesso lavoratore o dispositivo negli ultimi
+  `ai.smistamento_storico_giorni` (Parametri dell'azienda, 30) con le sedi di chi chiede, quanti e per
+  tipo, ultimi 5. Con un fornitore esterno gli allarmi precedenti art. 9 (`art9_of`, la regola di
+  `incident_is_art9` senza leggere il DB) sono esclusi. Ogni dato citabile ha un `rif` (T cronologia, D
+  dispositivo, P lavoratore/colleghi, R reperibili, G indicazioni del gruppo, A allarmi precedenti); la
+  risposta ha `sources` (rif, tipo, id vero) e `period` (dall'apertura ad adesso + giorni di storico).
+  Tutto passa da `AiCtx::facts` (etichette, ora locale, niente email). Letture sul pool privilegiato,
+  sempre con `tenant_id` anche nei join.
+- **Suggerimento di smistamento** (`POST /api/incidents/:id/ai-triage`, feature `dispatch_hint`, ora
+  attiva): moduli assistant + uno di `ESCALATION_MODS`, permesso `incidents.handle`, sedi
+  (`guard_incident_site`). Con un fornitore esterno 403 con il motivo art. 9 prima di contare la
+  richiesta (la feature è in `AI_ART9_FEATURES`), e comunque 403 per un allarme art. 9. Classe
+  «pulsante». Il modello scrive righe «1. testo [T2] [D1]»; `parse_steps` tiene solo i riferimenti che
+  esistono (gli altri contati in `dropped_refs`), testo vuoto/troncato/senza elenco = 502 in parole.
+  Registro `ai_incident_triage`. È escluso dalle funzioni salva-vita (`life_safety_path`: nessuna rotta
+  `/api/incidents/…/ai-…` resta attiva con l'azienda sospesa).
+- **«Aggiungi come nota»**: `POST /api/incidents/:id/note` accetta `ai: "sintesi"|"smistamento"`; la nota
+  è della persona (`by` = chi è collegato, `incidents.handle`, sedi), il core antepone «[Suggerimento di
+  smistamento · testo generato dall'AI (fornitore), da verificare]» e salva `detail.ai = {kind,
+  provider}`; registro `incident_note_ai`. `GET /api/incidents/:id/timeline` restituisce anche l'`id` di
+  ogni voce (le fonti T puntano lì).
+- **Passaggio di consegne**: `GET /api/centrale/handover?hours=` (permesso `incidents.handle`, moduli
+  `ESCALATION_MODS`, ore 1-72, predefinito `centrale.consegne_ore` = 8) calcola dal DB (`handover_compute`,
+  sedi di chi chiede): allarmi aperti (tutti, dal più vecchio, con la catena in parole), presi in carico
+  con chi li ha (assegnatario o ultima presa in carico), chiusi nel periodo con l'esito, check-in scaduti
+  nel periodo (con l'allarme aperto, via `events.idem_key='checkin-<id>'`; solo con Lavoratore isolato),
+  catene esaurite, avvisi non riusciti e allarmi senza destinatari (cronologia `esc_delivery_failed`,
+  `esc_nessun_destinatario`), persone dei gruppi con il numero in STOP (`phone_opt_out_at` o
+  `contact_optout`), reperibili adesso e al prossimo cambio entro 48 ore (`esc_group_shifts`), note di
+  passaggio turno dei gruppi (`esc_handoff_notes`). Conteggi veri anche quando gli elenchi sono
+  accorciati a 50. `POST /api/centrale/handover/ai` (feature `handover_summary`, dati personali, in
+  `AI_ART9_FEATURES`: con un fornitore esterno 403 con il motivo, i conteggi restano) manda i fatti con i
+  riferimenti A1… e restituisce la bozza, la tabella `refs` e gli stessi dati calcolati. `POST
+  /api/centrale/handovers` salva (`incidents.handle`, conferma in console): periodo di al massimo 72 ore
+  che finisce adesso, dati RICALCOLATI dal core (mai quelli della console), `prose_ai_provider` messo dal
+  core, `prose_refs` filtrati sugli allarmi ricalcolati, sedi dell'autore in `sites`; registro
+  `centrale_handover_saved`. `GET /api/centrale/handovers[?limit=]` e `/api/centrale/handovers/:id`
+  (`incidents.view` o `incidents.handle`): chi ha sedi assegnate legge solo le consegne con `sites`
+  compreso nelle sue (`sites <@ $acl`), l'altra azienda mai (RLS).
+- **Tabella `app.centrale_handovers`** (mig 0194): periodo, autore (`author_id`, nome), `sites`, `data`
+  (fotografia calcolata), `prose`, `prose_ai_provider`, `notes`, `created_at` da `st.clock`. RLS
+  `tenant_isolation`, `app_rt` solo SELECT e INSERT (nessuna modifica dalla console), trigger
+  `yw_same_tenant` sull'autore. GDPR: nell'export («consegne_centrale»), autore pseudonimo
+  all'anonimizzazione, cancellazione con la conservazione dei dati (`purge_tenant`).
+- **Console** (`app.html`, classi `.ai-*`/`.ho-*`/`.src-hit` in `app.css`): sezione «Aiuto dell'AI» nella
+  scheda (`aiIncBox`, `aiTriage`, `aiTriageHtml`, `aiSrcGo`, `aiAddNote`); la richiesta parte solo dal
+  pulsante e il risultato non viene scritto se nel frattempo si è aperto un altro allarme. «Passaggio di
+  consegne» in testata della Centrale (`hoOpen`, `hoRender`, `hoAi`, `hoSave`, `hoCopy`, `hoView`),
+  «Ultime consegne» caricato dopo il disegno della pagina (`cenHoLatest`). Popup, suono e presa in carico
+  non sono toccati.
+- Pagina AI: `dispatch_hint` «Suggerimento di smistamento» (non più «in preparazione») e
+  `handover_summary` «Bozza del passaggio di consegne», con i dati inviati; si accendono con l'avviso
+  privacy come gli altri processi con dati personali.
+- `ai_send_err`: un collegamento che non si apre entro 5 secondi (`connect_timeout`) è «fornitore AI
+  irraggiungibile: il server AI non accetta il collegamento entro 5 secondi…», non più «non ha risposto
+  entro N secondi» (che resta per l'attesa della risposta).
+- e2e: `qa/ai-centrale-e2e.sh` (56 controlli, finto fornitore locale; in run-all); unità
+  `ai_centrale::lotto2_tests` (4).
+
 ---
 
 <a id="cap5"></a>

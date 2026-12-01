@@ -4,6 +4,7 @@ mod devices;
 mod iot;
 mod field;
 mod ai;
+mod ai_centrale; // lotto 2 AI «Centrale»: suggerimento di smistamento, sintesi arricchita, passaggio di consegne
 mod oncall; mod crypto;
 #[allow(dead_code)] mod escalation; // calcolo dei gradini di escalation (libreria pura, testata)
 mod delivery; // canali di consegna nativi dell'escalation (SMS/voce/email, sink di prova)
@@ -208,6 +209,12 @@ fn extra_routes() -> Router<AppState> {
         .route("/api/email-inboxes", get(api::email_inbox_list).post(api::email_inbox_create))
         .route("/api/email-inboxes/:id", axum::routing::delete(api::email_inbox_del))
         .route("/api/oncall-now-native", get(api::oncall_now_native))
+        // Lotto 2 AI «Centrale» (01/12/2026): suggerimento di smistamento (dispatch_hint) e passaggio di consegne
+        .route("/api/incidents/:id/ai-triage", post(ai_centrale::incident_ai_triage))
+        .route("/api/centrale/handover", get(ai_centrale::handover_get))
+        .route("/api/centrale/handover/ai", post(ai_centrale::handover_ai))
+        .route("/api/centrale/handovers", get(ai_centrale::handovers_list).post(ai_centrale::handover_save))
+        .route("/api/centrale/handovers/:id", get(ai_centrale::handover_read))
 }
 
 fn main() -> anyhow::Result<()> {

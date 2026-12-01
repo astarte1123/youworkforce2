@@ -16,6 +16,9 @@ interrogati solo i server AI interni già configurati.
 - Lotto 1 «Fondamenta» fatto lo stesso giorno: etichette, fuso, lingua, nome reale del fornitore,
   risposte vuote o troncate come errore, tempi e token per classe nei Parametri, `dispatch_hint`, art. 9,
   sedi negli strumenti IoT e nel brief, niente email al fornitore (vedi «Lotto 1 · Fondamenta: fatto»).
+- Lotto 2 «Centrale» fatto lo stesso giorno: sintesi arricchita e «Suggerimento di smistamento» con le fonti
+  cliccabili, «Aggiungi come nota», passaggio di consegne con conteggi dal DB e bozza dell'AI facoltativa,
+  record delle consegne (mig 0194) (vedi «Lotto 2 · Centrale: fatto»).
 
 ## A. Copertura attuale (area → AI oggi → problemi → cosa manca)
 
@@ -98,7 +101,7 @@ locale; test con fornitore finto locale più casi di riferimento sul contenuto e
 |---|---|
 | 0 · Operativo (**fatto 01/12**) | connessioni di acme e idealverde sul server interno; ripristino corretto in `qa/ai-e2e.sh`; controllo reale della trascrizione nella verifica |
 | 1 · Fondamenta (**fatto 01/12**) | P1-6; sede negli strumenti IoT e nel brief |
-| 2 · Centrale | P1-1 smistamento arricchito; P1-3 passaggio di consegne |
+| 2 · Centrale (**fatto 01/12**) | P1-1 smistamento arricchito; P1-3 passaggio di consegne |
 | 3 · Documenti | P1-2 rapporto post-incidente; report per ambito |
 | 4 · Strumenti dell'agente | strumenti di lettura per turni, reperibilità, ronde, consuntivi, qualifiche, mezzi, meteo, piano; P1-5 assistente sopra l'agente |
 | 5 · Campo | P1-4 intervento da testo/email; nota vocale strutturata e brief nell'app |
@@ -265,3 +268,63 @@ unità `ai::lotto1_tests` 4/4 (11/11 con AI e Parametri); stesse suite di prima 
 gate verdi. Giro cliccato 22/22: in più «Analisi AI» del cruscotto Health Care disattivata con il motivo
 art. 9 con fornitore esterno e funzionante con il server interno, e le richieste AI vere della console
 portano `x-yw-lang` (`it`, poi `en` dopo il cambio di lingua).
+
+## Lotto 2 · Centrale: fatto (01/12/2026)
+
+Codice in `core/src/ai_centrale.rs` (nuovo), `core/src/ai.rs` (sintesi arricchita, `art9_of`,
+`handover_summary`), `core/src/api.rs` (nota con il marchio dell'AI, id delle voci di cronologia, AI fuori
+dalle funzioni salva-vita), `core/src/privacy.rs` (export, anonimizzazione, conservazione), console
+(`app.html`, `app.css`, i18n). Migrazione 0194 `app.centrale_handovers` (RLS `tenant_isolation`, `app_rt`
+solo lettura e inserimento). Nuovi Parametri dell'azienda: `ai.smistamento_storico_giorni` (30),
+`centrale.consegne_ore` (8).
+
+| # | Voce | Com'è ora |
+|---|---|---|
+| 1 | Contesto di un allarme | solo ciò che l'operatore vede, in parole e ora locale, senza email: lavoratore (nome, ruolo), dispositivo (batteria, ultimo contatto), posizione in parole (mai coordinate), da quanto è aperto, passo e stato della catena di avviso, gruppo e sue indicazioni, reperibili adesso (nomi), colleghi in servizio nella sede, ultime 15 voci di cronologia, allarmi precedenti dello stesso lavoratore o dispositivo negli ultimi 30 giorni (con un fornitore esterno mai quelli sanitari). Usato da «Sintesi AI» e smistamento |
+| 2 | «Suggerimento di smistamento» | `dispatch_hint` attivo: passi numerati (chiama il lavoratore, poi collega o reperibile per nome, cosa controllare, quando chiamare i soccorsi secondo le indicazioni del gruppo); ogni passo con le fonti cliccabili (voce di cronologia, dispositivo, persona, reperibile, indicazioni del gruppo, allarme precedente) che puntano a id veri; riferimenti inventati tolti e segnalati; marcato come suggerimento che non agisce |
+| 3 | A richiesta | solo dal pulsante, classe «pulsante», fornitore e periodo dei dati in testa; scheda, popup, suono, mappa e presa in carico non lo aspettano; errore in parole e scheda utilizzabile |
+| 4 | «Aggiungi come nota» | con conferma, dall'endpoint delle note: autore la persona, testo marcato «[… · testo generato dall'AI (fornitore), da verificare]», in cronologia «Nota con testo dell'AI»; registro `incident_note_ai` |
+| 5 | Art. 9 | con fornitore esterno smistamento e bozza delle consegne spenti con il motivo (nulla parte), «Sintesi AI» di uomo a terra/immobilità/cadute/misure sanitarie disattivata con il motivo; in sede tutto consentito (regole del lotto 1 riusate) |
+| 6 | Passaggio di consegne | pulsante in Centrale (operatore, amministratore, responsabile); periodo 8 ore modificabile (1-72); conteggi ed elenchi calcolati dal DB con le sedi di chi chiede (aperti dal più vecchio, presi in carico e da chi, chiusi con l'esito, check-in scaduti, catene esaurite, avvisi non riusciti, senza reperibili, numeri in STOP, reperibili adesso e al prossimo cambio, note di passaggio turno); ogni voce apre l'allarme; bozza dell'AI facoltativa marcata «bozza» con gli allarmi citati cliccabili e i conteggi del sistema accanto; copia del testo; salvataggio con conteggi ricalcolati dal core; «Ultime consegne» in testata per il turno dopo |
+| 7 | Pagina AI | «Suggerimento di smistamento» (non più «in preparazione») e «Bozza del passaggio di consegne» dichiarati con i dati inviati; si accendono con l'avviso privacy dell'amministratore |
+
+Scelta art. 9 per le consegne (documentata in AI-L2-2): tutto il processo `handover_summary` segue la regola
+art. 9 (solo server interno), la strada più prudente e coerente con lo smistamento; conteggi, elenchi,
+copia e salvataggio restano sempre disponibili senza AI.
+
+**Verifiche (01/12/2026):** nuova suite `qa/ai-centrale-e2e.sh` 56/56 (finto fornitore locale che
+registra le richieste; in run-all): contesto (etichette, ora locale di Tokyo, niente email, niente
+coordinate, batteria, passo 2 della catena, reperibile e collega per nome, allarmi precedenti senza uomo a
+terra con fornitore esterno e con in sede), smistamento a richiesta con fonti che puntano a id veri del DB
+(lavoratore, reperibile, dispositivo, gruppo, voce di cronologia uguale all'id della cronologia della scheda)
+e riferimento inventato scartato, nota della persona con marchio e fornitore, prima/dopo identico su
+allarmi, catena di avviso, reperibilità e prese in carico, art. 9 esterno (403, nulla al fornitore) e in
+sede, risposte vuota/troncata/senza elenco come errore, fornitore lento 14 s: elenco, cronologia e presa in
+carico in circa 0,25 s mentre l'AI lavora, conteggi delle consegne uguali al DB, sedi, 72 ore massime,
+bozza con riferimenti agli allarmi, salvataggio (autore, sedi, fornitore, conteggi ricalcolati, riferimenti
+falsi tolti), lettura per il turno dopo, sedi in lettura, altra azienda (404, elenco vuoto), RLS col ruolo
+applicativo. Unità `ai_centrale::lotto2_tests` 4/4 (12/12 con `ai::lotto1_tests` e `ai_net_tests`),
+`settings` 2/2. Suite esistenti: `ai-foundations-e2e` 59/59 (aggiornato il nome dello smistamento),
+`ai-e2e` 20/20, `ai-agent-e2e` 20/20, `ai-guards-e2e` 53/53, `loneworker-e2e` 15/15,
+`life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `console-po-e2e` 35/35, `ui-guards-e2e` 23/23,
+`miei-allarmi-e2e` 3/3, `escalation-delivery-guards-e2e` 13/13, `settings-params-e2e` 19/19,
+`gdpr-audit-e2e` 26/26; `po-safety-e2e` 46/51: falliscono solo i 5 controlli della notifica push «Stai bene?» perché la chiave VAPID nel DB è cifrata con la chiave dei segreti n. 27, che non esiste più (oggi c'è solo la n. 28): la rotazione della chiave dei segreti non ricifra `app.webpush_vapid`; fuori dal lotto 2, segnalato; gate `console-syntax`, `handler-guards` (512 rotte), `i18n-gate`,
+`ui-drift-check`, `glossary-check`, `state-tones-check`, `touch-targets-check` (17 a 390 px),
+`owner-pool-audit` (521 query) verdi. Giro cliccato con Chrome senza finestra a 1440 e 390 px su
+un'azienda usa-e-getta (43/43): uomo a terra con fornitore esterno, «Sintesi AI» e «Suggerimento di
+smistamento» disattivati con il motivo art. 9 e nessuna richiesta all'AI; consegne con conteggi del sistema
+e bozza AI disattivata con il motivo; in sede scheda pronta senza chiamate all'AI, suggerimento con 4 passi,
+fornitore e periodo, clic sulla fonte «Cronologia» e «Badge 12» che evidenziano la voce e il dispositivo,
+conferma e nota «Nota con testo dell'AI» in cronologia, allarme ancora da prendere in carico; consegne con
+bozza, note, salvataggio, «Ultime consegne» in testata e rilettura; su telefono ogni comando nuovo almeno
+44×44. Dubbi per il PO: AI-L2-1..5 in `docs/dubbi-po.md`.
+
+**Prova reale finale (acme, server interno 10.20.10.24): non riuscita per la rete.** Configurazione AI di acme
+fotografata e ripristinata con `qa/lib/ai-snapshot.sh` (impronta `19dcacae…` identica prima e dopo), smistamento
+acceso solo per la prova. Il server 10.20.10.24 alle 20:30 non accettava collegamenti (anche `GET /v1/models`
+dalla stessa macchina: nessuna risposta in 8 s), quindi il suggerimento ha risposto con un errore in parole e la
+qualità della risposta del modello vero va ancora provata. La prova ha mostrato un messaggio sbagliato del lotto
+1: un collegamento che non si apre entro 5 secondi diceva «il fornitore AI non ha risposto entro 60 secondi».
+Corretto in `ai_send_err`: ora «fornitore AI irraggiungibile: il server AI non accetta il collegamento entro 5
+secondi (…)», verificato con «Verifica collegamento» su un'azienda usa-e-getta puntata a un indirizzo interno
+che non risponde.

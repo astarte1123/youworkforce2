@@ -92,3 +92,8 @@ Giulia Verdi
 Risposta vera.
 scritto da Giulia Verdi.
 scritto da giulia_verdi@acme.it.
+# lotto 2 AI (01/12/2026): dati di prova dei test unitari di core/src/ai_centrale.rs
+Chiama Mario Rossi
+Non so cosa suggerire.
+lo stesso allarme ha lo stesso riferimento
+testo tra parentesi che non è un riferimento resta

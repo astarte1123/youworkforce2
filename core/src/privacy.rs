@@ -107,6 +107,8 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     // AI-11 (audit 30/11/2026): report generati con l'AI dalla persona e registro dei suoi consumi AI
     ("report_ai", "ai_reports", "created_by_user"),
     ("uso_assistente_ai", "ai_usage", "user_id"),
+    // lotto 2 AI (01/12/2026): passaggi di consegne della Centrale salvati dalla persona
+    ("consegne_centrale", "centrale_handovers", "author_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).
@@ -186,6 +188,10 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
                    params = CASE WHEN params ? 'prompt' THEN jsonb_set(params, '{prompt}', '\"[rimosso: anonimizzato]\"') ELSE params END
                  WHERE tenant_id=$2 AND (created_by_user=$1 OR lower(created_by)=lower($3))")
         .bind(uid).bind(tid).bind(&old_email).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    // lotto 2 AI: consegne della Centrale scritte dalla persona: autore pseudonimo (il contenuto resta: è il
+    // registro del turno dell'azienda)
+    sqlx::query("UPDATE app.centrale_handovers SET author=$3 WHERE author_id=$1 AND tenant_id=$2")
+        .bind(uid).bind(tid).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
     // email/telefono in chiaro in audit, log di consegna e comandi: sostituiti
     let mut idents: Vec<String> = vec![old_email.clone()];
     if let Some(p) = old_phone.clone().filter(|p| !p.is_empty()) { idents.push(p); }
@@ -473,6 +479,8 @@ pub async fn purge_tenant(st: &AppState, tid: Uuid, days: i64) -> Value {
     let n_ai = del("DELETE FROM app.ai_reports WHERE tenant_id=$2 AND created_at < $1").await;
     let _ = del("DELETE FROM app.ai_agent_pending WHERE tenant_id=$2 AND created_at < $1").await;
     let _ = del("DELETE FROM app.ai_usage WHERE tenant_id=$2 AND at < $1").await;
+    // lotto 2 AI: passaggi di consegne della Centrale (contengono nomi e allarmi del turno)
+    let _ = del("DELETE FROM app.centrale_handovers WHERE tenant_id=$2 AND created_at < $1").await;
     // AC-06: registro in sola aggiunta; la conservazione è l'altra operazione ammessa (transazione dichiarata).
     // Catena di hash (lotto D4): si cancella solo l'inizio della catena e se ne registra l'ancora.
     let n_aud = async {

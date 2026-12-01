@@ -1290,7 +1290,9 @@ async function vCentrale(v){
   // export: dataset filtrato COMPLETO (tutte le pagine della vista corrente), non solo la pagina a schermo
   registerExport('centrale-allarmi', ()=>({ headers:['Tipo','Sede','Assegnato','Stato','Priorità','Riferimento'],
     rows: cenFiltered().map(i=>[ etypeLabel(i.etype), i.site||'', i.assignee||'', stateLabel(i.state), (i.priority||0), incRef(i.correlation) ]) }));
-  v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk?`<span class="row cen-bulk" style="gap:var(--s-8)">${bulk}</span>`:''}${onc}</div></div>
+  // Lotto 2 AI (P1-3): passaggio di consegne per chi gestisce gli allarmi (conteggi dal sistema, bozza AI facoltativa)
+  const hoBtn = hoCan() ? `<button type="button" class="btn ghost small" onclick="hoOpen()">${icon('clipboard')} Passaggio di consegne</button>` : '';
+  v.innerHTML=`<div class="page-h"><div><h1>${t('cen_title','Centrale allarmi')}</h1><div class="mut" id="cenHdr">${cenHdr(I,CK,ckOn)}</div></div><div class="row" style="gap:var(--s-8);align-items:center">${bulk?`<span class="row cen-bulk" style="gap:var(--s-8)">${bulk}</span>`:''}${hoBtn}<span id="cenHo"></span>${onc}</div></div>
   ${ckErr?`<div class="card pad note bad" role="alert" style="margin-bottom:var(--s-10)"><b>Check-in non caricati</b> <span class="small mut">— ${esc(friendlyError(ckErr))}. I check-in scaduti potrebbero non essere visibili.</span> <button type="button" class="btn ghost sm" onclick="route()">Riprova</button></div>`:''}
   <div class="cen-split"><div class="cen-list">
     <div class="cen-filters">
@@ -1312,6 +1314,7 @@ async function vCentrale(v){
   cenRender();
   if(CEN.sel && I.some(x=>x.id===CEN.sel) && (cenWide()||CEN.openSel)) openIncident(CEN.sel);
   CEN.openSel=false;
+  cenHoLatest(); // dopo il disegno: la Centrale non aspetta mai le consegne
 }
 function cenHdr(I,CK,ckOn){ const scaduti=CK.filter(c=>c.state==='scaduto').length;
   return `${I.length} ${t('cen_incidents','allarmi')}${ckOn?` · ${CK.length} ${t('cen_checkins_n','check-in')} (${scaduti} ${t('cen_expired','scaduti')})`:''} · ${t('cen_live','live')}`; }
@@ -1540,7 +1543,7 @@ async function openIncident(id){
   const timer = i.opened_at ? `<div class="inc-timer${i.state==='aperto'?' hot':''}"><b data-since="${esc(i.opened_at)}">${sinceTxt(i.opened_at)}</b>
       <span>${i.state==='aperto'?'senza presa in carico':i.state==='chiuso'?'dall\'apertura (chiuso)':'dall\'apertura'}</span></div>` : '';
   const et=escTxt(i);
-  const oncall = OC.available&&(OC.oncall||[]).length ? `<div class="inc-sec"><h3>Reperibili adesso</h3><div class="small">${(OC.oncall||[]).map(o=>esc(o.user)).join(' · ')}</div></div>` : '';
+  const oncall = OC.available&&(OC.oncall||[]).length ? `<div class="inc-sec" id="incOnc"><h3>Reperibili adesso</h3><div class="small">${(OC.oncall||[]).map(o=>esc(o.user)).join(' · ')}</div></div>` : '';
   incPanel(`Allarme · ${esc(etypeLabel(i.etype))}`, `
     <div class="inc-head"><div class="ih-main"><div class="ih-who">${esc(i.worker||'Lavoratore non indicato')}</div>
         <div class="ih-sub">${esc(etypeLabel(i.etype))}${i.opened_at?' · aperto alle '+new Date(i.opened_at).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}):''}</div>
@@ -1556,27 +1559,96 @@ async function openIncident(id){
     </div>
     ${i.attribution_uncertain?banner('warn','Attribuzione da verificare.',esc(i.attribution_note||'Il lavoratore attribuito potrebbe non corrispondere a chi indossava il dispositivo al momento dell\'evento.'),{inPage:true}):''}
     <dl class="inc-kv">
-      <dt>Lavoratore</dt><dd>${esc(i.worker||'—')}</dd>
+      <dt>Lavoratore</dt><dd id="incWho">${esc(i.worker||'—')}</dd>
       <dt>Telefono</dt><dd>${i.worker_phone?`<span class="mono">${esc(i.worker_phone)}</span>`:'<span class="mut">non registrato</span>'}</dd>
-      ${i.device?`<dt>Dispositivo</dt><dd>${esc(i.device)}</dd>`:''}
+      ${i.device?`<dt>Dispositivo</dt><dd id="incDev">${esc(i.device)}</dd>`:''}
       <dt>Sede</dt><dd>${esc(i.site||'—')}</dd>
       <dt>Assegnato a</dt><dd>${esc(i.assignee||'—')}</dd>
       <dt>Riferimento</dt><dd class="mono" title="Codice breve per citare questo allarme con i colleghi o con l’assistenza">${esc(incRef(i.correlation))}</dd>
     </dl>
     ${oncall}${assignBox}${noteBox}
-    ${aiIncBtn({id,etype:i.etype})}
+    ${aiIncBox({id,etype:i.etype},canResp)}
     <h3 style="margin:var(--s-18) 0 var(--s-10)">Cronologia</h3>
-    <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li><div class="t">${tlTitle(e.kind)}${e.at?` <span class="small mut" style="font-weight:400">· ${tlWhen(e.at)}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
+    <ul class="timeline">${tl.map(e=>{const dt=fmtDetail(e.kind,e.detail);return `<li${e.id?` id="tl-${esc(e.id)}"`:''}><div class="t">${tlTitle(e.kind,e.detail)}${e.at?` <span class="small mut" style="font-weight:400">· ${tlWhen(e.at)}</span>`:''}</div>${dt?`<div class="small mut">${dt}</div>`:''}</li>`;}).join('')||'<li class="mut">—</li>'}</ul>`);
   // PO 01/12/2026: mappa (o piantina) col punto del collega nella scheda; nasce quando la scheda è visibile
   const pe=document.getElementById('incPos'); const pp=posFromInc(i); if(pe&&posHas(pp)) posMap(pe,pp);
 }
-async function aiIncidentSummary(id,btn){ aiRun(btn,$('#aiIncOut'),'/incidents/'+id+'/ai-summary',{},'summary'); }
+// ---- Lotto 2 AI «Centrale» (01/12/2026): sintesi arricchita, suggerimento di smistamento, «Aggiungi come nota» ----
+// Le richieste all'AI partono SOLO dal pulsante: la scheda, il popup, il suono, la mappa e «Prendi in carico» non le
+// aspettano mai. Il testo dell'AI è un suggerimento: non prende in carico, non chiude e non avvisa nessuno; la nota
+// la salva la persona (con conferma), marcata come testo dell'AI con il nome del fornitore.
+const AI_LAST={}, AI_TRI={};
+function aiPeriodTxt(p){ if(!p) return '';
+  return `dati dall’apertura dell’allarme (${fmtDT(p.from)}) ad adesso · allarmi precedenti degli ultimi ${esc(String(p.history_days))} giorni`; }
+async function aiIncidentSummary(id,btn){ const box=$('#aiIncOut');
+  const r=await aiRun(btn,box,'/incidents/'+id+'/ai-summary',{},'summary',r=>`${aiProvLab(r)} · ${aiPeriodTxt(r.period)}`);
+  if(r&&String(r.summary||'').trim()&&box&&document.body.contains(box)){ AI_LAST[id+':sintesi']={text:String(r.summary).trim(),prov:aiProvLab(r)};
+    const c=box.querySelector('.ai-card'); if(c) c.insertAdjacentHTML('beforeend',aiNoteBtn(id,'sintesi')); } }
 // Decisione PO 01/12/2026 (art. 9): uomo a terra, cadute e immobilità solo con un server AI interno
 const AI_ART9=e=>/^(man_down|immobilita)$|caduta|fall/.test(String(e||''));
-function aiIncBtn(i){ if(!AI_FEAT.incident_summary) return '';
+function aiIncBox(i,canResp){
+  const sum=!!AI_FEAT.incident_summary, triOff=(AI_INFO.unsupported||{}).dispatch_hint, tri=!!AI_FEAT.dispatch_hint&&canResp;
+  if(!sum&&!tri&&!(triOff&&canResp)) return '';
   const off=AI_ART9(i.etype)&&!AI_INFO.onprem;
-  return `<div class="row" style="gap:var(--s-6);margin-top:var(--s-14)"><button class="btn ghost small" ${off?'disabled':`onclick="aiIncidentSummary('${i.id}',this)"`}>${icon('sparkles')} Sintesi AI</button></div>`+
-    (off?`<div class="ai-off small">Sintesi AI non disponibile per questo allarme: può rivelare dati sulla salute (art. 9 GDPR) e il fornitore AI configurato (${esc(AI_INFO.provider_label||'esterno')}) è esterno. Serve un server AI interno all’azienda.</div>`:'')+`<div id="aiIncOut"></div>`; }
+  const b1=sum?`<button type="button" class="btn ghost small" ${off?'disabled':`onclick="aiIncidentSummary('${i.id}',this)"`}>${icon('sparkles')} Sintesi AI</button>`:'';
+  const b2=tri?`<button type="button" class="btn ghost small" onclick="aiTriage('${i.id}',this)">${icon('sparkles')} Suggerimento di smistamento</button>`
+    :(triOff&&canResp)?`<button type="button" class="btn ghost small" disabled>${icon('sparkles')} Suggerimento di smistamento</button>`:'';
+  return `<div class="inc-sec ai-inc"><h3>Aiuto dell’AI</h3><div class="ai-acts">${b1}${b2}</div>
+    ${sum&&off?`<div class="ai-off small">Sintesi AI non disponibile per questo allarme: può rivelare dati sulla salute (art. 9 GDPR) e il fornitore AI configurato (${esc(AI_INFO.provider_label||'esterno')}) è esterno. Serve un server AI interno all’azienda.</div>`:''}
+    ${!tri&&triOff&&canResp?`<div class="ai-off small">Suggerimento di smistamento non disponibile. ${esc(triOff)}</div>`:''}
+    <div class="small mut ai-hint">Solo suggerimenti da verificare: l’AI non prende in carico, non chiude e non avvisa nessuno.</div>
+    <div id="aiIncOut"></div><div id="aiTriOut"></div></div>`; }
+function aiNoteBtn(id,kind){ return can(['operatore','tenant_admin','reperibile','responsabile'],'incidents.handle')
+  ?`<div class="ai-card-acts"><button type="button" class="btn ghost small" onclick="aiAddNote('${id}','${kind}',this)">Aggiungi come nota</button></div>`:''; }
+async function aiAddNote(id,kind,btn){ const L=AI_LAST[id+':'+kind]; if(!L) return;
+  const what=kind==='smistamento'?'il suggerimento di smistamento':'la sintesi';
+  if(!await askConfirm(`Salvare ${what} come nota dell’allarme? La nota porta il tuo nome e resta marcata come testo generato dall’AI (${L.prov}).`,{danger:false,ok:'Salva come nota'})) return;
+  if(btn) btn.disabled=true;
+  try{ await api('/incidents/'+id+'/note',{method:'POST',body:JSON.stringify({body:L.text,ai:kind})}); toast('Nota aggiunta','ok'); openIncident(id); }
+  catch(e){ if(btn) btn.disabled=false; toast(e,'bad'); } }
+// Fonte citata dal suggerimento: nome breve sul pulsante, descrizione completa nell'elenco «Fonti»
+function aiSrcShort(s){ switch(s.kind){
+  case 'timeline': return `Cronologia · ${tlWhen(s.at)}`;
+  case 'device': return s.name||'Dispositivo';
+  case 'person': case 'oncall': return s.name||'Persona';
+  case 'group': return 'Indicazioni del gruppo';
+  case 'incident': return `${etypeLabel(s.etype)} · ${fmtDT(s.at)}`;
+  default: return 'Fonte'; } }
+function aiSrcLong(s){ switch(s.kind){
+  case 'timeline': return `Voce della cronologia «${TL_PLAIN(s.tl_kind)}» delle ${tlWhen(s.at)}`;
+  case 'device': return `Dispositivo ${s.name||''}`+(s.battery!=null?` · batteria ${s.battery}%`:'')+(s.last_seen?` · ultimo contatto ${fmtDT(s.last_seen)}`:'');
+  case 'person': return s.worker?`Lavoratore: ${s.name}${s.role?' ('+s.role+')':''}`:`Collega in servizio nella stessa sede: ${s.name}`;
+  case 'oncall': return `Reperibile adesso: ${s.name}`+(s.group?` · gruppo ${s.group}`:'');
+  case 'group': return `Indicazioni del gruppo di reperibilità ${s.name||''}`;
+  case 'incident': return `Allarme precedente: ${etypeLabel(s.etype)} del ${fmtDT(s.at)}`;
+  default: return 'Fonte'; } }
+async function aiTriage(id,btn){ const box=$('#aiTriOut'); if(!box) return; if(btn) btn.disabled=true; box.innerHTML=aiWaitHtml();
+  try{ const r=await api('/incidents/'+id+'/ai-triage',{method:'POST'});
+    if(!document.body.contains(box)) return; // nel frattempo si è aperto un altro allarme
+    AI_TRI[id]=r; box.innerHTML=aiTriageHtml(id,r); }
+  catch(e){ if(document.body.contains(box)) box.innerHTML=aiErrHtml(e); }
+  finally{ if(btn) btn.disabled=false; } }
+function aiTriageHtml(id,r){ const steps=r.steps||[], src={}; (r.sources||[]).forEach(s=>src[s.ref]=s);
+  if(!steps.length) return aiErrHtml(AI_EMPTY);
+  const cited=[...new Set(steps.flatMap(s=>s.refs||[]))].filter(k=>src[k]);
+  AI_LAST[id+':smistamento']={prov:aiProvLab(r), text:steps.map(s=>`${s.n}. ${s.text}`+((s.refs||[]).filter(k=>src[k]).length?` (fonti: ${(s.refs||[]).filter(k=>src[k]).map(k=>aiSrcShort(src[k])).join(', ')})`:'')).join('\n')};
+  return `<div class="ai-card ai-tri"><div class="small mut ai-head">${icon('sparkles')} <span>Suggerimento di smistamento</span> · ${esc(aiProvLab(r))} · ${aiPeriodTxt(r.period)}</div>
+    <div class="ai-warn small">Suggerimento da verificare: non prende in carico, non chiude e non avvisa nessuno.</div>
+    <ol class="ai-steps">${steps.map(s=>{ const refs=(s.refs||[]).filter(k=>src[k]);
+      return `<li><span>${esc(s.text)}</span> ${refs.length?`<span class="ai-cites">${refs.map(k=>`<button type="button" class="ai-src" onclick="aiSrcGo('${id}','${esc(k)}')" title="${esc(aiSrcLong(src[k]))}">${esc(aiSrcShort(src[k]))}</button>`).join('')}</span>`
+        :`<span class="ai-nosrc small">senza fonte: da verificare</span>`}</li>`; }).join('')}</ol>
+    ${r.dropped_refs?`<div class="ai-note small mut">L’AI ha citato ${esc(String(r.dropped_refs))} riferimenti che non esistono nei dati: sono stati tolti.</div>`:''}
+    ${cited.length?`<div class="ai-srcs small"><b>Fonti</b><ul>${cited.map(k=>`<li id="aisrc-${esc(k)}">${esc(aiSrcLong(src[k]))}${src[k].kind==='group'||src[k].kind==='oncall'?' · '+goLink('#/gruppi','Reperibilità'):''}</li>`).join('')}</ul></div>`:''}
+    ${aiNoteBtn(id,'smistamento')}</div>`; }
+// Clic su una fonte: la voce di cronologia, il dispositivo o il lavoratore nella scheda; un allarme precedente si apre;
+// reperibili, colleghi e indicazioni del gruppo nell'elenco «Fonti» del suggerimento
+function aiSrcGo(id,ref){ const r=AI_TRI[id], s=r&&(r.sources||[]).find(x=>x.ref===ref); if(!s) return;
+  if(s.kind==='incident'){ openIncident(s.id); return; }
+  const el = s.kind==='timeline'?document.getElementById('tl-'+s.id) : s.kind==='device'?document.getElementById('incDev')
+    : (s.kind==='person'&&s.worker)?document.getElementById('incWho') : null;
+  aiFlash(el||document.getElementById('aisrc-'+ref)); }
+function aiFlash(el){ if(!el) return; try{ el.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){}
+  el.classList.remove('src-hit'); void el.offsetWidth; el.classList.add('src-hit'); setTimeout(()=>el.classList.remove('src-hit'),2600); }
 // Timeline leggibile per operatori non tecnici: etichette in italiano, niente JSON grezzo.
 const TL_LAB={
   notify_requested:'<i class=ic-bell></i>Allarme in uscita verso la reperibilità',
@@ -1599,7 +1671,10 @@ const TL_LAB={
 const FB_REASON={fuori_copertura:'fuori dalla fascia di copertura del gruppo',nessun_gruppo:'nessun gruppo di escalation per questo allarme',
   escalation_esaurita:'nessuno ha preso in carico entro la sequenza',irraggiungibili:'nessun reperibile raggiungibile'};
 const CH_LAB={sms:'SMS',voice:'chiamata',email:'email',slack:'Slack'};
-function tlTitle(k){ return TL_LAB[k] || esc(String(k||'').replace(/_/g,' ')); }
+// lotto 2 AI: la nota con un testo dell'AI (salvata da una persona con «Aggiungi come nota») si riconosce già dal titolo
+function tlTitle(k,d){ if((k==='nota'||k==='note')&&d&&d.ai) return `${icon('sparkles')} Nota con testo dell’AI`;
+  if(k==='nota') return TL_LAB.note; return TL_LAB[k] || esc(humanizeCode(k)); }
+const TL_PLAIN=k=>String(TL_LAB[k==='nota'?'note':k]||humanizeCode(k)).replace(/^[^\p{L}]+/u,'');
 function fmtDetail(k,d){ if(!d) return '';
   switch(k){
     case 'notify_requested':
@@ -1634,6 +1709,106 @@ async function incNote(id){ const b=$('#noteInp').value.trim(); if(!b)return;
 async function incAck(id){ try{await api('/incidents/'+id+'/ack',{method:'POST'}); toast('Preso in carico','ok'); closeDrawer(); route(); }catch(e){toast(e,'bad');} }  // con il pannello fisso, route() riapre CEN.sel
 async function incClose(id){ const o=await askPrompt('Esito chiusura?','risolto sul posto'); if(o==null)return;
   try{await api('/incidents/'+id+'/close',{method:'POST',body:JSON.stringify({outcome:o})}); toast('Allarme chiuso','ok'); if(typeof CEN!=='undefined') CEN.sel=null; closeDrawer(); route();}catch(e){toast(e,'bad');} }
+
+// ---- Lotto 2 AI (P1-3, 01/12/2026): passaggio di consegne della Centrale e della reperibilità ----
+// Conteggi ed elenchi li calcola il sistema (GET /centrale/handover), sempre, anche senza AI; la bozza in parole
+// dell'AI è facoltativa (feature handover_summary, art. 9: solo server AI interno) e marcata «bozza». La persona
+// copia il testo o salva le consegne; chi entra in turno le legge da «Ultime consegne» in Centrale.
+let HO=null;
+const HO_ANOM={chain_exhausted:'Catena di avviso esaurita: nessuno ha preso in carico',delivery_failed:'Avviso a un reperibile non riuscito',no_recipient:'Nessun reperibile raggiungibile'};
+function hoCan(){ return hasCap('incidents.handle')&&hasCap('incidents.view'); }
+async function cenHoLatest(){ const el=$('#cenHo'); if(!el||!(hasCap('incidents.view')||hasCap('incidents.handle'))) return;
+  try{ const L=await api('/centrale/handovers?limit=1'); const h=(L||[])[0]; if(!h||!document.body.contains(el)) return;
+    el.innerHTML=`<button type="button" class="chip clk" onclick="hoView('${esc(h.id)}')">Ultime consegne: ${esc(fmtDT(h.created_at))} · ${esc(h.author)}</button>`; }catch(e){} }
+function hoGo(id){ closeDrawer(); if(typeof CEN!=='undefined') CEN.sel=id; openIncident(id); }
+function hoItem(x,extra){ return `<button type="button" class="ho-item" onclick="hoGo('${esc(x.id)}')"><span class="ho-t">${esc(etypeLabel(x.etype))}${x.worker?' · '+esc(x.worker):''}${x.site?' · '+esc(x.site):''}</span><span class="small mut">${extra}</span></button>`; }
+function hoSec(title,items,total){ const n=items.length;
+  return `<section class="ho-sec"><h3>${title} <span class="seg-n">${esc(String(total??n))}</span></h3>${items.join('')||'<div class="small mut">Nessuno.</div>'}${(total||0)>n?`<div class="small mut">e altri ${esc(String(total-n))}</div>`:''}</section>`; }
+function hoBody(d){ const c=d.counts||{}, A=k=>d[k]||[];
+  const tiles=[['open','Allarmi aperti',1],['in_charge','Presi in carico, non chiusi',0],['closed','Chiusi nel periodo',0],['checkins_missed','Check-in scaduti',1],
+    ['chains_exhausted','Catene di avviso esaurite',1],['deliveries_failed','Avvisi non riusciti',1],['no_recipient','Senza reperibili raggiungibili',1],['stop_numbers','Numeri in STOP',1]];
+  return `<div class="ho-counts" role="group" aria-label="Conteggi calcolati dal sistema">${tiles.map(([k,l,a])=>`<div class="ho-n${a&&c[k]>0?' alert':''}"><b>${esc(String(c[k]??0))}</b><span>${l}</span></div>`).join('')}</div>
+    ${hoSec('Allarmi ancora aperti',A('open').map(x=>hoItem(x,`aperto il ${esc(fmtDT(x.opened_at))}${x.chain?' · catena di avviso '+esc(x.chain):''}`)),c.open)}
+    ${hoSec('Presi in carico, non ancora chiusi',A('in_charge').map(x=>hoItem(x,`in carico a ${esc(x.by||'—')} · aperto il ${esc(fmtDT(x.opened_at))}`)),c.in_charge)}
+    ${hoSec('Chiusi nel periodo',A('closed').map(x=>hoItem(x,`chiuso il ${esc(fmtDT(x.closed_at))} · esito: ${esc(x.outcome||'—')}`)),c.closed)}
+    ${hoSec('Check-in scaduti',A('checkins').map(x=>{ const t=`<span class="ho-t">${esc(x.worker||'—')}${x.site?' · '+esc(x.site):''}</span><span class="small mut">scadenza ${esc(fmtDT(x.due_at))}</span>`;
+      return x.incident_id?`<button type="button" class="ho-item" onclick="hoGo('${esc(x.incident_id)}')">${t}</button>`:`<div class="ho-item static">${t}</div>`; }),c.checkins_missed)}
+    ${hoSec('Anomalie della catena di avviso',A('anomalies').map(x=>hoItem({id:x.incident_id,etype:x.etype,site:x.site},`${esc(HO_ANOM[x.kind]||humanizeCode(x.kind))}${x.count>1?' · '+esc(String(x.count))+' volte':''}${x.at?' · '+esc(fmtDT(x.at)):''}`)),(c.chains_exhausted||0)+(c.deliveries_failed||0)+(c.no_recipient||0))}
+    ${hoSec('Numeri in STOP (non ricevono gli SMS)',A('stop').map(x=>`<div class="ho-item static"><span class="ho-t">${esc(x.name)}</span><span class="small mut">${x.phone?'telefono in STOP':'altri recapiti in STOP'}</span></div>`),c.stop_numbers)}
+    <section class="ho-sec"><h3>Reperibili</h3>${A('oncall').map(g=>`<div class="ho-line"><b>${esc(g.group)}</b>: adesso ${esc((g.now||[]).join(', ')||'nessuno')}${g.next?` · dal ${esc(fmtDT(g.next.from))}: ${esc((g.next.names||[]).join(', ')||'nessuno')}`:''}</div>`).join('')||'<div class="small mut">Nessun gruppo di reperibilità.</div>'}</section>
+    ${A('handoff_notes').length?`<section class="ho-sec"><h3>Note di passaggio turno dei gruppi</h3>${A('handoff_notes').map(n=>`<div class="ho-line"><b>${esc(n.group)}</b> · ${esc(n.author)} · ${esc(fmtDT(n.at))}<div>${esc(n.body)}</div></div>`).join('')}</section>`:''}`; }
+function hoProseHtml(ai,d){ const by={}; ['open','in_charge','closed'].forEach(k=>(d[k]||[]).forEach(x=>by[x.id]=x));
+  (d.anomalies||[]).forEach(x=>{ if(!by[x.incident_id]) by[x.incident_id]={id:x.incident_id,etype:x.etype}; });
+  const html=esc(ai.prose).replace(/\[(A\d{1,3})\]/g,(m,k)=>{ const id=(ai.refs||{})[k], x=id&&by[id];
+    return x?`<button type="button" class="ai-src" onclick="hoGo('${esc(id)}')">${esc(etypeLabel(x.etype)+(x.worker?' · '+x.worker:''))}</button>`:m; });
+  return `<div class="ai-card"><div class="small mut ai-head">${icon('sparkles')} <span>Bozza scritta dall’AI</span> · ${esc(ai.prov)} · da rileggere</div>
+    <div class="ai-text">${html}</div><div class="ai-note small mut">I numeri esatti sono nei riquadri in alto, calcolati dal sistema: se la bozza ne riporta altri, valgono i riquadri.</div></div>`; }
+async function hoOpen(){ drawer('Passaggio di consegne',`<div id="hoBox">${aiWaitHtml('Calcolo le consegne…')}</div>`); hoLoad(null); }
+async function hoLoad(hours){ const box=$('#hoBox'); if(!box) return; const notes=($('#hoNotes')||{}).value||(HO&&HO.notes)||'';
+  try{ const d=await api('/centrale/handover'+(hours?'?hours='+encodeURIComponent(hours):''));
+    if(!document.body.contains(box)) return;
+    HO={hours:d.period.hours,data:d,ai:null,notes}; hoRender(); }
+  catch(e){ box.innerHTML=`<div class="ai-err small" role="alert">${esc(friendlyError(e))}</div>`; } }
+function hoRender(){ const box=$('#hoBox'); if(!box||!HO) return; const d=HO.data, notes=($('#hoNotes')||{}).value||HO.notes||'';
+  const aiOff=(AI_INFO.unsupported||{}).handover_summary;
+  const aiBtn=AI_FEAT.handover_summary?`<button type="button" class="btn ghost small" onclick="hoAi(this)">${icon('sparkles')} Scrivi la bozza con l’AI</button>`
+    :aiOff?`<button type="button" class="btn ghost small" disabled>${icon('sparkles')} Scrivi la bozza con l’AI</button><div class="ai-off small">Bozza dell’AI non disponibile. ${esc(aiOff)}</div>`:'';
+  box.innerHTML=`<div class="ho-period"><label for="hoHours">Ultime ore</label><input id="hoHours" type="number" min="1" max="72" value="${esc(String(HO.hours))}" class="ho-hours">
+      <button type="button" class="btn ghost small" onclick="hoLoad(Number($('#hoHours').value)||null)">Aggiorna</button></div>
+    <div class="small mut">Dal ${esc(fmtDT(d.period.from))} al ${esc(fmtDT(d.period.to))}. Conteggi ed elenchi calcolati dal sistema (gli allarmi ancora aperti ci sono tutti); ogni voce apre l’allarme.</div>
+    ${hoBody(d)}
+    ${aiBtn||HO.ai?`<section class="ho-sec"><h3>Bozza in parole</h3>${aiBtn}<div id="hoAiOut">${HO.ai?hoProseHtml(HO.ai,d):''}</div></section>`:''}
+    <section class="ho-sec"><h3><label for="hoNotes">Note per il turno successivo</label></h3><textarea id="hoNotes" rows="3" maxlength="4000" placeholder="Cosa deve sapere chi entra in turno"></textarea></section>
+    <div class="ho-acts"><button type="button" class="btn" onclick="hoSave(this)">Salva le consegne</button><button type="button" class="btn ghost" onclick="hoCopy()">Copia il testo</button></div>
+    <div id="hoCopyBox"></div>
+    <section class="ho-sec"><h3>Consegne salvate</h3><div id="hoSaved">${aiWaitHtml('Carico le consegne salvate…')}</div></section>`;
+  $('#hoNotes').value=notes; hoSavedLoad(); }
+async function hoAi(btn){ const out=$('#hoAiOut'); if(!out||!HO) return; if(btn) btn.disabled=true; out.innerHTML=aiWaitHtml();
+  try{ const r=await api('/centrale/handover/ai',{method:'POST',body:JSON.stringify({hours:HO.hours})});
+    if(!document.body.contains(out)) return;
+    const prose=String(r.prose||'').trim(); if(!prose){ out.innerHTML=aiErrHtml(AI_EMPTY); return; }
+    HO.notes=($('#hoNotes')||{}).value||''; HO.data=r.data; HO.ai={prose,refs:r.refs||{},prov:aiProvLab(r)}; hoRender(); }
+  catch(e){ if(document.body.contains(out)) out.innerHTML=aiErrHtml(e); }
+  finally{ if(btn&&document.body.contains(btn)) btn.disabled=false; } }
+function hoText(){ const d=HO.data, c=d.counts||{}, L=[], A=k=>d[k]||[];
+  const it=x=>`- ${etypeLabel(x.etype)}${x.worker?' · '+x.worker:''}${x.site?' · '+x.site:''} (${incRef(x.correlation)})`;
+  L.push(`Passaggio di consegne: dal ${fmtDT(d.period.from)} al ${fmtDT(d.period.to)}`);
+  L.push(`Allarmi aperti ${c.open} · presi in carico ${c.in_charge} · chiusi nel periodo ${c.closed} · check-in scaduti ${c.checkins_missed} · catene di avviso esaurite ${c.chains_exhausted} · avvisi non riusciti ${c.deliveries_failed} · senza reperibili raggiungibili ${c.no_recipient} · numeri in STOP ${c.stop_numbers}`);
+  if(A('open').length) L.push('', 'Allarmi ancora aperti:', ...A('open').map(x=>`${it(x)} · aperto il ${fmtDT(x.opened_at)}`));
+  if(A('in_charge').length) L.push('', 'Presi in carico, non ancora chiusi:', ...A('in_charge').map(x=>`${it(x)} · in carico a ${x.by||'—'}`));
+  if(A('closed').length) L.push('', 'Chiusi nel periodo:', ...A('closed').map(x=>`${it(x)} · esito: ${x.outcome||'—'}`));
+  if(A('checkins').length) L.push('', 'Check-in scaduti:', ...A('checkins').map(x=>`- ${x.worker||'—'}${x.site?' · '+x.site:''} · scadenza ${fmtDT(x.due_at)}`));
+  if(A('anomalies').length) L.push('', 'Anomalie della catena di avviso:', ...A('anomalies').map(x=>`- ${HO_ANOM[x.kind]||humanizeCode(x.kind)} · ${etypeLabel(x.etype)}${x.site?' · '+x.site:''}`));
+  if(A('stop').length) L.push('', 'Numeri in STOP: '+A('stop').map(x=>x.name).join(', '));
+  if(A('oncall').length) L.push('', 'Reperibili:', ...A('oncall').map(g=>`- ${g.group}: adesso ${(g.now||[]).join(', ')||'nessuno'}${g.next?` · dal ${fmtDT(g.next.from)}: ${(g.next.names||[]).join(', ')||'nessuno'}`:''}`));
+  if(HO.ai){ const by={}; ['open','in_charge','closed'].forEach(k=>A(k).forEach(x=>by[x.id]=x));
+    L.push('', `Bozza scritta dall’AI (${HO.ai.prov}), da rileggere:`, HO.ai.prose.replace(/\[(A\d{1,3})\]/g,(m,k)=>{ const x=by[(HO.ai.refs||{})[k]]; return x?`(${incRef(x.correlation)})`:m; })); }
+  const n=(($('#hoNotes')||{}).value||'').trim(); if(n) L.push('', 'Note per il turno successivo:', n);
+  return L.join('\n'); }
+async function hoCopy(){ if(!HO) return; const txt=hoText();
+  try{ await navigator.clipboard.writeText(txt); toast('Testo copiato','ok'); }
+  catch(e){ const b=$('#hoCopyBox'); if(!b) return;
+    b.innerHTML=`<textarea class="ho-copy" rows="8" readonly aria-label="Testo delle consegne da copiare"></textarea><div class="small mut">Seleziona e copia il testo qui sopra.</div>`;
+    const ta=b.querySelector('textarea'); ta.value=txt; ta.focus(); ta.select(); } }
+async function hoSave(btn){ if(!HO) return;
+  if(!await askConfirm('Salvare il passaggio di consegne? Chi entra in turno lo trova in Centrale. I conteggi li ricalcola il sistema per lo stesso periodo.',{danger:false,ok:'Salva'})) return;
+  if(btn) btn.disabled=true;
+  try{ await api('/centrale/handovers',{method:'POST',body:JSON.stringify({from:HO.data.period.from,to:HO.data.period.to,
+      prose:HO.ai?HO.ai.prose:null,prose_ai:!!HO.ai,refs:HO.ai?HO.ai.refs:null,notes:($('#hoNotes')||{}).value||''})});
+    toast('Consegne salvate','ok'); hoSavedLoad(); cenHoLatest(); }
+  catch(e){ toast(e,'bad'); } finally{ if(btn) btn.disabled=false; } }
+async function hoSavedLoad(){ const el=$('#hoSaved'); if(!el) return;
+  try{ const L=await api('/centrale/handovers?limit=10'); if(!document.body.contains(el)) return;
+    el.innerHTML=(L||[]).map(h=>`<button type="button" class="ho-item" onclick="hoView('${esc(h.id)}')"><span class="ho-t">${esc(fmtDT(h.created_at))} · ${esc(h.author)}</span>
+      <span class="small mut">dal ${esc(fmtDT(h.from))} al ${esc(fmtDT(h.to))} · ${esc(String((h.counts||{}).open??0))} allarmi aperti${h.prose_ai_provider?' · con bozza dell’AI':''}${h.has_notes?' · con note':''}</span></button>`).join('')
+      ||'<div class="small mut">Nessun passaggio di consegne salvato.</div>'; }
+  catch(e){ if(document.body.contains(el)) el.innerHTML=aiErrHtml(e); } }
+async function hoView(id){ try{ const h=await api('/centrale/handovers/'+id), d=h.data||{};
+  drawer(`Consegne del ${esc(fmtDT(h.created_at))}`,`<div class="small mut">Salvate da ${esc(h.author)} · periodo dal ${esc(fmtDT(h.from))} al ${esc(fmtDT(h.to))}. Conteggi ed elenchi com’erano al salvataggio; ogni voce apre l’allarme com’è adesso.</div>
+    ${hoBody(d)}
+    ${h.prose?`<section class="ho-sec"><h3>Bozza in parole</h3>${h.prose_ai_provider?hoProseHtml({prose:h.prose,refs:d.prose_refs||{},prov:h.prose_ai_provider},d):`<div class="ai-text">${esc(h.prose)}</div>`}</section>`:''}
+    ${h.notes?`<section class="ho-sec"><h3>Note per il turno successivo</h3><div class="ai-text">${esc(h.notes)}</div></section>`:''}`); }
+  catch(e){ toast(e,'bad'); } }
 
 // ---------------- Report (module-aware) ----------------
 // Il tipo di report dipende dai moduli attivi: col modulo allarmi il report
@@ -5493,16 +5668,17 @@ async function ruleDel(id){ if(!await askConfirm('Eliminare la regola?'))return;
 const AI_FEAT_LAB={
   assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (pulsante dell’assistente in basso a destra). Senza AI resta il piano deterministico. Scrive anche le frasi di consiglio in pianificazione (tecnico suggerito, sostituti, proposta di turni): al fornitore vanno nomi delle persone e carichi di lavoro, mai le email.'],
   agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata.'],
-  incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (in Centrale allarmi).'],
+  incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (pulsante «Sintesi AI» nella scheda dell’allarme in Centrale). Al fornitore AI vanno tipo, stato e sede dell’allarme, da quanto è aperto, il lavoratore (nome e ruolo, mai l’email), il dispositivo con batteria e ultimo contatto, la posizione in parole (mai le coordinate), il passo della catena di avviso, i reperibili di turno (nomi), la cronologia recente con le note e gli allarmi precedenti della stessa persona o dello stesso dispositivo (quanti e di che tipo). Con un fornitore esterno uomo a terra, cadute e immobilità non sono mai inclusi.'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
   checkin_anomaly:['Anomalie check-in','Pattern e anomalie sui mancati check-in (in Centrale).'],
   interventi_assist:['Assistenza interventi','Brief operativo su un intervento.'],
   consuntivi_summary:['Sintesi consuntivi','Riepilogo leggibile di ore/spese per l\'approvatore.'],
   voice_diary:['Diario vocale (trascrizione)','Trascrizione dell\'audio delle note di diario fatta dal fornitore AI.'],
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
-  dispatch_hint:['Smistamento degli allarmi (in preparazione)','Suggerirà all’operatore della Centrale cosa verificare per primo su un allarme aperto. Al fornitore AI andranno tipo di allarme, sede, cronologia, lavoratore coinvolto (nome, mai l’email) e note. Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda. Non prende mai in carico né chiude un allarme.'],
+  dispatch_hint:['Suggerimento di smistamento','Pulsante «Suggerimento di smistamento» nella scheda di un allarme in Centrale: un elenco numerato di cosa fare adesso (chi chiamare, cosa controllare, quando chiamare i soccorsi), con la fonte di ogni passo. Al fornitore AI vanno gli stessi dati della «Sintesi allarmi» più i colleghi in servizio nella stessa sede (nomi) e le indicazioni del gruppo di reperibilità. Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda. È solo un suggerimento: non prende mai in carico, non chiude, non avvisa nessuno.'],
+  handover_summary:['Bozza del passaggio di consegne','Pulsante «Scrivi la bozza con l’AI» nel «Passaggio di consegne» della Centrale: un testo in parole per chi entra in turno. I conteggi e gli elenchi li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno gli allarmi del periodo (tipo, sede, orari, lavoratore e chi li ha in carico per nome, esiti), i check-in scaduti, le anomalie della catena di avviso, i nomi dei reperibili e di chi ha il numero in STOP, le note di passaggio turno. Elenca anche uomo a terra e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda.'],
 };
-const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis','dispatch_hint'];
+const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis','dispatch_hint','handover_summary'];
 async function vAI(v){ AI_VIEW=v;
   let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
@@ -6948,6 +7124,7 @@ const AUDIT_LABELS={
   ai_agent_diary:'Agente AI · nota di diario',ai_agent_expense:'Agente AI · spesa registrata',ai_agent_goal:'Agente AI · richiesta all’agente',
   ai_agent_incident_note:'Agente AI · nota su un allarme',ai_agent_ts_line:'Agente AI · riga consuntivo',ai_checkin_anomaly:'AI · anomalia check-in',
   ai_consuntivo_summary:'AI · riepilogo consuntivo',ai_diary_transcribe:'AI · trascrizione diario',ai_incident_summary:'AI · riepilogo allarme',
+  ai_incident_triage:'AI · suggerimento di smistamento',incident_note_ai:'Nota su un allarme con testo dell’AI',ai_handover_draft:'AI · bozza del passaggio di consegne',centrale_handover_saved:'Passaggio di consegne salvato',
   ai_report_save:'AI · report salvato',ai_sensor_suggest:'AI · regole sensori suggerite',ai_verify:'AI · verifica connessione',ai_work_order_assist:'AI · assistenza intervento',
   alarm_group_import_members:'Gruppo allarmi · membri importati',assign_device:'Dispositivo assegnato',assistant_query:'Domanda all’assistente',audit_export:'Registro attività esportato',
   beacon_delete:'Beacon eliminato',beacon_save:'Beacon salvato',client_create:'Cliente creato',client_delete:'Cliente eliminato',close_round:'Ronda chiusa',

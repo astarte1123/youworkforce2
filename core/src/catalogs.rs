@@ -41,6 +41,10 @@ pub async fn load_event_types(pool: &sqlx::PgPool) {
 pub fn event_label(code: &str) -> Option<String> {
     cache().read().ok().and_then(|m| m.get(code).map(|e| e.label.clone()))
 }
+/// Lotto 2 AI (01/12/2026): descrizione del tipo dal catalogo (indicazione per il suggerimento di smistamento).
+pub fn event_description(code: &str) -> Option<String> {
+    cache().read().ok().and_then(|m| m.get(code).map(|e| e.description.clone())).filter(|d| !d.trim().is_empty())
+}
 fn is_critical(code: &str) -> bool { CRITICAL.contains(&code) || code.ends_with("_critico") }
 
 fn event_rows() -> Vec<Value> {
