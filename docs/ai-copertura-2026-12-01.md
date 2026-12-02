@@ -491,7 +491,7 @@ piattaforma `ai.memoria_turni` (6).
 | 2 | Stessi controlli delle pagine | modulo, permesso e sedi della pagina che mostra quei dati, azienda di chi chiede; lo strumento non permesso o di un modulo spento non è offerto al modello e, se chiesto, è rifiutato con il motivo |
 | 3 | Risultati | etichette, ora locale, nomi (mai email), elenchi di 30 voci con «altri N», periodo in parole, sintesi calcolata, fonti per la console |
 | 4 | Assistente ✦ (P1-5) | l'agente in SOLA LETTURA (solo strumenti di lettura; una richiesta di scrittura del modello è rifiutata, senza esecuzione né proposta); dati calcolati della domanda come punto di partenza; fonti cliccabili (pagina o allarme), periodo, dati letti, numeri da verificare, nome del fornitore; classe «pulsante» più tetto complessivo; regola fissa P9 (chiudere, prendere in carico, silenziare, far salire, cambiare la reperibilità → rifiuto senza AI); ripiego calcolato (intenti di prima più i nuovi ambiti) con AI spenta, oltre i limiti, vuota, troncata o oltre il tempo |
-| 5 | Memoria breve | ultimi 6 scambi della sessione (l'assistente domande e risposte, l'agente solo le richieste della persona: le sue risposte possono riportare testi letti dai dati), senza email, telefoni né coordinate; per persona, azienda e sessione; «Nuova conversazione»; cancellata all'uscita, dalla pulizia di sistema e all'anonimizzazione; nell'export GDPR |
+| 5 | Memoria breve | ultime 6 domande della sessione (assistente e agente; mai le risposte, vedi la revisione), senza email, telefoni né coordinate; per persona, azienda e sessione; «Nuova conversazione»; cancellata all'uscita, dalla pulizia di sistema e all'anonimizzazione; nell'export GDPR |
 | 6 | Strumenti esistenti | `query_incidents` e `query_events` con l'azienda esplicita, sedi nella query prima del limite, art. 9 come gli altri (allarmi e segnalazioni sanitarie esclusi e contati con fornitore esterno, esito scritto a mano non inviato); dispositivi per etichetta (mai IMEI) anche negli strumenti IoT; ogni risultato passa dalla stessa minimizzazione; descrizioni riscritte per il modello |
 | 7 | Salva-vita | l'AI legge soltanto: prima/dopo identico su allarmi, cronologia, catene di avviso, reperibilità, diario e proposte |
 
@@ -518,3 +518,41 @@ comando del pannello almeno 44×44. Durante il giro sono emersi e corretti: una 
 «ricorda 1 domande», la testata del pannello che andava a capo.
 
 **Prova reale finale (acme, server interno 10.20.10.24): non eseguita.** Il server alle 17:55 non accettava collegamenti (`GET /v1/models` senza risposta in 8 s), come alla fine dei lotti 2 e 3: la qualità delle risposte del modello vero con gli strumenti va ancora provata. Dubbi per il PO: AI-L4-1..5 in `docs/dubbi-po.md`.
+
+### Revisione del lotto 4 (02/12/2026)
+
+Una revisione indipendente di 0d2f073 ha trovato tre difetti importanti e alcuni minori, corretti in un commit a parte
+(nessuna migrazione).
+
+- **Rotazione dei reperibili scritta da una lettura (importante, percorso salva-vita).** `query_oncall` (e tutte le
+  letture: Centrale, consegne, slack, bundle, gradini «gruppo» delle policy) passava da `esc_native_oncall_contacts(..,
+  seed=false)`, che evitava la semina ma salvava l'avanzamento della rotazione: una lettura fissava la posizione con i
+  membri di quel momento e poteva cambiare chi viene chiamato dopo. Ora solo la consegna scrive `esc_rotation_state`;
+  le letture calcolano e basta.
+- **Art. 9 attraverso la memoria dell'assistente (importante).** La risposta calcolata del ripiego si costruiva sempre
+  senza la regola del fornitore e finiva in memoria: «ricostruisci l'ultimo allarme» poteva portare un uomo a terra con
+  l'esito scritto a mano al turno dopo, verso un fornitore esterno (anche passando da interno a esterno a metà
+  sessione). Ora il piano si calcola con la regola del fornitore della connessione, la memoria ricorda solo le domande
+  (mai risposte), ogni domanda è segnata se fatta con un fornitore esterno e a un fornitore esterno si ripresentano
+  solo quelle.
+- **Coordinate nella telemetria (importante).** Una riga «latitude = 45,46» passava perché il nome era un valore: ora
+  la minimizzazione unica toglie le righe e le chiavi con un nome di posizione (lat, lon, gps, position, altitude,
+  accuracy…, parola per parola).
+- **Minori.** Regola fissa P9 e intenti senza AI parola per parola (prima «escala» dentro «escalation», «assegna» dentro
+  «assegnati», «sos» dentro «sospesi», «ferma» dentro «conferma», «vento» dentro «evento», «turn» dentro «notturno»,
+  «wind» dentro «window»; i verbi inglesi valgono solo come comando); l'agente ricorda le richieste con l'elenco delle
+  azioni già fatte scritto dal server (una scrittura non si ripete); la fine di un'impersonazione cancella la memoria;
+  prossimo cambio dei reperibili solo a chi gestisce gli allarmi o la reperibilità; numeri in STOP filtrati per gruppo e
+  limitati con il totale; `query_incidents` sempre con totale e «altri»; il piano dell'assistente si legge una volta,
+  dentro il tetto complessivo.
+
+**Verifiche:** `qa/ai-strumenti-e2e.sh` 82/82 (21 controlli nuovi: due gruppi con una rotazione oraria vera, l'AI legge
+solo il primo, la riga della rotazione resta identica e dopo un cambio dei membri i due gruppi chiamano la stessa
+persona; fornitore esterno oltre il limite di richieste, risposta calcolata senza l'uomo a terra, in memoria solo la
+domanda e al turno dopo nulla dell'uomo a terra; domanda fatta con il server interno non ripresentata dopo il passaggio a
+un fornitore esterno; telemetria con latitudine, longitudine e altitudine GPS mai al fornitore; P9: 5 domande con
+«assegnati», «escalation», «sospesi», «closed», «can I close» con risposta, 4 comandi rifiutati; «eventi» non è il
+meteo, «notturni» non sono i turni; memoria dell'agente con le azioni fatte e nessuna scrittura ripetuta; auditor senza
+prossimo cambio; numeri in STOP per gruppo; memoria cancellata alla fine dell'impersonazione). Unità
+`ai_strumenti::lotto4_tests` 7/7 (21/21 con i lotti 1-3). Suite: `escalation-delivery-guards-e2e` 13/13 (2 controlli saltati dall'ambiente: orologio di prova e canale muto), `escalation-schedules-e2e` 5/5, `escalation-schedule-minors-e2e` 13/13, `escalation-setactive-e2e` 4/4, `escalation-policy-e2e` 8/8, `escalation-decouple-e2e` 14/14, `member-sources-e2e` 9/9, `ai-documenti-e2e` 64/64, `ai-centrale-e2e` 76/76, `ai-foundations-e2e` 59/59, `ai-e2e` 20/20, `ai-agent-e2e` 20/20, `ai-guards-e2e` 53/53, `ai-onboard-guard-e2e` 4/4, `scenarios-e2e` 30/30, `planning-guards-e2e` 31/31, `field-guards-e2e` 52/52, `loneworker-e2e` 15/15, `life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `console-po-e2e` 35/35, `gdpr-audit-e2e` 26/26, `access-guards-e2e` 55/55; `ywalert-delivery-e2e` saltata dall'ambiente (ricevitore condiviso su :18099 senza registro). Nel primo giro di `ai-foundations-e2e` il core di sviluppo si è fermato senza messaggi durante la prova del fornitore lento (memoria della macchina all'81%); ripetuta da sola: 59/59, nessun arresto. Gate verdi: `console-syntax`, `handler-guards` (519 rotte), `owner-pool-audit` (565 query), `secret-columns-check`, `i18n-gate`, `ui-drift-check`, `glossary-check`, `state-tones-check`, `touch-targets-check` (17 a 390 px). Giro cliccato rifatto a 1440 e 390 px (18/18, schermate guardate): in più, dopo un ricaricamento il pannello mostra le 2 domande ricordate senza le risposte. Prova reale su 10.20.10.24: ancora irraggiungibile (nessuna risposta in 8 s).
+

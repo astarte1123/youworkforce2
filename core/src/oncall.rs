@@ -1073,6 +1073,11 @@ pub(crate) async fn esc_resolve_rot_member(
     };
     if transient { return state.advanced_to(rot, now, members.len()).active_member(members); }
     let adv = state.advanced_to(rot, now, members.len());
+    // revisione lotto 4 AI (02/12/2026): una LETTURA (on-call adesso, Centrale, consegne, strumenti dell'AI, slack,
+    // bundle) non scrive MAI lo stato della rotazione: prima `seed=false` evitava solo la semina ma l'avanzamento
+    // veniva comunque salvato, quindi una lettura poteva fissare la posizione (con i membri di quel momento) e
+    // cambiare chi viene chiamato dopo. Solo la consegna (`allow_native_seed`) persiste.
+    if !allow_native_seed { return adv.active_member(members); }
     if adv != state {
         let _ = sqlx::query("UPDATE app.esc_rotation_state SET position=$3,shift_start=$4,updated_at=now() WHERE tenant_id=$1 AND group_id=$2")
             .bind(tid).bind(gid).bind(adv.position as i32).bind(adv.shift_start).execute(&st.owner_pool).await;

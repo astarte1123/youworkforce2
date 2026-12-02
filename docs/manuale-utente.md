@@ -2128,8 +2128,10 @@ Nord?».
   o l'allarme; su telefono il pannello si chiude) e chi ha risposto («OpenAI · sola lettura», «server interno …»
   oppure «calcolata senza AI»). Un numero scritto dall'AI che non è nei dati letti compare in «Numeri da verificare».
 - **Ricorda le ultime domande** della sessione (iniziale 6; il superadmin lo cambia in Parametri → *Assistente e agente
-  AI: domande ricordate*): «turni di domani» e poi «e quelli di Giulia?» funziona. La memoria vale solo per te e per
-  quell'accesso, è senza email, telefoni e posizioni e si cancella quando esci o con **Nuova conversazione**.
+  AI: domande ricordate*): «turni di domani» e poi «e quelli di Giulia?» funziona. Ricorda le domande, non le risposte.
+  La memoria vale solo per te e per quell'accesso, è senza email, telefoni e posizioni e si cancella quando esci (anche
+  alla fine di un'impersonazione) o con **Nuova conversazione**. Con un fornitore AI esterno non ripresenta le domande
+  fatte quando il fornitore era il server interno.
 - **Non agisce mai sugli allarmi**: «chiudi l'allarme», «prendi in carico», «silenzia», «metti … in reperibilità»
   ricevono subito un rifiuto (senza AI) e il rimando alla procedura in Centrale. Se l'AI chiedesse di scrivere
   qualcosa, la richiesta è rifiutata e la risposta lo dice.
@@ -2140,8 +2142,8 @@ Nord?».
   che possono rivelare dati sulla salute né note scritte a mano.
 
 L'**Agente AI** usa gli stessi strumenti di lettura (turni, reperibilità, ronde, ore e spese, qualifiche, mezzi, meteo,
-pianificazione), mostra periodo e fonti, ricorda le tue ultime richieste della sessione (non le sue risposte; si
-azzerano con **Nuova conversazione** e all'uscita) e lascia le scritture sensibili come proposte da confermare.
+pianificazione), mostra periodo e fonti, ricorda le tue ultime richieste della sessione con le azioni già fatte (non le
+sue risposte; si azzerano con **Nuova conversazione** e all'uscita) e lascia le scritture sensibili come proposte da confermare.
 
 **Report AI per ambito** (lotto 3, 01/12/2026) — in **Analisi → Agente AI**, riquadro **Report AI per
 ambito**. Scegli l'**ambito**, gli **ultimi giorni** (iniziale 30: Parametri → *periodo del report AI*), la

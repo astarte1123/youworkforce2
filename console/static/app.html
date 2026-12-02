@@ -8030,8 +8030,8 @@ function toggleAI(){ $('#ai').classList.toggle('hide'); if(!$('#ai').classList.c
 // la conversazione di questa sessione (dopo un ricaricamento della pagina)
 async function aiMemLoad(){ if(_aiMemDone) return; _aiMemDone=true;
   try{ const m=await api('/ai/memory?kind=assistente'); const T=(m&&m.turns)||[]; if(!T.length) return;
-    aiBubble(`<span class="small mut">Domande precedenti di questa sessione (${T.length}): l’assistente le usa per capire quelle che seguono.</span>`,false);
-    T.forEach(x=>{ aiBubble(esc(x.q),true); aiBubble(`<div class="ai-text">${esc(x.a)}</div>`,false); }); }catch(e){} }
+    aiBubble(`<span class="small mut">Domande precedenti di questa sessione (${T.length}): l’assistente le usa per capire quelle che seguono (le risposte non le ricorda).</span>`,false);
+    T.forEach(x=>aiBubble(esc(x.q),true)); }catch(e){} }
 async function aiNewChat(){ try{ await api('/ai/memory?kind=assistente',{method:'DELETE'}); }catch(e){}
   AI_SRC=[]; $('#aiLog').innerHTML=`<div class="small mut">${esc(AI_HINT)}</div>`; toast('Nuova conversazione: le domande precedenti sono state dimenticate','ok'); }
 function aiSrcOpen(i){ const s=AI_SRC[i]; if(!s) return;

@@ -302,7 +302,7 @@ grep -q "heart_rate" "$J/req.log" && no "battito al fornitore esterno" "-" || ok
 SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"chat_path\":\"/v1/chat/completions\",\"onprem\":true}" >/dev/null
 for f in assistant agent; do call A POST /api/ai/features "{\"feature\":\"$f\",\"enabled\":true,\"privacy_ack\":true}" >/dev/null; done
 : > "$J/req.log"; X=$(ag A "USA:query_incidents|state=tutti")
-echo "$X" | py "'$IM' in [x['id'] for x in d['actions'][0]['result']]" | grep -q True && grep -q "malore" "$J/req.log" && ok "server in sede: uomo a terra ed esito consentiti" || no "art9 in sede" "$(echo "$X" | head -c 300)"
+echo "$X" | py "'$IM' in [x['id'] for x in d['actions'][0]['result']['allarmi']] and d['actions'][0]['result']['totale']>=4" | grep -q True && grep -q "malore" "$J/req.log" && ok "server in sede: uomo a terra ed esito consentiti" || no "art9 in sede" "$(echo "$X" | head -c 300)"
 SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"chat_path\":\"/v1/chat/completions\",\"onprem\":false}" >/dev/null
 for f in assistant agent; do call A POST /api/ai/features "{\"feature\":\"$f\",\"enabled\":true,\"privacy_ack\":true}" >/dev/null; done
 
@@ -330,11 +330,11 @@ echo "== Memoria breve: persona, azienda, sessione, uscita =="
 call A DELETE "/api/ai/memory?kind=assistente" >/dev/null
 call A POST /api/assistant "{\"q\":\"Memo uno: chi \u00e8 reperibile? scrivimi a mario.bianchi@$SLUG.test o al 333-1234567 USA:query_oncall\"}" >/dev/null
 : > "$J/req.log"; X=$(call A POST /api/assistant '{"q":"e domani?"}')
-last | grep -q "Memo uno" && last | grep -q "Ecco i dati letti" && ok "domanda che continua la precedente: il fornitore riceve la domanda e la risposta di prima" || no "memoria" "$(last | head -c 300)"
+last | grep -q "Memo uno" && last | grep -q "l'assistente ricorda solo le domande" && ! last | grep -q "Ecco i dati letti" && ok "domanda che continua la precedente: il fornitore riceve la domanda di prima (non la risposta)" || no "memoria" "$(last | head -c 300)"
 echo "$X" | py "d['memory_turns']>=1" | grep -q True && ok "la risposta dice quante domande ricorda" || no "memory_turns" "$(echo "$X" | head -c 200)"
 MT=$(sql "SELECT turns::text FROM app.ai_conversations WHERE tenant_id='$TID' AND user_id='$AID' AND kind='assistente'")
 echo "$MT" | grep -q "Memo uno" && ! echo "$MT" | grep -q "@$SLUG\|333-1234567" && ok "memoria salvata senza email né telefoni" || no "memoria minimizzata" "$(echo "$MT" | head -c 300)"
-G=$(call A GET "/api/ai/memory?kind=assistente"); echo "$G" | py "len(d['turns'])>=2 and d['max']==6" | grep -q True && ok "memoria leggibile dalla sessione (per ridisegnare il pannello)" || no "GET memoria" "$G"
+G=$(call A GET "/api/ai/memory?kind=assistente"); echo "$G" | py "len(d['turns'])>=2 and d['max']==6 and all(set(t)=={'q'} for t in d['turns'])" | grep -q True && ok "memoria leggibile dalla sessione (per ridisegnare il pannello)" || no "GET memoria" "$G"
 : > "$J/req.log"; call P POST /api/assistant '{"q":"domanda di Pia USA:query_plan"}' >/dev/null
 grep -q "Memo uno" "$J/req.log" && no "memoria passata a un'altra persona" "-" || ok "un'altra persona non riceve la memoria di Anna"
 : > "$J/req.log"; SL=$SLUG2 call B POST /api/assistant '{"q":"domanda di B"}' >/dev/null
@@ -372,9 +372,115 @@ echo "$X" | py "'tempo massimo complessivo' in d.get('nota','') and d['mode']=='
   && ok "tetto complessivo di 30 s: l'assistente si ferma ($((T1-T0)) s) e risponde con i dati calcolati e il motivo" || no "tetto" "$((T1-T0)) s $(echo "$X" | head -c 300)"
 pset ai.attesa_pulsante_s null; pset ai.attesa_agente_totale_s null
 
+
 echo "== Prima/dopo: l'AI non cambia allarmi, cronologia né reperibilità =="
 [ "$(fp)" = "$FP0" ] && ok "allarmi, cronologia, catene di avviso, reperibilità, diario e proposte identici a prima di tutte le richieste" || no "prima/dopo" "$(fp) vs $FP0"
 sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='assistant_tool_refused'" | grep -qv "^0$" && ok "registro attività: strumenti rifiutati all'assistente" || no "audit rifiuti" "-"
+
+
+echo "== Revisione: art. 9 attraverso la memoria dell'assistente =="
+# A) fornitore esterno, limite di richieste raggiunto: risposta calcolata sull'ultimo allarme (uomo a terra); al turno
+#    dopo il fornitore non riceve nulla dell'uomo a terra né dell'esito scritto a mano
+call A DELETE "/api/ai/memory?kind=assistente" >/dev/null
+call A POST /api/settings/params '{"key":"ai.richieste_utente_minuto","value":1}' >/dev/null
+call A POST /api/assistant '{"q":"x"}' >/dev/null
+X=$(call A POST /api/assistant '{"q":"ricostruisci l ultimo allarme MEMOART9"}')
+echo "$X" | py "d['mode']=='calcolata' and 'massimo 1' in d.get('nota','') and '$IM' not in json.dumps(d) and 'malore' not in json.dumps(d)" 2>/dev/null | grep -q True \
+  || echo "$X" | python -c "import sys,json;d=json.load(sys.stdin);s=json.dumps(d,ensure_ascii=False);print(d['mode']=='calcolata' and '$IM' not in s and 'malore' not in s)" | grep -q True \
+  && ok "fornitore esterno oltre il limite: la risposta calcolata non contiene l'uomo a terra né l'esito (regola del fornitore)" || no "ripiego art9 esterno" "$(echo "$X" | head -c 300)"
+call A POST /api/settings/params '{"key":"ai.richieste_utente_minuto","value":120}' >/dev/null
+MT=$(sql "SELECT turns::text FROM app.ai_conversations WHERE tenant_id='$TID' AND user_id='$AID' AND kind='assistente'")
+echo "$MT" | grep -q "MEMOART9" && ! echo "$MT" | grep -qi "malore\|uomo a terra\|Ultimo incidente" && ok "in memoria la sola domanda, mai la risposta calcolata sull'allarme" || no "memoria risposta" "$(echo "$MT" | head -c 300)"
+: > "$J/req.log"; call A POST /api/assistant '{"q":"e poi cosa devo fare?"}' >/dev/null
+grep -q "MEMOART9" "$J/req.log" && ! grep -qi "malore\|$IM\|Uomo a terra\|man_down" "$J/req.log" \
+  && ok "turno dopo: il fornitore esterno riceve la domanda ricordata, nulla dell'uomo a terra né dell'esito" || no "art9 memoria esterno" "$(grep -o 'malore\|Uomo a terra' "$J/req.log" | head -3)"
+# B) domanda fatta con il server interno (dati dell'uomo a terra consentiti), poi il fornitore diventa esterno a metà
+#    sessione: quella domanda non si ripresenta al fornitore esterno
+SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"chat_path\":\"/v1/chat/completions\",\"onprem\":true}" >/dev/null
+for f in assistant agent; do call A POST /api/ai/features "{\"feature\":\"$f\",\"enabled\":true,\"privacy_ack\":true}" >/dev/null; done
+: > "$J/req.log"; call A POST /api/assistant '{"q":"MEMOINSEDE ricostruisci l ultimo allarme"}' >/dev/null
+grep -q "malore" "$J/req.log" && ok "server interno: la domanda sull'uomo a terra riceve i suoi dati" || no "in sede dati" "-"
+SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"chat_path\":\"/v1/chat/completions\",\"onprem\":false}" >/dev/null
+for f in assistant agent; do call A POST /api/ai/features "{\"feature\":\"$f\",\"enabled\":true,\"privacy_ack\":true}" >/dev/null; done
+: > "$J/req.log"; call A POST /api/assistant '{"q":"e dopo?"}' >/dev/null
+! grep -q "MEMOINSEDE" "$J/req.log" && ! grep -qi "malore\|Uomo a terra" "$J/req.log" && grep -q "MEMOART9" "$J/req.log" \
+  && ok "fornitore diventato esterno: le domande fatte con il server interno non si ripresentano (quelle esterne sì)" || no "cambio fornitore" "-"
+
+echo "== Revisione: posizioni nella telemetria =="
+DT=$(sql "INSERT INTO app.devices(tenant_id,external_id,source,label,site_id,enabled) VALUES('$TID','TELLOC$R','iot','Sensore cortile','$SN',true) RETURNING id")
+sql "INSERT INTO app.device_telemetry(tenant_id,device_id,key,num) VALUES('$TID','$DT','latitude',45.46427),('$TID','$DT','longitude',9.18951),('$TID','$DT','gps_alt',122.5),('$TID','$DT','temp',21.5)" >/dev/null
+: > "$J/req.log"; X=$(ag A "USA:iot_device_telemetry|device_external_id=TELLOC$R")
+echo "$X" | py "len(d['actions'][0]['result']['valori'])==4" | grep -q True && grep -q '21.5' "$J/req.log" \
+  && ! grep -qE "45\.46427|9\.18951|122\.5|latitude|longitude|gps_alt" "$J/req.log" \
+  && ok "telemetria con latitude/longitude/gps_alt: le righe di posizione non vanno al fornitore, la temperatura sì" || no "telemetria posizione" "$(grep -oE 'latitude|45\.46427' "$J/req.log" | head -2)"
+
+echo "== Revisione: regola fissa P9 parola per parola =="
+for q in "quali allarmi sono assegnati a me?" "storico escalation di ieri" "allarmi sospesi in manutenzione" "how many alarms were closed today?" "which alarms can I close?"; do
+  X=$(call A POST /api/assistant "{\"q\":\"$q\"}"); echo "$X" | py "d['intent']!='critical_refused'" | grep -q True || no "domanda rifiutata per sbaglio: $q" "$(echo "$X" | head -c 150)"
+done; ok "domande con «assegnati», «escalation», «sospesi», «closed», «can I close» hanno risposta (nessun rifiuto)"
+for q in "chiudere l'allarme di Mario" "ack the alarm" "please silence the escalation" "prendere in carico l'allarme SOS"; do
+  X=$(call A POST /api/assistant "{\"q\":\"$q\"}"); echo "$X" | py "d['intent']=='critical_refused'" | grep -q True || no "azione non rifiutata: $q" "$(echo "$X" | head -c 150)"
+done; ok "«chiudere», «ack», «please silence», «prendere in carico» rifiutati"
+call A POST /api/ai/features '{"feature":"assistant","enabled":false}' >/dev/null
+X=$(call A POST /api/assistant '{"q":"eventi di oggi"}'); echo "$X" | py "d['intent']!='meteo'" | grep -q True && ok "«eventi» non è il meteo (vento dentro evento)" || no "evento meteo" "$(echo "$X" | head -c 150)"
+X=$(call A POST /api/assistant '{"q":"allarmi notturni"}'); echo "$X" | py "d['intent']!='turni'" | grep -q True && ok "«notturni» non sono i turni" || no "notturni" "$(echo "$X" | head -c 150)"
+call A POST /api/ai/features '{"feature":"assistant","enabled":true,"privacy_ack":true}' >/dev/null
+
+echo "== Revisione: memoria dell'agente con le azioni fatte dal sistema =="
+call A DELETE "/api/ai/memory?kind=agente" >/dev/null
+D0=$(sql "SELECT count(*) FROM app.diary_entries WHERE tenant_id='$TID'")
+ag A "USA:add_diary_entry|body=MEMODIARIO" >/dev/null
+[ "$(sql "SELECT count(*) FROM app.diary_entries WHERE tenant_id='$TID'")" = "$((D0+1))" ] && ok "agente: nota di diario scritta" || no "diario" "-"
+: > "$J/req.log"; ag A "fatto?" >/dev/null
+grep -q "add_diary_entry (scrittura FATTA)" "$J/req.log" && grep -q "nota del sistema, non dell'AI" "$J/req.log" \
+  && ok "richiesta dopo: la memoria dice (testo del sistema) che la scrittura è già stata fatta" || no "nota azioni" "-"
+[ "$(sql "SELECT count(*) FROM app.diary_entries WHERE tenant_id='$TID'")" = "$((D0+1))" ] && ok "nessuna scrittura ripetuta" || no "scrittura ripetuta" "-"
+
+echo "== Revisione: prossimo cambio e numeri in STOP =="
+AU=$(mk "audi@$SLUG.test" auditor); login AU "audi@$SLUG.test" WorkPass9x
+X=$(ag AU "USA:query_oncall"); echo "$X" | py "all('prossimo_cambio' not in v for v in d['actions'][0]['result']['voci']) and 'prossimo cambio' in d['actions'][0]['result']['nota']" | grep -q True \
+  && ok "chi ha solo la lettura della Centrale (auditor) vede i reperibili di adesso, non il prossimo cambio" || no "auditor prossimo cambio" "$(echo "$X" | head -c 300)"
+X=$(ag O "USA:query_oncall"); echo "$X" | py "all('prossimo_cambio' in v for v in d['actions'][0]['result']['voci'])" | grep -q True && ok "chi gestisce gli allarmi vede anche il prossimo cambio" || no "operatore prossimo cambio" "$(echo "$X" | head -c 200)"
+sql "UPDATE app.users SET phone='+39333$R', phone_opt_out_at=now() WHERE id='$RS'" >/dev/null
+X=$(ag A "USA:query_oncall_gaps|gruppo=vuoto"); echo "$X" | py "d['actions'][0]['result']['persone_con_numero_in_stop']==[] and d['actions'][0]['result']['persone_con_numero_in_stop_totale']==0" | grep -q True \
+  && ok "numeri in STOP filtrati per gruppo (Gruppo vuoto: nessuno)" || no "stop gruppo" "$(echo "$X" | head -c 300)"
+X=$(ag A "USA:query_oncall_gaps|gruppo=squadra"); echo "$X" | py "d['actions'][0]['result']['persone_con_numero_in_stop']==['Rita Rossi'] and d['actions'][0]['result']['persone_con_numero_in_stop_totale']==1" | grep -q True \
+  && ok "numeri in STOP del gruppo Squadra Nord: Rita Rossi, con il totale" || no "stop squadra" "$(echo "$X" | head -c 300)"
+sql "UPDATE app.users SET phone_opt_out_at=NULL WHERE id='$RS'" >/dev/null
+
+echo "== Revisione: memoria cancellata alla fine dell'impersonazione =="
+cp "$J/sa" "$J/IMP"
+curl -s -o /dev/null -b "$J/IMP" -c "$J/IMP" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/impersonate" -d '{}'
+N0=$(sql "SELECT count(*) FROM app.ai_conversations WHERE tenant_id='$TID'")
+call IMP POST /api/assistant '{"q":"domanda in impersonazione"}' >/dev/null
+N1=$(sql "SELECT count(*) FROM app.ai_conversations WHERE tenant_id='$TID'")
+curl -s -o /dev/null -b "$J/IMP" -c "$J/IMP" -H "x-csrf-token: $(csrf IMP)" -H 'content-type: application/json' -X POST "$BASE/api/impersonate/stop"
+N2=$(sql "SELECT count(*) FROM app.ai_conversations WHERE tenant_id='$TID'")
+[ "$N1" = "$((N0+1))" ] && [ "$N2" = "$N0" ] && ok "impersonazione: la domanda va in memoria, la fine dell'impersonazione la cancella" || no "impersonazione memoria" "$N0 $N1 $N2"
+
+echo "== Revisione: le letture dell'AI non scrivono la rotazione dei reperibili =="
+# due gruppi identici con una rotazione oraria vera e uno stato vecchio di 3 ore: l'AI legge SOLO il gruppo A
+rotg(){ sql "INSERT INTO app.alarm_groups(tenant_id,name,oncall_mode,oncall_type,oncall_shift) VALUES('$TID','$1','turni','hourly',1) RETURNING id"; }
+GA=$(rotg "Rotazione A $R"); GB=$(rotg "Rotazione B $R")
+for g in "$GA" "$GB"; do
+  sql "INSERT INTO app.alarm_group_members(tenant_id,group_id,user_id,position) VALUES('$TID','$g','$O',1),('$TID','$g','$RS',2)" >/dev/null
+  sql "INSERT INTO app.esc_rotation_state(tenant_id,group_id,position,shift_start,seeded_from) VALUES('$TID','$g',0,now()-interval '3 hours 10 minutes','native')" >/dev/null
+done
+ROT(){ sql "SELECT position||'|'||shift_start||'|'||updated_at FROM app.esc_rotation_state WHERE tenant_id='$TID' AND group_id='$1'"; }
+RA0=$(ROT "$GA"); RB0=$(ROT "$GB")
+ag A "USA:query_oncall|gruppo=rotazione a" >/dev/null
+call A POST /api/assistant "{\"q\":\"chi è reperibile adesso nella rotazione A? USA:query_oncall|gruppo=rotazione a\"}" >/dev/null
+ag O "USA:query_oncall|gruppo=rotazione a" >/dev/null
+[ "$(ROT "$GA")" = "$RA0" ] && [ "$(ROT "$GB")" = "$RB0" ] && ok "dopo 3 letture dell'AI la riga della rotazione (posizione, inizio turno, aggiornamento) è identica" || no "rotazione scritta da una lettura" "$RA0 -> $(ROT "$GA")"
+# un nuovo membro in entrambi i gruppi: il reperibile calcolato deve essere lo stesso nel gruppo letto dall'AI e in
+# quello mai letto (prima della revisione la lettura fissava la posizione con i membri di allora)
+for g in "$GA" "$GB"; do sql "INSERT INTO app.alarm_group_members(tenant_id,group_id,user_id,position) VALUES('$TID','$g','$W2',3)" >/dev/null; done
+X=$(call A GET /api/oncall-now-native)
+python - "$X" "Rotazione A $R" "Rotazione B $R" <<'PYC' && ok "dopo il cambio dei membri il gruppo letto dall'AI chiama la stessa persona del gruppo mai letto" || no "reperibile diverso dopo la lettura" "$(echo "$X" | head -c 400)"
+import sys,json; d=json.loads(sys.argv[1]); g={x['group']:x['oncall'] for x in d['groups']}
+assert g[sys.argv[2]]==g[sys.argv[3]] and len(g[sys.argv[2]])==1, g
+PYC
+[ "$(ROT "$GA")" = "$RA0" ] && ok "anche la lettura della Centrale non scrive la rotazione" || no "rotazione scritta dalla Centrale" "-"
 
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

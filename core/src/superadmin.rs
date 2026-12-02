@@ -1284,6 +1284,9 @@ pub async fn impersonate_stop(State(st): State<AppState>, h: HeaderMap) -> impl 
     if let Some(t) = get_cookie(&h, "yw_session") {
         restore = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>("DELETE FROM app.sessions WHERE token=$1 RETURNING restore_expires_at")
             .bind(hash_token(&t)).fetch_optional(&st.owner_pool).await.ok().flatten().flatten();
+        // revisione lotto 4 AI: la fine dell'impersonazione chiude la sessione dell'azienda: via anche la memoria
+        // dell'assistente e dell'agente di quella sessione (come all'uscita)
+        if let Some(tid) = s.tenant_id { crate::ai_strumenti::mem_forget_session(&st, tid, &hash_token(&t)).await; }
     }
     if restore.map(|r| r <= chrono::Utc::now()).unwrap_or(false) {
         return err(StatusCode::UNAUTHORIZED, "la sessione superadmin è scaduta: accedi di nuovo").into_response();

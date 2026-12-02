@@ -738,13 +738,33 @@ mig 0198:
   da `api::logout` (`mem_forget_session`), da `DELETE /api/ai/memory?kind=` («Nuova conversazione»), da
   `ai_housekeeping` (sessione non più valida o ferma da oltre un giorno, orologio del DB come le sessioni) e
   dall'anonimizzazione; nell'export GDPR («conversazioni_ai»). `GET /api/ai/memory?kind=` per ridisegnare il pannello.
-  L'agente ricorda solo le richieste della persona (al posto delle sue risposte `AG_MEM_ANSWER`): le risposte possono
-  riportare testi letti dai dati e con loro in memoria ogni scrittura dovrebbe diventare una proposta (IO-14).
+  Assistente e agente ricordano solo le domande della persona (vedi la revisione qui sotto).
 - Console: pannello dell'assistente con fonti cliccabili (`aiSrcOpen`: allarme → scheda, pagina → `#/pagina`; su
   telefono chiude il pannello), periodo, dati letti, rifiuti, numeri da verificare, «Nuova conversazione», memoria
   ridisegnata all'apertura; Agente AI con periodo, fonti, «Nuova conversazione» e il numero di richieste ricordate;
   etichette dei nuovi strumenti (`AG_ACT_LAB`); descrizione del processo «Assistente operativo» con i dati inviati.
-- e2e: `qa/ai-strumenti-e2e.sh` (61 controlli, finto fornitore locale; in run-all); unità `ai_strumenti::lotto4_tests` (3).
+- e2e: `qa/ai-strumenti-e2e.sh` (82 controlli, finto fornitore locale; in run-all); unità `ai_strumenti::lotto4_tests` (7).
+- **Revisione del lotto 4** (02/12/2026):
+  - rotazione dei reperibili: `oncall::esc_resolve_rot_member` scrive `app.esc_rotation_state` SOLO in consegna
+    (`allow_native_seed`); ogni lettura (`esc_native_oncall_contacts(.., seed=false)`: on-call adesso, Centrale,
+    consegne, strumenti dell'AI, slack, bundle, gradini «gruppo» delle policy) calcola lo stato senza salvarlo. Prima la
+    lettura evitava la semina ma salvava l'avanzamento: fissava la posizione con i membri di quel momento e poteva
+    cambiare chi viene chiamato dopo;
+  - memoria: si ricordano solo le DOMANDE (assistente) e le RICHIESTE (agente), mai le risposte; al posto della
+    risposta un testo del server (`AS_MEM_ANSWER`; per l'agente `ag_actions_note`: strumenti eseguiti, scritture fatte,
+    proposte, senza dati). Ogni voce ha `x` = fatta con un fornitore esterno: con un fornitore esterno si ripresentano
+    solo quelle (`mem_load(.., external)`), anche se il fornitore cambia a metà sessione; `GET /api/ai/memory` dà solo
+    le domande;
+  - assistente: il piano calcolato si legge UNA volta, dentro il tetto complessivo (`ag_loop(.., started)`), con la
+    regola del fornitore della connessione (`ext = !onprem`): né il ripiego né i dati di partenza contengono allarmi
+    art. 9 o esiti scritti a mano con un fornitore esterno; il ripiego non rilegge gli strumenti;
+  - posizioni: `minimise_value` toglie anche le righe con una grandezza di posizione (`is_location_name` parola per
+    parola: lat, lon, latitude, gps, position, altitude, accuracy…, in `grandezza`/`metric`/`key`) e le chiavi di posizione;
+  - parole: `ai_strumenti::Toks` (parola per parola, radici, frasi); `assistant_critical` (verbi italiani all'imperativo
+    o all'infinito ovunque, verbi inglesi solo come comando) e `intent_for` non scambiano più pezzi di parola;
+  - `query_oncall`: prossimo cambio solo con `escalation.manage` o `incidents.handle`; `query_oncall_gaps`: numeri in
+    STOP dei soli gruppi chiesti, al più 30 con il totale; `query_incidents` sempre con `totale` e `altri`;
+  - `impersonate_stop` cancella la memoria della sessione impersonata (`mem_forget_session`).
 
 ---
 
