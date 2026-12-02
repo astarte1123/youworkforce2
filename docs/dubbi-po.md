@@ -385,6 +385,48 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
 
+- **AI-L5-1** · Assistente AI · Nota di lavoro strutturata e art. 9 — Tutto il processo solo con un server AI interno, come lo smistamento
+  - **Contesto**: Lotto 5 (02/12/2026). La nota di un operaio può dire «sono scivolato», «mi fa male la schiena», «il collega si è tagliato»: dati sulla salute (art. 9 GDPR) scritti liberamente, che nessun filtro di parole riconosce sempre. La proposta «mancato infortunio» nasce proprio da questi testi. I lotti 1-3 hanno tenuto fuori dai fornitori esterni gli allarmi sanitari e i testi liberi (AI-L3-7); il lotto 2 ha messo tutto il processo delle consegne sotto la regola art. 9 (AI-L2-2). Oggi acme e idealverde usano il server interno (che però non trascrive l'audio: la strutturazione parte dal testo scritto o dettato con il browser).
+  - **Opzioni**: A) Tutto il processo solo con un server AI interno; con un fornitore esterno spento e non attivabile, con il motivo; nota, ore e mancato infortunio sempre a mano (applicato, più prudente). B) Con un fornitore esterno consentito, con un filtro di parole sulla salute che blocca le note sospette (rischio di note sanitarie non riconosciute). C) Con un fornitore esterno solo diario e ore, senza la proposta di mancato infortunio (la nota resta comunque testo libero).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-2** · Interventi · «Intervento da testo o email» con un fornitore esterno — Il testo del cliente parte, salvo se contiene parole sulla salute
+  - **Contesto**: Lotto 5. L'email di un cliente parla di lavoro (potature, guasti, sopralluoghi), non della salute dei lavoratori: per questo il processo è consentito anche con un fornitore esterno (dati personali con l'avviso privacy). Email e telefoni non partono mai (li legge il sistema). Se il testo contiene parole sulla salute (infortunio, ferito, malore, pronto soccorso, «si è fatto male»…) con un fornitore esterno non parte nulla e la pagina lo dice. Sono escluse di proposito parole comuni nel lavoro del verde e negli impianti («caduta rami», «malattia delle piante», «ricovero attrezzi», «feritoia»): un testo sanitario scritto in altro modo potrebbe passare.
+  - **Opzioni**: A) Filtro di parole con un fornitore esterno (applicato). B) Tutto il processo solo con un server interno (come la nota strutturata). C) Nessun filtro (le email dei clienti non sono dati dei lavoratori).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-3** · Interventi · Brief dell'intervento con un fornitore esterno — Le note di lavoro partono (minimizzate), i mancati infortuni no
+  - **Contesto**: Lotto 5. Il brief (lotto 1) manda al fornitore le ultime note di lavoro dell'intervento, senza email, telefoni e coordinate. Dal lotto 5 sull'intervento possono esserci anche segnalazioni di mancato infortunio, che possono descrivere un infortunio sfiorato: con un fornitore esterno non partono e la risposta dice quante sono state escluse. Le note normali restano testo libero scritto dagli operai (la regola AI-L3-7 del rapporto sull'allarme esclude invece tutti i testi liberi).
+  - **Opzioni**: A) Così (applicato). B) Con un fornitore esterno nessun testo libero nel brief (solo titolo, cliente, tipo, appuntamento, checklist). C) Tutto, mancati infortuni compresi.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-4** · Interventi · Mancati infortuni: dove stanno, chi li legge, chi viene avvisato — Voce del diario, pagina in sola lettura, nessun avviso
+  - **Contesto**: Lotto 5. Non esisteva una segnalazione di mancato infortunio («near miss», D.Lgs 81/08: utile alla valutazione dei rischi). Ora è una voce del diario di lavoro con il tipo «mancato infortunio» (stessa conservazione, export e anonimizzazione GDPR del diario), scrivibile a mano o da una proposta dell'AI confermata dall'operaio. Non è un allarme: nessuno viene avvisato. La leggono in console (pagina «Mancati infortuni», ultimi 90 giorni) chi vede gli allarmi o tutti gli interventi, con le proprie sedi (sede dell'intervento collegato; senza intervento la vedono tutti). Non ci sono presa visione, azioni correttive né chiusura.
+  - **Opzioni**: A) Così (applicato). B) In più un avviso al responsabile della sicurezza (console o email), mai sulla catena di allarme. C) Un registro dei mancati infortuni con presa visione, azioni correttive e chiusura (lotto a parte).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-5** · Interventi · Ore dalla nota di lavoro — Vanno nei minuti lavorati dell'intervento, non nel consuntivo
+  - **Contesto**: Lotto 5. «Ho lavorato due ore e mezza» diventa una proposta sull'intervento (scelto dall'operaio o indicato dall'AI tra i suoi interventi aperti): il totale proposto è il già registrato più le ore della nota, modificabile, e si salva con il rapporto dell'intervento di sempre. Da lì «Genera consuntivo dall'intervento» porta le ore nel consuntivo. Senza un intervento aperto le ore non si salvano.
+  - **Opzioni**: A) Minuti dell'intervento (applicato). B) Anche una riga del consuntivo quando il modulo consuntivi è attivo. C) Ore senza intervento nel registro ore del giorno.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-6** · Interventi · Sede alla creazione di un intervento — Chi pianifica solo alcune sedi crea interventi solo lì
+  - **Contesto**: Lotto 5. Abbinando le sedi della proposta dell'AI con le sedi di chi pianifica è emerso che `POST /api/orders` non controllava la sede: un pianificatore limitato a Magazzino Nord poteva creare un intervento a Deposito Sud (assegnazione, annullamento e modifica erano già limitati, CA-05). Ora la creazione risponde 403 per una sede che la persona non gestisce. Gli interventi senza sede restano consentiti.
+  - **Opzioni**: A) Rifiuto (applicato, coerente con CA-05). B) Consentito con un avviso.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-7** · Interventi · Data desiderata dal cliente — Scritta nelle istruzioni, non diventa l'appuntamento
+  - **Contesto**: Lotto 5. La data che il cliente chiede («domani mattina») è un desiderio, non un appuntamento confermato: va nelle istruzioni e nel riquadro della proposta; il pulsante «Metti come inizio» la copia nell'orario (alle 8:00 se manca l'ora). Senza orario l'intervento finisce in «Da pianificare».
+  - **Opzioni**: A) Così (applicato). B) Compilare subito l'inizio con la data desiderata.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»

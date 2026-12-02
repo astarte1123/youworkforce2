@@ -27,6 +27,10 @@ interrogati solo i server AI interni già configurati.
   buchi della catena, ronde, ore e spese, qualifiche, mezzi, meteo, piano automatico) con i controlli delle pagine;
   assistente ✦ sopra l'agente in sola lettura su tutti gli ambiti, con fonti, periodo e ripiego senza AI; memoria breve
   della conversazione (mig 0198) (vedi «Lotto 4 · Strumenti dell'agente: fatto»).
+- Lotto 5 «Campo» fatto il 02/12/2026: intervento da testo o email con cliente, sede e tipo abbinati dal codice e
+  creato dalla persona; nota di lavoro strutturata nell'app dell'operaio (diario, ore, mancato infortunio confermati uno
+  per uno, solo con server interno); brief dell'intervento nell'app; mancati infortuni in console (mig 0199) (vedi
+  «Lotto 5 · Campo: fatto»).
 
 ## A. Copertura attuale (area → AI oggi → problemi → cosa manca)
 
@@ -38,7 +42,7 @@ interrogati solo i server AI interni già configurati.
 | Dispositivi | solo agente (`suggest_device_model`, `device_readiness`, `onboard_device`) | nessun pulsante nella pagina | «Diagnosi» sul dispositivo |
 | IoT | `scenario_analysis`; agente `query_iot_alerts`, `iot_device_telemetry` | i due strumenti non filtrano per sede | spiegazione del singolo allarme IoT |
 | Richieste | nulla | – | classificazione e bozza di intervento |
-| Interventi | `interventi_assist` («Brief AI»), frase su `suggest-tech`; agente `create_work_order` | bozza senza sede/cliente/tipo; brief senza controllo sede; niente brief nell'app | intervento da testo/email/voce; bozza di rapporto di chiusura |
+| Interventi | `interventi_assist` («Brief AI»), frase su `suggest-tech`; agente `create_work_order` | bozza senza sede/cliente/tipo; brief senza controllo sede; niente brief nell'app (**risolti nei lotti 1 e 5**: intervento da testo o email, agente con cliente/sede/tipo dal codice, brief nell'app) | bozza di rapporto di chiusura |
 | Pianificazione | frasi di sostituti/proposte turni | usano la feature `assistant` senza dichiarare l'invio delle email dei tecnici; bloccano la risposta fino a 120 s | spiegazione del piano automatico e del rischio meteo |
 | Ronde | nulla | – | anomalie, rapporto di fine turno |
 | Ore e spese | `consuntivi_summary`; agente `get_consuntivo`, `add_timesheet_line`, `add_expense` | un consuntivo alla volta | revisione in blocco; ore dettate a voce |
@@ -47,7 +51,7 @@ interrogati solo i server AI interni già configurati.
 | Assistente ✦ | 5 intenti per parole chiave | domande su turni/ronde/consuntivi/meteo senza risposta; «allarme» = solo l'ultimo (**risolto nel lotto 4**: agente in sola lettura su tutti gli ambiti, fonti e periodo, memoria breve) | – |
 | Qualifiche, mezzi, prevenzione | nulla | – | scadenze, checklist per attività |
 | Permessi, privacy, configurazione, panoramica | nulla | – | «chi può fare cosa», richieste GDPR, prossimi passi, briefing del giorno |
-| App operaio | `voice_diary`, agente sul campo | trascrizione senza struttura; nessun brief dell'intervento | nota vocale → proposte (diario, ore, quasi-incidente) |
+| App operaio | `voice_diary`, agente sul campo | trascrizione senza struttura; nessun brief dell'intervento (**risolto nel lotto 5**: nota strutturata con proposte confermate una per una, mancato infortunio, brief) | – |
 | Superadmin | connessione, verifica, consumi | la verifica prova solo la chat | salute dell'AI per azienda |
 
 Problemi trasversali: nome del fornitore sempre «youworker.ai» anche con altri fornitori; prompt
@@ -112,9 +116,10 @@ locale; test con fornitore finto locale più casi di riferimento sul contenuto e
 | 2 · Centrale (**fatto 01/12**) | P1-1 smistamento arricchito; P1-3 passaggio di consegne |
 | 3 · Documenti (**fatto 01/12**) | P1-2 rapporto post-incidente; report per ambito |
 | 4 · Strumenti dell'agente (**fatto 02/12**) | strumenti di lettura per turni, reperibilità, ronde, consuntivi, qualifiche, mezzi, meteo, piano; P1-5 assistente sopra l'agente |
-| 5 · Campo | P1-4 intervento da testo/email; nota vocale strutturata e brief nell'app |
+| 5 · Campo (**fatto 02/12**) | P1-4 intervento da testo/email; nota vocale strutturata e brief nell'app |
 | 6 · Sicurezza tecnica | ronde, escalation, diagnosi dispositivo, allarme IoT |
 | 7 · Gestione | consuntivi, pianificazione e meteo, poi P3 |
+| 8 · Preparazione guidata di un'azienda (**deciso 02/12**, dopo il lotto 5) | superadmin: descrizione del cliente → piano strutturato (moduli, sedi, squadre, utenti di prova per ruolo, catena di avviso, regole, dispositivi, dati dimostrativi) → anteprima modificabile → conferma → esecuzione deterministica dal programma con le stesse funzioni delle pagine, riepilogo con credenziali di prova e «da fare a mano», annullamento eliminando l'azienda. Fase 1 senza AI (piano da modello), fase 2 con AI della piattaforma. Mai dati veri; minimi salva-vita imposti dal codice. Bozza visiva approvata il 02/12: scheda unica (descrizione in alto, piano come elenco con stato pronta/imposta/da scegliere, barra fissa «Prepara l'azienda» spenta finché resta una scelta) con il riquadro di dialogo per le correzioni a parole e le voci cambiate segnate; credenziali di prova a schermo e anche come file da scaricare (foglio di calcolo, con avviso «contiene password» e scaricamento registrato) |
 
 ## Decisioni PO del 01/12/2026
 
@@ -564,3 +569,41 @@ Non dipendeva dall'orologio né da `query_events`. Ora l'IMEI cambia a ogni giro
 (un inserimento rifiutato ferma la suite con il motivo) e la pulizia gira anche con un'interruzione (INT/TERM); le due
 aziende rimaste sono state eliminate dall'API del superadmin.
 
+## Lotto 5 · Campo: fatto (02/12/2026)
+
+Codice in `core/src/ai_campo.rs` (nuovo), `core/src/ai.rs` (processi dichiarati, brief arricchito, agente
+`create_work_order`), `core/src/api.rs` (creazione dell'intervento con la provenienza dell'AI e il controllo della sede,
+diario con il tipo e la provenienza), `core/src/ai_documenti.rs` (telefoni letti dal sistema con la stessa regola di
+`scrub_phones`), `core/src/privacy.rs` (export), console (`app.html`, i18n) e app dell'operaio
+(`console/static/worker/index.html`). Migrazione 0199 (`ai_drafts.kind` con `intervento` e `nota_campo`;
+`work_orders.ai_provider/ai_edited`; `diary_entries.kind/ai_provider/ai_edited`). Nuovi processi `order_from_text` e
+`field_note`, dichiarati in «Processi AI» con i dati inviati, spenti di base, accesi dall'amministratore con l'avviso privacy.
+
+| # | Voce | Com'è ora |
+|---|---|---|
+| 1 | Intervento da testo o email (P1-4) | pagina Interventi, «Da testo o email»: si incolla (o si detta, se la trascrizione c'è) l'email del cliente → l'AI propone titolo, descrizione, priorità, data e ora desiderate, referente e i NOMI di cliente, sede e tipo → il modulo «Nuovo intervento» si apre precompilato con un riquadro che dice per cliente, sede e tipo «trovato», «da verificare», «più di uno: scegli tu» (con le alternative cliccabili), «non trovato» o «non indicato nel testo» → l'intervento lo crea la persona |
+| 2 | Abbinamento dal codice | cliente, sede e tipo li abbina il core con le anagrafiche dell'azienda (nomi normalizzati, forme societarie e articoli ignorati, radici comuni come «potature»/«Potatura»); l'email o il telefono del testo uguali a quelli di un cliente o di un suo referente lo trovano anche senza nome; solo le sedi di chi pianifica; mai id scritti dall'AI (ignorati anche se presenti); ambiguo = nessuna scelta |
+| 3 | Recapiti | email e telefoni del testo li legge solo il sistema (riga «Referente: …» nelle istruzioni); al fornitore il testo arriva senza email, telefoni e coordinate e con l'elenco dei tipi di attività dell'azienda (mai clienti né sedi) |
+| 4 | Provenienza | impronta della proposta in `app.ai_drafts` (tipo `intervento`); alla creazione l'intervento tiene il fornitore e se la persona ha cambiato titolo o istruzioni (chip «proposta dell'AI» / «proposta dell'AI, modificata» nella scheda); proposta di un'altra persona o azienda rifiutata; testo dell'AI salvato senza dichiararlo resta marcato; registro attività `ai_order_draft`, `order_from_ai` |
+| 5 | Sede alla creazione | `POST /api/orders` rifiuta una sede che chi pianifica non gestisce (prima non era controllata: AI-L5-6) |
+| 6 | Agente | `create_work_order` accetta cliente, sede e tipo per nome; il core li abbina prima di proporre (nome ambiguo o sede non propria = nessuna proposta, al modello l'errore con le alternative) e di nuovo alla conferma; la conferma in parole dice cliente, sede, tipo e priorità; prima la bozza non aveva sede, cliente né tipo |
+| 7 | Nota di lavoro strutturata | app dell'operaio, nota di lavoro: «Prepara le proposte con l'AI» → proposte separate (voce di diario, ore lavorate su un intervento, mancato infortunio) → l'operaio corregge e conferma ognuna, o la scarta; niente si scrive senza conferma; le conferme usano il diario e il rapporto dell'intervento di sempre, con il marchio dell'AI per la voce di diario e il mancato infortunio |
+| 8 | Ore | proposte sull'intervento scelto dall'operaio o indicato dall'AI tra i suoi (riferimenti I1, I2…, mai id); totale = minuti già registrati + minuti della nota, modificabile; ore non plausibili (oltre 16 ore) non proposte (AI-L5-5) |
+| 9 | Mancato infortunio | voce del diario con tipo «mancato infortunio» (anche scritta a mano, senza AI): NON è un allarme, non avvisa nessuno, non entra in Centrale; pagina «Mancati infortuni» in console (sola lettura) per chi vede gli allarmi o tutti gli interventi, con le sue sedi; registro `near_miss_report`; export e anonimizzazione GDPR come il diario (AI-L5-4) |
+| 10 | Trascrizione | se il server non trascrive (oggi HTTP 501) la dettatura con l'AI resta spenta e l'app e la console dicono perché; la strutturazione funziona dal testo scritto o dettato con il browser |
+| 11 | Brief nell'app | «Brief dell'intervento (AI)» nella scheda dell'intervento, con la regola della scheda (`order_view_allowed`: assegnatario, sua squadra, chi vede tutti gli interventi nelle sue sedi); al fornitore anche cliente, tipo, appuntamento e checklist, testi minimizzati, mai indicazioni d'accesso; con un fornitore esterno i mancati infortuni non partono e la risposta lo dice (AI-L5-3) |
+| 12 | Art. 9 | nota strutturata: tutto il processo solo con un server AI interno (spento e non attivabile con un fornitore esterno, motivo in parole; AI-L5-1); intervento da testo: con un fornitore esterno un testo che parla di salute (infortunio, ferito, malore, pronto soccorso…) non parte, nessun consumo (AI-L5-2) |
+| 13 | Salva-vita | l'AI non tocca allarmi, cronologia, catene, reperibilità; le rotte nuove non sono funzioni salva-vita (azienda sospesa) |
+
+**Verifiche (02/12/2026, sera):** build del core verde; unità `ai_campo::lotto5_tests` 6/6 (abbinamento delle anagrafiche dal
+codice, recapiti letti dal sistema, parole sulla salute senza falsi allarmi del lavoro del verde, risposta dell'AI, argomenti
+dell'agente senza id del modello, rotte non salva-vita e regola art. 9 dei processi) e lotti 1-4 31/31 con le nuove (la
+divisione di `scrub_phones` in `phones_in` non cambia il risultato); gate verdi: `console-syntax` 11/11, `handler-guards`
+(522 rotte), `owner-pool-audit` (566 query), `secret-columns-check`, `i18n-gate` (0 frasi senza inglese), `ui-drift-check`,
+`glossary-check`, `state-tones-check`, `real-superadmin-check`. Nuova suite `qa/ai-campo-e2e.sh` (in run-all) e giro cliccato
+(`scratchpad/collaudo/l5_ui_run.sh`, 1440 e 390 px) pronti ma **non ancora eseguiti**: alle 22:32 il motore WSL di Docker si
+è fermato (`Wsl/Service/CreateInstance/0x80072746`, `wsl --shutdown` bloccato, serve riavviare il servizio WSL con i
+permessi di amministratore o la macchina), quindi database e core di sviluppo non sono disponibili. Restano da eseguire,
+appena Docker torna: `ai-campo-e2e`, le suite esistenti (ai-strumenti, ai-documenti, ai-centrale, ai-foundations, ai-e2e,
+ai-agent, ai-guards, field-guards, field-po, myday, loneworker, life-safety-guards, sos-status, console-po, gdpr-audit),
+`touch-targets-check` e il giro cliccato.

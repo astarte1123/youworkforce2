@@ -80,3 +80,23 @@ giornata e quella delle proprie squadre.
 - Meteo di Milano Centro e Nord e Sud-Ovest; squadra di 8; Furgone FV 101 da ritirare al deposito;
   note di accesso.
 - L'app mostra il problema del piano attuale: l'intervento 3 inizia prima che finisca il 2.
+
+## AI sul campo (lotto 5, 02/12/2026)
+
+Tre aiuti dell'AI nell'app, ognuno acceso dall'amministratore dell'azienda in «Processi AI». L'AI propone e basta:
+salva sempre l'operaio, con un tocco per ogni proposta. Codice in `core/src/ai_campo.rs`, prove `qa/ai-campo-e2e.sh`.
+
+- **Tipo di nota** (anche senza AI): nella nota di lavoro si sceglie *Nota di lavoro* oppure *Mancato infortunio
+  (segnalazione di pericolo)*. Il mancato infortunio non è un allarme: non avvisa nessuno e non arriva in Centrale; lo
+  leggono il responsabile e chi vede gli allarmi nella pagina «Mancati infortuni» della console. In emergenza si usa SOS.
+- **Nota di lavoro strutturata** (processo «Nota di lavoro strutturata»): dalla nota scritta o dettata, «Prepara le
+  proposte con l'AI» propone una voce di diario, le ore lavorate su un intervento e un eventuale mancato infortunio;
+  ognuna si corregge, si conferma o si scarta. Le ore vanno nei minuti lavorati dell'intervento (totale già registrato
+  più quelle della nota, modificabile). Solo con un server AI interno all'azienda: una nota dal campo può descrivere
+  infortuni o malori (art. 9 GDPR). Con un fornitore esterno l'app dice perché non c'è.
+- **Dettatura con l'AI**: se il server AI non trascrive (oggi il server interno risponde HTTP 501) il pulsante «Detta
+  (AI)» non c'è e la nota dice il motivo; restano la dettatura del browser e la scrittura a mano, e la nota strutturata
+  funziona dal testo.
+- **Brief dell'intervento**: nella scheda dell'intervento, «Brief dell'intervento (AI)» con obiettivo, passi e punti di
+  attenzione, solo sugli interventi propri o della squadra (stessa regola della scheda in console). Al fornitore non
+  vanno mai le indicazioni d'accesso della sede né telefoni ed email.

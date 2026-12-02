@@ -767,6 +767,58 @@ mig 0198:
     STOP dei soli gruppi chiesti, al più 30 con il totale; `query_incidents` sempre con `totale` e `altri`;
   - `impersonate_stop` cancella la memoria della sessione impersonata (`mem_forget_session`).
 
+Lotto 5 AI «Campo» (P1-4 + app dell'operaio, 02/12/2026), codice in `core/src/ai_campo.rs` (nuovo), mig 0199:
+- **Processi** `order_from_text` e `field_note` in `AI_FEATURES` e `AI_PERSONAL_FEATURES` (spenti di base, avviso
+  privacy); `field_note` anche in `AI_ART9_FEATURES` con il motivo proprio (`ai_campo::field_note_art9_reason`):
+  con un fornitore non dichiarato in sede è in `ai_unsupported`, non si accende (400) e l'endpoint risponde 403 senza
+  chiamare nulla.
+- **`POST /api/orders/ai-draft`** `{text}` (`ai_campo::order_ai_draft`): `is_planner` + modulo `interventi` (come
+  `create_order`), `ai_text_check`, `ai_gate("order_from_text")`; con fornitore esterno `health_hint` (inizi di parola
+  e frasi sulla salute: infortun…, ferito, malor…, pronto soccorso, fatto male…; senza «caduta», «malattia»,
+  «ricovero», «ferit…» generici e numeri) → 403 prima di `ai_admit` (nessun consumo). Email (`emails_in`) e telefoni
+  (`ai_documenti::phones_in`, stessa regola di `scrub_phones` tramite `phone_spans_ch`) letti dal core; al fornitore
+  `AiCtx::min_text(testo)` e i nomi dei tipi di attività attivi (al più 80), mai clienti o sedi. Risposta JSON
+  (`json_obj`, anche dentro ```json); senza oggetto o senza titolo = 502 in parole; vuota/troncata = 502 (lotto 1).
+  Abbinamento (`order_catalog` con RLS + `pick`): clienti attivi (recapiti e referenti come chiavi forti:
+  `client_strong`, email uguale, ultime 9 cifre del telefono, nome e cognome del referente), sedi filtrate con
+  `allowed_sites`/`site_allowed`, tipi attivi; `name_score` su testo normalizzato (accenti, forme societarie e
+  articoli ignorati, radici di 5 lettere, numeri solo uguali); esiti `trovato` (≥0,999 o chiave forte), `probabile`
+  (unico ≥0,6 o distacco ≥0,2), `ambiguo` (alternative), `nessuno`, `non_indicato`; mai id dal modello. Istruzioni =
+  descrizione + «Referente: nome · tel. … · email» + «Data desiderata dal cliente: GG/MM/AAAA [ore HH:MM]» (lingua di
+  chi chiede). Impronta `ai_drafts` kind `intervento` su `order_ai_text(titolo, istruzioni)`; registro `ai_order_draft`.
+- **`create_order`**: `ai_draft_id` facoltativo → `ai_centrale::ai_draft_mark(["intervento"])` (stessa persona, 24 ore;
+  senza id un testo uguale a una proposta recente resta marcato) → `work_orders.ai_provider`/`ai_edited`, registro
+  `order_from_ai`; `GET /api/orders` li restituisce (chip in scheda). In più la sede deve essere tra quelle di chi
+  pianifica (403 altrimenti, AI-L5-6).
+- **Agente** `create_work_order`: argomenti `client`, `site`, `activity_type` per nome; `ag_loop` chiama
+  `ai_campo::order_refs` PRIMA di proporre (errore → `ERRORE: …` al modello, nessuna proposta) e salva nella proposta i
+  nomi dell'anagrafica senza chiavi `*_id` (`order_args_named`); `ag_run` ricalcola gli id con `order_refs` alla
+  conferma; `ag_summary` in parole con cliente, sede, tipo, priorità.
+- **`POST /api/my/field-note`** `{text, work_order_id?}` (`ai_campo::field_note_structure`): moduli `workforce`|
+  `interventi` (come il diario), art. 9 (fornitore esterno = 403), `ai_gate("field_note")`, intervento scelto solo con
+  `order_edit_allowed`; al fornitore la nota minimizzata e i titoli degli interventi aperti dell'operaio come I1…I10
+  (mai id). Risposta: `proposals.diario` (testo dell'AI con impronta sezione `diario`, oppure la nota com'è senza
+  marchio), `proposals.ore` (1-960 minuti; intervento scelto dall'operaio o il riferimento dell'AI tra quelli offerti;
+  `current_minutes`), `proposals.mancato_infortunio` (impronta sezione `mancato_infortunio`), `orders`, `notes`. Non
+  scrive nulla: l'app conferma con `POST /api/diary` e `POST /api/orders/:id/report {work_minutes}`.
+- **Diario** (`diary_create`): `kind` `nota`|`mancato_infortunio` (altro = 400), `ai_draft_id` → `ai_draft_mark_sec(
+  ["nota_campo"], sezione)` → `diary_entries.ai_provider`/`ai_edited`; un intervento collegato deve essere visibile
+  (`order_view_allowed`, prima non controllato); `created_at` dall'orologio di dominio; registro `near_miss_report`.
+  Un mancato infortunio non crea allarmi né segnalazioni e non tocca la catena. `GET /api/diary` dà `kind` e provenienza.
+- **`GET /api/near-misses?days=`** (1-365, predefinito 90): moduli `workforce`|`interventi`, `incidents.view` o
+  `orders.view_all`, sedi con `ai_centrale::acl_sql` sulla sede dell'intervento collegato (senza intervento = visibile,
+  come SL-6), autore per nome («persona anonimizzata» dopo l'anonimizzazione). Pagina console `#/mancati-infortuni`.
+- **Brief** (`work_order_ai_assist`): in più cliente, tipo di attività, appuntamento, voci della checklist; titolo,
+  istruzioni e note con `min_text`; mai `access_notes` né indirizzo; con fornitore esterno le voci `mancato_infortunio`
+  escluse e contate (`note` nella risposta). App dell'operaio: «Brief dell'intervento (AI)» nella scheda.
+- **Rotte non salva-vita**: `/api/orders/ai-draft`, `/api/my/field-note`, `/api/near-misses` non sono in
+  `life_safety_path` (azienda sospesa = non disponibili).
+- **Privacy**: export GDPR del diario con tipo e provenienza dell'AI; anonimizzazione e conservazione come il diario.
+- **Migrazione 0199** (idempotente): `ai_drafts_kind_check` con `intervento` e `nota_campo`; `work_orders.ai_provider`,
+  `ai_edited`; `diary_entries.kind` (CHECK `nota`|`mancato_infortunio`, predefinito `nota`), `ai_provider`, `ai_edited`;
+  indice parziale sui mancati infortuni.
+- e2e: `qa/ai-campo-e2e.sh` (finto fornitore locale; in run-all); unità `ai_campo::lotto5_tests` (6).
+
 ---
 
 <a id="cap5"></a>

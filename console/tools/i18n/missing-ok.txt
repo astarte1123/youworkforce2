@@ -180,3 +180,34 @@ chiave cifrata e leggibile: si riusa
 chiave dei segreti che non la apre: nuova chiave
 chiave salvata in chiaro: se ne genera una nuova
 testo non base32: nuova chiave
+# lotto 5 AI «Campo»: dati di prova dei test, frammenti di commenti e di frasi composte
+Amministrazione Condominio Le Rose di via Po
+Bianchi spa
+Condominio Aurora
+Condominio Girasoli
+Condominio Le Rose
+Ha chiamato il pronto soccorso
+Rossi Impianti Srl
+Sfalcio prati
+Titolo Istruzioni
+Via Roma 12, Milano
+Viale Europa 3, Pavia
+app, sugli interventi che l
+audio lo trascrive il fornitore AI dell
+condominio le rose
+fatto male
+il nostro operaio si è infortunato ieri
+nessun oggetto
+potatura dei tigli a rischio caduta rami, via Roma 118
+potature alberi
+pronto soccorso
+segnalazioni negli ultimi
+si è fatto male a una mano
+sostituire la lampada del corridoio
+venerdì 05/12/2026 alle 10:30, via Roma 118
+via Roma 12
+via Roma 12 Milano
+via Roma 14
+· nel testo: «
+✦ Proposta di
+✦ Proposte di

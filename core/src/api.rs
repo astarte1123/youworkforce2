@@ -2553,7 +2553,11 @@ pub async fn shift_current(State(st): State<AppState>, h: HeaderMap) -> R {
 }
 
 #[derive(Deserialize)]
-pub struct DiaryReq { pub body: String, pub work_order_id: Option<Uuid>, pub source: Option<String>, pub idem_key: Option<String> }
+pub struct DiaryReq { pub body: String, pub work_order_id: Option<Uuid>, pub source: Option<String>, pub idem_key: Option<String>,
+    /// Lotto 5 AI: «nota» (predefinito) | «mancato_infortunio» (segnalazione di pericolo: NON è un allarme)
+    #[serde(default)] pub kind: Option<String>,
+    /// Lotto 5 AI: id della proposta dell'AI (nota di lavoro strutturata) confermata dall'operaio
+    #[serde(default)] pub ai_draft_id: Option<Uuid> }
 pub async fn diary_create(State(st): State<AppState>, h: HeaderMap, Json(b): Json<DiaryReq>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
@@ -2563,18 +2567,34 @@ pub async fn diary_create(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let body = b.body.trim();
     if body.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "nota vuota")); }
     let source = match b.source.as_deref() { Some("voce") => "voce", _ => "manuale" };
+    // lotto 5 AI: tipo della voce. Un mancato infortunio è una segnalazione scritta: non apre allarmi, non avvisa
+    // nessuno (la leggono in console chi vede gli allarmi o tutti gli interventi)
+    let kind = match b.kind.as_deref() { None | Some("") | Some("nota") => "nota", Some("mancato_infortunio") => "mancato_infortunio",
+        Some(_) => return Err(err(StatusCode::BAD_REQUEST, "tipo di nota non valido: «nota» o «mancato_infortunio»")) };
+    // lotto 5 AI: una nota si collega solo a un intervento che la persona può vedere (prima qualunque intervento
+    // dell'azienda): il mancato infortunio prende la sede dall'intervento
+    if let Some(wo) = b.work_order_id { order_view_allowed(&st, &s, wo).await?; }
+    // lotto 5 AI: provenienza del testo dell'AI (impronta della proposta, stessa persona e sezione, 24 ore)
+    let section = if kind == "mancato_infortunio" { "mancato_infortunio" } else { "diario" };
+    let mark = crate::ai_centrale::ai_draft_mark_sec(&st, &s, &["nota_campo"], None, Some(section), b.ai_draft_id, body).await?;
     let idem = b.idem_key.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = sqlx::query(
-        "INSERT INTO app.diary_entries(tenant_id,user_id,work_order_id,body,source,idem_key)
-         VALUES($1,$2,$3,$4,$5,$6)
+        "INSERT INTO app.diary_entries(tenant_id,user_id,work_order_id,body,source,idem_key,kind,ai_provider,ai_edited,created_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (tenant_id,user_id,idem_key) DO NOTHING
          RETURNING id, created_at")
         .bind(tid).bind(s.user_id).bind(b.work_order_id).bind(body).bind(source).bind(&idem)
+        .bind(kind).bind(mark.as_ref().map(|m| m.provider.clone())).bind(mark.as_ref().map(|m| m.edited))
+        .bind(st.clock.now()) // lotto 5: ora di dominio (orologio unico), come le altre scritture del campo
         .fetch_optional(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    if kind == "mancato_infortunio" && row.is_some() {
+        audit(&st, tid, &s.email, "near_miss_report", json!({"intervento":b.work_order_id,"con_ai":mark.is_some()})).await;
+    }
     match row {
-        Some(r) => Ok(Json(json!({"id":r.get::<Uuid,_>("id"),"created_at":r.get::<Dt,_>("created_at"),"source":source,"deduplicated":false}))),
+        Some(r) => Ok(Json(json!({"id":r.get::<Uuid,_>("id"),"created_at":r.get::<Dt,_>("created_at"),"source":source,"kind":kind,
+            "ai_provider":mark.as_ref().map(|m| m.provider.clone()),"ai_edited":mark.as_ref().map(|m| m.edited),"deduplicated":false}))),
         None => Ok(Json(json!({"deduplicated":true,"idem_key":idem}))),
     }
 }
@@ -2586,10 +2606,10 @@ pub async fn diary_list(State(st): State<AppState>, h: HeaderMap) -> R {
     // PL-01: per permesso, non per nome di ruolo (stesso risultato con i ruoli predefiniti)
     let all = has_cap(&s, "incidents.view") || has_cap(&s, "orders.view_all");
     let sql = if all {
-        "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,u.email AS author
+        "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,d.kind,d.ai_provider,d.ai_edited,u.email AS author
          FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 100"
     } else {
-        "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,u.email AS author
+        "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,d.kind,d.ai_provider,d.ai_edited,u.email AS author
          FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id WHERE d.user_id=$1 ORDER BY d.created_at DESC LIMIT 100"
     };
     let q = sqlx::query(sql);
@@ -2601,6 +2621,8 @@ pub async fn diary_list(State(st): State<AppState>, h: HeaderMap) -> R {
         "created_at": r.get::<Dt,_>("created_at"), "work_order_id": r.try_get::<Uuid,_>("work_order_id").ok(),
         "commessa_id": r.try_get::<Option<Uuid>,_>("commessa_id").ok().flatten(),
         "diary_date": r.try_get::<chrono::NaiveDate,_>("diary_date").ok().map(|d| d.to_string()),
+        "kind": r.try_get::<String,_>("kind").unwrap_or_else(|_| "nota".into()),
+        "ai_provider": r.try_get::<Option<String>,_>("ai_provider").ok().flatten(), "ai_edited": r.try_get::<Option<bool>,_>("ai_edited").ok().flatten(),
         "author": r.try_get::<Option<String>,_>("author").ok().flatten().unwrap_or_else(|| "utente rimosso".into()) })).collect();
     Ok(Json(json!(out)))
 }
@@ -3546,7 +3568,9 @@ pub struct NewOrder { pub title: String, pub site_id: Option<Uuid>, pub instruct
     #[serde(default)] pub activity_type_id: Option<Uuid>, #[serde(default)] pub quantity: Option<f64>,
     #[serde(default)] pub asset_ids: Option<Vec<Uuid>>,
     /// Fase 3: lavoro extra (fuori contratto o programma)
-    #[serde(default)] pub is_extra: Option<bool> }
+    #[serde(default)] pub is_extra: Option<bool>,
+    /// Lotto 5 AI (P1-4): id della proposta dell'AI da cui nasce il modulo («Intervento da testo o email»)
+    #[serde(default)] pub ai_draft_id: Option<Uuid> }
 
 /// Tappa 3: l'utente è membro del gruppo di persone condiviso? (owner_pool: check additivo di ACL).
 pub(crate) async fn user_in_group(st: &AppState, user_id: Uuid, group_id: Uuid) -> bool {
@@ -3558,6 +3582,11 @@ pub async fn create_order(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let tid = s.tenant_id.unwrap();
     if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo pianificatore")); }
     if !module_active(&st, tid, "interventi").await { return Err(err(StatusCode::FORBIDDEN, "modulo interventi non abilitato")); }
+    // lotto 5 AI (P1-4): stesse sedi dell'elenco e della modifica (CA-05): chi pianifica solo alcune sedi crea
+    // interventi solo lì (prima la sede non era controllata alla creazione)
+    if b.site_id.is_some() && !site_allowed(&allowed_sites(&st, &s).await, b.site_id) {
+        return Err(err(StatusCode::FORBIDDEN, "sede che non gestisci: scegli una delle tue sedi"));
+    }
     let ss = b.scheduled_start.as_deref().map(parse_ts).transpose()?;
     let mut se = b.scheduled_end.as_deref().map(parse_ts).transpose()?;
     if let (Some(a),Some(z))=(ss,se) { if z<=a { return Err(err(StatusCode::BAD_REQUEST, "fine deve essere dopo inizio")); } }
@@ -3581,20 +3610,26 @@ pub async fn create_order(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let state = if b.assigned_user.is_some() || b.assigned_group.is_some() { "assegnato" } else { "bozza" };
     // checklist: array di etichette -> [{label,done:false}]
     let checklist = json!(b.checklist.clone().unwrap_or_default().into_iter().map(|l| json!({"label":l,"done":false})).collect::<Vec<_>>());
+    // lotto 5 AI (P1-4): provenienza del testo dell'AI (impronta di app.ai_drafts, come le note del lotto 2): con la
+    // proposta valida della stessa persona il fornitore e «testo cambiato»; un testo dell'AI senza proposta resta marcato
+    let mark = crate::ai_centrale::ai_draft_mark(&st, &s, &["intervento"], None, b.ai_draft_id,
+        &crate::ai_campo::order_ai_text(&b.title, b.instructions.as_deref().unwrap_or(""))).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = sqlx::query(
         "INSERT INTO app.work_orders(tenant_id,site_id,title,instructions,assigned_user,assigned_group,state,created_by,scheduled_start,scheduled_end,priority,checklist,client_id,
-                                     activity_type_id,quantity,estimated_minutes,is_extra,origin)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::numeric,$16,COALESCE($17,false),'manuale') RETURNING id")
+                                     activity_type_id,quantity,estimated_minutes,is_extra,origin,ai_provider,ai_edited)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::numeric,$16,COALESCE($17,false),'manuale',$18,$19) RETURNING id")
         .bind(tid).bind(b.site_id).bind(&b.title).bind(&b.instructions).bind(b.assigned_user).bind(b.assigned_group).bind(state).bind(s.user_id)
         .bind(ss).bind(se).bind(pri).bind(&checklist).bind(b.client_id).bind(b.activity_type_id).bind(b.quantity).bind(est).bind(b.is_extra)
+        .bind(mark.as_ref().map(|m| m.provider.clone())).bind(mark.as_ref().map(|m| m.edited))
         .fetch_one(&mut *tx).await.map_err(|e| conflict_or(e, "dati dell'intervento non validi"))?;
     let id: Uuid = row.get("id");
     if !assets.is_empty() { book_order_assets(&mut tx, tid, id, &assets, ss.unwrap(), se.unwrap(), Some(s.user_id)).await?; }
     tx.commit().await.map_err(ise)?;
     // PL-17: la forzatura si registra solo a intervento creato, con il suo id
     if let Some(f) = forced { f.log(&st, tid, &s.email, id).await; }
-    Ok(Json(json!({"id":id,"state":state,"estimated_minutes":est,"warnings":vjson(&vs)})))
+    if let Some(m) = &mark { audit(&st, tid, &s.email, "order_from_ai", json!({"id":id,"fornitore":m.provider,"testo_cambiato":m.edited})).await; }
+    Ok(Json(json!({"id":id,"state":state,"estimated_minutes":est,"warnings":vjson(&vs),"ai_provider":mark.as_ref().map(|m| m.provider.clone()),"ai_edited":mark.as_ref().map(|m| m.edited)})))
 }
 
 #[derive(Deserialize)]
@@ -3718,7 +3753,7 @@ pub async fn list_orders(State(st): State<AppState>, h: HeaderMap, axum::extract
     let cols="o.id,o.title,o.state,o.version,o.outcome,o.instructions,o.site_id,o.assigned_user,o.assigned_group,o.scheduled_start,o.scheduled_end,o.priority,s.name AS site,u.email AS assignee,g.name AS group_name,\
         o.arrived_at,o.work_started_at,o.work_minutes,o.materials,o.checklist,o.outcome_kind,o.report,o.signed_by,o.signed_at,\
         s.address AS site_address,s.lat AS site_lat,s.lon AS site_lon,s.access_notes AS site_access,o.client_id,cl.name AS client_name,\
-        o.activity_type_id,at.name AS activity_type,o.quantity::float8 AS quantity,o.estimated_minutes,o.origin,o.is_extra,o.plan_locked,\
+        o.activity_type_id,at.name AS activity_type,o.quantity::float8 AS quantity,o.estimated_minutes,o.origin,o.is_extra,o.plan_locked,o.ai_provider,o.ai_edited,\
         (SELECT json_agg(json_build_object('id',a.id,'name',a.name,'kind',a.kind) ORDER BY a.name) FROM app.asset_bookings ab JOIN app.assets a ON a.id=ab.asset_id WHERE ab.work_order_id=o.id) AS assets";
     let joins="FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id LEFT JOIN app.users u ON u.id=o.assigned_user LEFT JOIN app.user_groups g ON g.id=o.assigned_group LEFT JOIN app.clients cl ON cl.id=o.client_id LEFT JOIN app.activity_types at ON at.id=o.activity_type_id";
     // CA-10: tutti gli ordini solo a chi pianifica o ha `orders.view_all` (prima: chiunque non si
@@ -3768,7 +3803,9 @@ pub async fn list_orders(State(st): State<AppState>, h: HeaderMap, axum::extract
         "site_lat": r.try_get::<f64,_>("site_lat").ok(), "site_lon": r.try_get::<f64,_>("site_lon").ok(),
         // indicazioni d'accesso: solo a chi è autorizzato (assegnatario/lavoratore o pianificatore)
         "site_access": if is_planner(&s) || mine(r) { r.try_get::<String,_>("site_access").ok() } else { None },
-        "client_id": r.try_get::<Uuid,_>("client_id").ok(), "client_name": r.try_get::<String,_>("client_name").ok()
+        "client_id": r.try_get::<Uuid,_>("client_id").ok(), "client_name": r.try_get::<String,_>("client_name").ok(),
+        // lotto 5 AI: intervento nato da una proposta dell'AI (fornitore; testo cambiato da chi l'ha creato)
+        "ai_provider": r.try_get::<Option<String>,_>("ai_provider").ok().flatten(), "ai_edited": r.try_get::<Option<bool>,_>("ai_edited").ok().flatten()
     })).collect();
     Ok(Json(json!(out)))
 }

@@ -635,7 +635,9 @@ pub(crate) fn art9_health_reason(c: &AiConn, what: &str) -> String {
 /// Processi AI che trattano soprattutto quegli allarmi: si accendono solo con un server AI interno.
 /// Lotto 2 (01/12/2026): anche la bozza del passaggio di consegne (`handover_summary`), che elenca tutti gli
 /// allarmi del turno, uomo a terra e immobilità compresi: scelta più prudente, coerente con lo smistamento.
-pub(crate) const AI_ART9_FEATURES: &[&str] = &["dispatch_hint", "handover_summary"];
+/// Lotto 5 (02/12/2026): anche la nota di lavoro strutturata dell'operaio (`field_note`): una nota dal campo può
+/// descrivere infortuni, malori o cadute (AI-L5-1), con un motivo proprio (`ai_campo::field_note_art9_reason`).
+pub(crate) const AI_ART9_FEATURES: &[&str] = &["dispatch_hint", "handover_summary", "field_note"];
 /// Motivo mostrato quando un processo art. 9 è spento perché il fornitore è esterno.
 pub(crate) fn art9_reason(c: &AiConn) -> String {
     format!("Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si usa solo con un server AI interno all'azienda. Il fornitore AI attuale ({}) è esterno.", ai_provider_name(c))
@@ -895,19 +897,32 @@ pub async fn work_order_ai_assist(State(st): State<AppState>, h: HeaderMap, Path
     let c = ai_gate(&st, tid, "interventi_assist").await?;
     ai_admit(&st, &s, "interventi_assist", "").await?; // AI-10
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let head = sqlx::query("SELECT o.title,o.state,o.instructions,o.priority,s.name AS site
-        FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id WHERE o.id=$1")
+    // Lotto 5 (02/12/2026): anche cliente, tipo di attività, appuntamento e voci della checklist; mai le indicazioni
+    // d'accesso della sede (codici, chiavi) né l'indirizzo
+    let head = sqlx::query("SELECT o.title,o.state,o.instructions,o.priority,o.scheduled_start,o.checklist,s.name AS site,cl.name AS client,at.name AS activity
+        FROM app.work_orders o LEFT JOIN app.sites s ON s.id=o.site_id LEFT JOIN app.clients cl ON cl.id=o.client_id
+        LEFT JOIN app.activity_types at ON at.id=o.activity_type_id WHERE o.id=$1")
         .bind(id).fetch_optional(&mut *tx).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "ordine non trovato"))?;
-    let diary = sqlx::query("SELECT body,created_at FROM app.diary_entries WHERE work_order_id=$1 ORDER BY created_at DESC LIMIT 20")
-        .bind(id).fetch_all(&mut *tx).await.map_err(ise)?;
+    // Lotto 5 (AI-L5-3): con un fornitore esterno i mancati infortuni collegati all'intervento non partono (possono
+    // descrivere un infortunio sfiorato, dati sulla salute); le note di lavoro sì, minimizzate
+    let diary = sqlx::query("SELECT body,created_at,kind FROM app.diary_entries WHERE work_order_id=$1 AND ($2 OR kind <> 'mancato_infortunio')
+        ORDER BY created_at DESC LIMIT 20").bind(id).bind(c.onprem).fetch_all(&mut *tx).await.map_err(ise)?;
+    let omitted: i64 = if c.onprem { 0 } else {
+        sqlx::query_scalar("SELECT count(*) FROM app.diary_entries WHERE work_order_id=$1 AND kind='mancato_infortunio'")
+            .bind(id).fetch_one(&mut *tx).await.map_err(ise)? };
     tx.commit().await.map_err(ise)?;
-    let notes: Vec<Value> = diary.iter().map(|r| json!({"nota":r.get::<String,_>("body"),
-        "quando":r.get::<Dt,_>("created_at").to_rfc3339()})).collect();
-    let facts = json!({"titolo":head.get::<String,_>("title"),"stato":head.get::<String,_>("state"),
-        "priorita":head.get::<i32,_>("priority"),"sito":head.try_get::<String,_>("site").ok(),
-        "istruzioni":head.try_get::<String,_>("instructions").ok(),"diario":notes});
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
+    let notes: Vec<Value> = diary.iter().map(|r| json!({"nota":cx.min_text(&r.get::<String,_>("body")),
+        "tipo": if r.get::<String,_>("kind") == "mancato_infortunio" { "mancato infortunio (segnalazione di pericolo)" } else { "nota di lavoro" },
+        "quando":r.get::<Dt,_>("created_at").to_rfc3339()})).collect();
+    let checklist: Vec<String> = head.try_get::<Value,_>("checklist").ok().and_then(|v| v.as_array().cloned()).unwrap_or_default().iter()
+        .filter_map(|x| x.get("label").and_then(|l| l.as_str()).map(|l| cx.min_text(l))).take(30).collect();
+    let facts = json!({"titolo":cx.min_text(&head.get::<String,_>("title")),"stato":head.get::<String,_>("state"),
+        "priorita":head.get::<i32,_>("priority"),"sito":head.try_get::<String,_>("site").ok(),
+        "cliente":head.try_get::<String,_>("client").ok(),"tipo_attivita":head.try_get::<String,_>("activity").ok(),
+        "appuntamento":head.try_get::<Dt,_>("scheduled_start").ok().map(|d| d.to_rfc3339()),
+        "istruzioni":head.try_get::<String,_>("instructions").ok().map(|t| cx.min_text(&t)),"checklist":checklist,"diario":notes});
     let sys = cx.sys(&format!("Sei un caposquadra di YouWorkforce. Dall'ordine e dalle note di diario, scrivi un brief \
         operativo breve: obiettivo, passi suggeriti, punti di attenzione sicurezza. E' una PROPOSTA d'aiuto, \
         non sostituisce le istruzioni ufficiali ne' esegue azioni. {AI_SAFE}"));
@@ -915,7 +930,8 @@ pub async fn work_order_ai_assist(State(st): State<AppState>, h: HeaderMap, Path
         Ok(a) => a, Err(e) => return Err(err(StatusCode::BAD_GATEWAY, &e)),
     };
     audit(&st, tid, &s.email, "ai_work_order_assist", json!({"id":id})).await;
-    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"brief":out})))
+    let note = (omitted > 0).then(|| format!("{omitted} segnalazioni di mancato infortunio di questo intervento non sono state mandate: il fornitore AI ({}) è esterno e possono contenere dati sulla salute (art. 9 GDPR).", ai_provider_name(&c)));
+    Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"brief":out,"note":note})))
 }
 
 /// Sintesi leggibile di un consuntivo (ore/spese/fatturazione).
@@ -1008,7 +1024,10 @@ pub(crate) fn ag_catalog() -> Vec<(&'static str, &'static str, Value)> {
       ("add_timesheet_line","SCRITTURA: aggiunge una riga di ore a un proprio consuntivo (minuti e attività).", o(json!({"timesheet_id":{"type":"string"},"activity":{"type":"string"},"work_date":{"type":"string","description":"YYYY-MM-DD"},"minutes":{"type":"integer"},"rate_eur":{"type":"number"}}), json!(["timesheet_id","activity","work_date","minutes"]))),
       ("add_expense","SCRITTURA: aggiunge una spesa a un proprio consuntivo.", o(json!({"timesheet_id":{"type":"string"},"description":{"type":"string"},"amount_eur":{"type":"number"}}), json!(["timesheet_id","description","amount_eur"]))),
       ("save_report","SCRITTURA: salva un report di testo consultabile in seguito.", o(json!({"title":{"type":"string"},"kind":{"type":"string"},"body":{"type":"string"}}), json!(["title","body"]))),
-      ("create_work_order","SCRITTURA SENSIBILE: crea una BOZZA di intervento (la conferma una persona).", o(json!({"title":{"type":"string"},"instructions":{"type":"string"},"priority":{"type":"integer"}}), json!(["title"]))),
+      ("create_work_order","SCRITTURA SENSIBILE: crea una BOZZA di intervento (la conferma una persona). Cliente, sede e tipo di attività si indicano per NOME come li ha scritti la persona: li abbina il sistema con le anagrafiche dell'azienda; se un nome non è univoco o non esiste ricevi l'errore con le alternative e chiedi alla persona.",
+        o(json!({"title":{"type":"string"},"instructions":{"type":"string"},"priority":{"type":"integer","description":"1 bassa, 2 media, 3 alta"},
+            "client":{"type":"string","description":"nome del cliente"},"site":{"type":"string","description":"nome della sede o del luogo"},
+            "activity_type":{"type":"string","description":"nome del tipo di attività"}}), json!(["title"]))),
       ("create_sensor_rule","SCRITTURA SENSIBILE: crea una regola sensori (la conferma una persona).", o(json!({"metric":{"type":"string"},"op":{"type":"string"},"threshold":{"type":"number"},"etype":{"type":"string"},"label":{"type":"string"}}), json!(["metric","op","etype"]))),
       ("query_iot_alerts","ALLARMI IoT di processo non chiusi (soglia superata, sensore che non comunica, ripristino) con dispositivo per etichetta, grandezza e valore.",
         o(json!({"limit":{"type":"integer"}}), json!([]))),
@@ -1326,13 +1345,17 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
             if !module_active(st, tid, "interventi").await { return Err("modulo interventi non abilitato".into()); }
             let title = gs("title").unwrap_or_default(); if title.trim().is_empty() { return Err("titolo richiesto".into()); }
             let pri = gi("priority").unwrap_or(2).clamp(1,3) as i32;
+            // Lotto 5 (P1-4): cliente, sede e tipo ricalcolati dal codice alla conferma (nomi dell'anagrafica, sedi della
+            // persona); prima la bozza non aveva sede, cliente né tipo
+            let r = crate::ai_campo::order_refs(st, s, a).await?;
             let mut t = tx!();
-            let row = sqlx::query("INSERT INTO app.work_orders(tenant_id,title,instructions,state,created_by,priority)
-                VALUES($1,$2,$3,'bozza',$4,$5) RETURNING id").bind(tid).bind(title.trim()).bind(gs("instructions")).bind(s.user_id).bind(pri)
+            let row = sqlx::query("INSERT INTO app.work_orders(tenant_id,title,instructions,state,created_by,priority,client_id,site_id,activity_type_id)
+                VALUES($1,$2,$3,'bozza',$4,$5,$6,$7,$8) RETURNING id").bind(tid).bind(title.trim()).bind(gs("instructions")).bind(s.user_id).bind(pri)
+                .bind(r.client.as_ref().map(|x| x.0)).bind(r.site.as_ref().map(|x| x.0)).bind(r.activity.as_ref().map(|x| x.0))
                 .fetch_one(&mut *t).await.map_err(|e| e.to_string())?;
             t.commit().await.map_err(|e| e.to_string())?;
-            audit(st, tid, &s.email, "ai_agent_create_order", json!({"id":row.get::<Uuid,_>("id")})).await;
-            Ok(json!({"ok":true,"order_id":row.get::<Uuid,_>("id"),"state":"bozza"}))
+            audit(st, tid, &s.email, "ai_agent_create_order", json!({"id":row.get::<Uuid,_>("id"),"cliente":r.client.is_some(),"sede":r.site.is_some(),"tipo":r.activity.is_some()})).await;
+            Ok(json!({"ok":true,"order_id":row.get::<Uuid,_>("id"),"state":"bozza","client":r.client.map(|x| x.1),"site":r.site.map(|x| x.1),"activity_type":r.activity.map(|x| x.1)}))
         }
         "create_sensor_rule" => {
             require_cap(s, "iot.manage").map_err(|e| e.1)?;
@@ -1639,10 +1662,19 @@ pub(crate) async fn ag_loop(st: &AppState, s: &Session, c: &AiConn, cx: &AiCtx, 
                             continue;
                         }
                     }
+                    // Lotto 5 (P1-4): cliente, sede e tipo dell'intervento abbinati dal codice prima di proporre (sedi della
+                    // persona); nella proposta i nomi dell'anagrafica e nessun id scritto dal modello
+                    let mut pargs = call.args.clone();
+                    if call.name == "create_work_order" {
+                        match crate::ai_campo::order_refs(st, s, &call.args).await {
+                            Ok(r) => pargs = crate::ai_campo::order_args_named(&call.args, &r),
+                            Err(e) => { turns.push(AgTurn::ToolResult{ id: call.id.clone(), content: format!("ERRORE: {}. Nessuna proposta creata.", cx.min_text(&e)) }); continue; }
+                        }
+                    }
                     // IO-5: la proposta vive sul server; il browser conferma solo il suo id
                     let pid: Uuid = sqlx::query_scalar("INSERT INTO app.ai_agent_pending(tenant_id,user_id,name,args) VALUES($1,$2,$3,$4) RETURNING id")
-                        .bind(tid).bind(s.user_id).bind(&call.name).bind(&call.args).fetch_one(&st.owner_pool).await.map_err(ise)?;
-                    out.pending.push(json!({"id":pid,"name":call.name,"args":call.args,"summary":ag_summary_for(st, &call.name, &call.args).await,
+                        .bind(tid).bind(s.user_id).bind(&call.name).bind(&pargs).fetch_one(&st.owner_pool).await.map_err(ise)?;
+                    out.pending.push(json!({"id":pid,"name":call.name,"args":pargs,"summary":ag_summary_for(st, &call.name, &pargs).await,
                         "reason":"azione sensibile: richiede conferma dell'operatore"}));
                     turns.push(AgTurn::ToolResult{ id: call.id.clone(), content: "In attesa di conferma dell'operatore; NON eseguito.".into() });
                     stop = true;
@@ -1791,7 +1823,12 @@ pub(crate) fn ag_summary(name: &str, a: &Value, model_label: Option<&str>) -> St
             format!("Attiva il dispositivo {} con identificativo {} · lavoratore: {} · gruppo di allarme: {} · profilo di protezione: {}",
                 model, g("external_id"), worker, group, profile)
         }
-        "create_work_order" => format!("Crea l'intervento «{}»", g("title")),
+        "create_work_order" => {
+            let mut parts = vec![format!("Crea l'intervento «{}» (bozza)", g("title"))];
+            for (k, l) in [("client", "cliente"), ("site", "sede"), ("activity_type", "tipo")] { if let Some(v) = gopt(k) { parts.push(format!("{l}: {v}")); } }
+            if let Some(p) = a.get("priority").and_then(|v| v.as_i64()) { parts.push(format!("priorità {}", ai_priority_label(p))); }
+            parts.join(" · ")
+        }
         "add_timesheet_line" => format!("Aggiunge {} minuti di «{}» al consuntivo", g("minutes"), g("activity")),
         "add_expense" => format!("Aggiunge la spesa «{}» di {} €", g("description"), g("amount_eur")),
         "add_diary_entry" => format!("Scrive nel diario: «{}»", g("body").chars().take(160).collect::<String>()),
@@ -1867,7 +1904,10 @@ pub async fn ai_report_get(State(st): State<AppState>, h: HeaderMap, Path(id): P
 /// base e solo con un server AI interno.
 /// Lotto 3 (01/12/2026): `incident_report` (bozza del rapporto post-incidente, ai_documenti.rs): dati personali;
 /// art. 9 per allarme (uomo a terra, cadute, immobilità, misure sanitarie solo con un server AI interno).
-pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary","incident_report"];
+/// Lotto 5 (02/12/2026, ai_campo.rs): `order_from_text` («Intervento da testo o email»: dati personali del cliente e
+/// del referente; con un fornitore esterno un testo che parla di salute non parte) e `field_note` (nota di lavoro
+/// strutturata dell'operaio: dati personali, art. 9 per tutto il processo, solo con un server AI interno).
+pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","sensor_suggest","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary","incident_report","order_from_text","field_note"];
 /// IO-15 (decisione PO 25/11/2026): processi che mandano al provider AI dati personali (nomi,
 /// email, posizioni, note, audio). Partono SPENTI e si accendono solo con conferma dell'avviso
 /// privacy da parte dell'admin del tenant (registrata nell'audit). `sensor_suggest` lavora sui
@@ -1875,7 +1915,7 @@ pub const AI_FEATURES: &[&str] = &["assistant","agent","incident_summary","senso
 /// IO-27 (audit 30/11/2026): `scenario_analysis` (analisi AI del cruscotto di uno scenario) manda al
 /// provider valori, posizioni dei dispositivi e allarmi, che in scenari come health_care riguardano
 /// persone: per prudenza parte SPENTA e si accende con la conferma privacy (dubbio PO aperto).
-pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary","incident_report"];
+pub const AI_PERSONAL_FEATURES: &[&str] = &["assistant","agent","incident_summary","checkin_anomaly","interventi_assist","consuntivi_summary","voice_diary","scenario_analysis","dispatch_hint","handover_summary","incident_report","order_from_text","field_note"];
 pub(crate) fn ai_feature_default(feature: &str, configured: bool) -> bool { configured && !AI_PERSONAL_FEATURES.contains(&feature) }
 
 #[derive(Clone)]
@@ -1899,7 +1939,9 @@ impl AiConn {
 /// sanitari sono spenti, con il motivo.
 pub(crate) fn ai_unsupported(c: &AiConn) -> serde_json::Map<String, Value> {
     let mut m = serde_json::Map::new();
-    if !c.onprem { for f in AI_ART9_FEATURES { m.insert((*f).to_string(), json!(art9_reason(c))); } }
+    if !c.onprem { for f in AI_ART9_FEATURES {
+        m.insert((*f).to_string(), json!(if *f == "field_note" { crate::ai_campo::field_note_art9_reason(c) } else { art9_reason(c) }));
+    } }
     if !c.supports_stt() {
         m.insert("voice_diary".into(), json!(if c.is_anthropic() {
             "Il fornitore AI scelto (Anthropic) non offre la trascrizione vocale: la nota vocale non è disponibile.".to_string()

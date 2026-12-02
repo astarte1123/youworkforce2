@@ -25,7 +25,8 @@ pub async fn gdpr_export(State(st): State<AppState>, h: HeaderMap, Path(uid): Pa
     let jrows = |rows: Vec<sqlx::postgres::PgRow>, f: &dyn Fn(&sqlx::postgres::PgRow)->Value| rows.iter().map(f).collect::<Vec<_>>();
     let checkins = sqlx::query("SELECT id,state,created_at,due_at FROM app.checkins WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 1000")
         .bind(uid).bind(tid).fetch_all(&st.owner_pool).await.ok().unwrap_or_default();
-    let diary = sqlx::query("SELECT id,created_at,body FROM app.diary_entries WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 1000")
+    // lotto 5 AI: anche il tipo della voce (nota o mancato infortunio) e se il testo viene da una proposta dell'AI
+    let diary = sqlx::query("SELECT id,created_at,body,kind,ai_provider,ai_edited FROM app.diary_entries WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 1000")
         .bind(uid).bind(tid).fetch_all(&st.owner_pool).await.ok().unwrap_or_default();
     let oncall = sqlx::query("SELECT id,starts_at,ends_at,note FROM app.oncall WHERE user_id=$1 AND tenant_id=$2 ORDER BY starts_at DESC LIMIT 1000")
         .bind(uid).bind(tid).fetch_all(&st.owner_pool).await.ok().unwrap_or_default();
@@ -68,7 +69,10 @@ pub async fn gdpr_export(State(st): State<AppState>, h: HeaderMap, Path(uid): Pa
             "due_at":r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("due_at").ok().flatten()})),
         "diary": jrows(diary, &|r| json!({"id":r.get::<Uuid,_>("id"),
             "created_at":r.get::<chrono::DateTime<chrono::Utc>,_>("created_at"),
-            "body":r.try_get::<Option<String>,_>("body").ok().flatten()})),
+            "body":r.try_get::<Option<String>,_>("body").ok().flatten(),
+            "tipo": if r.try_get::<String,_>("kind").ok().as_deref() == Some("mancato_infortunio") { "mancato infortunio (segnalazione di pericolo)" } else { "nota di lavoro" },
+            "testo_da_proposta_ai": r.try_get::<Option<String>,_>("ai_provider").ok().flatten(),
+            "testo_ai_cambiato": r.try_get::<Option<bool>,_>("ai_edited").ok().flatten()})),
         "oncall": jrows(oncall, &|r| json!({"id":r.get::<Uuid,_>("id"),
             "starts_at":r.get::<chrono::DateTime<chrono::Utc>,_>("starts_at"),
             "ends_at":r.get::<chrono::DateTime<chrono::Utc>,_>("ends_at"),

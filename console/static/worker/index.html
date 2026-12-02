@@ -222,6 +222,12 @@
 <script src="/i18n-en.js"></script><script src="/i18n.js"></script>
 <script>
 let ME=null, CI=null, CITimer=null, ORDERS=[], AIVOICE=false, AIAGENT=false, MODS=new Set(), MODS_UNKNOWN=false, OFFLINE=false;
+// Lotto 5 AI: brief dell'intervento, nota strutturata; motivi in parole quando il fornitore non li consente
+let AIBRIEF=false, AINOTE=false, AINOTE_OFF='', AIVOICE_OFF='';
+function aiFlags(A){ const F=(A&&A.features)||{}, U=(A&&A.unsupported)||{};
+  AIVOICE=!!F.voice_diary; AIAGENT=!!F.agent; AIBRIEF=!!F.interventi_assist; AINOTE=!!F.field_note;
+  AINOTE_OFF=U.field_note||''; AIVOICE_OFF=U.voice_diary||''; }
+function aiFlagsOff(){ AIVOICE=AIAGENT=AIBRIEF=AINOTE=false; AINOTE_OFF=AIVOICE_OFF=''; }
 // SL-06 (audit 30/11): senza rete l'app non deve perdere il pulsante SOS. Si ricordano l'ultimo
 // profilo e l'ultimo elenco dei moduli; se l'elenco non è noto l'SOS si mostra comunque (decide il server).
 const BOOT_KEY='yw_worker_boot';
@@ -242,7 +248,7 @@ function fieldDiary(){ return MODS.has('workforce')||MODS.has('interventi'); }
     // senza rete (non «accesso scaduto»): si apre l'app con l'ultimo profilo noto, SOS compreso
     if(e&&e.network){ const c=bootLoad(); if(c&&c.me){ ME=c.me; OFFLINE=true; } } }
   if(ME){ await loadMods();
-    if(!OFFLINE && MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){ AIVOICE=false; AIAGENT=false; } }
+    if(!OFFLINE && MODS.has('assistant')) try{ aiFlags(await api('/ai/features')); }catch(e){ aiFlagsOff(); } }
   ME?app():login();
   if(OFFLINE) offlineBanner(true); })();
 // UX fase 0 (01/12/2026): avviso «Senza rete» anche quando la rete cade a metà giornata (prima solo se
@@ -287,7 +293,7 @@ function login(){
     ME=await api('/me'); _sessExp=false; await loadMods();
     if(sosPending()){ const ob=document.getElementById('sosPend'); if(ob) ob.remove(); sosBanner(sosPending()); sosSend(); }      // SOS rimasto in coda: parte appena rientri
     else if(sosLast()) setTimeout(sosPoll,300);                 // UX fase 0: stato di un SOS recente
-    if(MODS.has('assistant')) try{ const A=await api('/ai/features'); AIVOICE=!!(A&&A.features&&A.features.voice_diary); AIAGENT=!!(A&&A.features&&A.features.agent); }catch(e){}
+    if(MODS.has('assistant')) try{ aiFlags(await api('/ai/features')); }catch(e){}
     app(); }catch(e){ $('#msg').textContent=loginErrorText(e,store.slug); } };
   $('#pw').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
   // FE-12: credenziali di prova precompilate SOLO in ambiente demo/dev (default: produzione, campi vuoti).
@@ -1162,6 +1168,7 @@ function openOrderExec(o){
       :''}
     ${o.site_access?`<div class="card pad access-note"><b class="small"><span aria-hidden="true">🔑</span> Accesso</b><div class="small">${esc(o.site_access)}</div></div>`:''}
     ${o.instructions?`<div class="small my-6"><b>Istruzioni:</b> ${esc(o.instructions)}</div>`:''}
+    ${AIBRIEF&&!OFFLINE?`<button type="button" class="btn ghost block my-4" onclick="wBrief('${o.id}',this)">✦ Brief dell’intervento (AI)</button><div id="exBrief" aria-live="polite"></div>`:''}
     <div class="row gap-6 my-8">
       <button class="btn ghost" ${o.arrived_at?'disabled':''} onclick="oArrive('${o.id}')">${o.arrived_at?'✓ Arrivato':'<span aria-hidden="true">📍</span> Registra arrivo'}</button>
       ${o.state==='assegnato'?`<button class="btn" onclick="oStartExec('${o.id}',${o.version})">▶ Avvia lavoro</button>`:''}</div>
@@ -1187,6 +1194,14 @@ function openOrderExec(o){
   // PO 01/12/2026: il luogo dell'intervento su mappa (nasce quando la scheda è visibile; senza rete solo testo)
   if(posOk(o.site_lat,o.site_lon)){ const pe=m.querySelector('#exPos'); if(pe) posMap(pe,{lat:o.site_lat,lon:o.site_lon,who:o.site||o.title||'',tone:'info'}); }
 }
+// Lotto 5 AI: il «Brief AI» della console anche nell'app, sugli interventi che l'operaio può vedere (regola della scheda)
+async function wBrief(id,btn){ const box=$('#exBrief'); if(!box) return; btn.disabled=true;
+  box.innerHTML='<div class="small mut" role="status">L’AI prepara il brief…</div>';
+  try{ const r=await api('/orders/'+id+'/ai-assist'); const t=String((r&&r.brief)||'').trim();
+    box.innerHTML=t?`<div class="card pad mt-6"><div class="small mut">✦ ${esc(aiProvLab(r))} · proposta d’aiuto: valgono le istruzioni ufficiali</div><div class="small ai-text">${esc(t)}</div>${r.note?`<div class="small mut mt-6">${esc(r.note)}</div>`:''}</div>`
+      :`<div class="small t-bad" role="alert">${esc(AI_EMPTY)}</div>`; }
+  catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(aiErrText(e))}</div>`; }
+  finally{ btn.disabled=false; } }
 async function oArrive(id){ try{ await api('/orders/'+id+'/arrive',{method:'POST',body:'{}'}); toast('Arrivo registrato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
 async function oStartExec(id,v){ try{ await api('/orders/'+id+'/start',{method:'POST',body:JSON.stringify({version:v})}); toast('Lavoro avviato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
 // Ponte intervento->consuntivo: genera/riusa la bozza prefillata (idempotente). Salva prima il rapporto se servono i minuti.
@@ -1266,8 +1281,14 @@ function openNote(){
       <button class="btn ghost" id="micBtn" onclick="toggleDictation()"><span aria-hidden="true">${ICON.mic}</span> Detta</button>
       ${AIVOICE?`<button class="btn ghost" id="srvBtn" onclick="toggleServerRec()"><span aria-hidden="true">${ICON.mic}</span> Detta (AI)</button>`:''}
       <span class="small mut grow" id="micState" role="status" aria-live="polite"></span></div>
+    ${!AIVOICE&&AIVOICE_OFF?`<div class="small mut mb-6">Dettatura con l’AI non disponibile: ${esc(AIVOICE_OFF)}</div>`:''}
+    <div class="field"><label for="noteKind">Tipo di nota</label><select id="noteKind"><option value="nota">Nota di lavoro</option><option value="mancato_infortunio">Mancato infortunio (segnalazione di pericolo)</option></select>
+      <div class="small mut">Un mancato infortunio non è un allarme: non avvisa nessuno, lo legge il responsabile. Se c’è un pericolo adesso o qualcuno si è fatto male, usa SOS.</div></div>
     ${(ORDERS||[]).length?`<div class="field"><label for="noteOrder">Collega a un intervento (facoltativo)</label><select id="noteOrder"><option value="">—</option>${opts}</select></div>`:''}
     <button class="btn block lg mt-10" onclick="saveNote()">Salva nota</button>
+    ${AINOTE?`<button type="button" class="btn ghost block mt-6" id="npGo" onclick="notePropose(this)">✦ Prepara le proposte con l’AI (diario, ore, mancato infortunio)</button>`
+      :(AINOTE_OFF?`<div class="small mut mt-6">Proposte con l’AI non disponibili: ${esc(AINOTE_OFF)}</div>`:'')}
+    <div id="noteProps" aria-live="polite"></div>
   </div>`;
   document.body.appendChild(m); wDialog(m,'Nota di lavoro',closeNote);
 }
@@ -1347,10 +1368,56 @@ async function toggleServerRec(){
 async function saveNote(){
   const ta=$('#noteBody'); const body=(ta.value||'').trim(); if(!body){ toast('Nota vuota','warn'); return; }
   const sel=$('#noteOrder'); const wo=sel&&sel.value?sel.value:null;
-  const note={ body, work_order_id:wo, source:dictationUsed?'voce':'manuale',
+  const k=$('#noteKind'); const kind=k&&k.value==='mancato_infortunio'?'mancato_infortunio':'nota';
+  const note={ body, work_order_id:wo, source:dictationUsed?'voce':'manuale', kind,
     idem_key:'n-'+Date.now()+'-'+Math.random().toString(36).slice(2,7) };
   closeNote(); await sendNote(note);
 }
+// ---- Lotto 5 AI: nota di lavoro strutturata. L'AI propone voce di diario, ore e mancato infortunio; l'operaio
+// conferma ognuna (diario e rapporto dell'intervento di sempre). Niente si salva senza conferma.
+let NP=null;
+async function notePropose(btn){ const text=($('#noteBody').value||'').trim(), box=$('#noteProps');
+  if(!text){ box.innerHTML='<div class="small t-bad mt-6" role="alert">Scrivi o detta prima la nota</div>'; return; }
+  const sel=$('#noteOrder'); const wo=sel&&sel.value?sel.value:null;
+  btn.disabled=true; box.innerHTML='<div class="small mut mt-6" role="status">L’AI prepara le proposte…</div>';
+  try{ NP=await api('/my/field-note',{method:'POST',body:JSON.stringify({text,work_order_id:wo})}); npRender(); }
+  catch(e){ box.innerHTML=`<div class="small t-bad mt-6" role="alert">${esc(aiErrText(e))}</div>`; }
+  finally{ btn.disabled=false; } }
+function npRender(){ const box=$('#noteProps'); if(!box||!NP) return; const P=NP.proposals||{};
+  const opts=(NP.orders||[]).map(o=>`<option value="${o.id}">${esc(o.title)}</option>`).join('');
+  const acts=(fn,id)=>`<div class="row gap-6 mt-6"><button type="button" class="btn" onclick="${fn}()">Conferma</button><button type="button" class="btn ghost" onclick="npDrop('${id}')">Scarta</button></div>`;
+  let h=`<div class="small mut mt-10">✦ Proposte di ${esc(aiProvLab(NP))}: conferma solo quelle giuste, una per una. Niente si salva da solo.</div>`;
+  if(P.diario) h+=`<div class="card pad mt-6" id="np_d"><b class="small">Voce di diario</b>${P.diario.from_ai?'':'<div class="small mut">La tua nota com’è: l’AI non ne ha proposta un’altra.</div>'}
+    <div class="field mt-6"><label for="np_dt">Testo (puoi correggerlo)</label><textarea id="np_dt" rows="3">${esc(P.diario.text)}</textarea></div>${acts('npDiary','np_d')}</div>`;
+  if(P.ore) h+=`<div class="card pad mt-6" id="np_h"><b class="small">Ore lavorate</b><div class="small mut">Dalla nota: ${esc(fmtMin(P.ore.minutes))}</div>
+    ${opts?`<div class="field mt-6"><label for="np_ho">Intervento</label><select id="np_ho" onchange="npHourOrder()"><option value="">— scegli —</option>${opts}</select></div>
+      <div class="row gap-6"><label class="flbl" for="np_hm">Totale minuti sull’intervento</label><input id="np_hm" type="number" inputmode="numeric" class="w-90"></div>
+      <div class="small mut" id="np_hx"></div>${acts('npHours','np_h')}`
+    :'<div class="small mut mt-6">Nessun intervento aperto a cui registrare le ore: indicale al responsabile.</div>'}</div>`;
+  if(P.mancato_infortunio) h+=`<div class="card pad mt-6" id="np_n"><b class="small">Mancato infortunio (segnalazione di pericolo)</b>
+    <div class="small mut">Non è un allarme: non avvisa nessuno, lo legge il responsabile. Se c’è un pericolo adesso o qualcuno si è fatto male, usa SOS.</div>
+    <div class="field mt-6"><label for="np_nt">Testo (puoi correggerlo)</label><textarea id="np_nt" rows="3">${esc(P.mancato_infortunio.text)}</textarea></div>${acts('npNear','np_n')}</div>`;
+  (NP.notes||[]).forEach(n=>{ h+=`<div class="small mut mt-6">${esc(n)}</div>`; });
+  box.innerHTML=h;
+  const so=$('#np_ho'); if(so&&P.ore){ const pick=P.ore.order_id||NP.work_order_id; if(pick) so.value=pick; npHourOrder(); } }
+// totale = minuti già registrati sull'intervento scelto + minuti della nota (modificabile)
+function npHourOrder(){ const so=$('#np_ho'), m=$('#np_hm'), x=$('#np_hx'); if(!so||!m||!NP||!NP.proposals.ore) return;
+  const o=(NP.orders||[]).find(z=>z.id===so.value); const cur=(o&&o.work_minutes)||0;
+  m.value=cur+NP.proposals.ore.minutes; if(x) x.textContent=o?`Già registrati ${fmtMin(cur)} + ${fmtMin(NP.proposals.ore.minutes)} dalla nota`:''; }
+function npDone(id,msg){ const c=$('#'+id); if(c) c.innerHTML=`<div class="small t-ok">✓ ${esc(msg)}</div>`; toast(msg,'ok'); }
+function npDrop(id){ const c=$('#'+id); if(c) c.innerHTML='<div class="small mut">Scartata: non salvata</div>'; }
+async function npDiaryPost(note,id,msg){ note.idem_key='n-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+  try{ await api('/diary',{method:'POST',body:JSON.stringify(note)}); npDone(id,msg); loadDiary(); }catch(e){ toast(friendlyError(e),'bad'); } }
+function npDiary(){ const t=($('#np_dt').value||'').trim(); if(!t){ toast('Testo vuoto','warn'); return; }
+  const sel=$('#noteOrder'); npDiaryPost({body:t,work_order_id:sel&&sel.value?sel.value:null,source:dictationUsed?'voce':'manuale',kind:'nota',
+    ai_draft_id:(NP.proposals.diario&&NP.proposals.diario.draft_id)||null},'np_d','Voce di diario salvata'); }
+function npNear(){ const t=($('#np_nt').value||'').trim(); if(!t){ toast('Testo vuoto','warn'); return; }
+  const sel=$('#noteOrder'); npDiaryPost({body:t,work_order_id:sel&&sel.value?sel.value:null,source:dictationUsed?'voce':'manuale',kind:'mancato_infortunio',
+    ai_draft_id:NP.proposals.mancato_infortunio.draft_id||null},'np_n','Mancato infortunio segnalato al responsabile'); }
+async function npHours(){ const oid=$('#np_ho').value, m=parseInt($('#np_hm').value,10);
+  if(!oid){ toast('Scegli l’intervento','warn'); return; } if(!(m>0&&m<=10080)){ toast('Minuti non validi','warn'); return; }
+  try{ await api('/orders/'+oid+'/report',{method:'POST',body:JSON.stringify({work_minutes:m})}); npDone('np_h','Ore registrate sull’intervento');
+    if(MODS.has('interventi')) loadOrders(); }catch(e){ toast(friendlyError(e),'bad'); } }
 async function sendNote(note){
   try{ const r=await api('/diary',{method:'POST',body:JSON.stringify(note)});
     toast(r.deduplicated?'Nota già registrata':'Nota salvata (server)','ok'); loadDiary();
@@ -1368,7 +1435,7 @@ async function loadDiary(){
   // le note offline restano sempre visibili; se il server non risponde lo si dice
   let server=[], srvErr=null; try{ server=await api('/diary'); }catch(e){ srvErr=e; }
   const off=pend().map(n=>`<div class="card pad"><div class="spread"><span class="small">${esc(n.body.slice(0,60))}</span><span class="chip warn">in attesa (offline)</span></div></div>`).join('');
-  const sv=server.slice(0,5).map(e=>`<div class="card pad"><div class="spread"><span class="small">${esc(e.body.slice(0,60))}</span><span class="chip ${e.source==='voce'?'s-attivo':''}">${e.source} · salvata</span></div></div>`).join('');
+  const sv=server.slice(0,5).map(e=>`<div class="card pad"><div class="spread"><span class="small">${e.kind==='mancato_infortunio'?'<b>Mancato infortunio:</b> ':''}${esc(e.body.slice(0,60))}</span><span class="chip ${e.source==='voce'?'s-attivo':''}">${e.source==='voce'?'dettata':'scritta'}${e.ai_provider?' · proposta AI':''} · salvata</span></div></div>`).join('');
   box.innerHTML=off+(srvErr?errorBox(srvErr,'loadDiary()'):sv); updateNoteBadge();
 }
 window.addEventListener('online', flushNotes);

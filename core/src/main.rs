@@ -7,6 +7,7 @@ mod ai;
 mod ai_centrale; // lotto 2 AI «Centrale»: suggerimento di smistamento, sintesi arricchita, passaggio di consegne
 mod ai_documenti; // lotto 3 AI «Documenti»: rapporto post-incidente, report per ambito
 mod ai_strumenti; // lotto 4 AI «Strumenti dell'agente»: strumenti di sola lettura, assistente sopra l'agente, memoria breve
+mod ai_campo; // lotto 5 AI «Campo»: intervento da testo o email, nota di lavoro strutturata, mancati infortuni
 mod oncall; mod crypto;
 #[allow(dead_code)] mod escalation; // calcolo dei gradini di escalation (libreria pura, testata)
 mod delivery; // canali di consegna nativi dell'escalation (SMS/voce/email, sink di prova)
@@ -684,6 +685,9 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/scenarios/:code/ai-analysis", post(api::scenario_ai_analysis))
         .route("/api/checkin/ai-anomaly", get(api::checkin_ai_anomaly))
         .route("/api/orders/:id/ai-assist", get(api::work_order_ai_assist))
+        .route("/api/orders/ai-draft", post(ai_campo::order_ai_draft)) // lotto 5 AI (P1-4): proposta di intervento da testo o email
+        .route("/api/my/field-note", post(ai_campo::field_note_structure)) // lotto 5 AI: nota di lavoro strutturata (solo proposte)
+        .route("/api/near-misses", get(ai_campo::near_misses_list)) // lotto 5 AI: mancati infortuni dal campo (sola lettura)
         .route("/api/timesheets/:id/ai-summary", get(api::consuntivo_ai_summary))
         .route("/api/diary/transcribe", post(api::diary_transcribe))
         .route("/api/stream", get(api::stream))

@@ -60,37 +60,50 @@ fn date_at(ch: &[char], i: usize) -> Option<usize> {
 /// orari («20:33»), importi e conteggi restano.
 pub(crate) fn scrub_phones(s: &str) -> String {
     let ch: Vec<char> = s.chars().collect();
+    let (mut out, mut last) = (String::new(), 0usize);
+    for (a, b) in phone_spans_ch(&ch) { out.extend(&ch[last..a]); out.push_str("[telefono nascosto]"); last = b; }
+    out.extend(&ch[last..]);
+    out
+}
+/// Lotto 5: i numeri di telefono del testo come sono scritti (stessa regola di `scrub_phones`), per il recapito
+/// dell'intervento da testo o email: si leggono nel core e NON vanno al fornitore AI.
+pub(crate) fn phones_in(s: &str) -> Vec<String> {
+    let ch: Vec<char> = s.chars().collect();
+    phone_spans_ch(&ch).into_iter().map(|(a, b)| ch[a..b].iter().collect::<String>().trim().to_string()).collect()
+}
+/// Posizioni (in caratteri, [inizio, fine)) dei numeri di telefono: regola unica di `scrub_phones` e `phones_in`.
+fn phone_spans_ch(ch: &[char]) -> Vec<(usize, usize)> {
     let n = ch.len();
     let is_sep = |c: char| matches!(c, ' ' | '-' | '.' | '/' | '(' | ')');
-    let (mut out, mut i) = (String::new(), 0usize);
+    let (mut spans, mut i) = (Vec::new(), 0usize);
     while i < n {
         let c = ch[i];
         let prev_ok = i == 0 || !(ch[i - 1].is_alphanumeric() || ch[i - 1] == '+');
         let lead = (c == '+' || c == '(') && ch.get(i + 1).is_some_and(|x| x.is_ascii_digit());
         if prev_ok && (c.is_ascii_digit() || lead) {
-            if c.is_ascii_digit() { if let Some(e) = date_at(&ch, i) { out.extend(&ch[i..e]); i = e; continue; } }
+            if c.is_ascii_digit() { if let Some(e) = date_at(ch, i) { i = e; continue; } }
             // lotto 4: una data tra parentesi («(02/12/2026 17:27)») non è un numero di telefono
-            if c == '(' { if let Some(e) = date_at(&ch, i + 1) { out.extend(&ch[i..e]); i = e; continue; } }
+            if c == '(' { if let Some(e) = date_at(ch, i + 1) { i = e; continue; } }
             let plus = c == '+';
             let mut j = if lead { i + 1 } else { i };
             let (mut digits, mut end) = (0usize, j);
             while j < n {
                 if ch[j].is_ascii_digit() { digits += 1; j += 1; end = j; continue; }
                 let mut k = j; while k < n && k - j < 3 && is_sep(ch[k]) { k += 1; }
-                if k > j && k < n && ch[k].is_ascii_digit() && date_at(&ch, k).is_none() { j = k; } else { break; }
+                if k > j && k < n && ch[k].is_ascii_digit() && date_at(ch, k).is_none() { j = k; } else { break; }
             }
             let next_ok = end >= n || !ch[end].is_alphanumeric();
             if next_ok && digits <= 15 && ((plus && digits >= 8) || digits >= 9) {
-                out.push_str("[telefono nascosto]"); i = end; continue;
+                spans.push((i, end)); i = end; continue;
             }
-            // non è un telefono: si copia tutta la sequenza di cifre (una parte non diventa un telefono)
-            let mut k = i; out.push(ch[k]); k += 1;
-            while k < n && ch[k].is_ascii_digit() { out.push(ch[k]); k += 1; }
+            // non è un telefono: si salta tutta la sequenza di cifre (una parte non diventa un telefono)
+            let mut k = i + 1;
+            while k < n && ch[k].is_ascii_digit() { k += 1; }
             i = k; continue;
         }
-        out.push(c); i += 1;
+        i += 1;
     }
-    out
+    spans
 }
 /// Coordinate nel testo libero (numero con almeno 4 decimali, es. 45.46427 o 9,18951) -> «[posizione nascosta]».
 pub(crate) fn scrub_coords(s: &str) -> String {

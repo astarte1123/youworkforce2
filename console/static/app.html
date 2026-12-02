@@ -132,6 +132,8 @@ const NAV = [
   {hidden:true, k:'vigilanza', t:'Cruscotto vigilanza', ico:'eye', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['giri'], grp:'work'},
   // Ore e spese: consuntivi e ore lavorate nello stesso posto (prima due voci)
   {k:'ore-spese', t:'Ore e spese', ico:'clock', grp:'work', hub:[['consuntivi','Consuntivi','consuntivi'],['ore','Ore lavorate','ore']]},
+  // Lotto 5 AI: mancati infortuni segnalati dagli operai dall'app (non sono allarmi), a chi vede gli allarmi o tutti gli interventi
+  {k:'mancati-infortuni', t:'Mancati infortuni', ico:'alert', roles:['tenant_admin'], cap:['incidents.view','orders.view_all'], mod:['interventi','workforce'], grp:'work'},
   {hidden:true, k:'consuntivi',t:'Consuntivi', ico:'receipt', roles:['lavoratore','responsabile','tenant_admin','auditor'], cap:['approve','timesheets.view_all'], mod:['consuntivi'], grp:'work'},
   {hidden:true, k:'ore',       t:'Ore lavorate', ico:'clock', roles:['lavoratore','responsabile','pianificatore','tenant_admin','auditor'], cap:['approve','timesheets.view_all','plan'], mod:['consuntivi','workforce','cantieri','giri','interventi'], grp:'work'},
   // Anagrafiche commerciali del campo in un posto solo
@@ -623,7 +625,7 @@ function route(){
 function renderPage(k, v){
   // voci dinamiche cruscotto: k = 'scn_<code>' -> dashboard del singolo ambiente
   if(k.startsWith('scn_')){ vScenarioOne(v, k.slice(4)); return; }
-  ({dashboard:vDashboard,'centrale-tutti':vCentrale,'iot-monitor':vIotMonitor,'iot-alerts':vIotAlerts,'miei-allarmi':vMieiAllarmi,ordini:vOrdini,consuntivi:vConsuntivi,
+  ({dashboard:vDashboard,'centrale-tutti':vCentrale,'iot-monitor':vIotMonitor,'iot-alerts':vIotAlerts,'miei-allarmi':vMieiAllarmi,ordini:vOrdini,'mancati-infortuni':vMancatiInfortuni,consuntivi:vConsuntivi,
     setup:vSetup,dispositivi:vDispositivi,trigger:vTrigger,profili:vProfili,gruppi:vGruppi,anagrafiche:vAnagrafiche,'utenti-ruoli':vUtentiRuoli,'privacy-audit':vPrivacyAudit,parametri:vParametri,turni:vTurni,ronde:vRonde,ore:vOre,vigilanza:vVigilanza,cantieri:vCantieri,'mappa-cantieri':vMappaCantieri,'regole-sensori':vRegoleSensori,'moduli-base':vModuli,'piantine-campo':vPiantine,clienti:vClienti,listino:vListino,attivita:vAttivita,analisi:vAnalisi,autoplan:vAutoplan,meteo:vMeteo,integrazioni:vIntegrazioni,dispatch:vDispatch,richieste:vRichieste,contratti:vContratti,calendario:vCalendario,connettori:vConnettori,'mappa-allarmi':vMappa,'mappa-dispositivi':vMappaDispositivi,piantine:vPiantine,'piantine-safety':vPiantine,report:vReport,ai:vAI,agente:vAgente}[k]||vDashboard)(v);
 }
 
@@ -3727,7 +3729,7 @@ function renderOrdini(v){
       <tbody>${unsched.map(row).join('')||emptyRow(5, ICON.clipboard, 'Niente da pianificare', 'Tutti gli interventi hanno un appuntamento. Creane uno nuovo o controlla l\'agenda.', canCreate?{fn:'newOrder()',label:'+ Nuovo intervento'}:null)}</tbody></table></div>`;
   }
   v.innerHTML=`<div class="page-h"><div><h1>Interventi</h1><div class="mut">${O.length} aperti · assistenza/manutenzione a visite</div></div>
-    <span>${canCreate?`<button class="btn" onclick="newOrder()">+ Nuovo intervento</button>`:''}</span></div>
+    <span>${canCreate&&AI_FEAT.order_from_text?`<button class="btn ghost" onclick="newOrderFromText()">${icon('sparkles')}Da testo o email</button> `:''}${canCreate?`<button class="btn" onclick="newOrder()">+ Nuovo intervento</button>`:''}</span></div>
   <div class="small mut" style="margin:-4px 0 var(--s-12)">${ii('wrench')}Interventi = il tecnico va dal cliente: appuntamenti con rapporto, firma, materiali e consuntivo per visita.</div>
   ${tabs}${body}`;
   bindRows(v);
@@ -4607,20 +4609,86 @@ function orderAtChanged(){ const o=$('#o_at'); const u=o&&o.selectedOptions[0]&&
 function orderFormWire(orderId){ const d=$('#drawer')||document; orderAtChanged();
   d.querySelectorAll('#o_site,#o_asg,#o_grp,#o_ss,#o_se,#o_at,#o_qty,.o_asset').forEach(e=>e.addEventListener('change',()=>orderCheckLive(orderId)));
   orderCheckLive(orderId); }
-async function newOrder(){
+// `pre` (lotto 5 AI, P1-4) = proposta di «Da testo o email»: modulo precompilato, riquadro con gli abbinamenti del
+// sistema (cliente, sede, tipo) e provenienza del testo dell'AI alla creazione (ai_draft_id)
+async function newOrder(pre){
   const F=await orderFormData();
-  drawer('Nuovo intervento', `<div class="col">${orderFormFields(null,F.sites,F.workers,F.groups,F.clients,F.atypes,F.assets)}
+  const P=pre&&pre.proposal;
+  const o=P?{title:P.title,instructions:P.instructions,priority:P.priority,client_id:P.client&&P.client.id,site_id:P.site&&P.site.id,activity_type_id:P.activity_type&&P.activity_type.id}:null;
+  drawer(P?'Nuovo intervento · proposta dell’AI':'Nuovo intervento', `<div class="col">${P?aioBanner(pre):''}${orderFormFields(o,F.sites,F.workers,F.groups,F.clients,F.atypes,F.assets)}
       <label class="small mut">Checklist (una voce per riga)<textarea id="o_cl" style="width:100%;height:60px" placeholder="Verifica impianto&#10;Sostituisci pezzo&#10;Test finale"></textarea></label>
       <button class="btn block" id="o_save">Crea intervento</button><div class="cfg-msg small"></div></div>`);
   $('#o_save').onclick=async()=>{
     const m=$('.cfg-msg');
     const checklist=($('#o_cl').value||'').split('\n').map(x=>x.trim()).filter(Boolean);
     const b={...orderFormBody(),checklist};
+    if(P&&pre.draft_id) b.ai_draft_id=pre.draft_id;
     if(!b.title){m.textContent='titolo richiesto';m.style.color='var(--bad)';return;}
     try{ const r=await apiForce('/orders',{method:'POST',body:JSON.stringify(b)});
       toast('Intervento creato'+((r&&r.warnings&&r.warnings.length)?' · '+r.warnings.length+' avvisi':''),'ok'); closeDrawer(); route(); }
     catch(e){ if(e.cancelled) return; m.textContent=friendlyError(e);m.style.color='var(--bad)';} };
   orderFormWire(null);
+}
+// ---- Lotto 5 AI (P1-4): intervento da testo, email o voce ----
+// L'AI propone i campi; cliente, sede e tipo di attività li abbina il sistema con le anagrafiche e con le sedi di chi
+// pianifica (mai id scritti dall'AI); la persona controlla nel normale modulo e crea l'intervento.
+const AIO_ST={trovato:'trovato',probabile:'da verificare',ambiguo:'più di uno: scegli tu',nessuno:'non trovato: scegli tu o lascia vuoto',non_indicato:'non indicato nel testo'};
+let AIO_TEXT='';
+function newOrderFromText(text){
+  const vOff=(AI_INFO.unsupported||{}).voice_diary;
+  drawer('Nuovo intervento da testo o email',`<div class="col">
+    <div class="small mut">Incolla l’email o il messaggio del cliente${AI_FEAT.voice_diary?', oppure dettalo':''}. L’AI propone titolo, descrizione, priorità e data; cliente, sede e tipo di attività li abbina il sistema con le vostre anagrafiche e con le tue sedi. Controlli tutto nel modulo e crei tu l’intervento.</div>
+    <div class="small mut">Al fornitore AI (${esc(aiProvLab(AI_INFO))}) va il testo senza email, numeri di telefono e coordinate: quelli li legge solo il sistema.</div>
+    <div class="field"><label for="aioText">Testo del cliente</label><textarea id="aioText" class="rep-ta" rows="8" placeholder="Buongiorno, vi scrivo per…">${esc(text||AIO_TEXT||'')}</textarea></div>
+    ${AI_FEAT.voice_diary?`<div class="row"><button type="button" class="btn ghost small" id="aioMic" onclick="aioDictate()">${icon('mic')}Detta</button><span class="small mut" id="aioMicSt" role="status" aria-live="polite"></span></div>`
+      :(vOff?`<div class="ai-off small">Dettatura non disponibile: ${esc(vOff)}</div>`:'')}
+    <button class="btn block" id="aioGo" onclick="aioPropose(this)">${icon('sparkles')}Prepara la proposta</button>
+    <div id="aioOut" aria-live="polite"></div></div>`);
+}
+async function aioPropose(btn){ const t=($('#aioText').value||'').trim(), box=$('#aioOut');
+  if(!t){ box.innerHTML=aiErrHtml('Incolla prima il testo del cliente.'); return; }
+  AIO_TEXT=t; btn.disabled=true; box.innerHTML=aiWaitHtml('L’AI prepara la proposta…');
+  let r; try{ r=await api('/orders/ai-draft',{method:'POST',body:JSON.stringify({text:t})}); }
+  catch(e){ box.innerHTML=aiErrHtml(e); btn.disabled=false; return; }
+  btn.disabled=false; newOrder(r); }
+function aioBanner(r){ const P=r.proposal;
+  const line=(lab,m,sel)=>{ m=m||{}; const ok=m.status==='trovato';
+    const alts=(m.alternatives||[]).length?`<div class="ai-card-acts">${m.alternatives.map(a=>`<button type="button" class="btn ghost small" onclick="aioUse('${sel}','${a.id}')">${esc(a.name)}</button>`).join('')}</div>`:'';
+    return `<div class="ho-line" data-aio="${sel}"><span class="mut">${lab}:</span> ${m.name?`<b>${esc(m.name)}</b>`:'—'}${m.reason?` (${esc(m.reason)})`:''} · <span class="${ok?'':'ai-warn'}">${esc(AIO_ST[m.status]||humanizeCode(m.status))}</span>${m.query?` · nel testo: «${esc(m.query)}»`:''}${alts}</div>`; };
+  const when=P.desired_date?`<div class="ho-line"><span class="mut">Data desiderata dal cliente:</span> <b>${esc(new Date(P.desired_date+'T00:00').toLocaleDateString(UI_LOCALE()))}${P.desired_time?' '+esc(P.desired_time):''}</b>
+      <button type="button" class="btn ghost small" onclick="aioStart('${esc(P.desired_date)}','${esc(P.desired_time||'')}')">Metti come inizio</button></div>`:'';
+  return `<div class="ai-card"><div class="small mut">✦ Proposta di ${esc(aiProvLab(r))}: controlla i campi, l’intervento lo crei tu</div>
+    ${line('Cliente',P.client,'o_client')}${line('Sede',P.site,'o_site')}${line('Tipo di attività',P.activity_type,'o_at')}${when}
+    ${(r.notes||[]).map(aiNoteHtml).join('')}
+    <div class="ai-card-acts"><button type="button" class="btn ghost small" onclick="newOrderFromText()">Torna al testo</button></div></div>`; }
+function aioUse(sel,id){ const e=$('#'+sel); if(!e) return; e.value=id; e.dispatchEvent(new Event('change',{bubbles:true})); }
+function aioStart(d,t){ const e=$('#o_ss'); if(!e) return; e.value=d+'T'+(t||'08:00'); e.dispatchEvent(new Event('change',{bubbles:true})); }
+// Dettatura: l'audio lo trascrive il fornitore AI dell'azienda («Diario vocale»); senza trascrizione si scrive a mano
+let AIO_MR=null;
+async function aioDictate(){ const st=$('#aioMicSt'), b=$('#aioMic');
+  if(AIO_MR){ try{ AIO_MR.stop(); }catch(e){} return; }
+  if(!navigator.mediaDevices||!window.MediaRecorder){ st.textContent='Registrazione non disponibile su questo browser: scrivi o incolla il testo'; return; }
+  let stream; try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }catch(e){ st.textContent='Microfono non consentito: scrivi o incolla il testo'; return; }
+  const parts=[]; AIO_MR=new MediaRecorder(stream);
+  AIO_MR.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); };
+  AIO_MR.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); const blob=new Blob(parts,{type:(AIO_MR&&AIO_MR.mimeType)||'audio/webm'}); AIO_MR=null;
+    if(b) b.classList.remove('on'); if(!blob.size){ st.textContent=''; return; } st.textContent='Trascrivo…';
+    try{ const r=await fetch('/api/diary/transcribe',{method:'POST',credentials:'include',headers:{'content-type':blob.type,'x-tenant-slug':store.slug||'','x-csrf-token':csrfToken()},body:blob});
+      if(!r.ok) throw Object.assign(new Error((await r.json().catch(()=>({}))).error||('HTTP '+r.status)),{status:r.status});
+      const j=await r.json(); const ta=$('#aioText'); if(ta) ta.value=(ta.value?ta.value+' ':'')+(j.text||''); st.textContent='Trascritto: rileggi il testo'; }
+    catch(e){ st.textContent='Trascrizione non riuscita: '+aiErrText(e)+'. Scrivi o incolla il testo'; } };
+  AIO_MR.start(); if(b) b.classList.add('on'); st.textContent='Registrazione in corso: premi di nuovo «Detta» per fermare'; }
+// Lotto 5 AI: mancati infortuni segnalati dagli operai dall'app (nota di lavoro). Non sono allarmi: nessuno è stato avvisato.
+async function vMancatiInfortuni(v){ const d=await api('/near-misses?days=90').catch(loadFail); if(isLoadFail(d)) return pageLoadError(v,'Mancati infortuni',d);
+  const I=d.items||[];
+  const row=x=>`<tr><td class="small nowrap">${esc(new Date(x.created_at).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</td>
+    <td class="small">${esc(x.author)}</td><td class="small">${x.order_title?esc(x.order_title):'—'}${x.site?`<div class="mut">${esc(x.site)}</div>`:''}</td>
+    <td class="small ai-text">${esc(x.body)}</td>
+    <td class="small">${x.source==='voce'?'dettata':'scritta'}${x.ai_provider?`<div class="mut">${ii('sparkles')}${x.ai_edited?'proposta dell’AI, modificata dall’operaio':'proposta dell’AI, confermata dall’operaio'}</div>`:''}</td></tr>`;
+  v.innerHTML=`<div class="page-h"><div><h1>Mancati infortuni</h1><div class="mut">${I.length} segnalazioni negli ultimi ${d.days} giorni</div></div></div>
+  <div class="card card-note">Un mancato infortunio è un evento che poteva far male a qualcuno senza conseguenze, oppure un pericolo da togliere, segnalato da un operaio dall’app (nota di lavoro). Non è un allarme: nessuno viene avvisato e non compare in Centrale; in un’emergenza l’operaio usa SOS. Vedi le segnalazioni degli interventi delle tue sedi e quelle senza intervento collegato.</div>
+  <div class="card"><table class="table" data-export="mancati-infortuni"><thead><tr><th>Quando</th><th>Chi</th><th>Intervento e sede</th><th>Cosa è successo</th><th>Come</th></tr></thead>
+  <tbody>${I.map(row).join('')||emptyRow(5, ICON.clipboard, 'Nessun mancato infortunio', 'Gli operai li segnalano dall’app, nella nota di lavoro (tipo «Mancato infortunio»).', null)}</tbody></table></div>`;
 }
 async function openOrder(id){
   const planner=can(['pianificatore','tenant_admin'],'plan');
@@ -4640,7 +4708,7 @@ async function openOrder(id){
     ? `<button class="btn ghost block" onclick='editOrder(${jattr(o)})'>${icon('edit')}Modifica / ripianifica</button>`
       +(ACTIVE_MODS.has('pianificazione')?`<button class="btn ghost block" onclick="ordLock('${id}',${!o.plan_locked})">${icon('lock')}${o.plan_locked?'Fissato: la pianificazione automatica non lo sposta · sblocca':'Fissa (la pianificazione automatica non lo sposta)'}</button>`:'') : '';
   drawer('Intervento · '+esc(o.title), `
-    <div class="row" style="margin-bottom:var(--s-14)">${chip(o.state)}${o.is_extra?'<span class="chip" style="color:var(--warn,#b8860b)">extra</span>':''}${o.origin&&o.origin!=='manuale'?`<span class="chip">${esc(ORIGIN_LAB[o.origin]||o.origin)}</span>`:''}${o.client_name?`<span class="chip">${ii('user')}${esc(o.client_name)}</span>`:''}<span class="chip">${esc(o.site||'—')}</span>${priBadge(o.priority)}<span class="chip">v${o.version}</span></div>
+    <div class="row" style="margin-bottom:var(--s-14)">${chip(o.state)}${o.is_extra?'<span class="chip" style="color:var(--warn,#b8860b)">extra</span>':''}${o.origin&&o.origin!=='manuale'?`<span class="chip">${esc(ORIGIN_LAB[o.origin]||o.origin)}</span>`:''}${o.ai_provider?`<span class="chip" title="Titolo e istruzioni proposti da ${esc(o.ai_provider)}; l’intervento l’ha controllato e creato una persona">${ii('sparkles')}${o.ai_edited?'proposta dell’AI, modificata':'proposta dell’AI'}</span>`:''}${o.client_name?`<span class="chip">${ii('user')}${esc(o.client_name)}</span>`:''}<span class="chip">${esc(o.site||'—')}</span>${priBadge(o.priority)}<span class="chip">v${o.version}</span></div>
     <div class="small mut">Assegnatario</div><div style="margin-bottom:var(--s-12)">${o.assignee?esc(o.assignee):o.group_name?ii('users')+esc(o.group_name):'non assegnato'}</div>
     <div class="small mut">Quando</div><div style="margin-bottom:var(--s-12)">${schedLabel(o)}</div>
     ${o.activity_type?`<div class="small mut">Attività</div><div style="margin-bottom:var(--s-12)">${esc(o.activity_type)}${o.quantity!=null?' · quantità '+esc(o.quantity):''}${o.estimated_minutes?' · stimati '+fmtMin(o.estimated_minutes):''}${o.work_minutes?' · lavorati '+fmtMin(o.work_minutes):''}</div>`:''}
@@ -4715,7 +4783,9 @@ async function ordSigSave(id){ const c=$('#ordSig'); if(!c)return;
       if(!res.ok) throw new Error('HTTP '+res.status); toast('Firma salvata','ok'); ordSigClear(); ordAttLoad(id);
     }catch(e){ toast(e,'bad'); } }, 'image/png');
 }
-async function aiOrderBrief(id,btn){ aiRun(btn,$('#aiOrdOut'),'/orders/'+id+'/ai-assist',{},'brief',r=>`${aiProvLab(r)} — proposta d'aiuto`); }
+async function aiOrderBrief(id,btn){ const box=$('#aiOrdOut');
+  const r=await aiRun(btn,box,'/orders/'+id+'/ai-assist',{},'brief',r=>`${aiProvLab(r)} — proposta d'aiuto`);
+  if(r&&r.note&&box) box.insertAdjacentHTML('beforeend',aiNoteHtml(r.note)); }
 async function editOrder(o){
   const F=await orderFormData();
   drawer('Modifica intervento', `<div class="col">${orderFormFields(o,F.sites,F.workers,F.groups,F.clients,F.atypes,F.assets)}
@@ -5822,15 +5892,17 @@ const AI_FEAT_LAB={
   incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (pulsante «Sintesi AI» nella scheda dell’allarme in Centrale). Al fornitore AI vanno tipo, stato e sede dell’allarme, da quanto è aperto, il lavoratore (nome e ruolo, mai l’email), il dispositivo con batteria e ultimo contatto, la posizione in parole (mai le coordinate), il passo della catena di avviso, i reperibili di turno (nomi), la cronologia recente con le note e gli allarmi precedenti della stessa persona o dello stesso dispositivo (quanti e di che tipo). Con un fornitore esterno uomo a terra, cadute e immobilità non sono mai inclusi.'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
   checkin_anomaly:['Anomalie check-in','Pattern e anomalie sui mancati check-in (in Centrale).'],
-  interventi_assist:['Assistenza interventi','Brief operativo su un intervento.'],
+  interventi_assist:['Brief dell’intervento','Pulsante «Brief AI» nella scheda dell’intervento in console e «Brief dell’intervento» nell’app dell’operaio, solo sugli interventi che la persona può vedere (con le sue sedi): obiettivo, passi suggeriti e punti di attenzione. Al fornitore AI vanno titolo, stato, priorità, nome della sede, cliente, tipo di attività, appuntamento, istruzioni, checklist e ultime note di lavoro dell’intervento; mai email, telefoni, coordinate né le indicazioni d’accesso della sede. Con un fornitore esterno le segnalazioni di mancato infortunio non partono. È una proposta d’aiuto: valgono le istruzioni ufficiali.'],
   consuntivi_summary:['Sintesi consuntivi','Riepilogo leggibile di ore/spese per l\'approvatore.'],
-  voice_diary:['Diario vocale (trascrizione)','Trascrizione dell\'audio delle note di diario fatta dal fornitore AI.'],
+  voice_diary:['Diario vocale (trascrizione)','Trascrizione dell’audio fatta dal fornitore AI: note di lavoro nell’app dell’operaio e testo dettato in «Intervento da testo o email». Al fornitore va l’audio registrato. Se il server AI non sa trascrivere resta spenta con il motivo e si scrive a mano.'],
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
   dispatch_hint:['Suggerimento di smistamento','Pulsante «Suggerimento di smistamento» nella scheda di un allarme in Centrale: un elenco numerato di cosa fare adesso (chi chiamare, cosa controllare, quando chiamare i soccorsi), con la fonte di ogni passo. Al fornitore AI vanno gli stessi dati della «Sintesi allarmi» più i colleghi in servizio nella stessa sede (nomi) e le indicazioni del gruppo di reperibilità. Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda. È solo un suggerimento: non prende mai in carico, non chiude, non avvisa nessuno.'],
   handover_summary:['Bozza del passaggio di consegne','Pulsante «Scrivi la bozza con l’AI» nel «Passaggio di consegne» della Centrale: un testo in parole per chi entra in turno. I conteggi e gli elenchi li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno gli allarmi del periodo (tipo, sede, orari, lavoratore e chi li ha in carico per nome, esiti), i check-in scaduti, le anomalie della catena di avviso, i nomi dei reperibili e di chi ha il numero in STOP, le note di passaggio turno. Elenca anche uomo a terra e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda.'],
   incident_report:['Bozza del rapporto sull’allarme','Pulsante «Scrivi la bozza con l’AI» nel «Rapporto sull’allarme» (D.Lgs 81/08) di un allarme preso in carico o chiuso (scheda dell’allarme): l’AI scrive in parole cosa è successo, l’esito, i fattori contributivi e le azioni correttive, ogni frase con le fonti; dove i dati non bastano scrive «DA COMPILARE». Orari, durate, chi ha preso in carico e chiuso, catena di avviso e persone coinvolte li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno tipo, priorità e sede dell’allarme, la posizione in parole (mai le coordinate), i nomi delle persone coinvolte (mai email o telefoni), gli orari e la cronologia con le note. Per uomo a terra, cadute, immobilità e allarmi nati da misure sanitarie (art. 9 GDPR) si usa solo con un server AI interno: con un fornitore esterno il pulsante è spento e non parte nulla. Il rapporto lo firma sempre una persona.'],
+  order_from_text:['Intervento da testo o email','Pulsante «Da testo o email» nella pagina Interventi: dall’email o dal messaggio del cliente (incollato o dettato) l’AI propone titolo, descrizione, priorità, data desiderata e i nomi di cliente, sede e tipo di attività; cliente, sede e tipo li abbina il sistema con le vostre anagrafiche e con le sedi di chi pianifica, mai l’AI. L’intervento lo crea la persona dal normale modulo. Al fornitore AI vanno il testo senza email, numeri di telefono e coordinate (li legge solo il sistema) e l’elenco dei vostri tipi di attività. Con un fornitore esterno un testo che parla di salute (infortuni, malori…) non parte, con il motivo.'],
+  field_note:['Nota di lavoro strutturata','Nell’app dell’operaio, «Prepara le proposte» nella nota di lavoro: dalla nota scritta o dettata l’AI propone una voce di diario, le ore lavorate su un intervento e, se la nota descrive un pericolo, un mancato infortunio; l’operaio conferma ognuna e niente si salva da solo. Un mancato infortunio non è un allarme: non avvisa nessuno, lo leggono il responsabile e chi vede gli allarmi (pagina «Mancati infortuni»). Al fornitore AI vanno la nota (senza email, telefoni e coordinate) e i titoli degli interventi aperti dell’operaio. Una nota dal campo può descrivere infortuni o malori (dati sulla salute, art. 9 GDPR): si accende solo con un server AI interno all’azienda.'],
 };
-const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','consuntivi_summary','voice_diary','scenario_analysis','dispatch_hint','handover_summary','incident_report'];
+const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','order_from_text','consuntivi_summary','voice_diary','field_note','scenario_analysis','dispatch_hint','handover_summary','incident_report'];
 async function vAI(v){ AI_VIEW=v;
   let d; try{ d=await api('/ai/features'); }catch(e){ v.innerHTML='<div class="card pad" style="color:var(--bad-ink)">'+esc(friendlyError(e))+'</div>'; return; }
   const conf=d.connection_configured, F=d.features||{}, U=d.unsupported||{}; AI_PERSONAL=d.personal||[];
@@ -5888,7 +5960,7 @@ const AG_ARG_LAB={state:'Stato',limit:'Massimo',hours:'Ultime ore',timesheet_id:
   activity:'Attività',work_date:'Data',minutes:'Minuti',rate_eur:'Tariffa €',description:'Descrizione',amount_eur:'Importo €',title:'Titolo',kind:'Tipo',instructions:'Istruzioni',
   priority:'Priorità',metric:'Metrica',op:'Condizione',threshold:'Soglia',etype:'Evento',label:'Etichetta',device_external_id:'Dispositivo',query:'Ricerca',category:'Categoria',
   model_code:'Modello',external_id:'Identificativo / IMEI',worker_email:'Lavoratore',group_name:'Gruppo',make_profile:'Crea profilo di protezione',
-  persona:'Persona',dal:'Dal giorno',giorni:'Giorni',gruppo:'Gruppo',sede:'Sede'};
+  persona:'Persona',dal:'Dal giorno',giorni:'Giorni',gruppo:'Gruppo',sede:'Sede',client:'Cliente',site:'Sede',activity_type:'Tipo di attività'};
 function agArgs(a){ if(!a||typeof a!=='object') return '';
   const val=(k,v)=>{ if(v===null||v===undefined||v==='') return null; if(typeof v==='boolean') return v?'sì':'no';
     if(k==='state'&&v==='tutti') return 'tutti';
@@ -7311,6 +7383,7 @@ function renderAuPager(a){
 // Codici non in elenco → humanizeCode() (mai il codice grezzo).
 const AUDIT_LABELS={
   ai_agent_confirm:'Agente AI · azione confermata',ai_agent_create_order:'Agente AI · intervento creato',ai_agent_create_rule:'Agente AI · regola sensore creata',
+  ai_order_draft:'AI · proposta di intervento da testo',order_from_ai:'Intervento creato da una proposta dell’AI',ai_field_note:'AI · proposte dalla nota di lavoro',near_miss_report:'Mancato infortunio segnalato',
   ai_agent_diary:'Agente AI · nota di diario',ai_agent_expense:'Agente AI · spesa registrata',ai_agent_goal:'Agente AI · richiesta all’agente',
   ai_agent_incident_note:'Agente AI · nota su un allarme',ai_agent_ts_line:'Agente AI · riga consuntivo',ai_checkin_anomaly:'AI · anomalia check-in',
   ai_consuntivo_summary:'AI · riepilogo consuntivo',ai_diary_transcribe:'AI · trascrizione diario',ai_incident_summary:'AI · riepilogo allarme',
