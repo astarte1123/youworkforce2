@@ -2578,15 +2578,19 @@ pub async fn diary_create(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let section = if kind == "mancato_infortunio" { "mancato_infortunio" } else { "diario" };
     let mark = crate::ai_centrale::ai_draft_mark_sec(&st, &s, &["nota_campo"], None, Some(section), b.ai_draft_id, body).await?;
     let idem = b.idem_key.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| Uuid::new_v4().to_string());
+    // lotto 5: ora di dominio (orologio unico), come le altre scritture del campo. Revisione del lotto 5: anche il
+    // giorno del diario, nel fuso dell'azienda (prima CURRENT_DATE del database, in UTC e fuori dall'orologio unico)
+    let now = st.clock.now();
+    let day = now.with_timezone(&tenant_tz(&st, tid).await).date_naive();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = sqlx::query(
-        "INSERT INTO app.diary_entries(tenant_id,user_id,work_order_id,body,source,idem_key,kind,ai_provider,ai_edited,created_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        "INSERT INTO app.diary_entries(tenant_id,user_id,work_order_id,body,source,idem_key,kind,ai_provider,ai_edited,created_at,diary_date)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
          ON CONFLICT (tenant_id,user_id,idem_key) DO NOTHING
          RETURNING id, created_at")
         .bind(tid).bind(s.user_id).bind(b.work_order_id).bind(body).bind(source).bind(&idem)
         .bind(kind).bind(mark.as_ref().map(|m| m.provider.clone())).bind(mark.as_ref().map(|m| m.edited))
-        .bind(st.clock.now()) // lotto 5: ora di dominio (orologio unico), come le altre scritture del campo
+        .bind(now).bind(day)
         .fetch_optional(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     if kind == "mancato_infortunio" && row.is_some() {
@@ -2602,18 +2606,24 @@ pub async fn diary_create(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
 pub async fn diary_list(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["workforce","interventi"]).await?;
-    let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     // PL-01: per permesso, non per nome di ruolo (stesso risultato con i ruoli predefiniti)
     let all = has_cap(&s, "incidents.view") || has_cap(&s, "orders.view_all");
+    // revisione del lotto 5: chi legge il diario di tutti lo legge con le sue sedi (prima tutte le sedi dell'azienda):
+    // sede dell'intervento collegato, altrimenti del cantiere; una voce senza intervento né cantiere (o senza sede)
+    // la vedono tutti, come in «Mancati infortuni» (SL-6); le proprie voci sempre. Filtro dentro la query, prima del LIMIT.
+    let sites = if all { crate::ai_centrale::acl_vec(allowed_sites(&st, &s).await) } else { None };
+    let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
     let sql = if all {
-        "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,d.kind,d.ai_provider,d.ai_edited,u.email AS author
-         FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 100"
+        format!("SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,d.kind,d.ai_provider,d.ai_edited,u.email AS author
+         FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id
+         LEFT JOIN app.work_orders o ON o.id=d.work_order_id LEFT JOIN app.commesse c ON c.id=d.commessa_id
+         WHERE (d.user_id=$1 OR {}) ORDER BY d.created_at DESC LIMIT 100", crate::ai_centrale::acl_sql("COALESCE(o.site_id,c.site_id)", 2))
     } else {
         "SELECT d.id,d.body,d.source,d.created_at,d.work_order_id,d.commessa_id,d.diary_date,d.kind,d.ai_provider,d.ai_edited,u.email AS author
-         FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id WHERE d.user_id=$1 ORDER BY d.created_at DESC LIMIT 100"
+         FROM app.diary_entries d LEFT JOIN app.users u ON u.id=d.user_id WHERE d.user_id=$1 ORDER BY d.created_at DESC LIMIT 100".to_string()
     };
-    let q = sqlx::query(sql);
-    let q = if all { q } else { q.bind(s.user_id) };
+    let q = sqlx::query(&sql).bind(s.user_id);
+    let q = if all { q.bind(&sites) } else { q };
     let rows = q.fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({

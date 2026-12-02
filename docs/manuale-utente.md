@@ -1364,7 +1364,15 @@ Non vedrai mai il codice atteso di un punto: serve a provare che sei passato dav
 attivato anche **Detta (AI)**), collega la nota a un intervento e salva. Le note scritte senza rete
 restano «in attesa» e partono al ritorno. Il canale SOS è sempre indipendente da dettatura e
 documenti. Se la dettatura con l'AI non è disponibile (per esempio il server AI dell'azienda non trascrive l'audio)
-la scheda lo dice con il motivo: scrivi o usa **Detta**.
+la scheda lo dice con il motivo: scrivi o usa **Detta**. Con **Detta (AI)** l'audio registrato va al fornitore AI
+dell'azienda così com'è: per un **mancato infortunio** (e per le proposte della nota strutturata) si usa solo se l'AI è
+un server interno all'azienda, altrimenti il pulsante è spento con il motivo.
+
+Se il server **rifiuta** una nota (per esempio il tipo non è valido o non hai più i permessi) la nota non resta «in
+attesa» per sempre: l'app te lo dice con il motivo e la tiene sul telefono tra le **non salvate**, con **Riscrivi** (la
+riapre con lo stesso testo e tipo) ed **Elimina**. Se la nota era collegata a un intervento che non è più tra i tuoi
+(riassegnato, chiuso o di un'altra sede) l'app la salva **senza collegamento** all'intervento e te lo dice: avvisa il
+responsabile se serviva collegarla. Un mancato infortunio non si perde mai senza avviso.
 
 **Tipo di nota**: *Nota di lavoro* oppure *Mancato infortunio (segnalazione di pericolo)*. Un mancato infortunio è un
 evento che poteva far male a qualcuno senza conseguenze, o un pericolo da togliere (es. «il cestello ha oscillato
@@ -1372,8 +1380,9 @@ vicino ai cavi»). **Non è un allarme**: non avvisa nessuno e non arriva in Cen
 si occupa di sicurezza (pagina «Mancati infortuni»). Se c'è un pericolo adesso o qualcuno si è fatto male, usa **SOS**.
 
 **✦ Prepara le proposte con l'AI** (se l'azienda ha acceso la «Nota di lavoro strutturata»): dalla nota l'AI prepara
-proposte separate: una **voce di diario** scritta in chiaro, le **ore lavorate** su un intervento (totale già
-registrato più le ore della nota, modificabile) e, se la nota descrive un pericolo, un **mancato infortunio**. Puoi
+proposte separate: una **voce di diario** scritta in chiaro, le **ore lavorate** su un intervento (i minuti della
+nota, modificabili, che il sistema **aggiunge** a quelli già registrati: se un collega registra le sue ore nello stesso
+momento non si perde nulla) e, se la nota descrive un pericolo, un **mancato infortunio**. Puoi
 correggere ogni testo e premere **Conferma** o **Scarta**, una proposta alla volta: niente si salva da solo. Funziona
 anche dal testo scritto a mano. Una nota dal campo può parlare di infortuni o malori, quindi questa funzione c'è solo se
 l'AI dell'azienda è un server interno: con un fornitore esterno la scheda dice perché non è disponibile, e la nota, le
@@ -1496,17 +1505,23 @@ istruzioni, **checklist** (una voce per riga), persona assegnata oppure **gruppo
 gruppo vedono ed eseguono l'ordine), data e ora. Chi pianifica solo alcune sedi crea interventi solo in quelle.
 
 **Da testo o email** (processo AI «Intervento da testo o email», acceso dall'amministratore): incolla l'email o il
-messaggio del cliente (oppure dettalo, se la trascrizione è disponibile) e premi **Prepara la proposta**. Si apre il
+messaggio del cliente (oppure dettalo: **Detta** usa il riconoscimento vocale del browser; **Detta (AI)** c'è solo se
+l'AI dell'azienda è un server interno, perché manda l'audio così com'è, prima che il sistema tolga email, telefoni e
+parole sulla salute) e premi **Prepara la proposta**. Si apre il
 normale modulo «Nuovo intervento» già compilato, con in testa un riquadro che dice per **cliente**, **sede** e **tipo
 di attività** cosa ha trovato il sistema nelle vostre anagrafiche: *trovato* (stesso nome, oppure email o telefono
-del messaggio uguali a quelli del cliente o di un suo referente), *da verificare* (nome simile), *più di uno: scegli
+del messaggio uguali a quelli del cliente o di un suo referente, se il nome scritto non indica un altro cliente), *da
+verificare* (nome simile, oppure solo il referente con lo stesso nome), *più di uno: scegli
 tu* (con i pulsanti delle alternative), *non trovato* o *non indicato nel testo* (il campo resta vuoto da scegliere).
 Cliente, sede e tipo li abbina sempre il sistema, mai l'AI, e solo tra le tue sedi. Nelle istruzioni trovi la
 descrizione, il referente con telefono ed email (letti dal sistema, non mandati al fornitore AI) e la data desiderata;
 **Metti come inizio** la copia nell'orario. Controlli e premi **Crea intervento**: lo crei tu. Nella scheda
 dell'intervento il chip «proposta dell'AI» (o «proposta dell'AI, modificata» se hai cambiato titolo o istruzioni)
-ricorda da dove nasce. Con un fornitore AI esterno un testo che parla di salute (infortuni, malori…) non viene
-mandato: la pagina dice perché.
+ricorda da dove nasce. Con un fornitore AI esterno un testo che parla di salute (infortuni, malori, «si è fatto molto
+male», «braccio rotto»…) non viene mandato: la pagina dice quale parola e perché. Le parole che fanno parte di un nome
+registrato nelle vostre anagrafiche e scritto per intero (es. il cliente «Studio Medico Bianchi», una sede in «via
+dell'Ospedale 5») non contano. Se nel testo nome ed email indicano clienti diversi il riquadro dice *più di uno: scegli
+tu*. Nel modulo compaiono solo le sedi che gestisci.
 
 **Mancati infortuni** (menu **Lavoro sul campo → Mancati infortuni**, per chi vede gli allarmi o tutti gli
 interventi): le segnalazioni di pericolo fatte dagli operai dall'app, degli ultimi 90 giorni, con chi, quando,
@@ -2094,7 +2109,7 @@ solo:
 | Brief dell'intervento | promemoria operativo su un intervento, in console («Brief AI») e nell'app dell'operaio, solo sugli interventi che la persona vede |
 | Intervento da testo o email | dall'email o dal messaggio del cliente propone il nuovo intervento; cliente, sede e tipo li abbina il sistema; lo crea la persona |
 | Sintesi consuntivi | riepilogo di ore e spese per chi approva |
-| Diario vocale | trascrizione dell'audio delle note di lavoro e del testo dettato in «Intervento da testo o email» (non disponibile con Anthropic, che non trascrive l'audio, né con un server che non trascrive: il processo risulta spento con il motivo) |
+| Diario vocale | trascrizione dell'audio delle note di lavoro e del testo dettato in «Intervento da testo o email» (per «Intervento da testo o email», per la nota strutturata e per i mancati infortuni solo con un server AI interno; non disponibile con Anthropic, che non trascrive l'audio, né con un server che non trascrive: il processo risulta spento con il motivo) |
 | Nota di lavoro strutturata | nell'app dell'operaio propone voce di diario, ore e mancato infortunio da confermare una per una; solo con un server AI interno (art. 9) |
 | Analisi dei cruscotti IoT | lettura AI dei valori e degli allarmi di un cruscotto IoT |
 | Suggerimento di smistamento | nel dettaglio di un allarme in Centrale: passi numerati di cosa fare adesso, ognuno con le sue fonti; riguarda anche uomo a terra, cadute e immobilità, quindi si accende solo con un server AI interno all'azienda |
@@ -2125,7 +2140,9 @@ cadute…): l'«Analisi AI» di un cruscotto come Health Care è disattivata con
 allarme nato dal battito è rifiutata e l'agente non legge quei valori. Con un server AI interno
 all'azienda (dichiarato dal superadmin) funzionano.
 
-**Lavoro sul campo (lotto 5, 02/12/2026)** — «Intervento da testo o email» manda al fornitore il testo **senza email,
+**Lavoro sul campo (lotto 5, 02/12/2026, rivisto)** — Con **Detta (AI)** al fornitore va l'audio così com'è: per
+«Intervento da testo o email», per la nota strutturata e per i mancati infortuni si usa solo con un server AI interno.
+«Intervento da testo o email» manda al fornitore il testo **senza email,
 numeri di telefono e coordinate** (li legge solo il sistema) e l'elenco dei vostri tipi di attività; con un fornitore
 esterno un testo che parla di salute non parte. La «Nota di lavoro strutturata» dell'operaio si accende solo con un
 server AI interno, perché una nota dal campo può descrivere infortuni o malori. Il «Brief dell'intervento» con un

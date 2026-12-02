@@ -3657,7 +3657,8 @@ function vioBadge(list){ if(!list||!list.length) return ''; const hard=list.some
 const UNIT_LAB={intervento:'a intervento',m2:'m²',ml:'metri lineari',n:'numero',ore:'ore'};
 // Dati per il modulo intervento: tipi di attività e mezzi (solo con i moduli attivi).
 async function orderFormData(){
-  const [sites,users,groups,clients,at,assets]=await Promise.all([api('/sites').catch(()=>[]),api('/users').catch(()=>[]),api('/teams').catch(()=>[]),api('/clients').catch(()=>[]),
+  // revisione del lotto 5: solo le sedi di chi pianifica (le stesse che la creazione accetta), prima tutte
+  const [sites,users,groups,clients,at,assets]=await Promise.all([api('/sites?mine=1').catch(()=>[]),api('/users').catch(()=>[]),api('/teams').catch(()=>[]),api('/clients').catch(()=>[]),
     api('/activity-types').catch(()=>({items:[]})), ACTIVE_MODS.has('mezzi')?api('/assets').catch(()=>[]):Promise.resolve([])]);
   return {sites,workers:users.filter(u=>['lavoratore','reperibile','operatore'].includes(u.role)),groups,clients,atypes:(at.items||[]).filter(x=>x.active),assets};
 }
@@ -4634,14 +4635,20 @@ async function newOrder(pre){
 // pianifica (mai id scritti dall'AI); la persona controlla nel normale modulo e crea l'intervento.
 const AIO_ST={trovato:'trovato',probabile:'da verificare',ambiguo:'più di uno: scegli tu',nessuno:'non trovato: scegli tu o lascia vuoto',non_indicato:'non indicato nel testo'};
 let AIO_TEXT='';
+// Revisione del lotto 5: la dettatura con l'AI manda l'AUDIO al fornitore così com'è, prima che il sistema tolga email,
+// telefoni e parole sulla salute: qui solo con un server AI interno (il core la rifiuta comunque con il motivo,
+// `?context=intervento`). La dettatura del browser resta sempre.
+function aioDictOff(){ if(!AI_FEAT.voice_diary) return (AI_INFO.unsupported||{}).voice_diary||'';
+  return AI_INFO.onprem===true?'':`La dettatura con l’AI manda l’audio registrato al fornitore così com’è, prima che il sistema tolga email, numeri di telefono e parole sulla salute: qui si usa solo con un server AI interno all’azienda. Il fornitore AI attuale (${aiProvLab(AI_INFO)}) è esterno. Usa «Detta» (dettatura del browser) oppure scrivi il testo.`; }
 function newOrderFromText(text){
-  const vOff=(AI_INFO.unsupported||{}).voice_diary;
+  const aiMic=!!AI_FEAT.voice_diary&&AI_INFO.onprem===true, why=aiMic?'':aioDictOff();
+  const brMic=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
   drawer('Nuovo intervento da testo o email',`<div class="col">
-    <div class="small mut">Incolla l’email o il messaggio del cliente${AI_FEAT.voice_diary?', oppure dettalo':''}. L’AI propone titolo, descrizione, priorità e data; cliente, sede e tipo di attività li abbina il sistema con le vostre anagrafiche e con le tue sedi. Controlli tutto nel modulo e crei tu l’intervento.</div>
-    <div class="small mut">Al fornitore AI (${esc(aiProvLab(AI_INFO))}) va il testo senza email, numeri di telefono e coordinate: quelli li legge solo il sistema.</div>
+    <div class="small mut">Incolla l’email o il messaggio del cliente${(aiMic||brMic)?', oppure dettalo':''}. L’AI propone titolo, descrizione, priorità e data; cliente, sede e tipo di attività li abbina il sistema con le vostre anagrafiche e con le tue sedi. Controlli tutto nel modulo e crei tu l’intervento.</div>
+    <div class="small mut">Al fornitore AI (${esc(aiProvLab(AI_INFO))}) va il testo senza email, numeri di telefono e coordinate: quelli li legge solo il sistema.${aiMic?' Con «Detta (AI)» l’audio registrato va al server AI interno per la trascrizione così com’è; dal testo trascritto email e numeri si tolgono come sempre.':''}</div>
     <div class="field"><label for="aioText">Testo del cliente</label><textarea id="aioText" class="rep-ta" rows="8" placeholder="Buongiorno, vi scrivo per…">${esc(text||AIO_TEXT||'')}</textarea></div>
-    ${AI_FEAT.voice_diary?`<div class="row"><button type="button" class="btn ghost small" id="aioMic" onclick="aioDictate()">${icon('mic')}Detta</button><span class="small mut" id="aioMicSt" role="status" aria-live="polite"></span></div>`
-      :(vOff?`<div class="ai-off small">Dettatura non disponibile: ${esc(vOff)}</div>`:'')}
+    ${(aiMic||brMic)?`<div class="row">${brMic?`<button type="button" class="btn ghost small" id="aioBr" onclick="aioBrowserDictate()">${icon('mic')}Detta</button>`:''}${aiMic?`<button type="button" class="btn ghost small" id="aioMic" onclick="aioDictate()">${icon('mic')}Detta (AI)</button>`:''}<span class="small mut" id="aioMicSt" role="status" aria-live="polite"></span></div>`:''}
+    ${why?`<div class="ai-off small">Dettatura con l’AI non disponibile: ${esc(why)}</div>`:''}
     <button class="btn block" id="aioGo" onclick="aioPropose(this)">${icon('sparkles')}Prepara la proposta</button>
     <div id="aioOut" aria-live="polite"></div></div>`);
 }
@@ -4657,13 +4664,25 @@ function aioBanner(r){ const P=r.proposal;
     return `<div class="ho-line" data-aio="${sel}"><span class="mut">${lab}:</span> ${m.name?`<b>${esc(m.name)}</b>`:'—'}${m.reason?` (${esc(m.reason)})`:''} · <span class="${ok?'':'ai-warn'}">${esc(AIO_ST[m.status]||humanizeCode(m.status))}</span>${m.query?` · nel testo: «${esc(m.query)}»`:''}${alts}</div>`; };
   const when=P.desired_date?`<div class="ho-line"><span class="mut">Data desiderata dal cliente:</span> <b>${esc(new Date(P.desired_date+'T00:00').toLocaleDateString(UI_LOCALE()))}${P.desired_time?' '+esc(P.desired_time):''}</b>
       <button type="button" class="btn ghost small" onclick="aioStart('${esc(P.desired_date)}','${esc(P.desired_time||'')}')">Metti come inizio</button></div>`:'';
-  return `<div class="ai-card"><div class="small mut">✦ Proposta di ${esc(aiProvLab(r))}: controlla i campi, l’intervento lo crei tu</div>
+  return `<div class="ai-card"><div class="small mut">${ii('sparkles')}Proposta di ${esc(aiProvLab(r))}: controlla i campi, l’intervento lo crei tu</div>
     ${line('Cliente',P.client,'o_client')}${line('Sede',P.site,'o_site')}${line('Tipo di attività',P.activity_type,'o_at')}${when}
     ${(r.notes||[]).map(aiNoteHtml).join('')}
     <div class="ai-card-acts"><button type="button" class="btn ghost small" onclick="newOrderFromText()">Torna al testo</button></div></div>`; }
 function aioUse(sel,id){ const e=$('#'+sel); if(!e) return; e.value=id; e.dispatchEvent(new Event('change',{bubbles:true})); }
 function aioStart(d,t){ const e=$('#o_ss'); if(!e) return; e.value=d+'T'+(t||'08:00'); e.dispatchEvent(new Event('change',{bubbles:true})); }
-// Dettatura: l'audio lo trascrive il fornitore AI dell'azienda («Diario vocale»); senza trascrizione si scrive a mano
+// Dettatura del browser (riconoscimento vocale del browser, nessun audio al fornitore AI dell'azienda)
+let AIO_SR=null;
+function aioBrowserDictate(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition, st=$('#aioMicSt'), b=$('#aioBr');
+  if(!SR){ st.textContent='Riconoscimento vocale non disponibile su questo browser: scrivi o incolla il testo'; return; }
+  if(AIO_SR){ try{ AIO_SR.stop(); }catch(e){} return; }
+  const ta=$('#aioText'); if(!ta) return; const base=ta.value;
+  AIO_SR=new SR(); AIO_SR.lang=UI_LOCALE(); AIO_SR.interimResults=true; AIO_SR.continuous=true;
+  AIO_SR.onresult=e=>{ let t=''; for(let i=0;i<e.results.length;i++) t+=e.results[i][0].transcript; ta.value=(base?base+' ':'')+t; };
+  AIO_SR.onerror=()=>{ if(st) st.textContent='Microfono non disponibile: scrivi o incolla il testo'; };
+  AIO_SR.onend=()=>{ AIO_SR=null; if(b) b.classList.remove('on'); if(st&&st.textContent.startsWith('In ascolto')) st.textContent='Dettato: rileggi il testo'; };
+  try{ AIO_SR.start(); if(b) b.classList.add('on'); st.textContent='In ascolto: premi di nuovo «Detta» per fermare'; }
+  catch(e){ AIO_SR=null; st.textContent='Microfono non avviabile: scrivi o incolla il testo'; } }
+// Dettatura con l'AI: l'audio lo trascrive il server AI interno dell'azienda (solo in sede, vedi aioDictOff)
 let AIO_MR=null;
 async function aioDictate(){ const st=$('#aioMicSt'), b=$('#aioMic');
   if(AIO_MR){ try{ AIO_MR.stop(); }catch(e){} return; }
@@ -4673,11 +4692,11 @@ async function aioDictate(){ const st=$('#aioMicSt'), b=$('#aioMic');
   AIO_MR.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); };
   AIO_MR.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); const blob=new Blob(parts,{type:(AIO_MR&&AIO_MR.mimeType)||'audio/webm'}); AIO_MR=null;
     if(b) b.classList.remove('on'); if(!blob.size){ st.textContent=''; return; } st.textContent='Trascrivo…';
-    try{ const r=await fetch('/api/diary/transcribe',{method:'POST',credentials:'include',headers:{'content-type':blob.type,'x-tenant-slug':store.slug||'','x-csrf-token':csrfToken()},body:blob});
+    try{ const r=await fetch('/api/diary/transcribe?context=intervento',{method:'POST',credentials:'include',headers:{'content-type':blob.type,'x-tenant-slug':store.slug||'','x-csrf-token':csrfToken()},body:blob});
       if(!r.ok) throw Object.assign(new Error((await r.json().catch(()=>({}))).error||('HTTP '+r.status)),{status:r.status});
       const j=await r.json(); const ta=$('#aioText'); if(ta) ta.value=(ta.value?ta.value+' ':'')+(j.text||''); st.textContent='Trascritto: rileggi il testo'; }
     catch(e){ st.textContent='Trascrizione non riuscita: '+aiErrText(e)+'. Scrivi o incolla il testo'; } };
-  AIO_MR.start(); if(b) b.classList.add('on'); st.textContent='Registrazione in corso: premi di nuovo «Detta» per fermare'; }
+  AIO_MR.start(); if(b) b.classList.add('on'); st.textContent='Registrazione in corso: premi di nuovo «Detta (AI)» per fermare'; }
 // Lotto 5 AI: mancati infortuni segnalati dagli operai dall'app (nota di lavoro). Non sono allarmi: nessuno è stato avvisato.
 async function vMancatiInfortuni(v){ const d=await api('/near-misses?days=90').catch(loadFail); if(isLoadFail(d)) return pageLoadError(v,'Mancati infortuni',d);
   const I=d.items||[];
@@ -5894,12 +5913,12 @@ const AI_FEAT_LAB={
   checkin_anomaly:['Anomalie check-in','Pattern e anomalie sui mancati check-in (in Centrale).'],
   interventi_assist:['Brief dell’intervento','Pulsante «Brief AI» nella scheda dell’intervento in console e «Brief dell’intervento» nell’app dell’operaio, solo sugli interventi che la persona può vedere (con le sue sedi): obiettivo, passi suggeriti e punti di attenzione. Al fornitore AI vanno titolo, stato, priorità, nome della sede, cliente, tipo di attività, appuntamento, istruzioni, checklist e ultime note di lavoro dell’intervento; mai email, telefoni, coordinate né le indicazioni d’accesso della sede. Con un fornitore esterno le segnalazioni di mancato infortunio non partono. È una proposta d’aiuto: valgono le istruzioni ufficiali.'],
   consuntivi_summary:['Sintesi consuntivi','Riepilogo leggibile di ore/spese per l\'approvatore.'],
-  voice_diary:['Diario vocale (trascrizione)','Trascrizione dell’audio fatta dal fornitore AI: note di lavoro nell’app dell’operaio e testo dettato in «Intervento da testo o email». Al fornitore va l’audio registrato. Se il server AI non sa trascrivere resta spenta con il motivo e si scrive a mano.'],
+  voice_diary:['Diario vocale (trascrizione)','Trascrizione dell’audio fatta dal fornitore AI («Detta (AI)»): note di lavoro nell’app dell’operaio e testo dettato in «Intervento da testo o email». Al fornitore va l’audio registrato così com’è, prima di ogni filtro. Con un fornitore esterno si usa solo per le note di lavoro: per «Intervento da testo o email», per le proposte della nota strutturata e per i mancati infortuni la dettatura con l’AI è spenta con il motivo (resta la dettatura del browser). Se il server AI non sa trascrivere resta spenta con il motivo e si scrive a mano.'],
   scenario_analysis:['Analisi dei cruscotti IoT','Lettura AI dei valori, delle posizioni dei dispositivi e degli allarmi di un cruscotto IoT (pulsante «Analisi AI»). In alcuni scenari i dati riguardano persone.'],
   dispatch_hint:['Suggerimento di smistamento','Pulsante «Suggerimento di smistamento» nella scheda di un allarme in Centrale: un elenco numerato di cosa fare adesso (chi chiamare, cosa controllare, quando chiamare i soccorsi), con la fonte di ogni passo. Al fornitore AI vanno gli stessi dati della «Sintesi allarmi» più i colleghi in servizio nella stessa sede (nomi) e le indicazioni del gruppo di reperibilità. Riguarda anche uomo a terra, cadute e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda. È solo un suggerimento: non prende mai in carico, non chiude, non avvisa nessuno.'],
   handover_summary:['Bozza del passaggio di consegne','Pulsante «Scrivi la bozza con l’AI» nel «Passaggio di consegne» della Centrale: un testo in parole per chi entra in turno. I conteggi e gli elenchi li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno gli allarmi del periodo (tipo, sede, orari, lavoratore e chi li ha in carico per nome, esiti), i check-in scaduti, le anomalie della catena di avviso, i nomi dei reperibili e di chi ha il numero in STOP, le note di passaggio turno. Elenca anche uomo a terra e immobilità, che possono rivelare dati sulla salute (art. 9 GDPR): si accende solo con un server AI interno all’azienda.'],
   incident_report:['Bozza del rapporto sull’allarme','Pulsante «Scrivi la bozza con l’AI» nel «Rapporto sull’allarme» (D.Lgs 81/08) di un allarme preso in carico o chiuso (scheda dell’allarme): l’AI scrive in parole cosa è successo, l’esito, i fattori contributivi e le azioni correttive, ogni frase con le fonti; dove i dati non bastano scrive «DA COMPILARE». Orari, durate, chi ha preso in carico e chiuso, catena di avviso e persone coinvolte li calcola sempre il sistema, anche con l’AI spenta. Al fornitore AI vanno tipo, priorità e sede dell’allarme, la posizione in parole (mai le coordinate), i nomi delle persone coinvolte (mai email o telefoni), gli orari e la cronologia con le note. Per uomo a terra, cadute, immobilità e allarmi nati da misure sanitarie (art. 9 GDPR) si usa solo con un server AI interno: con un fornitore esterno il pulsante è spento e non parte nulla. Il rapporto lo firma sempre una persona.'],
-  order_from_text:['Intervento da testo o email','Pulsante «Da testo o email» nella pagina Interventi: dall’email o dal messaggio del cliente (incollato o dettato) l’AI propone titolo, descrizione, priorità, data desiderata e i nomi di cliente, sede e tipo di attività; cliente, sede e tipo li abbina il sistema con le vostre anagrafiche e con le sedi di chi pianifica, mai l’AI. L’intervento lo crea la persona dal normale modulo. Al fornitore AI vanno il testo senza email, numeri di telefono e coordinate (li legge solo il sistema) e l’elenco dei vostri tipi di attività. Con un fornitore esterno un testo che parla di salute (infortuni, malori…) non parte, con il motivo.'],
+  order_from_text:['Intervento da testo o email','Pulsante «Da testo o email» nella pagina Interventi: dall’email o dal messaggio del cliente (incollato o dettato) l’AI propone titolo, descrizione, priorità, data desiderata e i nomi di cliente, sede e tipo di attività; cliente, sede e tipo li abbina il sistema con le vostre anagrafiche e con le sedi di chi pianifica, mai l’AI. L’intervento lo crea la persona dal normale modulo. Al fornitore AI vanno il testo senza email, numeri di telefono e coordinate (li legge solo il sistema) e l’elenco dei vostri tipi di attività; con «Detta (AI)» anche l’audio, solo con un server AI interno. Con un fornitore esterno un testo che parla di salute (infortuni, malori…) non parte, con il motivo; le parole dentro nomi di clienti, sedi e indirizzi registrati per intero non contano.'],
   field_note:['Nota di lavoro strutturata','Nell’app dell’operaio, «Prepara le proposte» nella nota di lavoro: dalla nota scritta o dettata l’AI propone una voce di diario, le ore lavorate su un intervento e, se la nota descrive un pericolo, un mancato infortunio; l’operaio conferma ognuna e niente si salva da solo. Un mancato infortunio non è un allarme: non avvisa nessuno, lo leggono il responsabile e chi vede gli allarmi (pagina «Mancati infortuni»). Al fornitore AI vanno la nota (senza email, telefoni e coordinate) e i titoli degli interventi aperti dell’operaio. Una nota dal campo può descrivere infortuni o malori (dati sulla salute, art. 9 GDPR): si accende solo con un server AI interno all’azienda.'],
 };
 const AI_FEAT_ORDER=['assistant','agent','incident_summary','sensor_suggest','checkin_anomaly','interventi_assist','order_from_text','consuntivi_summary','voice_diary','field_note','scenario_analysis','dispatch_hint','handover_summary','incident_report'];

@@ -410,7 +410,7 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Decisione PO**: —
 
 - **AI-L5-5** · Interventi · Ore dalla nota di lavoro — Vanno nei minuti lavorati dell'intervento, non nel consuntivo
-  - **Contesto**: Lotto 5. «Ho lavorato due ore e mezza» diventa una proposta sull'intervento (scelto dall'operaio o indicato dall'AI tra i suoi interventi aperti): il totale proposto è il già registrato più le ore della nota, modificabile, e si salva con il rapporto dell'intervento di sempre. Da lì «Genera consuntivo dall'intervento» porta le ore nel consuntivo. Senza un intervento aperto le ore non si salvano.
+  - **Contesto**: Lotto 5. «Ho lavorato due ore e mezza» diventa una proposta sull'intervento (scelto dall'operaio o indicato dall'AI tra i suoi interventi aperti): i minuti della nota, modificabili, si AGGIUNGONO a quelli già registrati con il rapporto dell'intervento (revisione del 03/12: la somma la fa il server in un'unica scrittura, prima il totale calcolato nell'app poteva cancellare i minuti salvati nel frattempo da un collega). Da lì «Genera consuntivo dall'intervento» porta le ore nel consuntivo. Senza un intervento aperto le ore non si salvano.
   - **Opzioni**: A) Minuti dell'intervento (applicato). B) Anche una riga del consuntivo quando il modulo consuntivi è attivo. C) Ore senza intervento nel registro ore del giorno.
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
@@ -424,6 +424,24 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
 - **AI-L5-7** · Interventi · Data desiderata dal cliente — Scritta nelle istruzioni, non diventa l'appuntamento
   - **Contesto**: Lotto 5. La data che il cliente chiede («domani mattina») è un desiderio, non un appuntamento confermato: va nelle istruzioni e nel riquadro della proposta; il pulsante «Metti come inizio» la copia nell'orario (alle 8:00 se manca l'ora). Senza orario l'intervento finisce in «Da pianificare».
   - **Opzioni**: A) Così (applicato). B) Compilare subito l'inizio con la data desiderata.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-8** · Interventi · Parole sulla salute dentro nomi e indirizzi — Non contano se il nome è registrato e scritto per intero; un nome di una parola resta bloccato
+  - **Contesto**: Revisione del lotto 5 (03/12/2026). Con un fornitore esterno il filtro di parole di «Intervento da testo o email» bloccava testi innocui: il cliente «Studio Medico Bianchi», la sede in «via dell'Ospedale 5», il comune di Medicina, «Farmacia…» no (non è nell'elenco). Ora le parole che stanno dentro un nome di almeno due parole delle anagrafiche dell'azienda (clienti, sedi, indirizzi delle sedi, anche senza civico) scritto per intero nel testo non contano. Restano bloccati: un nome di una parola sola («Medicina», «Ospedale» come nome di un cliente), un nome scritto in modo diverso («Studio Bianchi medico»), un indirizzo che non è in anagrafica («via dell'Ospedale» di un cliente nuovo). Il messaggio dice la parola trovata e come evitarlo (scrivere il nome come in anagrafica, togliere la parte, compilare a mano). Il filtro resta prudente: un testo sanitario scritto senza le parole note può passare (AI-L5-2).
+  - **Opzioni**: A) Così (applicato). B) Anche i nomi di una parola e i comuni (più falsi negativi: «a Medicina» lascerebbe passare «ha preso una medicina»). C) Un elenco di eccezioni scritto dall'amministratore. D) Tutto il processo solo con un server interno (AI-L5-2 B).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-9** · Assistente AI · Dettatura con l'AI e fornitore esterno — Spenta per l'intervento da testo, la nota strutturata e il mancato infortunio; il «Diario vocale» di sempre resta
+  - **Contesto**: Revisione del lotto 5. Con «Detta (AI)» al fornitore va l'AUDIO così com'è, prima di ogni filtro: email e telefoni detti a voce, e nelle note dal campo anche infortuni o malori. Per «Intervento da testo o email» e per la nota strutturata o il mancato infortunio la trascrizione ora si usa solo con un server AI interno (contesto esplicito nella richiesta, il core rifiuta con il motivo; la pagina spegne il pulsante con il motivo; resta la dettatura del browser). La nota di lavoro di sempre («Diario vocale», attivo dal lotto 0 con l'avviso privacy) resta consentita anche con un fornitore esterno, come prima: una nota di lavoro può comunque parlare di salute (AI-L5-1). Nota: la dettatura del browser (Chrome) usa il servizio di riconoscimento vocale del browser, fuori dal controllo di YW.
+  - **Opzioni**: A) Così (applicato, non cambia il «Diario vocale» di sempre). B) Con un fornitore esterno anche il «Diario vocale» spento (coerente con AI-L5-1: tutte le note dal campo solo in sede). C) Consentita ovunque con l'avviso.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L5-10** · Interventi · Nome del cliente e recapiti che non concordano — Il recapito sceglie solo tra i candidati per nome; in contrasto = «più di uno: scegli tu»
+  - **Contesto**: Revisione del lotto 5. Prima un'email o un telefono uguali a quelli di un cliente vincevano sempre sul nome: un messaggio dell'amministratore di più condomini («scrivo per il Condominio Aurora» dall'email del Condominio Le Rose) diventava «trovato: Le Rose». Ora: nome uguale e recapito dello stesso cliente = trovato; nome uguale e recapito di un altro cliente = «più di uno» con entrambi; nome generico («Condominio») e recapito di uno dei candidati = trovato; più clienti con lo stesso recapito = decide il nome. Il referente indicato per nome (lo scrive l'AI) dà al massimo «da verificare» e rende «da verificare» anche un nome uguale se il referente è di un altro cliente.
+  - **Opzioni**: A) Così (applicato). B) Il recapito vince sempre (prima). C) Il nome vince sempre, il recapito solo come nota.
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
 

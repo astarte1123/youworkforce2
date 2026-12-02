@@ -953,13 +953,35 @@ pub async fn consuntivo_ai_summary(State(st): State<AppState>, h: HeaderMap, Pat
     Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"summary":out})))
 }
 
+/// Revisione del lotto 5: per che cosa si detta (`?context=`): «diario» (predefinito, «Diario vocale» di sempre),
+/// «intervento» («Intervento da testo o email»), «nota_campo» (nota strutturata o mancato infortunio).
+#[derive(Deserialize, Default)]
+pub struct TranscribeQ { #[serde(default)] pub context: Option<String> }
 /// Diario vocale: trascrizione STT server-side via youworker.ai. NON crea la voce di diario
 /// automaticamente: restituisce il testo che il lavoratore rivede e invia con /api/diary.
-pub async fn diary_transcribe(State(st): State<AppState>, h: HeaderMap, body: axum::body::Bytes) -> R {
+pub async fn diary_transcribe(State(st): State<AppState>, h: HeaderMap, axum::extract::Query(q): axum::extract::Query<TranscribeQ>, body: axum::body::Bytes) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["assistant"]).await?; // AR-1: controllo del modulo dichiarato
     let tid = s.tenant_id.unwrap();
+    // revisione del lotto 5: contesto esplicito; un valore sconosciuto è un errore (mai trattato come «diario»)
+    let ctx = q.context.as_deref().map(str::trim).filter(|x| !x.is_empty()).unwrap_or("diario");
+    if !crate::ai_campo::DICTATION_CONTEXTS.contains(&ctx) {
+        return Err(err(StatusCode::BAD_REQUEST, "per che cosa si detta non è chiaro: «diario», «intervento» o «nota_campo»"));
+    }
+    if ctx == "intervento" {
+        if !is_planner(&s) { return Err(err(StatusCode::FORBIDDEN, "solo chi pianifica gli interventi")); }
+        require_module(&st, tid, "interventi").await?;
+    }
+    if ctx == "nota_campo" { require_any_module(&st, tid, &["workforce", "interventi"]).await?; }
+    // art. 9 (revisione del lotto 5): l'audio parte prima di ogni filtro; per l'intervento da testo e per la nota
+    // strutturata solo con un server AI interno. Controllo prima di tutto (anche con la trascrizione spenta il motivo
+    // è questo), prima di leggere l'audio e di contare il consumo; senza connessione decide `ai_gate` (rifiuto).
+    if let Some(c) = ai_conn(&st, tid).await {
+        if let Some(why) = crate::ai_campo::dictation_art9_reason(&c, ctx) { return Err(err(StatusCode::FORBIDDEN, &why)); }
+    }
     let c = ai_gate(&st, tid, "voice_diary").await?;
+    // stessa regola sulla connessione usata davvero (fail-closed se è cambiata nel frattempo)
+    if let Some(why) = crate::ai_campo::dictation_art9_reason(&c, ctx) { return Err(err(StatusCode::FORBIDDEN, &why)); }
     if body.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "audio mancante")); }
     // AI-15: dimensione massima da Parametri (predefinito 20 MB, come prima)
     let max_mb = crate::settings::tenant_int(&st, tid, "ai.audio_max_mb").await.clamp(1, 24);
@@ -972,7 +994,7 @@ pub async fn diary_transcribe(State(st): State<AppState>, h: HeaderMap, body: ax
     let text = match ai_stt(&st, &c, body.to_vec(), fname, &mime).await {
         Ok(t) => t, Err(e) => return Err(err(StatusCode::BAD_GATEWAY, &e)),
     };
-    audit(&st, tid, &s.email, "ai_diary_transcribe", json!({"bytes":body.len()})).await;
+    audit(&st, tid, &s.email, "ai_diary_transcribe", json!({"bytes":body.len(),"per":ctx})).await;
     Ok(Json(json!({"provider":c.provider,"provider_label":ai_provider_name(&c),"text":text})))
 }
 
@@ -1280,10 +1302,20 @@ pub(crate) async fn ag_run(st: &AppState, s: &Session, name: &str, a: &Value) ->
                 return Err("diario non disponibile: nessun modulo Campo (workforce/interventi) attivo".into()); }
             let body = gs("body").unwrap_or_default(); let body=body.trim();
             if body.is_empty() { return Err("nota vuota".into()); }
+            // revisione del lotto 5: stessa regola di POST /api/diary, la nota si collega solo a un intervento che
+            // la persona può vedere (prima qualunque intervento dell'azienda); id non valido = errore, non ignorato
+            let wo = match a.get("work_order_id").and_then(|v| v.as_str()).map(str::trim).filter(|x| !x.is_empty()) {
+                Some(x) => { let id = Uuid::parse_str(x).map_err(|_| "intervento non valido: indica un intervento esistente o nessuno".to_string())?;
+                    crate::field::order_view_allowed(st, s, id).await.map_err(|e| e.1)?; Some(id) }
+                None => None,
+            };
+            // data e ora di dominio (orologio unico, fuso dell'azienda), come POST /api/diary
+            let now = st.clock.now();
+            let day = now.with_timezone(&crate::field::tenant_tz(st, tid).await).date_naive();
             let mut t = tx!();
-            let row = sqlx::query("INSERT INTO app.diary_entries(tenant_id,user_id,work_order_id,body,source,idem_key)
-                VALUES($1,$2,$3,$4,'ai',$5) RETURNING id").bind(tid).bind(s.user_id).bind(gu("work_order_id")).bind(body)
-                .bind(Uuid::new_v4().to_string()).fetch_one(&mut *t).await.map_err(|e| e.to_string())?;
+            let row = sqlx::query("INSERT INTO app.diary_entries(tenant_id,user_id,work_order_id,body,source,idem_key,created_at,diary_date)
+                VALUES($1,$2,$3,$4,'ai',$5,$6,$7) RETURNING id").bind(tid).bind(s.user_id).bind(wo).bind(body)
+                .bind(Uuid::new_v4().to_string()).bind(now).bind(day).fetch_one(&mut *t).await.map_err(|e| e.to_string())?;
             t.commit().await.map_err(|e| e.to_string())?;
             audit(st, tid, &s.email, "ai_agent_diary", json!({"id":row.get::<Uuid,_>("id")})).await;
             Ok(json!({"ok":true,"diary_id":row.get::<Uuid,_>("id")}))

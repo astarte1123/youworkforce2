@@ -13,6 +13,12 @@
 #  - brief dell'intervento per l'operaio: regola della scheda, niente indicazioni d'accesso né telefoni, mancati
 #    infortuni esclusi con un fornitore esterno
 #  - prima/dopo: allarmi, cronologia, catene e reperibilità mai toccati
+#  - revisione del lotto 5: id dell'AI di un cliente vero ignorato; recapiti che disambiguano il nome (nome e email
+#    discordi = ambiguo), referente al massimo «da verificare»; dettatura con l'AI per l'intervento da testo e per la
+#    nota strutturata rifiutata con un fornitore esterno; parole sulla salute dentro nomi registrati non contano, varianti
+#    («si è fatto molto male») sì; sedi del modulo; GET /api/diary con le sedi; rifiuto 4xx della nota non è «offline»
+#    (e la logica dell'app con node); agente add_diary_entry con la regola della scheda; ore sommate dal server (due
+#    salvataggi insieme); giorno del diario nel fuso dell'azienda
 # Due aziende usa-e-getta (eliminate alla fine, anche se interrotta). Nessuna modifica ad acme. Parametri ripristinati.
 . "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
@@ -156,6 +162,15 @@ assert d['provider_label']=='OpenAI' and d['draft_id']
 PYC
 DRAFT=$(echo "$X" | py "d['draft_id']"); PTITLE=$(echo "$X" | py "d['proposal']['title']"); PINSTR=$(echo "$X" | py "json.dumps(d['proposal']['instructions'])")
 echo "$X" | python -c "import sys,json;d=json.load(sys.stdin);sys.exit(0 if d['proposal']['client']['id']!=sys.argv[1] else 1)" "$CLB" && ok "id scritto dall'AI (cliente di un'altra azienda) ignorato: l'abbinamento è del codice" || no "id dell'AI usato" "-"
+# revisione del lotto 5: il controllo di sopra passava sempre (un id di un'altra azienda non si abbina comunque); qui
+# l'id è di un cliente VERO della stessa azienda e il nome manca: deve restare «non indicato»
+reply "{\"titolo\":\"Lavoro\",\"cliente\":null,\"cliente_id\":\"$CLA\",\"client_id\":\"$CLA\",\"sede_id\":\"$SS\"}"
+X=$(call A POST /api/orders/ai-draft '{"text":"richiesta di prova senza recapiti"}')
+python - "$X" <<'PYC' && ok "id scritto dall'AI di un cliente vero della stessa azienda, nome assente: ignorato (cliente e sede «non indicato»)" || no "id dell'AI della stessa azienda usato" "$(echo "$X" | head -c 300)"
+import sys,json; p=json.loads(sys.argv[1])['proposal']
+assert p['client']['status']=='non_indicato' and p['client']['id'] is None and not p['client']['alternatives'], p['client']
+assert p['site']['id'] is None, p['site']
+PYC
 python - "$L" "$R" <<'PYC' && ok "al fornitore: testo senza email né telefono, con i tipi di attività dell'azienda; nulla dell'altra azienda" || no "dati al fornitore P1-4" "$(echo "$L" | head -c 400)"
 import sys; l=sys.argv[1]
 assert 'lerose' not in l and '333-9988776' not in l and '9988776' not in l, 'recapito'
@@ -185,8 +200,29 @@ import sys,json; s=json.loads(sys.argv[1])['proposal']['site']; assert s['status
 PYC
 X=$(pv "" "Deposito Sud" A)
 echo "$X" | python -c "import sys,json;s=json.load(sys.stdin)['proposal']['site'];sys.exit(0 if s['id']==sys.argv[1] else 1)" "$SS" && ok "amministratore: «Deposito Sud» trovato" || no "sede admin" "$(echo "$X" | head -c 300)"
+# revisione del lotto 5: i recapiti disambiguano il nome, non lo sostituiscono; il referente (scritto dall'AI) vale meno
+pt(){ reply "$1"; local j; j=$(python -c "import json,sys;print(json.dumps({'text':sys.argv[1]}))" "$2"); call A POST /api/orders/ai-draft "$j"; }
+X=$(pt '{"titolo":"Lavoro","cliente":"Condominio Aurora"}' "Scrive amministrazione@lerose$R.test: lavoro per il Condominio Aurora")
+python - "$X" "$CLR" "$CLA" <<'PYC' && ok "nome (Condominio Aurora) ed email del testo (Le Rose) discordi: «ambiguo» con tutti e due, nessuna scelta" || no "nome e recapito discordi" "$(echo "$X" | head -c 300)"
+import sys,json; c=json.loads(sys.argv[1])['proposal']['client']
+assert c['status']=='ambiguo' and c['id'] is None and {sys.argv[2],sys.argv[3]} <= {a['id'] for a in c['alternatives']}, c
+PYC
+X=$(pt '{"titolo":"Lavoro","cliente":"Condominio Aurora","referente":"Carla Neri"}' "richiesta di prova senza recapiti")
+python - "$X" "$CLA" "$CLR" <<'PYC' && ok "nome esatto (Aurora) e referente di un altro cliente (Le Rose): «da verificare», Le Rose tra le alternative" || no "referente contro nome" "$(echo "$X" | head -c 300)"
+import sys,json; c=json.loads(sys.argv[1])['proposal']['client']
+assert c['status']=='probabile' and c['id']==sys.argv[2] and sys.argv[3] in [a['id'] for a in c['alternatives']], c
+PYC
+X=$(pt '{"titolo":"Lavoro","cliente":null,"referente":"Carla Neri"}' "richiesta di prova senza recapiti")
+python - "$X" "$CLR" <<'PYC' && ok "solo il referente per nome (scritto dall'AI): al massimo «da verificare», mai «trovato»" || no "referente trovato" "$(echo "$X" | head -c 300)"
+import sys,json; c=json.loads(sys.argv[1])['proposal']['client']; assert c['status']=='probabile' and c['id']==sys.argv[2], c
+PYC
 [ "$(code P POST /api/orders "{\"title\":\"Fuori sede\",\"site_id\":\"$SS\"}")" = "403" ] && ok "creazione: sede che la pianificatrice non gestisce = 403 (prima non era controllata)" || no "sede altrui alla creazione" "$(body)"
 [ "$(code P POST /api/orders "{\"title\":\"Nella sua sede\",\"site_id\":\"$SN\"}")" = "200" ] && ok "creazione nella propria sede: 200" || no "creazione propria sede" "$(body)"
+X=$(call P GET "/api/sites?mine=1"); Y=$(call A GET "/api/sites?mine=1"); Z=$(call P GET /api/sites)
+python - "$X" "$Y" "$Z" "$SN" "$SS" <<'PYC' && ok "modulo «Nuovo intervento» (?mine=1): la pianificatrice di Nord vede solo Nord, l'amministratore tutte; senza ?mine l'elenco di sempre" || no "sedi del modulo" "$(echo "$X" | head -c 300)"
+import sys,json; p,a,z=[[s['id'] for s in json.loads(x)] for x in sys.argv[1:4]]
+assert p==[sys.argv[4]] and sys.argv[4] in a and sys.argv[5] in a and sys.argv[5] in z, (p,a,z)
+PYC
 # creazione dalla proposta: provenienza del testo dell'AI
 X=$(call A POST /api/orders "{\"title\":\"$PTITLE\",\"instructions\":$PINSTR,\"client_id\":\"$CLR\",\"site_id\":\"$SN\",\"activity_type_id\":\"$ATP\",\"priority\":3,\"ai_draft_id\":\"$DRAFT\"}")
 OA=$(echo "$X" | py "d.get('id','')")
@@ -202,8 +238,29 @@ echo "== Art. 9, errori e tempi =="
 JH=$(python -c "import json;print(json.dumps({'text':'Il nostro giardiniere si è infortunato ieri: serve rifare la recinzione'}))")
 N1=$(nreq); U1=$(USAGE)
 [ "$(code A POST /api/orders/ai-draft "$JH")" = "403" ] && grep -q "art. 9" "$J/body" && [ "$(nreq)" = "$N1" ] && [ "$(USAGE)" = "$U1" ] && ok "fornitore esterno + testo sulla salute: 403 art. 9, nulla al fornitore, nessun consumo" || no "art. 9 P1-4" "$(body)"
+# revisione del lotto 5: varianti che prima passavano; parole dentro nomi registrati che prima bloccavano
+JV=$(python -c "import json;print(json.dumps({'text':'Il collega si è fatto molto male ieri, va rifatta la recinzione'}))")
+[ "$(code A POST /api/orders/ai-draft "$JV")" = "403" ] && grep -q "fatto molto male" "$J/body" && grep -q "anagrafiche" "$J/body" && [ "$(nreq)" = "$N1" ] && ok "variante «si è fatto molto male»: 403 con la parola e come evitarlo, nulla al fornitore" || no "variante salute" "$(body)"
+CSM=$(sql "INSERT INTO app.clients(tenant_id,name) VALUES('$TID','Studio Medico Bianchi') RETURNING id")
+sql "UPDATE app.sites SET address='Via dell''Ospedale 5, Pavia' WHERE id='$SS'" >/dev/null
+reply '{"titolo":"Siepe","cliente":"Studio Medico Bianchi"}'
+JM=$(python -c "import json;print(json.dumps({'text':'Potatura della siepe dello Studio Medico Bianchi in via dell\'Ospedale 5, grazie'}))")
+[ "$(code A POST /api/orders/ai-draft "$JM")" = "200" ] && grep -q "Studio Medico Bianchi" <<<"$(last)" && ok "nomi registrati con «medico» e «ospedale» (cliente e indirizzo della sede): non contano, il testo parte" || no "falso positivo anagrafiche" "$(body)"
+JO=$(python -c "import json;print(json.dumps({'text':'Dopo la caduta lo hanno portato in ospedale: potatura da finire'}))")
+N1=$(nreq); [ "$(code A POST /api/orders/ai-draft "$JO")" = "403" ] && [ "$(nreq)" = "$N1" ] && ok "«ospedale» fuori da un nome registrato: blocco come prima" || no "ospedale libero" "$(body)"
+sql "UPDATE app.sites SET address='Viale Europa 3, Pavia' WHERE id='$SS'" >/dev/null
+# dettatura con l'AI (audio al fornitore prima di ogni filtro): con un fornitore esterno rifiutata per l'intervento da
+# testo e per la nota strutturata; il «Diario vocale» di sempre resta con la regola di prima
+tcode(){ curl -s -o "$J/body" -w "%{http_code}" -b "$J/$1" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $(csrf $1)" -H 'content-type: audio/webm' --data-binary 'AUDIO-DI-PROVA' -X POST "$BASE/api/diary/transcribe$2"; }
+N1=$(nreq); U1=$(USAGE)
+[ "$(tcode A '?context=intervento')" = "403" ] && grep -q "server AI interno" "$J/body" && grep -q "audio" "$J/body" && [ "$(nreq)" = "$N1" ] && [ "$(USAGE)" = "$U1" ] && ok "dettatura con l'AI per «Intervento da testo o email», fornitore esterno: 403 con il motivo, nessun audio al fornitore, nessun consumo" || no "dettatura intervento esterna" "$(body)"
+[ "$(tcode W '?context=nota_campo')" = "403" ] && grep -q "art. 9" "$J/body" && [ "$(nreq)" = "$N1" ] && ok "dettatura con l'AI per nota strutturata o mancato infortunio, fornitore esterno: 403 art. 9" || no "dettatura nota esterna" "$(body)"
+[ "$(tcode A '?context=altro')" = "400" ] && ok "dettatura con un contesto sconosciuto: 400 (mai trattata come diario)" || no "contesto sconosciuto" "$(body)"
+[ "$(tcode W '?context=intervento')" = "403" ] && grep -q "pianifica" "$J/body" && ok "lavoratore: dettatura per l'intervento da testo rifiutata (solo chi pianifica)" || no "dettatura intervento lavoratore" "$(body)"
+C=$(tcode W ''); ! grep -q "server AI interno" "$J/body" && ok "«Diario vocale» di sempre (nessun contesto): nessun rifiuto art. 9 (risposta $C con la regola di prima)" || no "diario vocale rotto" "$(body)"
 conn "$TID" true; reply '{"titolo":"Recinzione","cliente":null}'
 [ "$(code A POST /api/orders/ai-draft "$JH")" = "200" ] && grep -q "infortunato" <<<"$(last)" && ok "server interno: lo stesso testo parte (consentito)" || no "art. 9 in sede" "$(body)"
+C=$(tcode A '?context=intervento'); ! grep -q "server AI interno" "$J/body" && ok "server interno: la dettatura per l'intervento da testo non ha il rifiuto art. 9 (risposta $C)" || no "dettatura in sede" "$(body)"
 conn "$TID" false
 mode empty; [ "$(code A POST /api/orders/ai-draft '{"text":"potatura siepe"}')" = "502" ] && grep -q "vuota" "$J/body" && ok "risposta vuota: 502 in parole" || no "vuota" "$(body)"
 mode trunc; [ "$(code A POST /api/orders/ai-draft '{"text":"potatura siepe"}')" = "502" ] && grep -q "interrotta" "$J/body" && ok "risposta troncata: 502 in parole" || no "troncata" "$(body)"
@@ -270,6 +327,42 @@ call W POST /api/diary "{\"body\":\"Il cestello ha oscillato vicino ai cavi elet
 [ "$(code W POST /api/orders/$OW/report '{"work_minutes":150}')" = "200" ] && [ "$(sql "SELECT work_minutes FROM app.work_orders WHERE id='$OW'")" = "150" ] && ok "conferma delle ore: 150 minuti sull'intervento (API del rapporto di sempre)" || no "ore" "$(body)"
 [ "$(code W2 POST /api/my/field-note "{\"text\":\"nota\",\"work_order_id\":\"$OW\"}")" = "403" ] && ok "intervento di un altro operaio: 403" || no "intervento altrui nota" "$(body)"
 [ "$(code W2 POST /api/diary "{\"body\":\"nota\",\"work_order_id\":\"$OW\",\"idem_key\":\"w2-$R\"}")" = "403" ] && ok "diario collegato a un intervento non visibile: 403 (prima accettato)" || no "diario intervento altrui" "$(body)"
+# revisione del lotto 5: il rifiuto è un 4xx con il motivo in parole (l'app non lo tratta da «senza rete»); la stessa
+# nota senza intervento si salva (ripiego dell'app, una volta sola)
+C=$(code W2 POST /api/diary "{\"body\":\"Mancato infortunio da riprovare $R\",\"kind\":\"mancato_infortunio\",\"work_order_id\":\"$OW\",\"idem_key\":\"w2r-$R\"}")
+grep -q "non autorizzato" "$J/body" && [ "$C" = "403" ] && [ "$(code W2 POST /api/diary "{\"body\":\"Mancato infortunio da riprovare $R\",\"kind\":\"mancato_infortunio\",\"idem_key\":\"w2r-$R-s\"}")" = "200" ] \
+  && [ "$(sql "SELECT count(*) FROM app.diary_entries WHERE tenant_id='$TID' AND idem_key='w2r-$R-s' AND work_order_id IS NULL AND kind='mancato_infortunio'")" = "1" ] \
+  && ok "intervento non visibile: 403 in parole, la stessa segnalazione senza intervento si salva (mancato infortunio non perso)" || no "ripiego senza intervento" "$C $(body)"
+if command -v node >/dev/null 2>&1; then
+  node "$(dirname "$0")/lib/worker-notes-check.js" "$(dirname "$0")/../console/static/worker/index.html" >/dev/null 2>"$J/node.err" \
+    && ok "app dell'operaio: 403 sull'intervento = una riprova senza intervento; 400/403 = «non salvata» con il motivo (mai in coda per sempre); rete, 5xx e sessione scaduta = in coda" \
+    || no "consegna delle note nell'app" "$(cat "$J/node.err")"
+fi
+# agente add_diary_entry: stessa regola della scheda di POST /api/diary
+reply "{\"call\":\"add_diary_entry\",\"args\":{\"body\":\"Nota agente $R\",\"work_order_id\":\"$OW\"}}"
+call W2 POST /api/ai/agent '{"goal":"scrivi una nota sull intervento"}' >/dev/null
+[ "$(sql "SELECT count(*) FROM app.diary_entries WHERE tenant_id='$TID' AND body='Nota agente $R'")" = "0" ] && ok "agente (add_diary_entry) su un intervento non visibile all'operaio: nessuna nota scritta" || no "agente intervento altrui" "-"
+call W POST /api/ai/agent '{"goal":"scrivi una nota sull intervento"}' >/dev/null
+[ "$(sql "SELECT count(*) FROM app.diary_entries d JOIN app.tenants t ON t.id=d.tenant_id WHERE d.tenant_id='$TID' AND d.body='Nota agente $R' AND d.work_order_id='$OW' AND d.diary_date=(d.created_at AT TIME ZONE COALESCE(t.timezone,'Europe/Rome'))::date")" = "1" ] && ok "agente sull'intervento assegnato: nota scritta, giorno nel fuso dell'azienda" || no "agente intervento proprio" "-"
+# ore dalla nota: minuti da aggiungere sommati dal database (prima il totale calcolato nell'app sovrascriveva)
+WM1=$(sql "SELECT coalesce(work_minutes,0) FROM app.work_orders WHERE id='$OW'")
+call W POST "/api/orders/$OW/report" '{"add_work_minutes":30}' > "$J/h1" & H1=$!
+call A POST "/api/orders/$OW/report" '{"add_work_minutes":20}' > "$J/h2" & H2=$!
+wait $H1 $H2
+[ "$(sql "SELECT work_minutes FROM app.work_orders WHERE id='$OW'")" = "$((WM1+50))" ] && grep -q '"work_minutes"' "$J/h1" && ok "ore di due persone salvate insieme (30 + 20 minuti): si sommano, nessun minuto perso" || no "ore sovrascritte" "$(cat "$J/h1") $(cat "$J/h2")"
+[ "$(code W POST /api/orders/$OW/report '{"add_work_minutes":30,"work_minutes":10}')" = "400" ] && ok "totale e minuti da aggiungere insieme: 400" || no "ore ambigue" "$(body)"
+[ "$(code W POST /api/orders/$OW/report '{"add_work_minutes":2000}')" = "400" ] && ok "minuti da aggiungere oltre 16 ore: 400" || no "ore non plausibili" "$(body)"
+# giorno del diario dall'orologio di dominio nel fuso dell'azienda (prima CURRENT_DATE del database): due fusi a 25 ore
+# di distanza danno sempre due giorni diversi
+TZ0=$(sql "SELECT coalesce(timezone,'') FROM app.tenants WHERE id='$TID'")
+sql "UPDATE app.tenants SET timezone='Pacific/Kiritimati' WHERE id='$TID'" >/dev/null
+call W POST /api/diary "{\"body\":\"Nota fuso est $R\",\"idem_key\":\"tz1-$R\"}" >/dev/null
+sql "UPDATE app.tenants SET timezone='Pacific/Pago_Pago' WHERE id='$TID'" >/dev/null
+call W POST /api/diary "{\"body\":\"Nota fuso ovest $R\",\"idem_key\":\"tz2-$R\"}" >/dev/null
+sql "UPDATE app.tenants SET timezone=NULLIF('$TZ0','') WHERE id='$TID'" >/dev/null
+dd(){ sql "SELECT diary_date::text||'|'||(created_at AT TIME ZONE '$2')::date::text FROM app.diary_entries WHERE tenant_id='$TID' AND idem_key='$1'"; }
+E1=$(dd "tz1-$R" Pacific/Kiritimati); E2=$(dd "tz2-$R" Pacific/Pago_Pago)
+[ -n "$E1" ] && [ "${E1%%|*}" = "${E1##*|}" ] && [ "${E2%%|*}" = "${E2##*|}" ] && [ "${E1%%|*}" != "${E2%%|*}" ] && ok "giorno del diario = giorno dell'orologio di dominio nel fuso dell'azienda ($E1 / $E2)" || no "giorno del diario" "$E1 / $E2"
 [ "$(code W POST /api/diary "{\"body\":\"x\",\"kind\":\"allarme\",\"idem_key\":\"k-$R\"}")" = "400" ] && ok "tipo di nota sconosciuto: 400" || no "kind" "$(body)"
 reply '{"diario":null,"minuti":45,"intervento":"I9","mancato_infortunio":null}'
 X=$(call W POST /api/my/field-note '{"text":"tre quarti d ora di lavoro"}')
@@ -287,14 +380,21 @@ echo "== Mancati infortuni in console =="
 call W POST /api/diary "{\"body\":\"Tombino aperto vicino all'ingresso\",\"work_order_id\":\"$OS\",\"kind\":\"mancato_infortunio\",\"idem_key\":\"n3-$R\"}" >/dev/null
 call W POST /api/diary "{\"body\":\"Scala appoggiata male nel deposito\",\"kind\":\"mancato_infortunio\",\"idem_key\":\"n4-$R\"}" >/dev/null
 X=$(call A GET /api/near-misses); Y=$(call O GET /api/near-misses)
-python - "$X" "$Y" <<'PYC' && ok "amministratore: 3 mancati infortuni; operatore di Nord: Nord e quello senza intervento, mai Sud" || no "elenco mancati infortuni" "$(echo "$Y" | head -c 400)"
+python - "$X" "$Y" <<'PYC' && ok "amministratore: 4 mancati infortuni; operatore di Nord: Nord e i due senza intervento, mai Sud" || no "elenco mancati infortuni" "$(echo "$Y" | head -c 400)"
 import sys,json; a=json.loads(sys.argv[1])['items']; o=json.loads(sys.argv[2])['items']
-assert len(a)==3, len(a)
+assert len(a)==4, len(a)  # revisione: anche la segnalazione salvata senza intervento
 b={x['body'] for x in o}
-assert len(o)==2 and 'Tombino aperto vicino all\'ingresso' not in b and 'Scala appoggiata male nel deposito' in b, b
+assert len(o)==3 and 'Tombino aperto vicino all\'ingresso' not in b and 'Scala appoggiata male nel deposito' in b, b
 n=[x for x in a if x['ai_provider']][0]; assert n['author']=='Mario Bianchi' and n['order_title']=='Potatura tigli cortile' and n['site']=='Magazzino Nord' and n['ai_edited'] is True
 PYC
 [ "$(code W GET /api/near-misses)" = "403" ] && ok "lavoratore: 403 (serve vedere gli allarmi o tutti gli interventi)" || no "lavoratore legge" "$(body)"
+X=$(call A GET /api/diary); Y=$(call O GET /api/diary)
+python - "$X" "$Y" <<'PYC' && ok "diario di tutti (GET /api/diary): l'operatore di Nord vede Nord e le voci senza intervento, mai quelle di Sud; l'amministratore tutte" || no "diario oltre le sedi" "$(echo "$Y" | head -c 400)"
+import sys,json; a={x['body'] for x in json.loads(sys.argv[1])}; o={x['body'] for x in json.loads(sys.argv[2])}
+t="Tombino aperto vicino all'ingresso"
+assert t in a and t not in o, o
+assert 'Scala appoggiata male nel deposito' in o and 'Potati 3 tigli nel cortile.' in o, o
+PYC
 SL=$SLUG2 login B "a@$SLUG2.test" DirectPass9 "$SLUG2"
 [ "$(SL=$SLUG2 call B GET /api/near-misses | py "len(d['items'])")" = "0" ] && ok "altra azienda: nessun mancato infortunio di A" || no "isolamento mancati infortuni" "-"
 X=$(call A GET "/api/gdpr/export/$W")

@@ -153,11 +153,18 @@ pub async fn delete_asset(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
 }
 
 // --- list ---
-pub async fn list_sites(State(st): State<AppState>, h: HeaderMap) -> R {
+/// Revisione del lotto 5 AI: `?mine=1` = solo le sedi di chi chiede (le stesse di `allowed_sites`: tutte se non ha
+/// sedi assegnate). Lo usa il modulo «Nuovo intervento», che prima offriva sedi poi rifiutate alla creazione.
+#[derive(Deserialize, Default)]
+pub struct SitesQ { #[serde(default)] pub mine: Option<String> }
+pub async fn list_sites(State(st): State<AppState>, h: HeaderMap, axum::extract::Query(q): axum::extract::Query<SitesQ>) -> R {
     let s = require_tenant(&st, &h).await?;
+    let mine = matches!(q.mine.as_deref(), Some("1") | Some("true"));
+    let acl = if mine { crate::api::allowed_sites(&st, &s).await } else { None };
     let mut tx = db::begin_tenant(&st.rt_pool, s.tenant_id.unwrap()).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT id,name,address,lat,lon,access_notes,timezone,access_windows FROM app.sites ORDER BY name").fetch_all(&mut *tx).await.map_err(ise)?;
+    let mut rows = sqlx::query("SELECT id,name,address,lat,lon,access_notes,timezone,access_windows FROM app.sites ORDER BY name").fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
+    if let Some(set) = &acl { rows.retain(|r| set.contains(&r.get::<Uuid,_>("id"))); }
     // access_notes (indicazioni d'accesso) solo agli autorizzati (pianificatore/admin)
     let can_access = is_planner(&s);
     let out: Vec<Value> = rows.iter().map(|r| json!({

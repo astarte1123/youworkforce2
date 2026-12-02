@@ -223,11 +223,11 @@
 <script>
 let ME=null, CI=null, CITimer=null, ORDERS=[], AIVOICE=false, AIAGENT=false, MODS=new Set(), MODS_UNKNOWN=false, OFFLINE=false;
 // Lotto 5 AI: brief dell'intervento, nota strutturata; motivi in parole quando il fornitore non li consente
-let AIBRIEF=false, AINOTE=false, AINOTE_OFF='', AIVOICE_OFF='';
+let AIBRIEF=false, AINOTE=false, AINOTE_OFF='', AIVOICE_OFF='', AIONPREM=false, AIPROV='';
 function aiFlags(A){ const F=(A&&A.features)||{}, U=(A&&A.unsupported)||{};
   AIVOICE=!!F.voice_diary; AIAGENT=!!F.agent; AIBRIEF=!!F.interventi_assist; AINOTE=!!F.field_note;
-  AINOTE_OFF=U.field_note||''; AIVOICE_OFF=U.voice_diary||''; }
-function aiFlagsOff(){ AIVOICE=AIAGENT=AIBRIEF=AINOTE=false; AINOTE_OFF=AIVOICE_OFF=''; }
+  AINOTE_OFF=U.field_note||''; AIVOICE_OFF=U.voice_diary||''; AIONPREM=!!(A&&A.onprem); AIPROV=(A&&A.provider_label)||''; }
+function aiFlagsOff(){ AIVOICE=AIAGENT=AIBRIEF=AINOTE=AIONPREM=false; AINOTE_OFF=AIVOICE_OFF=AIPROV=''; }
 // SL-06 (audit 30/11): senza rete l'app non deve perdere il pulsante SOS. Si ricordano l'ultimo
 // profilo e l'ultimo elenco dei moduli; se l'elenco non è noto l'SOS si mostra comunque (decide il server).
 const BOOT_KEY='yw_worker_boot';
@@ -425,7 +425,7 @@ async function planConfirm(id){ try{ await api('/shift-plans/'+id,{method:'POST'
 // (giornata, clienti, note di accesso, bozze, profilo). Resta solo un eventuale SOS ancora in coda.
 function localKeys(){ const k=[]; try{ for(let i=0;i<localStorage.length;i++){ const x=localStorage.key(i); if(x) k.push(x); } }catch(e){} return k; }
 function pendingDrafts(){ return localKeys().filter(k=>k.startsWith('yw_draft_')).length; }
-function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k==='yw_notes'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
+function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k==='yw_notes'||k==='yw_notes_rej'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
 function askConfirmW(msg,yes){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
   m.innerHTML=`<div class="tcard"><div class="mb-6" id="_wcMsg">${esc(msg)}</div>
@@ -437,8 +437,8 @@ function askConfirmW(msg,yes){ return new Promise(res=>{
 async function out(){
   // prima si prova a inviare quello che è ancora sul telefono; se resta qualcosa lo si dice
   try{ await flushDrafts(); }catch(e){} try{ await flushNotes(); }catch(e){}
-  const n=pendingDrafts()+pend().length;
-  if(n && !await askConfirmW(`Ci sono ${n} rapporti o note non ancora inviati (manca la rete). Uscendo vengono cancellati da questo telefono.`,'Esci e cancella')) return;
+  const n=pendingDrafts()+pend().length+rejNotes().length;
+  if(n && !await askConfirmW(`Ci sono ${n} rapporti o note non ancora inviati (manca la rete) o non salvati. Uscendo vengono cancellati da questo telefono.`,'Esci e cancella')) return;
   try{ await api('/logout',{method:'POST'}); }catch(e){}
   wipeLocal(); location.reload(); }
 
@@ -1275,15 +1275,16 @@ function openNote(){
   m.onclick=(e)=>{ if(e.target===m) closeNote(); };
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>Nota di lavoro</b><button class="btn-ico btn ghost" onclick="closeNote()" title="Chiudi" aria-label="Chiudi">✕</button></div>
-    <div class="field mt-8"><label for="noteBody">Testo (voce o manuale)</label>
+    <div class="field mt-8"><label for="noteKind">Tipo di nota</label><select id="noteKind" onchange="noteKindChanged()"><option value="nota">Nota di lavoro</option><option value="mancato_infortunio">Mancato infortunio (segnalazione di pericolo)</option></select>
+      <div class="small mut">Un mancato infortunio non è un allarme: non avvisa nessuno, lo legge il responsabile. Se c’è un pericolo adesso o qualcuno si è fatto male, usa SOS.</div></div>
+    <div class="field"><label for="noteBody">Testo (voce o manuale)</label>
       <textarea id="noteBody" rows="4" placeholder="Scrivi o usa il microfono…"></textarea></div>
     <div class="row gap-8 mb-6">
       <button class="btn ghost" id="micBtn" onclick="toggleDictation()"><span aria-hidden="true">${ICON.mic}</span> Detta</button>
       ${AIVOICE?`<button class="btn ghost" id="srvBtn" onclick="toggleServerRec()"><span aria-hidden="true">${ICON.mic}</span> Detta (AI)</button>`:''}
       <span class="small mut grow" id="micState" role="status" aria-live="polite"></span></div>
     ${!AIVOICE&&AIVOICE_OFF?`<div class="small mut mb-6">Dettatura con l’AI non disponibile: ${esc(AIVOICE_OFF)}</div>`:''}
-    <div class="field"><label for="noteKind">Tipo di nota</label><select id="noteKind"><option value="nota">Nota di lavoro</option><option value="mancato_infortunio">Mancato infortunio (segnalazione di pericolo)</option></select>
-      <div class="small mut">Un mancato infortunio non è un allarme: non avvisa nessuno, lo legge il responsabile. Se c’è un pericolo adesso o qualcuno si è fatto male, usa SOS.</div></div>
+    <div class="small mut mb-6" id="srvOff" hidden></div>
     ${(ORDERS||[]).length?`<div class="field"><label for="noteOrder">Collega a un intervento (facoltativo)</label><select id="noteOrder"><option value="">—</option>${opts}</select></div>`:''}
     <button class="btn block lg mt-10" onclick="saveNote()">Salva nota</button>
     ${AINOTE?`<button type="button" class="btn ghost block mt-6" id="npGo" onclick="notePropose(this)">✦ Prepara le proposte con l’AI (diario, ore, mancato infortunio)</button>`
@@ -1292,6 +1293,14 @@ function openNote(){
   </div>`;
   document.body.appendChild(m); wDialog(m,'Nota di lavoro',closeNote);
 }
+// Revisione del lotto 5: «Detta (AI)» manda l'audio al fornitore così com'è. Per la nota strutturata e per il mancato
+// infortunio (può descrivere infortuni o malori, art. 9) solo con un server AI interno; la nota di lavoro di sempre
+// («Diario vocale») resta con la regola di prima. Il core rifiuta comunque (`?context=nota_campo`).
+function noteAiCtx(){ const k=$('#noteKind'); return (AINOTE||(k&&k.value==='mancato_infortunio'))?'nota_campo':'diario'; }
+function noteKindChanged(){ const b=$('#srvBtn'), o=$('#srvOff'); if(!b||!o) return;
+  const off=noteAiCtx()==='nota_campo'&&!AIONPREM;
+  b.disabled=off; o.hidden=!off;
+  o.textContent=off?`Dettatura con l’AI spenta per i mancati infortuni: l’audio andrebbe così com’è al fornitore AI${AIPROV?' ('+AIPROV+')':''}, che è esterno, e può descrivere infortuni o malori (dati sulla salute, art. 9 GDPR). Usa «Detta» o scrivi.`:''; }
 function closeNote(){ stopDictation(); const m=$('#noteModal'); if(m)m.remove(); }
 // Agente AI sul campo: analizza e registra (diario/consuntivo). Sensibili -> conferma.
 function openAgent(){
@@ -1350,6 +1359,7 @@ let MR=null, CHUNKS=[], MRStream=null;
 async function toggleServerRec(){
   const st=$('#micState'), b=$('#srvBtn');
   if(MR){ try{MR.stop();}catch(e){} return; }
+  if(b&&b.disabled) return;
   if(!navigator.mediaDevices||!window.MediaRecorder){ st.textContent='Registrazione non disponibile — scrivi a mano'; return; }
   try{ MRStream=await navigator.mediaDevices.getUserMedia({audio:true}); }
   catch(e){ st.textContent='Microfono negato — scrivi a mano'; return; }
@@ -1359,7 +1369,7 @@ async function toggleServerRec(){
     const blob=new Blob(CHUNKS,{type:(MR&&MR.mimeType)||'audio/webm'}); MR=null;
     if(!blob.size){ st.textContent=''; return; }
     st.textContent='Trascrivo la nota…';
-    try{ const r=await fetch('/api/diary/transcribe',{method:'POST',headers:{'content-type':blob.type,'x-tenant-slug':store.slug||'','x-csrf-token':csrfToken()},body:blob});
+    try{ const r=await fetch('/api/diary/transcribe?context='+noteAiCtx(),{method:'POST',headers:{'content-type':blob.type,'x-tenant-slug':store.slug||'','x-csrf-token':csrfToken()},body:blob});
       if(!r.ok){ throw new Error((await r.json().catch(()=>({}))).error||('HTTP '+r.status)); }
       const j=await r.json(); const ta=$('#noteBody'); ta.value=(ta.value?ta.value+' ':'')+(j.text||''); dictationUsed=true; st.textContent='Trascritta — rivedi e salva'; }
     catch(e){ st.textContent='Trascrizione non riuscita: '+friendlyError(e)+' — scrivi a mano'; } };
@@ -1391,7 +1401,7 @@ function npRender(){ const box=$('#noteProps'); if(!box||!NP) return; const P=NP
     <div class="field mt-6"><label for="np_dt">Testo (puoi correggerlo)</label><textarea id="np_dt" rows="3">${esc(P.diario.text)}</textarea></div>${acts('npDiary','np_d')}</div>`;
   if(P.ore) h+=`<div class="card pad mt-6" id="np_h"><b class="small">Ore lavorate</b><div class="small mut">Dalla nota: ${esc(fmtMin(P.ore.minutes))}</div>
     ${opts?`<div class="field mt-6"><label for="np_ho">Intervento</label><select id="np_ho" onchange="npHourOrder()"><option value="">— scegli —</option>${opts}</select></div>
-      <div class="row gap-6"><label class="flbl" for="np_hm">Totale minuti sull’intervento</label><input id="np_hm" type="number" inputmode="numeric" class="w-90"></div>
+      <div class="row gap-6"><label class="flbl" for="np_hm">Minuti da aggiungere</label><input id="np_hm" type="number" inputmode="numeric" class="w-90"></div>
       <div class="small mut" id="np_hx"></div>${acts('npHours','np_h')}`
     :'<div class="small mut mt-6">Nessun intervento aperto a cui registrare le ore: indicale al responsabile.</div>'}</div>`;
   if(P.mancato_infortunio) h+=`<div class="card pad mt-6" id="np_n"><b class="small">Mancato infortunio (segnalazione di pericolo)</b>
@@ -1400,14 +1410,19 @@ function npRender(){ const box=$('#noteProps'); if(!box||!NP) return; const P=NP
   (NP.notes||[]).forEach(n=>{ h+=`<div class="small mut mt-6">${esc(n)}</div>`; });
   box.innerHTML=h;
   const so=$('#np_ho'); if(so&&P.ore){ const pick=P.ore.order_id||NP.work_order_id; if(pick) so.value=pick; npHourOrder(); } }
-// totale = minuti già registrati sull'intervento scelto + minuti della nota (modificabile)
+// Revisione del lotto 5: si mandano i minuti DA AGGIUNGERE; la somma la fa il server in un'unica scrittura (prima il
+// totale calcolato qui sovrascriveva i minuti registrati nel frattempo da un collega)
 function npHourOrder(){ const so=$('#np_ho'), m=$('#np_hm'), x=$('#np_hx'); if(!so||!m||!NP||!NP.proposals.ore) return;
   const o=(NP.orders||[]).find(z=>z.id===so.value); const cur=(o&&o.work_minutes)||0;
-  m.value=cur+NP.proposals.ore.minutes; if(x) x.textContent=o?`Già registrati ${fmtMin(cur)} + ${fmtMin(NP.proposals.ore.minutes)} dalla nota`:''; }
+  m.value=NP.proposals.ore.minutes; if(x) x.textContent=o?`Già registrati ${fmtMin(cur)}: i minuti si aggiungono a quelli registrati sull’intervento al momento del salvataggio`:''; }
 function npDone(id,msg){ const c=$('#'+id); if(c) c.innerHTML=`<div class="small t-ok">✓ ${esc(msg)}</div>`; toast(msg,'ok'); }
 function npDrop(id){ const c=$('#'+id); if(c) c.innerHTML='<div class="small mut">Scartata: non salvata</div>'; }
 async function npDiaryPost(note,id,msg){ note.idem_key='n-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
-  try{ await api('/diary',{method:'POST',body:JSON.stringify(note)}); npDone(id,msg); loadDiary(); }catch(e){ toast(friendlyError(e),'bad'); } }
+  const x=await deliverNote(note);
+  if(x.st==='ok') npDone(id,msg);
+  else if(x.st==='rejected'){ toast('Non salvata: '+friendlyError(x.e),'bad'); loadDiary(); return; } // il testo resta nel riquadro
+  else { noteOutcome(note,x); const c=$('#'+id); if(c) c.innerHTML=`<div class="small t-warn">${esc(x.st==='queue'?'Salvata sul dispositivo: si invia appena torna la rete':'Salvata senza collegamento all’intervento')}</div>`; }
+  loadDiary(); }
 function npDiary(){ const t=($('#np_dt').value||'').trim(); if(!t){ toast('Testo vuoto','warn'); return; }
   const sel=$('#noteOrder'); npDiaryPost({body:t,work_order_id:sel&&sel.value?sel.value:null,source:dictationUsed?'voce':'manuale',kind:'nota',
     ai_draft_id:(NP.proposals.diario&&NP.proposals.diario.draft_id)||null},'np_d','Voce di diario salvata'); }
@@ -1415,28 +1430,68 @@ function npNear(){ const t=($('#np_nt').value||'').trim(); if(!t){ toast('Testo 
   const sel=$('#noteOrder'); npDiaryPost({body:t,work_order_id:sel&&sel.value?sel.value:null,source:dictationUsed?'voce':'manuale',kind:'mancato_infortunio',
     ai_draft_id:NP.proposals.mancato_infortunio.draft_id||null},'np_n','Mancato infortunio segnalato al responsabile'); }
 async function npHours(){ const oid=$('#np_ho').value, m=parseInt($('#np_hm').value,10);
-  if(!oid){ toast('Scegli l’intervento','warn'); return; } if(!(m>0&&m<=10080)){ toast('Minuti non validi','warn'); return; }
-  try{ await api('/orders/'+oid+'/report',{method:'POST',body:JSON.stringify({work_minutes:m})}); npDone('np_h','Ore registrate sull’intervento');
+  if(!oid){ toast('Scegli l’intervento','warn'); return; } if(!(m>0&&m<=960)){ toast('Minuti non validi: tra 1 minuto e 16 ore','warn'); return; }
+  try{ const r=await api('/orders/'+oid+'/report',{method:'POST',body:JSON.stringify({add_work_minutes:m})});
+    npDone('np_h','Ore registrate sull’intervento'+(r&&r.work_minutes!=null?': totale '+fmtMin(r.work_minutes):''));
     if(MODS.has('interventi')) loadOrders(); }catch(e){ toast(friendlyError(e),'bad'); } }
-async function sendNote(note){
-  try{ const r=await api('/diary',{method:'POST',body:JSON.stringify(note)});
-    toast(r.deduplicated?'Nota già registrata':'Nota salvata (server)','ok'); loadDiary();
-  }catch(e){ queueNote(note); toast('Offline: nota salvata sul dispositivo, invio appena possibile','warn'); loadDiary(); }
+// Revisione del lotto 5: in coda sul telefono SOLO senza rete o con un errore del server (5xx, 408, 429, sessione
+// scaduta); prima anche un rifiuto (403, 400) restava in coda per sempre e si ritentava a ogni ritorno della rete.
+// Un rifiuto si dice in parole e la nota resta sul telefono tra le «non salvate» finché l'operaio non la riscrive o
+// la elimina: un mancato infortunio non va mai perso in silenzio. Se il rifiuto riguarda l'intervento collegato (non
+// più tra i suoi: riassegnato, chiuso, altra sede) si riprova UNA volta senza intervento, avvisando.
+function noteTransient(e){ const s=Number(e&&e.status)||0; return !!(e&&e.network)||s===0||s===401||s===408||s===429||s>=500; }
+async function deliverNote(note){
+  try{ return {st:'ok', r:await api('/diary',{method:'POST',body:JSON.stringify(note)})}; }
+  catch(e){
+    if(noteTransient(e)) return {st:'queue', e};
+    if(note.work_order_id&&(e.status===403||e.status===404)){
+      const n2={...note, work_order_id:null, idem_key:(note.idem_key||'n')+'-s'};
+      try{ return {st:'unlinked', r:await api('/diary',{method:'POST',body:JSON.stringify(n2)}), why:e}; }
+      catch(e2){ return {st:noteTransient(e2)?'queue':'rejected', e:e2, note:n2}; }
+    }
+    return {st:'rejected', e};
+  }
 }
+const NOTE_UNLINKED='Nota salvata senza collegamento all’intervento: l’intervento non è più tra i tuoi (riassegnato, chiuso o di un’altra sede). Avvisa il responsabile se serviva collegarla.';
+function noteOutcome(note,x,quiet){ const n=x.note||note;
+  if(x.st==='ok'){ if(!quiet) toast(x.r&&x.r.deduplicated?'Nota già registrata':'Nota salvata (server)','ok'); }
+  else if(x.st==='unlinked') toast(NOTE_UNLINKED,'warn');
+  else if(x.st==='queue'){ queueNote(n); if(!quiet) toast('Senza rete o server non raggiungibile: nota salvata sul dispositivo, invio appena possibile','warn'); }
+  else { noteRejected(n,x.e); toast((n.kind==='mancato_infortunio'?'Mancato infortunio NON salvato: ':'Nota NON salvata: ')+friendlyError(x.e)+'. La trovi tra le note non salvate: riscrivila o eliminala.','bad'); }
+}
+async function sendNote(note){ noteOutcome(note, await deliverNote(note)); loadDiary(); }
 function pend(){ try{return JSON.parse(localStorage.getItem('yw_notes')||'[]');}catch(e){return [];} }
 function setPend(a){ try{localStorage.setItem('yw_notes',JSON.stringify(a));}catch(e){} }
 function queueNote(n){ const a=pend(); a.push(n); setPend(a); }
-async function flushNotes(){ let a=pend(); if(!a.length)return; const keep=[];
-  for(const n of a){ try{ await api('/diary',{method:'POST',body:JSON.stringify(n)}); }catch(e){ keep.push(n); } }
-  setPend(keep); loadDiary(); }
-function updateNoteBadge(){ const b=$('#noteBadge'); if(!b)return; const n=pend().length; b.textContent=n?n+' offline':''; b.className='tag'+(n?' warn':''); }
+function rejNotes(){ try{return JSON.parse(localStorage.getItem('yw_notes_rej')||'[]');}catch(e){return [];} }
+function setRej(a){ try{localStorage.setItem('yw_notes_rej',JSON.stringify(a));}catch(e){} }
+function noteRejected(n,e){ const a=rejNotes(); a.push({note:n, reason:friendlyError(e), at:Date.now()}); setRej(a); }
+let NOTES_FLUSHING=false;
+async function flushNotes(){ if(NOTES_FLUSHING) return; const a=pend(); if(!a.length) return; NOTES_FLUSHING=true; const keep=[];
+  try{ for(const n of a){ const x=await deliverNote(n);
+      if(x.st==='queue') keep.push(x.note||n); else noteOutcome(n,x,true); } }
+  finally{ // le note messe in coda durante l'invio restano
+    const sent=new Set(a.map(n=>n.idem_key)); setPend(keep.concat(pend().filter(n=>!sent.has(n.idem_key)))); NOTES_FLUSHING=false; }
+  loadDiary(); }
+// nota rifiutata: si riapre il riquadro con lo stesso testo e tipo (la si corregge e si salva di nuovo) o si elimina
+function rejRewrite(i){ const a=rejNotes(), x=a[i]; if(!x) return; a.splice(i,1); setRej(a); openNote();
+  const ta=$('#noteBody'); if(ta) ta.value=x.note.body||''; const k=$('#noteKind'); if(k){ k.value=x.note.kind==='mancato_infortunio'?'mancato_infortunio':'nota'; noteKindChanged(); }
+  loadDiary(); }
+async function rejDrop(i){ const a=rejNotes(), x=a[i]; if(!x) return;
+  if(!await askConfirmW(x.note.kind==='mancato_infortunio'?'Eliminare dal telefono questo mancato infortunio non salvato? Nessuno lo leggerà.':'Eliminare dal telefono questa nota non salvata?','Elimina')) return;
+  a.splice(i,1); setRej(a); loadDiary(); }
+function updateNoteBadge(){ const b=$('#noteBadge'); if(!b)return; const n=pend().length, r=rejNotes().length;
+  b.textContent=[n?n+' offline':'', r?r+' non salvate':''].filter(Boolean).join(' · '); b.className='tag'+((n||r)?' warn':''); }
 async function loadDiary(){
   const box=$('#diaryList'); if(!box)return;
   // le note offline restano sempre visibili; se il server non risponde lo si dice
   let server=[], srvErr=null; try{ server=await api('/diary'); }catch(e){ srvErr=e; }
   const off=pend().map(n=>`<div class="card pad"><div class="spread"><span class="small">${esc(n.body.slice(0,60))}</span><span class="chip warn">in attesa (offline)</span></div></div>`).join('');
+  const rj=rejNotes().map((x,i)=>`<div class="card pad"><div class="spread"><span class="small">${x.note.kind==='mancato_infortunio'?'<b>Mancato infortunio:</b> ':''}${esc(String(x.note.body||'').slice(0,60))}</span><span class="chip bad">non salvata</span></div>
+    <div class="small t-bad mt-6" role="alert">${esc(x.reason)}</div>
+    <div class="row gap-6 mt-6"><button type="button" class="btn ghost" onclick="rejRewrite(${i})">Riscrivi</button><button type="button" class="btn ghost" onclick="rejDrop(${i})">Elimina</button></div></div>`).join('');
   const sv=server.slice(0,5).map(e=>`<div class="card pad"><div class="spread"><span class="small">${e.kind==='mancato_infortunio'?'<b>Mancato infortunio:</b> ':''}${esc(e.body.slice(0,60))}</span><span class="chip ${e.source==='voce'?'s-attivo':''}">${e.source==='voce'?'dettata':'scritta'}${e.ai_provider?' · proposta AI':''} · salvata</span></div></div>`).join('');
-  box.innerHTML=off+(srvErr?errorBox(srvErr,'loadDiary()'):sv); updateNoteBadge();
+  box.innerHTML=rj+off+(srvErr?errorBox(srvErr,'loadDiary()'):sv); updateNoteBadge();
 }
 window.addEventListener('online', flushNotes);
 

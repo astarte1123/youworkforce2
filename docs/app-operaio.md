@@ -91,12 +91,19 @@ salva sempre l'operaio, con un tocco per ogni proposta. Codice in `core/src/ai_c
   leggono il responsabile e chi vede gli allarmi nella pagina «Mancati infortuni» della console. In emergenza si usa SOS.
 - **Nota di lavoro strutturata** (processo «Nota di lavoro strutturata»): dalla nota scritta o dettata, «Prepara le
   proposte con l'AI» propone una voce di diario, le ore lavorate su un intervento e un eventuale mancato infortunio;
-  ognuna si corregge, si conferma o si scarta. Le ore vanno nei minuti lavorati dell'intervento (totale già registrato
-  più quelle della nota, modificabile). Solo con un server AI interno all'azienda: una nota dal campo può descrivere
-  infortuni o malori (art. 9 GDPR). Con un fornitore esterno l'app dice perché non c'è.
+  ognuna si corregge, si conferma o si scarta. Le ore si AGGIUNGONO ai minuti lavorati dell'intervento (minuti della
+  nota, modificabili; la somma la fa il server, revisione del 03/12). Solo con un server AI interno all'azienda: una
+  nota dal campo può descrivere infortuni o malori (art. 9 GDPR). Con un fornitore esterno l'app dice perché non c'è.
 - **Dettatura con l'AI**: se il server AI non trascrive (oggi il server interno risponde HTTP 501) il pulsante «Detta
   (AI)» non c'è e la nota dice il motivo; restano la dettatura del browser e la scrittura a mano, e la nota strutturata
-  funziona dal testo.
+  funziona dal testo. L'audio va al fornitore così com'è: per il mancato infortunio e la nota strutturata (contesto
+  `nota_campo`) solo con un server interno, con un fornitore esterno il pulsante si spegne con il motivo quando si
+  sceglie «Mancato infortunio»; la nota di lavoro di sempre (contesto `diario`) segue la regola di prima (AI-L5-9). Il
+  tipo di nota si sceglie prima del testo.
+- **Consegna delle note** (revisione del 03/12): in coda sul telefono solo senza rete, con un errore del server o con la
+  sessione scaduta; un rifiuto (4xx) si dice in parole e la nota resta tra le «non salvate» (Riscrivi, Elimina); se il
+  rifiuto è sull'intervento collegato la nota si salva una volta senza intervento, con l'avviso. Prova senza server:
+  `node qa/lib/worker-notes-check.js console/static/worker/index.html`.
 - **Brief dell'intervento**: nella scheda dell'intervento, «Brief dell'intervento (AI)» con obiettivo, passi e punti di
   attenzione, solo sugli interventi propri o della squadra (stessa regola della scheda in console). Al fornitore non
   vanno mai le indicazioni d'accesso della sede né telefoni ed email.

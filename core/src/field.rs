@@ -783,7 +783,10 @@ pub(crate) async fn order_edit_allowed(st: &AppState, s: &Session, oid: Uuid) ->
 #[derive(Deserialize)] pub struct OrderReport {
     pub report: Option<String>, pub signed_by: Option<String>,
     #[serde(default)] pub checklist: Option<Value>, #[serde(default)] pub materials: Option<Value>,
-    #[serde(default)] pub work_minutes: Option<i32>, #[serde(default)] pub outcome_kind: Option<String> }
+    #[serde(default)] pub work_minutes: Option<i32>, #[serde(default)] pub outcome_kind: Option<String>,
+    /// Revisione del lotto 5 AI: minuti da AGGIUNGERE a quelli già registrati (ore dalla nota di lavoro). Somma fatta
+    /// dal database in un'unica scrittura: due operai che aggiungono le loro ore insieme non si cancellano i minuti.
+    #[serde(default)] pub add_work_minutes: Option<i32> }
 /// Salvataggio esecuzione intervento (bozza/rapporto): report, firmatario, checklist, materiali,
 /// minuti lavorati, tipo esito. Tutto opzionale e idempotente (COALESCE).
 pub async fn order_report_set(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderReport>) -> R {
@@ -793,18 +796,23 @@ pub async fn order_report_set(State(st): State<AppState>, h: HeaderMap, Path(id)
     let signed_by = b.signed_by.as_deref().map(|x| x.trim()).filter(|x| !x.is_empty());
     let signed_at = signed_by.map(|_| st.clock.now());
     let ok = b.outcome_kind.as_deref().filter(|x| matches!(*x, "completato"|"parziale"|"cliente_assente"|"accesso_impedito"|"ritorno"));
+    if let Some(m) = b.add_work_minutes {
+        if b.work_minutes.is_some() { return Err(err(StatusCode::BAD_REQUEST, "indica il totale dei minuti oppure i minuti da aggiungere, non tutti e due")); }
+        if !(1..=960).contains(&m) { return Err(err(StatusCode::BAD_REQUEST, "minuti da aggiungere non plausibili: tra 1 minuto e 16 ore")); }
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    sqlx::query("UPDATE app.work_orders SET
+    let total: Option<i32> = sqlx::query_scalar("UPDATE app.work_orders SET
             report=COALESCE($2,report), signed_by=COALESCE($3,signed_by), signed_at=COALESCE($4,signed_at),
             checklist=COALESCE($5,checklist), materials=COALESCE($6,materials),
-            work_minutes=COALESCE($7,work_minutes), outcome_kind=COALESCE($8,outcome_kind), updated_at=now()
-         WHERE id=$1")
+            work_minutes=CASE WHEN $9::int IS NOT NULL THEN COALESCE(work_minutes,0)+$9 ELSE COALESCE($7,work_minutes) END,
+            outcome_kind=COALESCE($8,outcome_kind), updated_at=now()
+         WHERE id=$1 RETURNING work_minutes")
         .bind(id).bind(b.report.as_deref()).bind(signed_by).bind(signed_at)
-        .bind(b.checklist.as_ref()).bind(b.materials.as_ref()).bind(b.work_minutes).bind(ok)
-        .execute(&mut *tx).await.map_err(ise)?;
+        .bind(b.checklist.as_ref()).bind(b.materials.as_ref()).bind(b.work_minutes).bind(ok).bind(b.add_work_minutes)
+        .fetch_optional(&mut *tx).await.map_err(ise)?.flatten();
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "order_report_set", json!({"order":id,"signed":signed_by.is_some()})).await;
-    Ok(Json(json!({"ok":true,"signed_at":signed_at.map(|t| t.to_rfc3339())})))
+    audit(&st, tid, &s.email, "order_report_set", json!({"order":id,"signed":signed_by.is_some(),"minuti_aggiunti":b.add_work_minutes})).await;
+    Ok(Json(json!({"ok":true,"signed_at":signed_at.map(|t| t.to_rfc3339()),"work_minutes":total})))
 }
 /// Registra l'ARRIVO sul posto (distinto dall'avvio lavoro). Assegnatario o pianificatore.
 pub async fn order_arrive(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
@@ -3450,7 +3458,8 @@ pub async fn add_commessa_diario(State(st): State<AppState>, h: HeaderMap, Path(
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "cantieri").await?;
     if b.body.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "testo richiesto")); }
-    let d = parse_date_opt(&b.diary_date).unwrap_or_else(|| st.clock.now().date_naive());
+    // revisione del lotto 5 AI: giorno di oggi nel fuso dell'azienda (prima il giorno UTC)
+    let d = match parse_date_opt(&b.diary_date) { Some(d) => d, None => st.clock.now().with_timezone(&tenant_tz(&st, tid).await).date_naive() };
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     if b.present_count.map(|n| n < 0).unwrap_or(false) { return Err(err(StatusCode::BAD_REQUEST, "numero di presenti non valido")); }
     let id: Uuid = sqlx::query_scalar("INSERT INTO app.diary_entries(tenant_id,user_id,commessa_id,diary_date,weather,present_count,body,source,idem_key) VALUES($1,$2,$3,$4,$5,$6,$7,'cantiere',$8) RETURNING id")

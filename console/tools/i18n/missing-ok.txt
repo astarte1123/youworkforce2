@@ -211,3 +211,38 @@ via Roma 14
 · nel testo: «
 ✦ Proposta di
 ✦ Proposte di
+# revisione del lotto 5 AI: dati di prova dei test (nomi, frasi sulla salute) e frammenti di frasi composte
+Amministrazione Condominio Le Rose
+Comune di Medicina
+Ditta Sconosciuta
+Potatura siepe allo Studio Medico Bianchi
+Rossi Impianti
+Sfalcio in via dell'Ospedale
+Sfalcio in via dell'Ospedale 5
+Studio Medico Bianchi
+Studio Medico Bianchi: il giardiniere è ferito
+Via dell'Ospedale 5, Bologna
+audio al fornitore così com
+dopo il decesso del cliente
+fanno male
+farsi male
+fresa per mortase
+gli hanno messo dei punti di sutura
+ha la gamba rotta
+la collega si è fatta davvero male
+lavoro fatto Studio Medico Bianchi male
+lavoro fatto bene, nessun problema
+malta e mortaio per il muretto
+mi fa male il ginocchio
+morsetto da cambiare
+polso rotto cadendo
+portato all'ospedale dopo la caduta
+positivo al covid-19
+rottura del vetro della porta
+si sono fatti un po' male
+si è fatto molto male alla schiena
+si è rotto il braccio
+trauma cranico
+tubo rotto in cantina, sostituire la valvola
+non riconosciuto: {0}
+Proposta di

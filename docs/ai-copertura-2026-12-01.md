@@ -607,3 +607,76 @@ permessi di amministratore o la macchina), quindi database e core di sviluppo no
 appena Docker torna: `ai-campo-e2e`, le suite esistenti (ai-strumenti, ai-documenti, ai-centrale, ai-foundations, ai-e2e,
 ai-agent, ai-guards, field-guards, field-po, myday, loneworker, life-safety-guards, sos-status, console-po, gdpr-audit),
 `touch-targets-check` e il giro cliccato.
+
+### Revisione del lotto 5 (03/12/2026)
+
+Una revisione indipendente di 288df00 ha trovato dodici difetti, tutti verificati sul codice e tutti reali, corretti in
+un commit a parte (nessuna migrazione).
+
+- **Dettatura verso un fornitore esterno (importante, art. 9).** «Detta» in «Intervento da testo o email» e «Detta
+  (AI)» nell'app mandavano l'AUDIO al fornitore, anche esterno, prima di ogni filtro (telefoni, email, salute detti a
+  voce), e il riquadro diceva che al fornitore andava solo il testo ripulito. Ora la trascrizione dice per che cosa
+  serve (`?context=diario|intervento|nota_campo`; un valore sconosciuto è 400): per l'intervento da testo e per la nota
+  strutturata o il mancato infortunio il core rifiuta con il motivo (403) se il fornitore non è dichiarato in sede,
+  prima di leggere l'audio e di contare il consumo, anche con la trascrizione spenta. In console «Detta (AI)» c'è solo
+  con un server interno, altrimenti il motivo in parole; c'è sempre «Detta» del browser. Nell'app il tipo di nota si
+  sceglie prima del testo e con «Mancato infortunio» e un fornitore esterno «Detta (AI)» si spegne con il motivo. Il
+  «Diario vocale» di sempre (nota di lavoro) resta con la regola di prima (dubbio AI-L5-9). Testi del riquadro e di
+  «Processi AI» corretti.
+- **`GET /api/diary` oltre le sedi (importante).** Chi legge il diario di tutti vedeva le voci di tutte le sedi. Ora il
+  filtro delle sedi è nella query, prima del limite: sede dell'intervento collegato, altrimenti del cantiere; le voci
+  senza sede le vedono tutti come in «Mancati infortuni» (SL-6); le proprie sempre.
+- **Abbinamento del cliente (importante).** Un'email o un telefono uguali a quelli di un cliente vincevano sempre sul
+  nome; il referente per nome (scritto dall'AI) dava «trovato». Ora i recapiti scelgono tra i candidati per nome: nome
+  e recapito di clienti diversi = «più di uno: scegli tu» con entrambi; più clienti con lo stesso recapito = decide il
+  nome; il referente dà al massimo «da verificare» (dubbio AI-L5-10).
+- **Filtro delle parole sulla salute aggirabile (importante).** Passavano «si è fatto molto male», «gamba rotta»,
+  «è morto», «deceduto», «trauma», «sutura», «incinta», «covid», «hurt», «pain», «died», «pregnant», «concussion»,
+  «heart attack». Ora sono riconosciute («fatto/a/i/e» e «male» con fino a 2 parole in mezzo; «rott…»/«broke» vicino a
+  una parte del corpo, così «tubo rotto» resta libero; «mortaio» e «mortasa» esclusi). Resta fail-closed.
+- **Coda offline infinita (importante).** Una nota rifiutata dal server (403, 400) restava in coda sul telefono per
+  sempre. Ora in coda vanno solo senza rete, errori del server (5xx, 408, 429) e sessione scaduta; un rifiuto si dice
+  in parole e la nota resta tra le «non salvate» con «Riscrivi» ed «Elimina» (anche all'uscita dall'app è contata);
+  se il rifiuto è sull'intervento collegato (non più visibile) la nota si salva UNA volta senza intervento, con
+  l'avviso. Un mancato infortunio non si perde mai in silenzio. Le conferme della nota strutturata usano la stessa
+  consegna.
+- **Agente `add_diary_entry`.** Collegava una nota a qualunque intervento dell'azienda: ora stessa regola di
+  `POST /api/diary` (`order_view_allowed`); un id non valido è un errore, non viene ignorato.
+- **Ore sovrascritte.** L'app calcolava il totale e lo scriveva: i minuti salvati nel frattempo da un collega andavano
+  persi. Ora l'app manda i minuti da aggiungere (`add_work_minutes`, 1-960) e la somma la fa il database in un'unica
+  scrittura; la risposta dà il nuovo totale.
+- **Sedi offerte e poi rifiutate.** Il modulo «Nuovo intervento» offriva tutte le sedi, la creazione rifiutava quelle
+  non proprie. Ora il modulo chiede `GET /api/sites?mine=1` (solo le sedi di chi pianifica, come `allowed_sites`).
+- **Falsi positivi del filtro.** «Studio Medico Bianchi», «via dell'Ospedale 5» bloccavano testi innocui. Ora le
+  parole dentro un nome di almeno due parole delle anagrafiche (clienti, sedi, indirizzi anche senza civico) scritto
+  per intero non contano; un nome di una parola sola (il comune «Medicina») resta bloccato. Il messaggio dice la parola
+  e come evitarlo (dubbio AI-L5-8 con gli esempi).
+- **Giorno del diario.** Era `CURRENT_DATE` del database (fuso del server, fuori dall'orologio unico). Ora è il giorno
+  di `st.clock` nel fuso dell'azienda, anche per l'agente e per il giornale di cantiere senza data.
+- **Provenienza al meglio.** Se l'impronta della proposta non si salvava, la proposta usciva lo stesso senza marchio.
+  Ora «Intervento da testo o email» e la nota strutturata rispondono 503 in parole: nessun testo dell'AI senza marchio.
+- **Suite.** Il controllo «id scritto dall'AI ignorato» passava sempre (l'id era di un'altra azienda). Ora c'è anche il
+  caso con un cliente vero della stessa azienda e il nome assente, più i casi di tutti i punti sopra.
+- **In più.** Il `✦` nel riquadro della proposta in console era un'emoji usata come icona (`look-b-check` falliva già
+  su 288df00): ora è l'icona `sparkles`.
+
+**Verifiche (03/12/2026, notte):** build del core verde; unità `ai_campo::lotto5_tests` 9/9 (3 nuove:
+`contacts_disambiguate_names` 13 casi, `health_words_variants` 23 varianti riconosciute e 8 frasi del lavoro libere,
+`health_words_inside_registered_names` 8 casi; regola della dettatura per contesto in `campo_routes_and_art9_rules`),
+tutte le unità del core 151/151; consegna delle note dell'app provata senza server con node
+(`qa/lib/worker-notes-check.js`, 7 casi: 403 sull'intervento = una riprova senza intervento con l'avviso, 400 = «non
+salvata» con il motivo, rete/500/401 = in coda, 403 in coda = non salvata, una sola riprova). Gate verdi:
+`console-syntax` 11/11, `handler-guards` (522 rotte), `owner-pool-audit` (566 query), `secret-columns-check`,
+`i18n-gate` (0 frasi senza inglese), `ui-drift-check`, `glossary-check`, `state-tones-check`, `real-superadmin-check`,
+`look-b-check` (296), `dash-hero-check`. `qa/ai-campo-e2e.sh` passa da 61 a 84 controlli (id dell'AI di un cliente
+vero; nome ed email discordi; referente contro nome e referente da solo; sedi del modulo; variante «si è fatto molto
+male» e nomi registrati con «medico» e «ospedale»; dettatura per l'intervento e per la nota con fornitore esterno,
+contesto sconosciuto, lavoratore, «Diario vocale» di sempre, server interno; 403 in parole e ripiego senza intervento;
+logica dell'app con node; agente su intervento altrui e proprio; due salvataggi di ore insieme; giorno del diario con
+due fusi a 25 ore di distanza; diario dell'operatore di Nord senza Sud) e il giro cliccato
+(`scratchpad/collaudo/l5_ui_run.sh`) ha in più i minuti da aggiungere, la nota rifiutata con «Riscrivi», la nota
+salvata senza collegamento e una fase con fornitore esterno: **non ancora eseguiti**, perché Docker/WSL è ancora fermo
+(nessun database né core di sviluppo). Restano da eseguire, appena Docker torna: `ai-campo-e2e`, le suite esistenti
+(ai-strumenti, ai-documenti, ai-centrale, ai-foundations, ai-e2e, ai-agent, ai-guards, field-guards, field-po, myday,
+loneworker, life-safety-guards, sos-status, console-po, gdpr-audit), `touch-targets-check` e il giro cliccato con le
+schermate. Dubbi per il PO: AI-L5-8, AI-L5-9, AI-L5-10 nuovi, AI-L5-5 aggiornato.

@@ -31,18 +31,100 @@ pub(crate) fn order_ai_text(title: &str, instructions: &str) -> String { format!
 /// fornitore AI esterno un testo che le contiene non parte (decisione PO 01/12/2026, AI-L5-2). Volutamente senza
 /// «caduta» (rami, foglie), «malattia» (delle piante), «ricovero» (attrezzi) e «ferit…» (feritoia): parole comuni nel
 /// lavoro del verde e negli impianti; senza numeri (indirizzi).
+/// Revisione del lotto 5: anche morte e decesso, traumi, suture, gravidanza, covid; EN gravidanza, commozione.
 const HEALTH_STEMS: &[&str] = &["infortun", "ferim", "malor", "svenut", "svenim", "ospedal", "ambulanz", "frattur",
     "contusion", "distorsion", "ustion", "sanguin", "emorrag", "medic", "intossic", "dolor", "allergi",
-    "anafilat", "infart", "ictus", "diabet", "epiless", "gravidanz", "disabil", "invalidit", "injur", "wound", "hospital",
-    "ambulanc", "fractur", "unconscious", "illness", "bleed", "sick"];
-const HEALTH_WORDS: &[&str] = &["hurt", "pain", "asma", "asthma", "faint", "fainted", "ferito", "ferita", "feriti", "ferite", "ricoverato", "ricoverata"];
-const HEALTH_PHRASES: &[&str] = &["pronto soccorso", "fatto male", "uomo a terra", "man down", "first aid"];
+    "anafilat", "infart", "ictus", "diabet", "epiless", "gravidanz", "disabil", "invalidit", "mort", "decedut", "decess",
+    "traum", "sutur", "incint", "covid", "injur", "wound", "hospital", "ambulanc", "fractur", "unconscious", "illness",
+    "bleed", "sick", "pregnan", "concuss"];
+/// Parole che iniziano come una radice sulla salute ma non lo sono (mortaio e mortasa sono attrezzi del cantiere).
+const HEALTH_STEM_EXCEPT: &[&str] = &["mortai", "mortas", "mortadel"];
+const HEALTH_WORDS: &[&str] = &["hurt", "hurts", "pain", "pains", "painful", "dead", "died", "asma", "asthma", "faint", "fainted",
+    "ferito", "ferita", "feriti", "ferite", "ricoverato", "ricoverata"];
+const HEALTH_PHRASES: &[&str] = &["pronto soccorso", "fatto male", "fa male", "fanno male", "farsi male", "uomo a terra", "man down",
+    "first aid", "heart attack"];
+/// «si è rotto il braccio», «polso rotto», «broke his arm»: radice di rottura vicino (3 parole) a una parte del corpo.
+const BREAK_STEMS: &[&str] = &["rott", "broke"];
+const BODY_PARTS: &[&str] = &["braccio", "braccia", "gamba", "gambe", "polso", "polsi", "caviglia", "caviglie", "piede", "piedi",
+    "mano", "mani", "dito", "dita", "costola", "costole", "naso", "testa", "spalla", "spalle", "ginocchio", "ginocchia", "femore",
+    "gomito", "schiena", "collo", "dente", "denti", "osso", "ossa", "bacino", "clavicola", "anca", "tibia", "vertebra", "vertebre",
+    "arm", "arms", "leg", "legs", "wrist", "ankle", "foot", "feet", "hand", "finger", "rib", "ribs", "nose", "shoulder", "knee", "hip",
+    "bone", "neck", "collarbone"];
+/// Prima parola (o frase) sulla salute in una sequenza di parole già normalizzate.
+fn health_in_tokens(t: &[&str]) -> Option<String> {
+    let s = format!(" {} ", t.join(" "));
+    if let Some(p) = HEALTH_PHRASES.iter().find(|p| s.contains(&format!(" {p} "))) { return Some(p.to_string()); }
+    let last = t.len().saturating_sub(1);
+    for (i, w) in t.iter().enumerate() {
+        if HEALTH_WORDS.contains(w) { return Some(w.to_string()); }
+        if HEALTH_STEMS.iter().any(|x| w.starts_with(x)) && !HEALTH_STEM_EXCEPT.iter().any(|x| w.starts_with(x)) { return Some(w.to_string()); }
+        // «fatto/fatta/fatti/fatte» e «male» con al massimo 2 parole in mezzo («si è fatto molto male», «fatti un po' male»)
+        if ["fatto", "fatta", "fatti", "fatte"].contains(w) {
+            if let Some(j) = (i + 1..=(i + 3).min(last)).find(|&j| t[j] == "male") { return Some(t[i..=j].join(" ")); }
+        }
+        if BREAK_STEMS.iter().any(|x| w.starts_with(x)) {
+            if let Some(j) = (i.saturating_sub(3)..=(i + 3).min(last)).find(|&j| j != i && BODY_PARTS.contains(&t[j])) {
+                return Some(t[i.min(j)..=i.max(j)].join(" "));
+            }
+        }
+    }
+    None
+}
 /// La prima parola sulla salute del testo (None = nessuna).
 pub(crate) fn health_hint(text: &str) -> Option<String> {
     let n = norm(text);
-    if let Some(p) = HEALTH_PHRASES.iter().find(|p| format!(" {n} ").contains(&format!(" {p} "))) { return Some(p.to_string()); }
-    n.split(' ').find(|w| HEALTH_WORDS.contains(&w) || HEALTH_STEMS.iter().any(|s| w.starts_with(s))).map(|w| w.to_string())
+    let t: Vec<&str> = n.split(' ').filter(|w| !w.is_empty()).collect();
+    health_in_tokens(&t)
 }
+/// Revisione del lotto 5 (falsi positivi): come `health_hint`, senza contare le parole che stanno dentro nomi già
+/// registrati nelle anagrafiche dell'azienda (clienti, sedi, indirizzi: «Studio Medico Bianchi», «via dell'Ospedale»).
+/// Vale solo un nome di almeno due parole scritto per intero nel testo; un nome di una parola sola (il comune
+/// «Medicina») resta bloccato (AI-L5-8). Le parti tolte separano il testo: una frase non si forma a cavallo di un nome.
+pub(crate) fn health_hint_known(text: &str, known: &[String]) -> Option<String> {
+    let mut n = format!(" {} ", norm(text));
+    for k in known {
+        let kn = norm(k);
+        if kn.split(' ').count() < 2 || health_hint(&kn).is_none() { continue; }
+        let pat = format!(" {kn} ");
+        while n.contains(&pat) { n = n.replacen(&pat, " | ", 1); }
+    }
+    n.split('|').find_map(|seg| { let t: Vec<&str> = seg.split(' ').filter(|w| !w.is_empty()).collect(); health_in_tokens(&t) })
+}
+/// Nomi delle anagrafiche con cui riconoscere un nome nel testo: il nome intero, ogni parte di un indirizzo
+/// separata da virgole e la stessa parte senza il numero civico finale.
+pub(crate) fn known_variants(s: &str) -> Vec<String> {
+    let mut out = vec![s.trim().to_string()];
+    for p in s.split(',') {
+        let n = norm(p);
+        if n.is_empty() { continue; }
+        let mut w: Vec<&str> = n.split(' ').collect();
+        out.push(n.clone());
+        while w.last().is_some_and(|x| x.chars().all(|c| c.is_ascii_digit())) { w.pop(); }
+        if !w.is_empty() { out.push(w.join(" ")); }
+    }
+    out.retain(|x| !x.is_empty()); out.dedup();
+    out
+}
+/// Messaggio quando un testo sulla salute non parte verso un fornitore esterno (P1-4).
+pub(crate) fn order_health_reason(word: &str, c: &AiConn) -> String {
+    format!("Il testo contiene «{word}», che può indicare dati sulla salute (art. 9 GDPR), e il fornitore AI configurato ({}) è esterno: il testo non è stato mandato. Togli quella parte e riprova, oppure compila l'intervento a mano. Se «{word}» fa parte del nome di un cliente o di una sede o di un indirizzo (per esempio «via dell'Ospedale 5»), scrivilo per intero come è registrato nelle anagrafiche: così non viene contato. Con un server AI interno all'azienda il testo si usa così com'è.", ai_provider_name(c))
+}
+/// Revisione del lotto 5: la dettatura con l'AI manda l'AUDIO al fornitore per la trascrizione, prima di ogni filtro
+/// (telefoni, email, salute detti a voce). Per «Intervento da testo o email» (`intervento`) e per la nota di lavoro
+/// strutturata o il mancato infortunio (`nota_campo`) si usa solo con un server AI interno; il «Diario vocale» di
+/// sempre (`diario`) resta con la regola di prima.
+pub(crate) const DICTATION_CONTEXTS: &[&str] = &["diario", "intervento", "nota_campo"];
+pub(crate) fn dictation_art9_reason(c: &AiConn, ctx: &str) -> Option<String> {
+    if c.onprem || ctx == "diario" { return None; }
+    let what = if ctx == "intervento" {
+        "La dettatura con l'AI di «Intervento da testo o email» manda l'audio registrato al fornitore così com'è, prima che il sistema tolga email, numeri di telefono e parole sulla salute"
+    } else {
+        "La dettatura con l'AI della nota strutturata e del mancato infortunio manda l'audio registrato al fornitore così com'è: può descrivere infortuni, malori o cadute, cioè dati sulla salute (art. 9 GDPR)"
+    };
+    Some(format!("{what}: si usa solo con un server AI interno all'azienda. Il fornitore AI attuale ({}) è esterno. Usa la dettatura del browser («Detta») oppure scrivi il testo.", ai_provider_name(c)))
+}
+/// Revisione del lotto 5 (provenienza): una proposta dell'AI si mostra solo con la sua impronta salvata.
+pub(crate) const DRAFT_SAVE_FAILED: &str = "Non è stato possibile registrare la provenienza della proposta dell'AI, quindi la proposta non viene mostrata (un testo dell'AI non deve sembrare scritto da una persona). Riprova tra poco, oppure scrivi a mano.";
 /// Motivo per cui la nota strutturata è spenta con un fornitore esterno (tutto il processo segue l'art. 9, AI-L5-1).
 pub(crate) fn field_note_art9_reason(c: &AiConn) -> String {
     format!("Le note di lavoro possono descrivere infortuni, malori o cadute, cioè dati sulla salute (art. 9 GDPR): la nota strutturata con l'AI si usa solo con un server AI interno all'azienda. Il fornitore AI attuale ({}) è esterno. Nota, ore e mancato infortunio si scrivono sempre a mano.", ai_provider_name(c))
@@ -126,26 +208,79 @@ impl Pick {
 }
 /// Soglia per proporre una voce dell'anagrafica.
 const P_OK: f64 = 0.6;
-/// Abbina i testi (`queries`, il primo è il nome) a una voce dell'anagrafica. `strong` = voci riconosciute da un
-/// recapito (email o telefono uguali) con il motivo: valgono più del nome.
-pub(crate) fn pick(queries: &[&str], cands: &[Cand], strong: &[(Uuid, String)]) -> Pick {
-    let none = |status: &'static str, alts: Vec<(Uuid, String)>| Pick { status, id: None, name: None, reason: None, alts };
+/// Abbina i testi (`queries`, il primo è il nome) a una voce dell'anagrafica.
+/// - `strong` = voci con un recapito del testo (email o telefono uguali, letti dal sistema), con il motivo.
+///   Revisione del lotto 5: i recapiti DISAMBIGUANO tra i candidati per nome, non li sostituiscono. Nome uguale e
+///   recapito che indicano voci diverse = «ambiguo» con entrambe; più voci con lo stesso recapito = decide il nome
+///   uguale, se c'è; recapito di una voce sola senza un nome in contrasto = «trovato».
+/// - `weak` = voci indicate dal referente per nome (campo scritto dall'AI): al massimo «probabile» (da verificare),
+///   mai «trovato».
+pub(crate) fn pick(queries: &[&str], cands: &[Cand], strong: &[(Uuid, String)], weak: &[(Uuid, String)]) -> Pick {
     let name_of = |id: Uuid| cands.iter().find(|c| c.id == id).map(|c| c.name.clone());
-    let mut sids: Vec<Uuid> = vec![];
-    for (i, _) in strong { if !sids.contains(i) && name_of(*i).is_some() { sids.push(*i); } }
+    let uniq = |v: &[(Uuid, String)]| { let mut o: Vec<Uuid> = vec![]; for (i, _) in v { if !o.contains(i) && name_of(*i).is_some() { o.push(*i); } } o };
+    let (sids, wids) = (uniq(strong), uniq(weak));
     let score = |c: &Cand| queries.iter().filter(|q| !q.trim().is_empty())
         .map(|q| c.extra.iter().map(|x| name_score(q, x) * 0.95).fold(name_score(q, &c.name), f64::max)).fold(0.0, f64::max);
     let mut scored: Vec<(f64, &Cand)> = cands.iter().map(|c| (score(c), c)).filter(|(s, _)| *s > 0.0).collect();
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.name.cmp(&b.1.name)));
+    if sids.is_empty() { return with_referent(pick_by_name(queries, &scored), &wids, &name_of); }
+    let exact: Vec<Uuid> = scored.iter().filter(|(s, _)| *s >= 0.999).map(|(_, c)| c.id).collect();
+    let good: Vec<Uuid> = scored.iter().filter(|(s, _)| *s >= P_OK).map(|(_, c)| c.id).collect();
+    let why = |id: Uuid| strong.iter().find(|(i, _)| *i == id).map(|(_, w)| w.clone()).unwrap_or_default();
+    let named = |ids: &[Uuid], skip: Option<Uuid>, n: usize| -> Vec<(Uuid, String)> {
+        let mut o: Vec<(Uuid, String)> = vec![];
+        for i in ids { if Some(*i) != skip && !o.iter().any(|(x, _)| x == i) { o.push((*i, name_of(*i).unwrap_or_default())); } }
+        o.truncate(n); o
+    };
+    let found = |id: Uuid, status: &'static str, reason: String, others: &[Uuid]| Pick { status, id: Some(id), name: name_of(id), reason: Some(reason), alts: named(others, Some(id), 4) };
+    let ambiguous = |ids: Vec<Uuid>, reason: &str| Pick { status: "ambiguo", id: None, name: None, reason: Some(reason.to_string()), alts: named(&ids, None, 5) };
+    const DIFFERENT: &str = "il nome e il recapito del testo indicano clienti diversi: scegli tu";
     if sids.len() == 1 {
         let id = sids[0];
-        let alts = scored.iter().filter(|(s, c)| *s >= P_OK && c.id != id).take(4).map(|(_, c)| (c.id, c.name.clone())).collect();
-        let why = strong.iter().find(|(i, _)| *i == id).map(|(_, w)| w.clone());
-        return Pick { status: "trovato", id: Some(id), name: name_of(id), reason: why, alts };
+        if exact.contains(&id) { return found(id, "trovato", format!("stesso nome e {}", why(id)), &good); }
+        if !exact.is_empty() { return ambiguous(exact.iter().cloned().chain([id]).collect(), DIFFERENT); }
+        if good.is_empty() || good.contains(&id) { return found(id, "trovato", why(id), &good); }
+        return ambiguous(good.iter().cloned().chain([id]).collect(), DIFFERENT);
     }
-    if sids.len() > 1 {
-        return none("ambiguo", sids.iter().take(5).map(|i| (*i, name_of(*i).unwrap_or_default())).collect());
+    // più voci con lo stesso recapito: decide il nome
+    let in_exact: Vec<Uuid> = sids.iter().filter(|i| exact.contains(i)).cloned().collect();
+    if in_exact.len() == 1 { return found(in_exact[0], "trovato", "stesso nome, tra i clienti con lo stesso recapito del testo".into(), &sids); }
+    let in_good: Vec<Uuid> = sids.iter().filter(|i| good.contains(i)).cloned().collect();
+    if in_exact.is_empty() && in_good.len() == 1 {
+        return found(in_good[0], "probabile", "nome simile, tra i clienti con lo stesso recapito del testo".into(), &sids);
     }
+    ambiguous(if in_exact.len() > 1 { in_exact } else { sids }, "più clienti hanno lo stesso recapito del testo: scegli tu")
+}
+/// Il referente per nome (scritto dall'AI) non rende mai «trovato»: conferma, sceglie «da verificare» o aggiunge
+/// un'alternativa.
+fn with_referent(p: Pick, wids: &[Uuid], name_of: &dyn Fn(Uuid) -> Option<String>) -> Pick {
+    if wids.is_empty() { return p; }
+    const WHY: &str = "referente con lo stesso nome in anagrafica";
+    match p.status {
+        "trovato" | "probabile" => {
+            let id = p.id.unwrap_or_default();
+            if wids.contains(&id) { return p; }
+            let mut alts = p.alts.clone();
+            for w in wids { if !alts.iter().any(|(x, _)| x == w) { alts.insert(0, (*w, name_of(*w).unwrap_or_default())); } }
+            alts.truncate(4);
+            let r = p.reason.clone().unwrap_or_default();
+            Pick { status: "probabile", reason: Some(format!("{r}; il referente indicato è di un altro cliente")), alts, ..p }
+        }
+        "ambiguo" => {
+            let inter: Vec<(Uuid, String)> = p.alts.iter().filter(|(x, _)| wids.contains(x)).cloned().collect();
+            if inter.len() != 1 { return p; }
+            let (id, name) = inter[0].clone();
+            Pick { status: "probabile", id: Some(id), name: Some(name), reason: Some(format!("nome simile a più clienti; {WHY}")),
+                alts: p.alts.iter().filter(|(x, _)| *x != id).cloned().collect() }
+        }
+        _ if wids.len() == 1 => Pick { status: "probabile", id: Some(wids[0]), name: name_of(wids[0]), reason: Some(WHY.into()), alts: p.alts },
+        _ => Pick { status: "ambiguo", id: None, name: None, reason: Some("il referente indicato è di più clienti: scegli tu".into()),
+            alts: wids.iter().take(5).map(|w| (*w, name_of(*w).unwrap_or_default())).collect() },
+    }
+}
+/// Abbinamento per solo nome (nessun recapito).
+fn pick_by_name(queries: &[&str], scored: &[(f64, &Cand)]) -> Pick {
+    let none = |status: &'static str, alts: Vec<(Uuid, String)>| Pick { status, id: None, name: None, reason: None, alts };
     if queries.iter().all(|q| q.trim().is_empty()) { return none("non_indicato", vec![]); }
     let exact: Vec<&(f64, &Cand)> = scored.iter().filter(|(s, _)| *s >= 0.999).collect();
     if exact.len() == 1 {
@@ -166,7 +301,9 @@ pub(crate) fn pick(queries: &[&str], cands: &[Cand], strong: &[(Uuid, String)]) 
 
 /// Anagrafiche dell'azienda per l'abbinamento: clienti attivi (con recapiti e referenti), sedi di chi chiede, tipi di
 /// attività attivi. Tutto con l'azienda della sessione (RLS).
-pub(crate) struct OrderCat { pub clients: Vec<Cand>, client_keys: Vec<(Uuid, String, String)>, pub sites: Vec<Cand>, pub types: Vec<Cand> }
+/// `known` (revisione del lotto 5): nomi di clienti e di TUTTE le sedi dell'azienda e i loro indirizzi, per non
+/// contare come parole sulla salute quelle dentro un nome registrato (`health_hint_known`).
+pub(crate) struct OrderCat { pub clients: Vec<Cand>, client_keys: Vec<(Uuid, String, String)>, pub sites: Vec<Cand>, pub types: Vec<Cand>, pub known: Vec<String> }
 pub(crate) async fn order_catalog(st: &AppState, s: &Session) -> Result<OrderCat, (StatusCode, String)> {
     let tid = s.tenant_id.unwrap();
     let acl = allowed_sites(st, s).await;
@@ -184,7 +321,12 @@ pub(crate) async fn order_catalog(st: &AppState, s: &Session) -> Result<OrderCat
         if let Some(p) = r.try_get::<Option<String>,_>("phone").ok().flatten() { let k = phone_key(&p); if k.len() >= 6 { client_keys.push((id, "tel".into(), k)); } }
     }
     for r in &cc { client_keys.push((r.get("client_id"), "referente".into(), norm(&r.get::<String,_>("name")))); }
-    Ok(OrderCat {
+    let mut known: Vec<String> = cl.iter().map(|r| r.get::<String,_>("name")).collect();
+    for r in &si {
+        known.extend(known_variants(&r.get::<String,_>("name")));
+        if let Some(a) = r.try_get::<Option<String>,_>("address").ok().flatten() { known.extend(known_variants(&a)); }
+    }
+    Ok(OrderCat { known,
         clients: cl.iter().map(|r| Cand { id: r.get("id"), name: r.get("name"), extra: vec![] }).collect(),
         client_keys,
         sites: si.iter().filter(|r| site_allowed(&acl, Some(r.get("id"))))
@@ -192,21 +334,22 @@ pub(crate) async fn order_catalog(st: &AppState, s: &Session) -> Result<OrderCat
         types: at.iter().map(|r| Cand { id: r.get("id"), name: r.get("name"), extra: vec![] }).collect(),
     })
 }
-/// Clienti riconosciuti dai recapiti del testo (email, telefono) o dal nome del referente, con il motivo.
-fn client_strong(cat: &OrderCat, emails: &[String], phones: &[String], contact: Option<&str>) -> Vec<(Uuid, String)> {
+/// Clienti riconosciuti dai recapiti del testo (email, telefono: letti dal sistema) e, a parte, dal nome del
+/// referente (scritto dall'AI, vale meno: `pick`), con il motivo.
+fn client_contacts(cat: &OrderCat, emails: &[String], phones: &[String], contact: Option<&str>) -> (Vec<(Uuid, String)>, Vec<(Uuid, String)>) {
     let pk: Vec<String> = phones.iter().map(|p| phone_key(p)).filter(|k| k.len() >= 6).collect();
     let cn = contact.map(norm).filter(|n| n.contains(' '));
-    let mut out = vec![];
+    let (mut strong, mut weak): (Vec<(Uuid, String)>, Vec<(Uuid, String)>) = (vec![], vec![]);
     for (id, kind, key) in &cat.client_keys {
-        let why = match kind.as_str() {
-            "email" if emails.iter().any(|e| e == key) => Some("stessa email del testo"),
-            "tel" if pk.iter().any(|p| p == key || (p.len() >= 9 && key.len() >= 9 && p[p.len() - 9..] == key[key.len() - 9..])) => Some("stesso telefono del testo"),
-            "referente" if cn.as_deref() == Some(key.as_str()) => Some("referente del cliente in anagrafica"),
-            _ => None,
+        let (why, out) = match kind.as_str() {
+            "email" if emails.iter().any(|e| e == key) => ("stessa email del testo", &mut strong),
+            "tel" if pk.iter().any(|p| p == key || (p.len() >= 9 && key.len() >= 9 && p[p.len() - 9..] == key[key.len() - 9..])) => ("stesso telefono del testo", &mut strong),
+            "referente" if cn.as_deref() == Some(key.as_str()) => ("referente del cliente in anagrafica", &mut weak),
+            _ => continue,
         };
-        if let Some(w) = why { if !out.iter().any(|(i, _): &(Uuid, String)| i == id) { out.push((*id, w.to_string())); } }
+        if !out.iter().any(|(i, _)| i == id) { out.push((*id, why.to_string())); }
     }
-    out
+    (strong, weak)
 }
 
 // ------------------------------------------------------------------ risposta dell'AI
@@ -269,13 +412,12 @@ pub async fn order_ai_draft(State(st): State<AppState>, h: HeaderMap, Json(b): J
     if text.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "incolla il testo o l'email del cliente")); }
     ai_text_check(&st, tid, text).await?;
     let c = ai_gate(&st, tid, "order_from_text").await?;
-    // art. 9 (AI-L5-2): con un fornitore esterno un testo che parla di salute non parte (nessun consumo)
-    if !c.onprem {
-        if let Some(w) = health_hint(text) {
-            return Err(err(StatusCode::FORBIDDEN, &format!("Il testo parla di salute («{w}»): può contenere dati sulla salute (art. 9 GDPR) e il fornitore AI configurato ({}) è esterno, quindi non è stato mandato. Togli quella parte e riprova, oppure compila l'intervento a mano. Con un server AI interno all'azienda il testo si usa così com'è.", ai_provider_name(&c))));
-        }
-    }
     let cat = order_catalog(&st, &s).await?;
+    // art. 9 (AI-L5-2): con un fornitore esterno un testo che parla di salute non parte (nessun consumo). Revisione
+    // del lotto 5: non contano le parole dentro nomi di clienti, sedi e indirizzi registrati (AI-L5-8)
+    if !c.onprem {
+        if let Some(w) = health_hint_known(text, &cat.known) { return Err(err(StatusCode::FORBIDDEN, &order_health_reason(&w, &c))); }
+    }
     // recapiti letti dal sistema: al fornitore il testo arriva senza email, telefoni né coordinate
     let (emails, phones) = (emails_in(text), crate::ai_documenti::phones_in(text));
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
@@ -291,10 +433,10 @@ pub async fn order_ai_draft(State(st): State<AppState>, h: HeaderMap, Json(b): J
         sget(&m, "indirizzo").unwrap_or_default(), sget(&m, "tipo_attivita").unwrap_or_default());
     let contact = sget(&m, "referente").map(|t| trunc(&t, 80));
     // anagrafiche abbinate dal codice
-    let strong = client_strong(&cat, &emails, &phones, contact.as_deref());
-    let p_client = pick(&[&q_client], &cat.clients, &strong);
-    let p_site = pick(&[&q_site, &q_addr], &cat.sites, &[]);
-    let p_type = pick(&[&q_type], &cat.types, &[]);
+    let (strong, weak) = client_contacts(&cat, &emails, &phones, contact.as_deref());
+    let p_client = pick(&[&q_client], &cat.clients, &strong, &weak);
+    let p_site = pick(&[&q_site, &q_addr], &cat.sites, &[], &[]);
+    let p_type = pick(&[&q_type], &cat.types, &[], &[]);
     let pri = priority_of(m.get("priorita"));
     // data e ora desiderate: valide e non oltre un anno; nel passato = da controllare
     let mut notes: Vec<String> = vec![];
@@ -320,7 +462,9 @@ pub async fn order_ai_draft(State(st): State<AppState>, h: HeaderMap, Json(b): J
         notes.push(format!("Email e numeri di telefono del testo non sono stati mandati al fornitore AI: li ha letti il sistema ({} email, {} telefoni).", emails.len(), phones.len()));
     }
     let who = ai_provider_name(&c);
-    let draft = crate::ai_centrale::ai_draft_save(&st, &s, "intervento", None, &order_ai_text(&title, &instr), &who).await;
+    // revisione del lotto 5: senza impronta salvata la proposta non si mostra (mai un testo dell'AI senza marchio)
+    let draft = crate::ai_centrale::ai_draft_save(&st, &s, "intervento", None, &order_ai_text(&title, &instr), &who).await
+        .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, DRAFT_SAVE_FAILED))?;
     audit(&st, tid, &s.email, "ai_order_draft", json!({"cliente":p_client.status,"sede":p_site.status,"tipo":p_type.status,"caratteri":text.chars().count()})).await;
     Ok(Json(json!({"provider":c.provider,"provider_label":who,"draft_id":draft,
         "proposal":{"title":title,"instructions":instr,"description":descr,"priority":pri,
@@ -340,7 +484,7 @@ pub(crate) async fn order_refs(st: &AppState, s: &Session, a: &Value) -> Result<
     let cat = order_catalog(st, s).await.map_err(|e| e.1)?;
     let one = |q: &Option<String>, cands: &[Cand], what: &str| -> Result<Option<(Uuid, String)>, String> {
         let Some(q) = q else { return Ok(None) };
-        let p = pick(&[q.as_str()], cands, &[]);
+        let p = pick(&[q.as_str()], cands, &[], &[]);
         match p.status {
             "trovato" | "probabile" => Ok(p.id.zip(p.name)),
             "ambiguo" => Err(format!("{what} «{q}» non è univoco: può essere {}. Chiedi alla persona quale", p.alts.iter().map(|(_, n)| format!("«{n}»")).collect::<Vec<_>>().join(", "))),
@@ -409,7 +553,10 @@ pub async fn field_note_structure(State(st): State<AppState>, h: HeaderMap, Json
     let mut notes: Vec<String> = vec![];
     // voce di diario: quella dell'AI, altrimenti la nota com'è (testo della persona, senza marchio)
     let diary = match sget(&m, "diario") {
-        Some(t) => { let t = trunc(&t, 4000); let d = crate::ai_centrale::ai_draft_save_sec(&st, &s, "nota_campo", None, Some("diario"), &t, &who).await;
+        Some(t) => { let t = trunc(&t, 4000);
+            // revisione del lotto 5: senza impronta salvata nessuna proposta (mai un testo dell'AI senza marchio)
+            let d = crate::ai_centrale::ai_draft_save_sec(&st, &s, "nota_campo", None, Some("diario"), &t, &who).await
+                .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, DRAFT_SAVE_FAILED))?;
             json!({"text":t,"draft_id":d,"from_ai":true}) }
         None => json!({"text":text,"draft_id":null,"from_ai":false}),
     };
@@ -425,7 +572,8 @@ pub async fn field_note_structure(State(st): State<AppState>, h: HeaderMap, Json
     });
     let near = match sget(&m, "mancato_infortunio") {
         Some(t) => { let t = trunc(&t, 2000);
-            let d = crate::ai_centrale::ai_draft_save_sec(&st, &s, "nota_campo", None, Some("mancato_infortunio"), &t, &who).await;
+            let d = crate::ai_centrale::ai_draft_save_sec(&st, &s, "nota_campo", None, Some("mancato_infortunio"), &t, &who).await
+                .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, DRAFT_SAVE_FAILED))?;
             Some(json!({"text":t,"draft_id":d})) }
         None => None,
     };
@@ -476,33 +624,70 @@ mod lotto5_tests {
     fn match_names_by_code() {
         let cl = vec![c("Condominio Le Rose", &[]), c("Condominio Aurora", &[]), c("Rossi Impianti Srl", &[]), c("Rossi Srl", &[]), c("Bianchi S.p.A.", &[])];
         // stesso nome (maiuscole, accenti, forma societaria)
-        let p = pick(&["condominio le rose"], &cl, &[]); assert_eq!((p.status, p.name.as_deref()), ("trovato", Some("Condominio Le Rose")));
-        let p = pick(&["Bianchi spa"], &cl, &[]); assert_eq!((p.status, p.name.as_deref()), ("trovato", Some("Bianchi S.p.A.")));
+        let p = pick(&["condominio le rose"], &cl, &[], &[]); assert_eq!((p.status, p.name.as_deref()), ("trovato", Some("Condominio Le Rose")));
+        let p = pick(&["Bianchi spa"], &cl, &[], &[]); assert_eq!((p.status, p.name.as_deref()), ("trovato", Some("Bianchi S.p.A.")));
         // «Rossi» = «Rossi Srl» per nome, ma c'è anche «Rossi Impianti»: trovato con l'alternativa
-        let p = pick(&["Rossi"], &cl, &[]); assert_eq!(p.status, "trovato"); assert_eq!(p.name.as_deref(), Some("Rossi Srl"));
+        let p = pick(&["Rossi"], &cl, &[], &[]); assert_eq!(p.status, "trovato"); assert_eq!(p.name.as_deref(), Some("Rossi Srl"));
         assert!(p.alts.iter().any(|(_, n)| n == "Rossi Impianti Srl"));
         // solo una parola generica in comune: nessuno (mai «Condominio Aurora» per «Condominio Girasoli»)
-        let p = pick(&["Condominio Girasoli"], &cl, &[]); assert_eq!(p.status, "nessuno"); assert!(p.id.is_none());
+        let p = pick(&["Condominio Girasoli"], &cl, &[], &[]); assert_eq!(p.status, "nessuno"); assert!(p.id.is_none());
         // testo che contiene tutto il nome: probabile
-        let p = pick(&["Amministrazione Condominio Le Rose di via Po"], &cl, &[]); assert_eq!(p.status, "probabile");
+        let p = pick(&["Amministrazione Condominio Le Rose di via Po"], &cl, &[], &[]); assert_eq!(p.status, "probabile");
         assert_eq!(p.name.as_deref(), Some("Condominio Le Rose"));
         // non indicato
-        assert_eq!(pick(&[""], &cl, &[]).status, "non_indicato");
+        assert_eq!(pick(&[""], &cl, &[], &[]).status, "non_indicato");
         // due nomi uguali: ambiguo, nessuna scelta
         let dup = vec![c("Magazzino Nord", &[]), c("Magazzino Nord", &[])];
-        let p = pick(&["Magazzino Nord"], &dup, &[]); assert_eq!(p.status, "ambiguo"); assert!(p.id.is_none()); assert_eq!(p.alts.len(), 2);
-        // recapito uguale vince sul nome
+        let p = pick(&["Magazzino Nord"], &dup, &[], &[]); assert_eq!(p.status, "ambiguo"); assert!(p.id.is_none()); assert_eq!(p.alts.len(), 2);
+        // recapito senza un nome in contrasto: trovato
         let id = cl[1].id;
-        let p = pick(&["Condominio Le Rose"], &cl, &[(id, "stessa email del testo".into())]);
+        let p = pick(&[""], &cl, &[(id, "stessa email del testo".into())], &[]);
         assert_eq!((p.status, p.id), ("trovato", Some(id))); assert_eq!(p.reason.as_deref(), Some("stessa email del testo"));
         // sedi: per indirizzo
         let si = vec![c("Magazzino Nord", &["Via Roma 12, Milano"]), c("Deposito Sud", &["Viale Europa 3, Pavia"])];
-        let p = pick(&["", "via Roma 12 Milano"], &si, &[]); assert!(p.chosen()); assert_eq!(p.name.as_deref(), Some("Magazzino Nord"));
+        let p = pick(&["", "via Roma 12 Milano"], &si, &[], &[]); assert!(p.chosen()); assert_eq!(p.name.as_deref(), Some("Magazzino Nord"));
         // radici: «potature» = «Potatura»
         let ty = vec![c("Potatura", &[]), c("Sfalcio prati", &[])];
-        let p = pick(&["potature alberi"], &ty, &[]); assert!(p.chosen()); assert_eq!(p.name.as_deref(), Some("Potatura"));
+        let p = pick(&["potature alberi"], &ty, &[], &[]); assert!(p.chosen()); assert_eq!(p.name.as_deref(), Some("Potatura"));
         // un numero diverso non è la stessa sede
         assert!(name_score("via Roma 14", "via Roma 12") < 0.999);
+    }
+
+    /// Revisione del lotto 5: i recapiti disambiguano tra i candidati per nome, non li sostituiscono; il referente per
+    /// nome (scritto dall'AI) è al massimo «da verificare».
+    #[test]
+    fn contacts_disambiguate_names() {
+        let cl = vec![c("Condominio Le Rose", &[]), c("Condominio Aurora", &[]), c("Rossi Srl", &[]), c("Rossi Impianti Srl", &[])];
+        let (rose, aurora, rossi, rimp) = (cl[0].id, cl[1].id, cl[2].id, cl[3].id);
+        let em = |id: Uuid| vec![(id, "stessa email del testo".to_string())];
+        // nome esatto e recapito dello stesso cliente: trovato, con tutti e due i motivi
+        let p = pick(&["Condominio Le Rose"], &cl, &em(rose), &[]);
+        assert_eq!((p.status, p.id), ("trovato", Some(rose))); assert!(p.reason.as_deref().unwrap().starts_with("stesso nome e stessa email"));
+        // nome esatto e recapito che indicano clienti diversi: ambiguo con entrambi, nessuna scelta
+        let p = pick(&["Condominio Le Rose"], &cl, &em(aurora), &[]);
+        assert_eq!(p.status, "ambiguo"); assert!(p.id.is_none());
+        let ids: Vec<Uuid> = p.alts.iter().map(|x| x.0).collect(); assert!(ids.contains(&rose) && ids.contains(&aurora), "{ids:?}");
+        // nome solo simile che indica un altro cliente: ambiguo (il recapito non sostituisce il nome)
+        let p = pick(&["Amministrazione Condominio Le Rose"], &cl, &em(aurora), &[]);
+        assert_eq!(p.status, "ambiguo"); assert!(p.id.is_none());
+        // nome generico che il recapito conferma tra più candidati: «Condominio», il recapito sceglie Aurora
+        let p = pick(&["Condominio"], &cl, &em(aurora), &[]); assert_eq!((p.status, p.id), ("trovato", Some(aurora)));
+        // più clienti con lo stesso recapito: decide il nome esatto
+        let two = vec![(rossi, "stesso telefono del testo".to_string()), (rimp, "stesso telefono del testo".to_string())];
+        let p = pick(&["Rossi Impianti"], &cl, &two, &[]); assert_eq!((p.status, p.id), ("trovato", Some(rimp)));
+        // ... senza nome: ambiguo tra i due
+        let p = pick(&[""], &cl, &two, &[]); assert_eq!(p.status, "ambiguo"); assert_eq!(p.alts.len(), 2);
+        // referente per nome soltanto: al massimo «probabile», mai «trovato»
+        let rf = vec![(rose, "referente del cliente in anagrafica".to_string())];
+        let p = pick(&[""], &cl, &[], &rf); assert_eq!((p.status, p.id), ("probabile", Some(rose)));
+        let p = pick(&["Ditta Sconosciuta"], &cl, &[], &rf); assert_eq!((p.status, p.id), ("probabile", Some(rose)));
+        // nome esatto di un cliente e referente di un altro: da verificare, con l'altro tra le alternative
+        let p = pick(&["Condominio Aurora"], &cl, &[], &rf);
+        assert_eq!((p.status, p.id), ("probabile", Some(aurora))); assert!(p.alts.iter().any(|x| x.0 == rose));
+        // nome esatto e referente dello stesso cliente: trovato per il nome
+        let p = pick(&["Condominio Le Rose"], &cl, &[], &rf); assert_eq!((p.status, p.id), ("trovato", Some(rose)));
+        // nome ambiguo che il referente restringe: da verificare
+        let p = pick(&["Condominio"], &cl, &[], &rf); assert_eq!((p.status, p.id), ("probabile", Some(rose)));
     }
 
     #[test]
@@ -528,6 +713,45 @@ mod lotto5_tests {
         // lavoro del verde e indirizzi: nessun falso allarme
         assert!(health_hint("potatura dei tigli a rischio caduta rami, via Roma 118").is_none());
         assert!(health_hint("sostituire la lampada del corridoio").is_none());
+    }
+
+    /// Revisione del lotto 5: varianti che prima passavano verso un fornitore esterno.
+    #[test]
+    fn health_words_variants() {
+        for t in ["si è fatto molto male alla schiena", "si sono fatti un po' male", "la collega si è fatta davvero male",
+            "mi fa male il ginocchio", "si è rotto il braccio", "ha la gamba rotta", "polso rotto cadendo", "un operaio è morto",
+            "il titolare è deceduto", "dopo il decesso del cliente", "trauma cranico", "gli hanno messo dei punti di sutura",
+            "la dipendente è incinta", "positivo al covid-19", "he hurt his back", "back pain", "a worker died", "he is dead",
+            "she is pregnant", "mild concussion", "he had a heart attack", "broke his arm", "the injured worker"] {
+            assert!(health_hint(t).is_some(), "non riconosciuto: {t}");
+        }
+        // parole del lavoro che non sono sulla salute
+        for t in ["tubo rotto in cantina, sostituire la valvola", "rottura del vetro della porta", "malta e mortaio per il muretto",
+            "fresa per mortase", "lavoro fatto bene, nessun problema", "verniciatura (paint) della ringhiera",
+            "scadenza (deadline) venerdì", "morsetto da cambiare"] {
+            assert!(health_hint(t).is_none(), "falso allarme: {t} -> {:?}", health_hint(t));
+        }
+    }
+
+    /// Revisione del lotto 5 (AI-L5-8): parole dentro nomi registrati nelle anagrafiche non contano.
+    #[test]
+    fn health_words_inside_registered_names() {
+        let mut known: Vec<String> = vec!["Studio Medico Bianchi".into(), "Comune di Medicina".into()];
+        known.extend(known_variants("Via dell'Ospedale 5, Bologna"));
+        known.extend(known_variants("Medicina"));
+        // nome di un cliente e via di una sede scritti per intero: nessun blocco
+        assert!(health_hint_known("Potatura siepe allo Studio Medico Bianchi", &known).is_none());
+        assert!(health_hint_known("Sfalcio in via dell'Ospedale 5", &known).is_none());
+        assert!(health_hint_known("Sfalcio in via dell'Ospedale", &known).is_none());
+        // ma una parola sulla salute fuori dal nome conta ancora
+        assert_eq!(health_hint_known("Studio Medico Bianchi: il giardiniere è ferito", &known).as_deref(), Some("ferito"));
+        assert!(health_hint_known("portato all'ospedale dopo la caduta", &known).is_some());
+        // il nome tolto non crea una frase a cavallo («fatto … male» resta separato dal nome)
+        assert!(health_hint_known("lavoro fatto Studio Medico Bianchi male", &known).is_none());
+        // un nome di una parola sola (comune «Medicina») resta bloccato: dubbio AI-L5-8
+        assert!(health_hint_known("potatura a Medicina", &known).is_some());
+        // senza anagrafiche come prima
+        assert!(health_hint_known("Studio Medico Bianchi", &[]).is_some());
     }
 
     #[test]
@@ -556,6 +780,12 @@ mod lotto5_tests {
         assert!(!u.contains_key("order_from_text") && !u.contains_key("interventi_assist"));
         let mut inside = ext.clone(); inside.onprem = true;
         assert!(!crate::ai::ai_unsupported(&inside).contains_key("field_note"));
+        // revisione del lotto 5: dettatura con l'AI per contesto. Con un fornitore esterno solo il «Diario vocale» di
+        // sempre; «Intervento da testo o email» e nota strutturata / mancato infortunio rifiutati con il motivo
+        assert!(dictation_art9_reason(&ext, "diario").is_none());
+        let r = dictation_art9_reason(&ext, "intervento").unwrap(); assert!(r.contains("server AI interno") && r.contains("OpenAI") && r.contains("browser"), "{r}");
+        let r = dictation_art9_reason(&ext, "nota_campo").unwrap(); assert!(r.contains("art. 9") && r.contains("OpenAI"), "{r}");
+        for ctx in DICTATION_CONTEXTS { assert!(dictation_art9_reason(&inside, ctx).is_none(), "{ctx}"); }
     }
 
     #[test]

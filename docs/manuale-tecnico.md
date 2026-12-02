@@ -800,7 +800,7 @@ Lotto 5 AI «Campo» (P1-4 + app dell'operaio, 02/12/2026), codice in `core/src/
   (mai id). Risposta: `proposals.diario` (testo dell'AI con impronta sezione `diario`, oppure la nota com'è senza
   marchio), `proposals.ore` (1-960 minuti; intervento scelto dall'operaio o il riferimento dell'AI tra quelli offerti;
   `current_minutes`), `proposals.mancato_infortunio` (impronta sezione `mancato_infortunio`), `orders`, `notes`. Non
-  scrive nulla: l'app conferma con `POST /api/diary` e `POST /api/orders/:id/report {work_minutes}`.
+  scrive nulla: l'app conferma con `POST /api/diary` e `POST /api/orders/:id/report {add_work_minutes}` (revisione).
 - **Diario** (`diary_create`): `kind` `nota`|`mancato_infortunio` (altro = 400), `ai_draft_id` → `ai_draft_mark_sec(
   ["nota_campo"], sezione)` → `diary_entries.ai_provider`/`ai_edited`; un intervento collegato deve essere visibile
   (`order_view_allowed`, prima non controllato); `created_at` dall'orologio di dominio; registro `near_miss_report`.
@@ -817,7 +817,38 @@ Lotto 5 AI «Campo» (P1-4 + app dell'operaio, 02/12/2026), codice in `core/src/
 - **Migrazione 0199** (idempotente): `ai_drafts_kind_check` con `intervento` e `nota_campo`; `work_orders.ai_provider`,
   `ai_edited`; `diary_entries.kind` (CHECK `nota`|`mancato_infortunio`, predefinito `nota`), `ai_provider`, `ai_edited`;
   indice parziale sui mancati infortuni.
-- e2e: `qa/ai-campo-e2e.sh` (finto fornitore locale; in run-all); unità `ai_campo::lotto5_tests` (6).
+- e2e: `qa/ai-campo-e2e.sh` (finto fornitore locale; in run-all); unità `ai_campo::lotto5_tests` (9).
+
+Revisione del lotto 5 (03/12/2026), nessuna migrazione:
+- **Dettatura** `POST /api/diary/transcribe?context=diario|intervento|nota_campo` (`ai::TranscribeQ`; senza = `diario`,
+  altro = 400): `intervento` richiede `is_planner` e il modulo `interventi`, `nota_campo` i moduli del diario; per questi
+  due `ai_campo::dictation_art9_reason` rifiuta (403 in parole) con un fornitore non dichiarato in sede, controllata
+  sulla connessione PRIMA di `ai_gate` (motivo giusto anche con la trascrizione spenta) e di nuovo dopo; nessun audio
+  inviato, nessun consumo. Console (`aioDictOff`): «Detta (AI)» solo con `AI_INFO.onprem`; «Detta» del browser sempre.
+  App: `noteAiCtx()` (`nota_campo` con la nota strutturata accesa o con il tipo «mancato infortunio»).
+- **Abbinamento del cliente**: `client_contacts` separa i recapiti (email, telefono: `strong`) dal referente per nome
+  (`weak`); `pick(queries, cands, strong, weak)`: nome esatto e recapito di clienti diversi = `ambiguo` con entrambi,
+  recapito di un cliente tra più candidati per nome = `trovato`, nome simile di un altro cliente = `ambiguo`, più
+  clienti con lo stesso recapito = decide il nome esatto (`trovato`) o simile (`probabile`); il referente
+  (`with_referent`) dà al massimo `probabile` e trasforma un `trovato` per nome di un altro cliente in `probabile`.
+- **Parole sulla salute**: `health_in_tokens` (in più `mort`/`decedut`/`decess`/`traum`/`sutur`/`incint`/`covid`,
+  `pregnan`/`concuss`, `hurt(s)`/`pain(s|ful)`/`dead`/`died`, «fa/fanno/farsi male», «heart attack»,
+  «fatt[oaie] … male» con 0-2 parole in mezzo, radici `rott`/`broke` entro 3 parole da una parte del corpo; eccezioni
+  `mortai`/`mortas`/`mortadel`). `health_hint_known(testo, cat.known)`: le parole dentro un nome di almeno due parole
+  delle anagrafiche (clienti, TUTTE le sedi, indirizzi interi, parti tra virgole e senza civico: `known_variants`)
+  scritto per intero non contano; il testo tolto separa le frasi. Il catalogo si legge prima del filtro.
+  Messaggio `order_health_reason` con la parola e come evitarlo.
+- **Provenienza**: se l'impronta in `ai_drafts` non si salva (`ai_draft_save*` = None) `order_ai_draft` e
+  `field_note_structure` rispondono 503 `DRAFT_SAVE_FAILED` (nessun testo dell'AI senza marchio).
+- **Diario**: `diary_create` e agente `add_diary_entry` scrivono `created_at` e `diary_date` dall'orologio di dominio
+  nel fuso dell'azienda (`field::tenant_tz`; prima `CURRENT_DATE` del database); anche il giornale di cantiere
+  (`add_commessa_diario`) senza data esplicita. `GET /api/diary` per chi legge tutto: sedi con
+  `acl_sql("COALESCE(o.site_id,c.site_id)")` (intervento, altrimenti cantiere; senza sede = tutti, come SL-6) più le
+  proprie voci, dentro la query prima del LIMIT. Agente `add_diary_entry`: `order_view_allowed` sul `work_order_id`
+  (id non valido = errore).
+- **Ore**: `POST /api/orders/:id/report {add_work_minutes}` (1-960; con `work_minutes` = 400) somma nel database
+  (`COALESCE(work_minutes,0)+$n` in un solo UPDATE) e restituisce `work_minutes`.
+- **Sedi del modulo**: `GET /api/sites?mine=1` = solo `allowed_sites` di chi chiede (`orderFormData`).
 
 ---
 
