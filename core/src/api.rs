@@ -916,6 +916,10 @@ pub async fn logout(State(st): State<AppState>, h: HeaderMap) -> impl IntoRespon
     if let Some(tok) = get_cookie(&h, "yw_session") {
         // sessione nata da Autentika: chiude anche quella di Autentika (best effort, non blocca il logout)
         let r = sqlx::query("DELETE FROM app.sessions WHERE token=$1 RETURNING tenant_id, auth_id_token").bind(hash_token(&tok)).fetch_optional(&st.owner_pool).await.ok().flatten();
+        // lotto 4 AI: all'uscita si cancella la memoria breve dell'assistente e dell'agente di questa sessione
+        if let Some(tid) = r.as_ref().and_then(|r| r.try_get::<Option<Uuid>,_>("tenant_id").ok().flatten()) {
+            crate::ai_strumenti::mem_forget_session(&st, tid, &hash_token(&tok)).await;
+        }
         if let Some(r) = r {
             // AC-07: l'id_token di Autentika è cifrato con la chiave dei segreti
             if let (Some(tid), Some(idt)) = (r.try_get::<Option<Uuid>,_>("tenant_id").ok().flatten(), r.try_get::<Option<String>,_>("auth_id_token").ok().flatten().map(|v| st.secrets.decrypt(&v)).filter(|v| !v.starts_with("enc:"))) {

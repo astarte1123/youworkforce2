@@ -39,6 +39,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.endswith('/transcriptions'): return self.j({"text":"trascrizione di prova"})
         if '"tools"' not in raw: return self.j({"choices":[{"message":{"role":"assistant","content":"Sintesi di prova."}}]})
         tool = '"role":"tool"' in raw or '"role": "tool"' in raw
+        # lotto 4: l'agente ricorda le richieste precedenti della sessione: i comandi di prova si cercano solo nell'ultima
+        if not tool: raw=[c if isinstance(c,str) else json.dumps(c) for c in [m.get('content') or '' for m in json.loads(raw).get('messages',[]) if m.get('role')=='user']][-1:] or [raw]; raw=raw[0]
         if 'LOOPX' in raw:
             return self.call("query_work_orders", {})
         if tool: return self.j({"choices":[{"message":{"role":"assistant","content":"Fatto."}}]})

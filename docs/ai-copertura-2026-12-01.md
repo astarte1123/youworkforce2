@@ -23,6 +23,10 @@ interrogati solo i server AI interni già configurati.
   i fatti calcolati dal DB, bozza dell'AI con fonti verificate e «DA COMPILARE», firma di una persona e
   versioni (mig 0196); report AI per ambito con le cifre del sistema accanto al commento e i numeri inventati
   segnalati (vedi «Lotto 3 · Documenti: fatto»).
+- Lotto 4 «Strumenti dell'agente» fatto il 02/12/2026: dieci strumenti di sola lettura (turni e copertura, reperibilità e
+  buchi della catena, ronde, ore e spese, qualifiche, mezzi, meteo, piano automatico) con i controlli delle pagine;
+  assistente ✦ sopra l'agente in sola lettura su tutti gli ambiti, con fonti, periodo e ripiego senza AI; memoria breve
+  della conversazione (mig 0198) (vedi «Lotto 4 · Strumenti dell'agente: fatto»).
 
 ## A. Copertura attuale (area → AI oggi → problemi → cosa manca)
 
@@ -40,7 +44,7 @@ interrogati solo i server AI interni già configurati.
 | Ore e spese | `consuntivi_summary`; agente `get_consuntivo`, `add_timesheet_line`, `add_expense` | un consuntivo alla volta | revisione in blocco; ore dettate a voce |
 | Cantieri, clienti, listino | nulla | – | giornale dei lavori, testo del SAL |
 | Report | report AI nella pagina Agente | il tipo scelto è ignorato: dati solo da allarmi e check-in, rischio di dati inventati (**risolto nel lotto 3**: report per ambito con cifre dal codice) | – |
-| Assistente ✦ | 5 intenti per parole chiave | domande su turni/ronde/consuntivi/meteo senza risposta; «allarme» = solo l'ultimo | assistente su tutti gli ambiti in sola lettura |
+| Assistente ✦ | 5 intenti per parole chiave | domande su turni/ronde/consuntivi/meteo senza risposta; «allarme» = solo l'ultimo (**risolto nel lotto 4**: agente in sola lettura su tutti gli ambiti, fonti e periodo, memoria breve) | – |
 | Qualifiche, mezzi, prevenzione | nulla | – | scadenze, checklist per attività |
 | Permessi, privacy, configurazione, panoramica | nulla | – | «chi può fare cosa», richieste GDPR, prossimi passi, briefing del giorno |
 | App operaio | `voice_diary`, agente sul campo | trascrizione senza struttura; nessun brief dell'intervento | nota vocale → proposte (diario, ore, quasi-incidente) |
@@ -107,7 +111,7 @@ locale; test con fornitore finto locale più casi di riferimento sul contenuto e
 | 1 · Fondamenta (**fatto 01/12**) | P1-6; sede negli strumenti IoT e nel brief |
 | 2 · Centrale (**fatto 01/12**) | P1-1 smistamento arricchito; P1-3 passaggio di consegne |
 | 3 · Documenti (**fatto 01/12**) | P1-2 rapporto post-incidente; report per ambito |
-| 4 · Strumenti dell'agente | strumenti di lettura per turni, reperibilità, ronde, consuntivi, qualifiche, mezzi, meteo, piano; P1-5 assistente sopra l'agente |
+| 4 · Strumenti dell'agente (**fatto 02/12**) | strumenti di lettura per turni, reperibilità, ronde, consuntivi, qualifiche, mezzi, meteo, piano; P1-5 assistente sopra l'agente |
 | 5 · Campo | P1-4 intervento da testo/email; nota vocale strutturata e brief nell'app |
 | 6 · Sicurezza tecnica | ronde, escalation, diagnosi dispositivo, allarme IoT |
 | 7 · Gestione | consuntivi, pianificazione e meteo, poi P3 |
@@ -470,3 +474,47 @@ firmataria; giro vero in console con Chrome senza finestra al posto del controll
 390 px, tutte le schermate guardate: in più icona della riga del fornitore di 14×14 in chiaro e in scuro, avviso
 dei testi liberi con il fornitore esterno, «Nuova versione» precompilata con «Testo dell'AI della versione
 precedente», bozza dell'AI che lascia le sezioni già scritte.
+
+## Lotto 4 · Strumenti dell'agente: fatto (02/12/2026)
+
+Codice in `core/src/ai_strumenti.rs` (nuovo), `core/src/ai.rs` (catalogo e disponibilità degli strumenti, ciclo unico
+`ag_loop`, assistente sopra l'agente, minimizzazione unica), `core/src/field.rs` e `core/src/weather.rs` (copertura,
+cruscotto vigilanza e previsioni estratti in funzioni usate da pagina e strumento), `core/src/ai_documenti.rs` (regola
+dei consuntivi condivisa, data tra parentesi non più presa per un telefono), `core/src/api.rs` (memoria cancellata
+all'uscita), `core/src/privacy.rs` (export e anonimizzazione), console (`app.html`, `app.css`, i18n). Migrazione 0198
+`app.ai_conversations` (RLS `tenant_isolation`, `app_rt` lettura, scrittura e cancellazione). Nuovo Parametro della
+piattaforma `ai.memoria_turni` (6).
+
+| # | Voce | Com'è ora |
+|---|---|---|
+| 1 | Strumenti di lettura | `query_shifts` (turni di un giorno o della settimana, anche di una persona), `query_coverage_gaps` (buchi di copertura), `query_oncall` (reperibili adesso e al prossimo cambio), `query_oncall_gaps` (periodi senza reperibili, numeri in STOP), `query_patrols` (ronde di oggi: svolte, mancanti, in attesa, in corso, anomalie), `query_timesheets` (consuntivi da approvare, ore per persona, regola del lotto 3), `query_qualifications` (scadute e in scadenza), `query_vehicles` (mezzi, stato e scadenze), `query_weather` (previsioni salvate della zona della sede, nessuna chiamata nuova a MET Norway), `query_plan` (ultima proposta del piano automatico con il motivo dei non pianificati). Tutti i moduli esistono; nessun modulo mancante |
+| 2 | Stessi controlli delle pagine | modulo, permesso e sedi della pagina che mostra quei dati, azienda di chi chiede; lo strumento non permesso o di un modulo spento non è offerto al modello e, se chiesto, è rifiutato con il motivo |
+| 3 | Risultati | etichette, ora locale, nomi (mai email), elenchi di 30 voci con «altri N», periodo in parole, sintesi calcolata, fonti per la console |
+| 4 | Assistente ✦ (P1-5) | l'agente in SOLA LETTURA (solo strumenti di lettura; una richiesta di scrittura del modello è rifiutata, senza esecuzione né proposta); dati calcolati della domanda come punto di partenza; fonti cliccabili (pagina o allarme), periodo, dati letti, numeri da verificare, nome del fornitore; classe «pulsante» più tetto complessivo; regola fissa P9 (chiudere, prendere in carico, silenziare, far salire, cambiare la reperibilità → rifiuto senza AI); ripiego calcolato (intenti di prima più i nuovi ambiti) con AI spenta, oltre i limiti, vuota, troncata o oltre il tempo |
+| 5 | Memoria breve | ultimi 6 scambi della sessione (l'assistente domande e risposte, l'agente solo le richieste della persona: le sue risposte possono riportare testi letti dai dati), senza email, telefoni né coordinate; per persona, azienda e sessione; «Nuova conversazione»; cancellata all'uscita, dalla pulizia di sistema e all'anonimizzazione; nell'export GDPR |
+| 6 | Strumenti esistenti | `query_incidents` e `query_events` con l'azienda esplicita, sedi nella query prima del limite, art. 9 come gli altri (allarmi e segnalazioni sanitarie esclusi e contati con fornitore esterno, esito scritto a mano non inviato); dispositivi per etichetta (mai IMEI) anche negli strumenti IoT; ogni risultato passa dalla stessa minimizzazione; descrizioni riscritte per il modello |
+| 7 | Salva-vita | l'AI legge soltanto: prima/dopo identico su allarmi, cronologia, catene di avviso, reperibilità, diario e proposte |
+
+**Verifiche (02/12/2026):** nuova suite `qa/ai-strumenti-e2e.sh` 61/61 (finto fornitore locale che registra le
+richieste; in run-all): ognuno dei 10 strumenti con gli stessi dati della sua pagina per la stessa persona (turni,
+copertura, reperibili della Centrale, turni calcolati del gruppo, cruscotto vigilanza, consuntivi, scadenziario,
+meteo, proposta di pianificazione), permesso mancante (lavoratore, operatore) e modulo spento (strumento non offerto,
+rifiutato con il motivo), sedi con la regola della pagina (operatore di Nord: Nord e allarmi senza sede, mai Sud;
+responsabile di Nord: il consuntivo senza sede no), altra azienda; al fornitore mai email, telefoni, coordinate, IMEI;
+art. 9 con fornitore esterno e in sede; assistente: solo strumenti di lettura offerti, scrittura e `close_incident`
+rifiutati (nulla scritto, nessuna proposta, registro attività), 5 richieste d'azione sugli allarmi rifiutate senza
+chiamare il modello, fonti e periodo, numero inventato segnalato; memoria per persona, azienda e sessione, minimizzata,
+cancellata all'uscita e con «Nuova conversazione», RLS; ripiego con AI spenta (turni, reperibili, consuntivi, domande di
+prima) e con risposta vuota; tetto complessivo di 30 s rispettato; prima/dopo identico. Unità `ai_strumenti::lotto4_tests`
+3/3, `ai_documenti::lotto3_tests` 5/5 con il nuovo caso della data tra parentesi. Suite esistenti: `ai-documenti-e2e` 64/64, `ai-centrale-e2e` 76/76, `ai-foundations-e2e` 59/59, `ai-e2e` 20/20, `ai-agent-e2e` 20/20, `ai-guards-e2e` 53/53, `ai-onboard-guard-e2e` 4/4, `scenarios-e2e` 30/30, `planning-guards-e2e` 31/31, `field-guards-e2e` 52/52, `loneworker-e2e` 15/15, `life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `console-po-e2e` 35/35, `gdpr-audit-e2e` 26/26. I finti fornitori di `ai-foundations`, `ai-guards` e `ai-onboard-guard` cercavano i comandi di prova in tutta la richiesta: con la memoria dell'agente le richieste precedenti ci sono ancora, ora guardano solo l'ultima domanda (nessun controllo cambiato). Gate verdi: `console-syntax`, `handler-guards` (519 rotte; `/api/ai/agent` dichiarata: il permesso è per strumento), `owner-pool-audit` (565 query), `secret-columns-check` (nessuna colonna cifrata nuova), `i18n-gate`, `ui-drift-check` (stili in linea scesi a 1266), `glossary-check`, `state-tones-check`, `touch-targets-check` (17 a 390 px). Giro cliccato con
+Chrome senza finestra a 1440 e 390 px su un'azienda usa-e-getta (17/17, tutte le schermate guardate): «turni di domani»
+(2 turni, periodo, fonte «Turni», «OpenAI · sola lettura»), «E quelli di Giulia?» (memoria: solo i turni di Giulia,
+«ricorda 1 domanda»), «ronde di oggi» (anomalia, fonti «Cruscotto vigilanza» e «Ronde»), «chi è reperibile adesso?»
+(Rita Rossi, Ugo Operatore), «consuntivi da approvare» (2, ultimi 30 giorni), «chiudi l'allarme SOS» (rifiuto, «regola
+fissa, senza AI»), clic sulla fonte «Turni» (pagina Turni; su telefono il pannello si chiude), AI spenta (risposta
+calcolata con fonti e periodo), «Nuova conversazione», Agente AI («Letto: ronde» con periodo e fonti); su telefono ogni
+comando del pannello almeno 44×44. Durante il giro sono emersi e corretti: una data tra parentesi seguita da un orario
+(«adesso (02/12/2026 17:27)») veniva nascosta come numero di telefono (difetto della revisione del lotto 3), il plurale
+«ricorda 1 domande», la testata del pannello che andava a capo.
+
+**Prova reale finale (acme, server interno 10.20.10.24): non eseguita.** Il server alle 17:55 non accettava collegamenti (`GET /v1/models` senza risposta in 8 s), come alla fine dei lotti 2 e 3: la qualità delle risposte del modello vero con gli strumenti va ancora provata. Dubbi per il PO: AI-L4-1..5 in `docs/dubbi-po.md`.

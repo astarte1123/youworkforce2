@@ -69,6 +69,8 @@ pub(crate) fn scrub_phones(s: &str) -> String {
         let lead = (c == '+' || c == '(') && ch.get(i + 1).is_some_and(|x| x.is_ascii_digit());
         if prev_ok && (c.is_ascii_digit() || lead) {
             if c.is_ascii_digit() { if let Some(e) = date_at(&ch, i) { out.extend(&ch[i..e]); i = e; continue; } }
+            // lotto 4: una data tra parentesi («(02/12/2026 17:27)») non è un numero di telefono
+            if c == '(' { if let Some(e) = date_at(&ch, i + 1) { out.extend(&ch[i..e]); i = e; continue; } }
             let plus = c == '+';
             let mut j = if lead { i + 1 } else { i };
             let (mut digits, mut end) = (0usize, j);
@@ -742,7 +744,7 @@ pub async fn report_scopes(State(st): State<AppState>, h: HeaderMap) -> R {
 }
 
 /// Cifre di un ambito, nella forma mandata al fornitore e mostrata in console.
-#[derive(Default)] pub(crate) struct Fx { cifre: Vec<Value>, classi: Vec<Value>, avv: Vec<String> }
+#[derive(Default)] pub(crate) struct Fx { pub(crate) cifre: Vec<Value>, pub(crate) classi: Vec<Value>, pub(crate) avv: Vec<String> }
 impl Fx {
     fn n(&mut self, voce: &str, v: impl Into<Value>) { self.cifre.push(json!({"voce":voce,"valore":v.into()})); }
     fn top(&mut self, titolo: &str, rows: Vec<(String, Value)>) {
@@ -766,6 +768,12 @@ fn site_name(x: Option<String>) -> String { x.filter(|s| !s.trim().is_empty()).u
 fn rows_kv(rows: &[sqlx::postgres::PgRow], lab: impl Fn(String) -> String) -> Vec<(String, Value)> {
     rows.iter().map(|r| (lab(r.try_get::<Option<String>,_>("k").ok().flatten().unwrap_or_default()), json!(r.try_get::<i64,_>("n").unwrap_or(0)))).collect()
 }
+/// Regola di lettura dei consuntivi di chi ha «vedere tutti i consuntivi» (come la pagina Consuntivi,
+/// `list_timesheets`): senza sedi assegnate tutti; con sedi, i propri e quelli di interventi delle proprie
+/// sedi (un consuntivo senza intervento o senza sede resta solo del proprietario). `t` = timesheets, `o` =
+/// work_orders; $a = sedi consentite (NULL = tutte), $u = chi chiede. Usata anche dallo strumento
+/// `query_timesheets` dell'agente (lotto 4).
+pub(crate) fn ts_rule_sql(a: u8, u: u8) -> String { format!("(${a}::uuid[] IS NULL OR t.user_id=${u} OR o.site_id = ANY(${a}))") }
 /// Filtro delle sedi: regola della Centrale (`acl_sql`) più la sede scelta.
 fn sites_sql(col: &str, a: u8, b: u8) -> String { format!("{} AND (${b}::uuid IS NULL OR {col} = ${b})", acl_sql(col, a)) }
 const ACK_SQL: &str = "(t.kind='human_ack' OR (t.kind='esc_ack_inbound' AND coalesce(t.detail->>'applied','') IN ('ack','close')))";
@@ -952,7 +960,7 @@ pub(crate) async fn scope_facts(st: &AppState, s: &Session, tid: Uuid, key: &str
         "consuntivi" => {
             // stessa regola di «Consuntivi»: con sedi assegnate, i propri o quelli di interventi delle proprie sedi
             let (d1, d2) = (from.with_timezone(&tz).date_naive(), to.with_timezone(&tz).date_naive());
-            let rule = "($4::uuid[] IS NULL OR t.user_id=$6 OR o.site_id = ANY($4)) AND ($5::uuid IS NULL OR o.site_id=$5)";
+            let rule = format!("{} AND ($5::uuid IS NULL OR o.site_id=$5)", ts_rule_sql(4, 6));
             let base = format!("FROM app.timesheet_lines l JOIN app.timesheets t ON t.id=l.timesheet_id AND t.tenant_id=l.tenant_id
                 LEFT JOIN app.work_orders o ON o.id=t.work_order_id AND o.tenant_id=t.tenant_id
                WHERE l.tenant_id=$1 AND l.work_date >= $2 AND l.work_date <= $3 AND {rule}");
@@ -1121,6 +1129,9 @@ mod lotto3_tests {
             assert_eq!(scrub_phones(&format!("chiamato al {ph}, ok")), "chiamato al [telefono nascosto], ok", "{ph}");
         }
         assert_eq!(scrub_phones("chiamato 3331234567 il 30/11/2026 20:33"), "chiamato [telefono nascosto] il 30/11/2026 20:33");
+        // lotto 4: data tra parentesi seguita da un orario (periodo degli strumenti dell'agente)
+        assert_eq!(scrub_phones("adesso (02/12/2026 17:27) e prossime 48 ore"), "adesso (02/12/2026 17:27) e prossime 48 ore");
+        assert_eq!(scrub_phones("(02) 1234567"), "[telefono nascosto]");
         // da NON nascondere: date, orari, importi, conteggi, elenchi numerati
         for keep in ["30/11/2026 20:33", "il 30/11/2026 alle 20:33, poi 1/12/2026 08:05", "2026-11-30 10:00", "30.11.2026 ore 19.04",
                      "€ 1.234,50", "3 volte su 12", "batteria 15%", "Badge 12, 2026-11-30", "dal 30/11 al 2/12", "1) chiamare 2) attendere", "versione 2 del 01/12/26"] {

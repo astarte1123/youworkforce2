@@ -2049,7 +2049,7 @@ solo:
 
 | Processo | Cosa fa |
 |---|---|
-| Assistente operativo | risposte in linguaggio naturale sui dati dell'azienda |
+| Assistente operativo | risposte in linguaggio naturale su tutti gli ambiti che la persona vede, in sola lettura, con fonti e periodo (vedi «Assistente ✦ su tutti gli ambiti») |
 | Agente AI | analizza e scrive: note di diario, righe di consuntivo, note sugli allarmi, report, bozze di intervento |
 | Sintesi allarmi | riassunto e prossime verifiche su un allarme, in Centrale (lavoratore per nome, dispositivo con batteria, posizione a parole, passo della catena di avviso, reperibili, cronologia, allarmi precedenti) |
 | Suggerimento regole sensori | proposte di regole dai dati dei sensori |
@@ -2117,6 +2117,32 @@ nell'app del lavoratore. Scrivi cosa ti serve; l'agente legge i dati e propone l
 - Le azioni sulla catena di sicurezza restano sempre manuali. Spegnere l'AI non toglie mai
   l'inserimento manuale, il check-in o l'SOS.
 
+**Assistente ✦ su tutti gli ambiti** (lotto 4, 02/12/2026) — il pulsante in basso a destra apre l'**Assistente**.
+Chiedi in parole su allarmi, check-in, turni, reperibilità, ronde, ore e spese, qualifiche e patentini, mezzi, meteo,
+pianificazione automatica e interventi: «chi è reperibile adesso?», «turni di domani», «ci sono buchi nella
+reperibilità?», «ronde di oggi», «consuntivi da approvare», «patentini in scadenza», «che tempo fa domani a Magazzino
+Nord?».
+- L'assistente **legge soltanto**: vede gli stessi dati delle pagine che apri tu (stessi permessi e sedi). Chi non
+  pianifica vede solo i propri turni, consuntivi e qualifiche; un ambito di un modulo spento non è disponibile.
+- Sotto ogni risposta: il **periodo** coperto dai dati, i **dati letti**, le **fonti** (si toccano: aprono la pagina
+  o l'allarme; su telefono il pannello si chiude) e chi ha risposto («OpenAI · sola lettura», «server interno …»
+  oppure «calcolata senza AI»). Un numero scritto dall'AI che non è nei dati letti compare in «Numeri da verificare».
+- **Ricorda le ultime domande** della sessione (iniziale 6; il superadmin lo cambia in Parametri → *Assistente e agente
+  AI: domande ricordate*): «turni di domani» e poi «e quelli di Giulia?» funziona. La memoria vale solo per te e per
+  quell'accesso, è senza email, telefoni e posizioni e si cancella quando esci o con **Nuova conversazione**.
+- **Non agisce mai sugli allarmi**: «chiudi l'allarme», «prendi in carico», «silenzia», «metti … in reperibilità»
+  ricevono subito un rifiuto (senza AI) e il rimando alla procedura in Centrale. Se l'AI chiedesse di scrivere
+  qualcosa, la richiesta è rifiutata e la risposta lo dice.
+- **Senza AI** (processo spento, limiti di richieste, AI che non risponde o supera il tempo massimo) resta la risposta
+  calcolata dal sistema, con le fonti e il periodo, e il motivo.
+- Al fornitore AI vanno la domanda e i dati letti per rispondere (nomi delle persone, sedi, orari, stati, ore,
+  scadenze), mai email, telefoni, coordinate o identificativi dei dispositivi; con un fornitore esterno niente allarmi
+  che possono rivelare dati sulla salute né note scritte a mano.
+
+L'**Agente AI** usa gli stessi strumenti di lettura (turni, reperibilità, ronde, ore e spese, qualifiche, mezzi, meteo,
+pianificazione), mostra periodo e fonti, ricorda le tue ultime richieste della sessione (non le sue risposte; si
+azzerano con **Nuova conversazione** e all'uscita) e lascia le scritture sensibili come proposte da confermare.
+
 **Report AI per ambito** (lotto 3, 01/12/2026) — in **Analisi → Agente AI**, riquadro **Report AI per
 ambito**. Scegli l'**ambito**, gli **ultimi giorni** (iniziale 30: Parametri → *periodo del report AI*), la
 **sede** (tutte quelle che vedi, oppure una) e, se vuoi, **cosa vuoi sapere**. Gli ambiti sono solo quelli
@@ -2149,7 +2175,7 @@ prima):
   ore (iniziale 5 000) e vede i consumi di ogni azienda (richieste e chiamate al fornitore, ultime 24
   ore e 30 giorni) nella sua **connessione AI**.
 
-**Privacy dei dati AI** — i report AI e le proposte dell'agente sono nell'export dei dati della
+**Privacy dei dati AI** — i report AI, le proposte dell'agente e la memoria delle conversazioni aperte sono nell'export dei dati della
 persona; con l'anonimizzazione il suo nome sparisce dai report (anche la richiesta che aveva
 scritto) e le sue proposte si cancellano; la conservazione dei dati cancella anche i report AI
 oltre il limite. Le proposte usate o scadute si cancellano da sole entro un giorno.

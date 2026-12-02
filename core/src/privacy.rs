@@ -112,6 +112,8 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     // lotto 2 AI (01/12/2026): impronte dei testi dell'AI chiesti dalla persona (mai il testo). Le consegne
     // della Centrale hanno un export a parte (`handover_export`): solo ciò che riguarda la persona
     ("testi_ai_chiesti", "ai_drafts", "user_id"),
+    // lotto 4 AI (02/12/2026): memoria breve dell'assistente e dell'agente della persona (sessioni aperte)
+    ("conversazioni_ai", "ai_conversations", "user_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).
@@ -126,6 +128,8 @@ const PII_REMOVE: &[(&str, &str)] = &[
     ("ai_agent_pending", "user_id"),
     // revisione lotto 2: impronte dei testi dell'AI chiesti dalla persona
     ("ai_drafts", "user_id"),
+    // lotto 4: memoria breve delle sue conversazioni con l'assistente e l'agente
+    ("ai_conversations", "user_id"),
 ];
 
 /// Anonimizza un utente (diritto all'oblio). Non elimina la riga utente per non rompere l'integrità

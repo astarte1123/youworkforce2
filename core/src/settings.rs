@@ -293,6 +293,11 @@ pub const PARAMS: &[Param] = &[
         label: "Agente AI: tempo massimo complessivo",
         help: "Tempo massimo di un'intera richiesta all'agente, sommando tutti i passi. Allo scadere l'agente si ferma e la pagina mostra le azioni già fatte e il motivo.",
         unit: "secondi", kind: Kind::Int { min: 30, max: 1800, zero_off: false }, default_int: 180, default_text: "", env_fallback: None },
+    // Lotto 4 AI (02/12/2026): memoria breve dell'assistente e dell'agente
+    Param { key: "ai.memoria_turni", scope: Scope::Platform, module: None, section: "Assistente AI",
+        label: "Assistente e agente AI: domande ricordate nella conversazione",
+        help: "Quante domande e risposte precedenti della stessa sessione l'assistente e l'agente ricordano, per capire una domanda che continua la precedente («e domani?»). I testi ricordati sono senza email, telefoni e posizioni, valgono solo per la persona e la sessione e si cancellano all'uscita. Con 0 nessuna memoria.",
+        unit: "domande", kind: Kind::Int { min: 0, max: 20, zero_off: true }, default_int: 6, default_text: "", env_fallback: None },
     Param { key: "ai.token_agente", scope: Scope::Platform, module: None, section: "Assistente AI",
         label: "Agente AI: lunghezza massima di ogni risposta",
         help: "Quanti token può scrivere al massimo il fornitore AI a ogni passo dell'agente. Con un valore troppo basso la risposta finale resta vuota o si interrompe, e l'agente lo segnala come errore.",

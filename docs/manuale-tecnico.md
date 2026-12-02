@@ -687,6 +687,65 @@ Lotto 3 AI «Documenti» (P1-2 + report per ambito, 01/12/2026), codice in `core
 - e2e: `qa/ai-documenti-e2e.sh` (64 controlli, finto fornitore locale; in run-all, con un giro in console vero se ci sono
   playwright-core e Chrome); unità `ai_documenti::lotto3_tests` (5).
 
+Lotto 4 AI «Strumenti dell'agente» (P1-5, 02/12/2026), codice in `core/src/ai_strumenti.rs` (nuovo) e `core/src/ai.rs`,
+mig 0198:
+- **Strumenti di sola lettura** (`ai_strumenti::RO_TOOLS`, catalogo `ai_strumenti::catalog`, esecuzione
+  `ai_strumenti::run`, controlli `ai_strumenti::available`): ognuno con modulo, permesso e sedi della pagina che mostra
+  quei dati, sempre con l'azienda di chi chiede (owner_pool con `tenant_id`, RLS dove serve).
+
+  | Strumento | Pagina / regola riusata | Controlli |
+  |---|---|---|
+  | `query_shifts` | Turni (`list_shift_plans`): chi non ha `plan`, `orders.view_all`, `incidents.view`, `timesheets.view_all` vede i propri; filtro persona, giorno («oggi», «domani», AAAA-MM-GG), 1-14 giorni | modulo `workforce`; la pagina non filtra per sede |
+  | `query_coverage_gaps` | `field::coverage_gaps_compute` (estratto da `coverage_check`, un solo codice) | `workforce`, pianificare o supervisionare |
+  | `query_oncall` | adesso: `esc_native_oncall_contacts` (seed=false, lettura pura), prossimo cambio a 48 ore: `esc_group_shifts` (come le consegne) | moduli allarmi, `incidents.view`/`incidents.handle`/`escalation.manage` |
+  | `query_oncall_gaps` | segmenti vuoti di `esc_group_shifts` (1-14 giorni) + persone dei gruppi con il numero in STOP (definizione delle consegne) | `escalation.manage` |
+  | `query_patrols` | supervisori: `field::patrol_dashboard_data` (estratto da `patrol_dashboard`) senza posizioni, ronde mancanti/in attesa, anomalie di oggi; gli altri: le proprie ronde di oggi (`list_rounds`) | modulo `giri` |
+  | `query_timesheets` | regola di `list_timesheets` = `ai_documenti::ts_rule_sql` (lotto 3): da approvare (`in_revisione`), ore per persona, consuntivi per stato; con «vedere tutti» anche le cifre di `scope_facts("consuntivi")` | modulo `consuntivi`; consuntivo senza sede solo al proprietario per chi ha sedi |
+  | `query_qualifications` | scadenziario (`list_deadlines`) per chi pianifica o gestisce persone/sedi, altrimenti le proprie (`list_user_qualifications`) | modulo `qualifiche`; orizzonte «scadenze.orizzonte_giorni» |
+  | `query_vehicles` | scadenziario dei mezzi + elenco mezzi con stato e prossima scadenza (mai `identifier`) | modulo `mezzi`, `plan`/`users.manage`/`sites.manage` |
+  | `query_weather` | `weather::forecast_data` (estratto da `weather_forecast`): fasce già salvate, zona della sede (`zone_of_site`), mai coordinate; nessuna chiamata a MET Norway | modulo `meteo` |
+  | `query_plan` | ultima proposta non scartata (`planning::run_detail`): riepilogo, non pianificati con il motivo, vincoli | modulo `pianificazione`, `plan`/`orders.view_all` |
+
+  Risultato standard (`env`): `periodo` in parole, `totale`, `voci` (al più 30), `altri`, `sintesi` calcolata senza AI,
+  `_fonti` (pagine o record per la console). Le chiavi che iniziano con «_» non vanno al fornitore (`sources_of`).
+- **Disponibilità**: `ai::ag_available` (anche per gli strumenti esistenti, stessi controlli di `ag_run`) e
+  `ag_catalog_for(read_only)`: al modello si offrono solo gli strumenti che la persona può usare; `ag_run` rifiuta
+  comunque. `ai_complete` riceve classe (agente o pulsante) e strumenti offerti (nessuno = niente `tools`).
+- **Ciclo unico** `ai::ag_loop` (agente e assistente): stessi tempi del lotto 1 (classe «agente» per l'agente,
+  «pulsante» per l'assistente, tetto «ai.attesa_agente_totale_s» su tutto); in modalità `Assistant` uno strumento di
+  scrittura o non offerto non si esegue e non diventa proposta (`VIETATO…` al modello, `refused` nella risposta, riga
+  `assistant_tool_refused` nel registro). Raccoglie fonti e periodi (`sources_of`) e il testo dei dati mandati.
+- **Minimizzazione unica** (voce 4): ogni risultato passa da `AiCtx::data` = `ai_strumenti::minimise_value` (via le
+  chiavi `lat`, `lon`, `imei`, `iccid`, `phone`, `email`, `external_id`, `identifier`…; in ogni testo `minimise` del
+  lotto 3: email → nome, telefoni, coordinate; id e orari RFC 3339 intatti) poi etichette e ora locale. Domande e
+  memoria con `AiCtx::min_text`. `scrub_phones`: una data tra parentesi seguita da un orario non è un telefono.
+- **Strumenti esistenti allineati**: `query_incidents` con l'azienda esplicita, sedi nella query, art. 9 in SQL
+  (`ai_centrale::art9_sql`) con fornitore esterno (allarmi sanitari esclusi e contati, esito non inviato), resta un
+  elenco quando non c'è nulla da segnalare; `query_events` sedi PRIMA del LIMIT (prima dopo), dispositivo per
+  etichetta, segnalazioni sanitarie (tipo o misura nel payload) escluse con fornitore esterno; `query_iot_alerts` e
+  `iot_device_telemetry` dispositivo per etichetta (mai l'identificativo); descrizioni degli strumenti riscritte.
+- **Assistente ✦** (`ai::assistant_query`): regola fissa P9 prima di tutto (`assistant_critical`: verbi d'azione anche
+  imperativi e inglesi + parole della catena, nessuna chiamata al modello). Con il processo `assistant` acceso e entro
+  i limiti: `assistant_plan_ex(ext = fornitore esterno)` calcola i dati della domanda (intenti di prima + nuovi ambiti
+  via `ai_strumenti::intent_for` → `run`; con fornitore esterno niente allarmi art. 9 né esito), poi `ag_loop` in sola
+  lettura con la memoria e i dati già letti tra `<dati>`. Risposta: `mode` «agente», `sources` (pagine/record,
+  `norm_source`), `period`, `tools`, `refused`, `flagged_numbers` (`numbers_not_in` contro domanda, memoria e dati),
+  `memory_turns`. Ripiego (AI spenta, oltre i limiti, errore, vuota, troncata, tetto): `mode` «calcolata» con `nota`.
+- **Memoria breve** (`app.ai_conversations`, mig 0198, RLS `tenant_isolation`, `app_rt` lettura/scrittura/cancellazione,
+  trigger stessa azienda): chiave = sha256 dell'impronta della sessione (`mem_key`), una riga per sessione e tipo
+  (`assistente`|`agente`), ultimi N scambi (Parametro della piattaforma «ai.memoria_turni», 0-20, predefinito 6, 0 =
+  spenta), testi minimizzati e accorciati a 2 000 caratteri. Lettura sempre con azienda, persona e sessione. Cancellata
+  da `api::logout` (`mem_forget_session`), da `DELETE /api/ai/memory?kind=` («Nuova conversazione»), da
+  `ai_housekeeping` (sessione non più valida o ferma da oltre un giorno, orologio del DB come le sessioni) e
+  dall'anonimizzazione; nell'export GDPR («conversazioni_ai»). `GET /api/ai/memory?kind=` per ridisegnare il pannello.
+  L'agente ricorda solo le richieste della persona (al posto delle sue risposte `AG_MEM_ANSWER`): le risposte possono
+  riportare testi letti dai dati e con loro in memoria ogni scrittura dovrebbe diventare una proposta (IO-14).
+- Console: pannello dell'assistente con fonti cliccabili (`aiSrcOpen`: allarme → scheda, pagina → `#/pagina`; su
+  telefono chiude il pannello), periodo, dati letti, rifiuti, numeri da verificare, «Nuova conversazione», memoria
+  ridisegnata all'apertura; Agente AI con periodo, fonti, «Nuova conversazione» e il numero di richieste ricordate;
+  etichette dei nuovi strumenti (`AG_ACT_LAB`); descrizione del processo «Assistente operativo» con i dati inviati.
+- e2e: `qa/ai-strumenti-e2e.sh` (61 controlli, finto fornitore locale; in run-all); unità `ai_strumenti::lotto4_tests` (3).
+
 ---
 
 <a id="cap5"></a>

@@ -355,6 +355,36 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A per il rapporto; la sintesi del lotto 2 resta com'era.
   - **Decisione PO**: —
 
+- **AI-L4-1** · Assistente AI · Sedi negli strumenti di turni, ronde, qualifiche, mezzi e meteo — Come le pagine: nessun filtro per sede
+  - **Contesto**: Lotto 4 (02/12/2026). Ogni strumento applica permesso, modulo e sedi della pagina che mostra quei dati. Le pagine Turni (`/api/shift-plans`), Copertura, Cruscotto vigilanza, Scadenziario (qualifiche e mezzi) e Meteo NON filtrano per sede: un operatore limitato a Magazzino Nord vede in pagina anche i turni e le ronde di Deposito Sud. Gli strumenti fanno lo stesso (stessi dati della pagina per la stessa persona). Allarmi, segnalazioni, interventi e consuntivi invece filtrano per sede, sia in pagina sia nello strumento.
+  - **Opzioni**: A) Come le pagine (applicato). B) Applicare le sedi anche a turni, ronde, scadenze e meteo, nelle pagine e negli strumenti insieme (lavoro sulle pagine, fuori dal lotto 4).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L4-2** · Assistente AI · Chi legge la reperibilità con l'AI — Adesso e prossimo cambio: chi vede o gestisce gli allarmi; buchi della catena: chi gestisce la reperibilità
+  - **Contesto**: Lotto 4. La pagina «Reperibilità» è di chi ha «gestire la reperibilità»; i reperibili di adesso si vedono anche in Centrale (`/api/oncall-now-native`, che oggi non chiede alcun permesso oltre al modulo). Lo strumento `query_oncall` chiede di vedere o gestire gli allarmi o la reperibilità (un lavoratore non lo usa); `query_oncall_gaps` solo «gestire la reperibilità», come i turni calcolati dei gruppi. L'AI non cambia mai la reperibilità.
+  - **Opzioni**: A) Così (applicato). B) `query_oncall` a chiunque, come oggi l'endpoint della Centrale. C) Anche `query_oncall` solo a chi gestisce la reperibilità.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L4-3** · Assistente AI · Memoria breve della conversazione — Lato server, per sessione, 6 domande, cancellata all'uscita
+  - **Contesto**: Lotto 4. La memoria (ultime N domande e risposte, Parametro della piattaforma «ai.memoria_turni», iniziale 6, 0 = spenta) sta nel DB (`app.ai_conversations`, RLS, pulizia) legata alla sessione: un nuovo accesso parte senza memoria, l'uscita la cancella, l'anonimizzazione GDPR pure; i testi sono senza email, telefoni e coordinate. La memoria è mandata al fornitore AI insieme alla nuova domanda. L'agente ricorda solo le richieste della persona, non le proprie risposte: le risposte possono riportare testi letti dai dati (note, diari) e con loro in memoria ogni scrittura dell'agente dovrebbe diventare una proposta (regola IO-14). L'alternativa nel browser (sessionStorage) non garantiva la cancellazione all'uscita né il controllo sul contenuto. Nota per le prove: i finti fornitori delle suite che cercavano i comandi di prova in tutta la richiesta ora guardano solo l'ultima domanda (le precedenti sono nella memoria).
+  - **Opzioni**: A) Server, per sessione, 6 domande (applicato). B) Più breve (es. 3) o spenta di base. C) Una per persona e non per sessione (sopravvive a un nuovo accesso: meno sicuro sui computer condivisi).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L4-4** · Assistente AI · Dati letti senza AI come punto di partenza — L'assistente manda al fornitore anche la risposta calcolata
+  - **Contesto**: Lotto 4. Per non perdere le risposte di prima (check-in scaduti, ultimo allarme, ordini attivi) e per rispondere più in fretta, quando la domanda corrisponde a un ambito noto il sistema calcola i dati senza AI e li passa al modello insieme alla domanda; il modello può leggere altro con gli strumenti. Con un fornitore esterno i dati calcolati non contengono allarmi che possono rivelare dati sulla salute né l'esito scritto a mano. Le fonti della risposta comprendono quei dati.
+  - **Opzioni**: A) Così (applicato). B) Solo gli strumenti scelti dal modello (più lento con il server interno, che ragiona a lungo).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L4-5** · Assistente AI · Nome del fornitore in testa al pannello — Fissato all'apertura della console
+  - **Contesto**: Lotto 4. L'etichetta in testa al pannello (es. «OpenAI · sola lettura») è quella dell'apertura della console: se l'amministratore spegne l'assistente con la console aperta, la testata resta uguale fino al ricaricamento, mentre ogni risposta dice da chi viene («calcolata senza AI»).
+  - **Opzioni**: A) Così (applicato). B) Aggiornare la testata a ogni risposta.
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»

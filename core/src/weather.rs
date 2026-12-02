@@ -348,14 +348,19 @@ pub struct WQ { #[serde(default)] pub zone_id: Option<Uuid>, #[serde(default)] p
 pub async fn weather_forecast(State(st): State<AppState>, h: HeaderMap, Query(q): Query<WQ>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "meteo").await?;
-    let days = q.days.unwrap_or(7).clamp(1, 16);
-    let tz = crate::field::tenant_tz(&st, tid).await;
+    forecast_data(&st, tid, q.zone_id, q.days.unwrap_or(7)).await.map(Json)
+}
+/// Lotto 4 AI (02/12/2026): previsioni per zona e per giorno, dalle fasce già salvate (nessuna chiamata a
+/// servizi meteo), per la pagina e per lo strumento dell'agente `query_weather`. Il chiamante controlla il modulo.
+pub(crate) async fn forecast_data(st: &AppState, tid: Uuid, zone_id: Option<Uuid>, days: i64) -> Result<serde_json::Value, (StatusCode, String)> {
+    let days = days.clamp(1, 16);
+    let tz = crate::field::tenant_tz(st, tid).await;
     let now = st.clock.now();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let zones = sqlx::query("SELECT z.id,z.code,z.name,z.lat,z.lon,
             (SELECT count(*) FROM app.sites s WHERE s.weather_zone_id=z.id)::int AS sites_fixed,
             (SELECT max(issued_at) FROM app.weather_slots w WHERE w.zone_id=z.id) AS issued, (SELECT max(source) FROM app.weather_slots w WHERE w.zone_id=z.id) AS source
-         FROM app.weather_zones z WHERE ($1::uuid IS NULL OR z.id=$1) ORDER BY z.name").bind(q.zone_id).fetch_all(&mut *tx).await.map_err(ise)?;
+         FROM app.weather_zones z WHERE ($1::uuid IS NULL OR z.id=$1) ORDER BY z.name").bind(zone_id).fetch_all(&mut *tx).await.map_err(ise)?;
     let tzs = tz.name().to_string();
     let daily = sqlx::query("SELECT zone_id, to_char(valid_from AT TIME ZONE $3,'YYYY-MM-DD') AS d, sum(rain_mm)::float8 AS rain, max(rain_prob) AS prob,
             max(GREATEST(COALESCE(wind_kmh,0),COALESCE(gust_kmh,0)))::float8 AS wind, min(temp_c)::float8 AS tmin, max(temp_c)::float8 AS tmax,
@@ -368,7 +373,7 @@ pub async fn weather_forecast(State(st): State<AppState>, h: HeaderMap, Query(q)
               ORDER BY (z2.lat - s.lat)^2 + ((z2.lon - s.lon) * cos(radians(s.lat)))^2 LIMIT 1)) AS zone_id
          FROM app.sites s ORDER BY s.name").fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    Ok(Json(json!({"days": days, "zones": zones.iter().map(|z| { let zid: Uuid = z.get("id");
+    Ok(json!({"days": days, "zones": zones.iter().map(|z| { let zid: Uuid = z.get("id");
         let zs: Vec<_> = sites.iter().filter(|x| x.try_get::<Option<Uuid>,_>("zone_id").ok().flatten() == Some(zid))
             .map(|x| json!({"id": x.get::<Uuid,_>("id"), "name": x.get::<String,_>("name"), "fixed": x.get::<bool,_>("fixed")})).collect();
         json!({"id": zid, "code": z.get::<String,_>("code"), "name": z.get::<String,_>("name"), "lat": z.get::<f64,_>("lat"), "lon": z.get::<f64,_>("lon"),
@@ -377,7 +382,7 @@ pub async fn weather_forecast(State(st): State<AppState>, h: HeaderMap, Query(q)
             "days": daily.iter().filter(|d| d.get::<Uuid,_>("zone_id") == zid).map(|d| json!({"date": d.get::<String,_>("d"),
                 "rain_mm": num(d, "rain"), "rain_prob": d.try_get::<Option<i32>,_>("prob").ok().flatten(), "wind_kmh": num(d, "wind"),
                 "temp_min": num(d, "tmin"), "temp_max": num(d, "tmax"), "condition": d.try_get::<Option<String>,_>("cond").ok().flatten()})).collect::<Vec<_>>()})
-    }).collect::<Vec<_>>()})))
+    }).collect::<Vec<_>>()}))
 }
 
 /// GET /api/weather/at-risk?days=7 — interventi aperti dei prossimi giorni con un avviso meteo, e il

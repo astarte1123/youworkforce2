@@ -21,7 +21,9 @@ class H(http.server.BaseHTTPRequestHandler):
         raw=self.rfile.read(int(self.headers.get('content-length',0))).decode('utf-8','ignore')
         if '"role":"tool"' in raw:
             return self.j({"choices":[{"message":{"role":"assistant","content":"ok"}}]})
-        em = 'fantasma@nessuno.test' if 'FANTASMA' in raw else sys.argv[1]
+        # lotto 4: l'agente ricorda le richieste precedenti della sessione: si guarda solo l'ultima
+        last=[m.get('content') or '' for m in json.loads(raw).get('messages',[]) if m.get('role')=='user'][-1:]
+        em = 'fantasma@nessuno.test' if 'FANTASMA' in (last[0] if last and isinstance(last[0],str) else raw) else sys.argv[1]
         args={"model_code":"teltonika-gh-5200","external_id":"AI"+str(abs(hash(raw))%10**9),"worker_email":em,"make_profile":True}
         self.j({"choices":[{"message":{"role":"assistant","content":None,"tool_calls":[{"id":"c1","type":"function","function":{"name":"onboard_device","arguments":json.dumps(args)}}]}}]})
     def j(self,o):

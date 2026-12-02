@@ -471,7 +471,7 @@ async function doLogin(){
     document.body.classList.remove('login-bg'); renderShell();
   }catch(e){ $('#msg').textContent=loginErrorText(e,store.slug); }
 }
-async function logout(){ try{SSE&&SSE.close()}catch(e){} try{await api('/logout',{method:'POST'});}catch(e){} ME=null; location.hash=''; renderLogin(); }
+async function logout(){ try{SSE&&SSE.close()}catch(e){} try{await api('/logout',{method:'POST'});}catch(e){} ME=null; AI_SRC=[]; _aiMemDone=false; location.hash=''; renderLogin(); }
 async function stopImpersonate(){ try{SSE&&SSE.close()}catch(e){} try{ await api('/impersonate/stop',{method:'POST'}); }catch(e){ toast(e,'bad'); return; }
   location.href='/superadmin.html'; }
 
@@ -525,10 +525,11 @@ function renderShell(){
     style="position:fixed;right:22px;bottom:22px;z-index:45;width:56px;height:56px;border-radius:50%;border:none;
     background:var(--ink);color:var(--ink-fg);box-shadow:var(--sh-lg);cursor:pointer"><i class="ic-sparkles fab-i"></i></button>
   <div id="ai" class="card hide" style="position:fixed;right:22px;bottom:90px;z-index:46;width:min(400px,92vw);max-height:70vh;display:flex;flex-direction:column">
-    <div class="card-h"><div class="row" style="gap:var(--s-8)"><b>Assistente</b><span class="tag sim">${AI_FEAT.assistant?esc(AI_INFO.provider_label||'AI')+' · sola lettura':'deterministico · sola lettura'}</span></div>
-      <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente"><i class=ic-x></i></button></div>
+    <div class="card-h"><div class="row" style="gap:var(--s-8)"><b>Assistente</b><span class="tag sim">${AI_FEAT.assistant?esc(AI_INFO.provider_label||'AI')+' · sola lettura':'calcolata senza AI · sola lettura'}</span></div>
+      <div class="ai-pan-acts"><button type="button" class="btn ghost small" onclick="aiNewChat()">Nuova conversazione</button>
+      <button class="btn-ico btn ghost" onclick="toggleAI()" aria-label="Chiudi l’assistente"><i class=ic-x></i></button></div></div>
     <div id="aiLog" class="card-b" style="overflow:auto;flex:1;display:flex;flex-direction:column;gap:var(--s-10)">
-      <div class="small mut">Chiedi in linguaggio naturale. Es: «check-in scaduti al sito Milano», «ricostruisci l'ultimo allarme», «interventi attivi».</div></div>
+      <div class="small mut">${esc(AI_HINT)}</div></div>
     <div class="card-h" style="border-top:1px solid var(--line-soft);border-bottom:none">
       <input id="aiQ" aria-label="Domanda all’assistente" placeholder="Scrivi una domanda…" onkeydown="if(event.key==='Enter')askAI()">
       <button class="btn" onclick="askAI()">Invia</button></div>
@@ -5816,7 +5817,7 @@ async function ruleDel(id){ if(!await askConfirm('Eliminare la regola?'))return;
   try{ await api('/sensor-rules/'+id,{method:'DELETE'}); toast('Eliminata','ok'); renderSensorRules(); }catch(e){ toast(e,'bad'); } }
 // ---------------- AI (impostazioni per processo; il fornitore lo sceglie il gestore della piattaforma) ----------------
 const AI_FEAT_LAB={
-  assistant:['Assistente operativo','Risposte in linguaggio naturale su dati del tenant (pulsante dell’assistente in basso a destra). Senza AI resta il piano deterministico. Scrive anche le frasi di consiglio in pianificazione (tecnico suggerito, sostituti, proposta di turni): al fornitore vanno nomi delle persone e carichi di lavoro, mai le email.'],
+  assistant:['Assistente operativo','Risposte in linguaggio naturale su tutti gli ambiti che la persona vede (pulsante dell’assistente in basso a destra): allarmi, check-in, turni, reperibilità, ronde, ore e spese, qualifiche, mezzi, meteo, pianificazione. Legge soltanto, con gli stessi permessi e sedi delle pagine, e mostra le fonti e il periodo; ricorda le ultime domande della sessione. Al fornitore AI vanno la domanda e i dati letti per rispondere: nomi delle persone, sedi, orari, stati, ore lavorate, scadenze; mai email, telefoni, coordinate o identificativi dei dispositivi; con un fornitore esterno niente allarmi che possono rivelare dati sulla salute né note scritte a mano. Senza AI resta la risposta calcolata. Scrive anche le frasi di consiglio in pianificazione (tecnico suggerito, sostituti, proposta di turni).'],
   agent:['Agente AI (azioni su DB)','L\'AI analizza i dati e SCRIVE nelle tabelle (nota diario, riga consuntivo, nota su un allarme, report). Scritture sensibili con conferma; catena sicurezza vietata. Comprende i «Report AI per ambito» della pagina Agente: al fornitore vanno solo le cifre calcolate dal sistema (conteggi, durate, classifiche per tipo, sede, percorso o attività), mai nomi, email, telefoni o coordinate; con un fornitore esterno gli allarmi che possono rivelare dati sulla salute non ci sono.'],
   incident_summary:['Sintesi allarmi','Riassunto e prossime verifiche su un allarme (pulsante «Sintesi AI» nella scheda dell’allarme in Centrale). Al fornitore AI vanno tipo, stato e sede dell’allarme, da quanto è aperto, il lavoratore (nome e ruolo, mai l’email), il dispositivo con batteria e ultimo contatto, la posizione in parole (mai le coordinate), il passo della catena di avviso, i reperibili di turno (nomi), la cronologia recente con le note e gli allarmi precedenti della stessa persona o dello stesso dispositivo (quanti e di che tipo). Con un fornitore esterno uomo a terra, cadute e immobilità non sono mai inclusi.'],
   sensor_suggest:['Suggerimento regole sensori','Proposte di regole dai dati telemetrici (in Collegamento dispositivi).'],
@@ -5876,13 +5877,18 @@ async function aiFeatSet(feature,el){
 const AG_ACT_LAB={query_incidents:'Letto: allarmi',query_checkins:'Letto: check-in',query_events:'Letto: eventi dei dispositivi',query_work_orders:'Letto: interventi',get_consuntivo:'Letto: consuntivo',
   query_iot_alerts:'Letto: allarmi IoT',iot_device_telemetry:'Letto: valori di un sensore IoT',suggest_device_model:'Cercato: modello di dispositivo a catalogo',device_readiness:'Verificato: prontezza di un dispositivo',
   add_diary_entry:'Scritto: nota di diario',add_incident_note:'Scritto: nota su un allarme',add_timesheet_line:'Scritto: riga di consuntivo',add_expense:'Scritto: spesa',save_report:'Scritto: report',
-  create_work_order:'Crea intervento (bozza)',create_sensor_rule:'Crea regola sensori',onboard_device:'Attiva un nuovo dispositivo (kit di attivazione)'};
+  create_work_order:'Crea intervento (bozza)',create_sensor_rule:'Crea regola sensori',onboard_device:'Attiva un nuovo dispositivo (kit di attivazione)',
+  // lotto 4: strumenti di sola lettura
+  query_shifts:'Letto: turni',query_coverage_gaps:'Letto: buchi di copertura dei turni',query_oncall:'Letto: reperibili',query_oncall_gaps:'Letto: buchi della reperibilità',
+  query_patrols:'Letto: ronde',query_timesheets:'Letto: ore e spese',query_qualifications:'Letto: qualifiche in scadenza',query_vehicles:'Letto: mezzi e scadenze',
+  query_weather:'Letto: meteo',query_plan:'Letto: pianificazione automatica'};
 function agLab(n){ return AG_ACT_LAB[n]||humanizeCode(n)||'Azione'; }
 // Argomenti in chiaro (mai JSON grezzo né ID): «Stato: aperto · Ultime 24 ore»
 const AG_ARG_LAB={state:'Stato',limit:'Massimo',hours:'Ultime ore',timesheet_id:'Consuntivo',body:'Testo',work_order_id:'Intervento',incident_id:'Allarme',text:'Testo',
   activity:'Attività',work_date:'Data',minutes:'Minuti',rate_eur:'Tariffa €',description:'Descrizione',amount_eur:'Importo €',title:'Titolo',kind:'Tipo',instructions:'Istruzioni',
   priority:'Priorità',metric:'Metrica',op:'Condizione',threshold:'Soglia',etype:'Evento',label:'Etichetta',device_external_id:'Dispositivo',query:'Ricerca',category:'Categoria',
-  model_code:'Modello',external_id:'Identificativo / IMEI',worker_email:'Lavoratore',group_name:'Gruppo',make_profile:'Crea profilo di protezione'};
+  model_code:'Modello',external_id:'Identificativo / IMEI',worker_email:'Lavoratore',group_name:'Gruppo',make_profile:'Crea profilo di protezione',
+  persona:'Persona',dal:'Dal giorno',giorni:'Giorni',gruppo:'Gruppo',sede:'Sede'};
 function agArgs(a){ if(!a||typeof a!=='object') return '';
   const val=(k,v)=>{ if(v===null||v===undefined||v==='') return null; if(typeof v==='boolean') return v?'sì':'no';
     if(k==='state'&&v==='tutti') return 'tutti';
@@ -5903,7 +5909,8 @@ async function vAgente(v){
   <div class="card pad">
     <div class="field"><label>Cosa deve fare l'agente?</label>
       <textarea id="agGoal" rows="3" placeholder="es. «controlla i check-in scaduti e registra una nota di diario», «riepiloga gli allarmi aperti del sito Milano in un report»"></textarea></div>
-    <button class="btn" onclick="agentRun(this)"><i class=ic-sparkles></i>Esegui</button>
+    <div class="ai-pan-acts"><button class="btn" onclick="agentRun(this)"><i class=ic-sparkles></i>Esegui</button>
+      <button type="button" class="btn ghost" onclick="agentNewChat()">Nuova conversazione</button><span id="agMem" class="small mut"></span></div>
     <div id="agOut" style="margin-top:var(--s-12)"></div></div>
   <div class="card pad rep-card"><div class="card-h rep-card-h"><h2>Report AI per ambito</h2></div>
     <div class="small mut">Scegli l’ambito: il sistema calcola le cifre del periodo con i tuoi permessi e le tue sedi, l’AI scrive solo il commento.</div>
@@ -5916,14 +5923,21 @@ async function vAgente(v){
     <div id="repWhat" class="small mut"></div>
     <div id="repOut" class="rep-out"></div>
     <div id="repList" class="rep-out"></div></div>`;
-  repScopesLoad(); loadReports();
+  repScopesLoad(); loadReports(); agentMemShow();
 }
+// lotto 4: l'agente ricorda le ultime richieste della sessione (si cancellano con «Nuova conversazione» e all'uscita)
+async function agentMemShow(){ const m=$('#agMem'); if(!m) return;
+  try{ const r=await api('/ai/memory?kind=agente'); const n=((r&&r.turns)||[]).length;
+    m.textContent=n===1?'L’agente ricorda l’ultima richiesta di questa sessione.':n?`L’agente ricorda le ultime ${n} richieste di questa sessione.`:''; }catch(e){ m.textContent=''; } }
+async function agentNewChat(){ try{ await api('/ai/memory?kind=agente',{method:'DELETE'}); toast('Nuova conversazione: l’agente non ricorda più le richieste precedenti','ok'); }catch(e){ toast(e,'bad'); }
+  agentMemShow(); const o=$('#agOut'); if(o) o.innerHTML=''; }
 async function agentRun(btn){
   const goal=$('#agGoal').value.trim(); if(!goal)return toast('Scrivi una richiesta','warn');
   const box=$('#agOut'); btn.disabled=true; box.innerHTML='<div class="small mut">L\'agente lavora (legge e scrive)…</div>';
   try{ const r=await api('/ai/agent',{method:'POST',body:JSON.stringify({goal})});
     let h='';
-    if(r.answer) h+=aiCardHtml(aiProvLab(r),r.answer);
+    if(r.answer) h+=aiCardHtml(aiProvLab(r),r.answer,(r.period?`<div class="small mut ai-meta">Periodo: ${esc(r.period)}</div>`:'')
+      +((r.sources||[]).length?`<div class="ai-srcs small"><b>Fonti</b> <span class="ai-cites">${r.sources.map(s=>{ const i=AI_SRC.push(s)-1; return `<button type="button" class="ai-src" onclick="aiSrcOpen(${i})">${esc(s.label||'Fonte')}</button>`; }).join('')}</span></div>`:''));
     if(r.error) h+=aiErrHtml(r.error);
     if((r.actions||[]).length){ h+=`<div class="small mut" style="margin:var(--s-6) 0">Azioni eseguite:</div>`+r.actions.map(a=>{
       const okw=a.error?`<span class="chip s-da_correggere">errore: ${esc(a.error)}</span>`:(a.wrote?'<span class="chip s-attivo">scritto su DB</span>':'<span class="chip">lettura</span>');
@@ -5936,7 +5950,7 @@ async function agentRun(btn){
         <div class="row" style="gap:var(--s-6)"><button class="btn ok small" onclick="agentConfirm(this,${i})">Conferma</button>
           <button class="btn ghost small" onclick="this.closest('.spread').remove()">Annulla</button></div></div>`).join('')+`</div>`; }
     if(!h) h='<div class="small mut">Nessuna azione.</div>';
-    box.innerHTML=h;
+    box.innerHTML=h; agentMemShow();
   }catch(e){ box.innerHTML=aiErrHtml(e); }
   finally{ btn.disabled=false; }
 }
@@ -8007,7 +8021,33 @@ async function ocSave(id){
 async function ocDel(id){ if(!await askConfirm('Eliminare?'))return; try{await api('/oncall/'+id,{method:'DELETE'}); toast('Eliminata','ok'); route();}catch(e){toast(e,'bad');} }
 
 // ---------------- assistant ----------------
-function toggleAI(){ $('#ai').classList.toggle('hide'); if(!$('#ai').classList.contains('hide')) $('#aiQ').focus(); }
+// Lotto 4 AI (P1-5, 02/12/2026): l'assistente risponde su tutti gli ambiti che la persona vede, in SOLA LETTURA
+// (agente con i soli strumenti di lettura), con le fonti cliccabili e il periodo coperto; ricorda le ultime
+// domande della sessione (si cancellano con «Nuova conversazione» e all'uscita). Senza AI: risposta calcolata.
+const AI_HINT='Chiedi su allarmi, turni, reperibilità, ronde, ore e spese, qualifiche, mezzi, meteo e pianificazione. Es.: «chi è reperibile adesso?», «turni di domani», «consuntivi da approvare», «ronde di oggi». L’assistente legge soltanto: non agisce sugli allarmi.';
+let AI_SRC=[], _aiMemDone=false;
+function toggleAI(){ $('#ai').classList.toggle('hide'); if(!$('#ai').classList.contains('hide')){ $('#aiQ').focus(); aiMemLoad(); } }
+// la conversazione di questa sessione (dopo un ricaricamento della pagina)
+async function aiMemLoad(){ if(_aiMemDone) return; _aiMemDone=true;
+  try{ const m=await api('/ai/memory?kind=assistente'); const T=(m&&m.turns)||[]; if(!T.length) return;
+    aiBubble(`<span class="small mut">Domande precedenti di questa sessione (${T.length}): l’assistente le usa per capire quelle che seguono.</span>`,false);
+    T.forEach(x=>{ aiBubble(esc(x.q),true); aiBubble(`<div class="ai-text">${esc(x.a)}</div>`,false); }); }catch(e){} }
+async function aiNewChat(){ try{ await api('/ai/memory?kind=assistente',{method:'DELETE'}); }catch(e){}
+  AI_SRC=[]; $('#aiLog').innerHTML=`<div class="small mut">${esc(AI_HINT)}</div>`; toast('Nuova conversazione: le domande precedenti sono state dimenticate','ok'); }
+function aiSrcOpen(i){ const s=AI_SRC[i]; if(!s) return;
+  if(s.kind==='incident'&&s.id){ openIncident(s.id); return; }
+  if(s.page){ if(innerWidth<=820) toggleAI(); location.hash='#/'+s.page; } }
+function aiAnswerHtml(r){
+  const srcs=(r.sources||[]).map(s=>{ const i=AI_SRC.push(s)-1; return `<button type="button" class="ai-src" onclick="aiSrcOpen(${i})">${esc(s.label||'Fonte')}</button>`; });
+  const prov=r.mode==='agente'?aiProvLab(r)+' · sola lettura':(r.mode==='rifiuto'?'regola fissa, senza AI':'calcolata senza AI');
+  const read=(r.tools||[]).filter(x=>x.ok).map(x=>agLab(x.name).replace(/^Letto: /,''));
+  return `<div class="ai-text">${esc(String(r.answer||'').trim()||AI_EMPTY)}</div>${aiNoteHtml(r.nota)}
+    ${r.period?`<div class="small mut ai-meta">Periodo: ${esc(r.period)}</div>`:''}
+    ${read.length?`<div class="small mut ai-meta">Dati letti: ${esc([...new Set(read)].join(', '))}</div>`:''}
+    ${(r.refused||[]).length?`<div class="small ai-warn">L’AI ha chiesto di usare uno strumento non consentito: rifiutato, l’assistente legge soltanto.</div>`:''}
+    ${(r.flagged_numbers||[]).length?`<div class="small ai-warn">Numeri da verificare (non sono nei dati letti): ${esc(r.flagged_numbers.join(', '))}</div>`:''}
+    ${srcs.length?`<div class="ai-srcs small"><b>Fonti</b> <span class="ai-cites">${srcs.join('')}</span></div>`:''}
+    <div class="small mut ai-meta"><span class="tag sim">${esc(prov)}</span>${r.memory_turns?` <span class="tag">${r.memory_turns===1?'ricorda 1 domanda':`ricorda ${r.memory_turns} domande`}</span>`:''}</div>`; }
 function aiBubble(html,me){ const log=$('#aiLog');
   log.append(el(`<div class="b-box" style="align-self:${me?'flex-end':'flex-start'};max-width:90%;background:${me?'var(--info-soft)':'var(--surface2)'};
     ">${html}</div>`));
@@ -8017,9 +8057,7 @@ async function askAI(){
   aiBubble(esc(q),true);
   const wait=el('<div class="small mut" style="align-self:flex-start">…</div>'); $('#aiLog').append(wait);
   try{ const r=await api('/assistant',{method:'POST',body:JSON.stringify({q})}); wait.remove();
-    const src=(r.sources||[]).length?`<div class="small mut" style="margin-top:var(--s-6)">Fonti: ${r.sources.map(s=>`<span class="tag">${esc(humanizeCode(s.type)||"Fonte")}${s.site?' · '+esc(s.site):''}${s.title?' · '+esc(s.title):''}</span>`).join(' ')}</div>`:'';
-    const per=r.period?`<span class="tag">${esc(r.period)}</span>`:'';
-    aiBubble(`${esc(String(r.answer||'').trim()||AI_EMPTY)}${aiNoteHtml(r.nota)}<div class="small mut" style="margin-top:var(--s-6)">${per} <span class="tag sim">${esc(aiProvLab(r))}</span></div>${src}`,false);
+    aiBubble(aiAnswerHtml(r),false);
   }catch(e){ wait.remove(); aiBubble(aiErrHtml(e),false); }
 }
 

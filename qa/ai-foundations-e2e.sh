@@ -42,6 +42,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if mode=='reason': return self.msg({"role":"assistant","content":"","reasoning_content":"ragiono a lungo"},"length")
         if '"tools"' in raw:
             if '"role":"tool"' in raw or '"role": "tool"' in raw: return self.msg({"role":"assistant","content":"Fatto."},"stop")
+            # lotto 4: l'agente ricorda le richieste precedenti della sessione: si guarda solo l'ultima
+            raw=[c if isinstance(c,str) else json.dumps(c) for c in [m.get('content') or '' for m in json.loads(raw).get('messages',[]) if m.get('role')=='user']][-1:] or [raw]; raw=raw[0]
             if 'CHECKX' in raw: return self.call("query_checkins",{})
             if 'IOTX' in raw: return self.call("query_iot_alerts",{})
             m=re.search(r'TELX=([A-Za-z0-9-]+)',raw)

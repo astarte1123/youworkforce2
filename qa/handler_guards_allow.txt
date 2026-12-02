@@ -98,3 +98,4 @@ GET    /api/auth/providers              auth,module  # pubblico: la pagina di ac
 GET    /api/auth/oidc/start             auth,module  # avvio del login: nessuna sessione ancora (state + PKCE sul server)
 GET    /api/auth/oidc/callback          auth,module  # ritorno da Autentika: lo state monouso identifica il login
 POST   /api/auth/backchannel-logout     auth,module,perm  # chiamata server-server di Autentika: logout_token firmato e verificato
+POST   /api/ai/agent                    perm    # lotto 4 AI: il permesso è per strumento (ag_available/ag_run, stessi controlli delle pagine) dentro ag_loop; l'agente di per sé è di ogni persona con il processo «agent» acceso

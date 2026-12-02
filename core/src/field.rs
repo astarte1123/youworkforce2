@@ -2022,11 +2022,16 @@ pub(crate) fn patrol_current_slots(dm: &str, ft: chrono::NaiveTime, tt: chrono::
 /// Cruscotto vigilanza: ronde in corso (live), ronde dovute vs svolte oggi (giorno e orari nel fuso
 /// della sede del giro, o del tenant), anomalie di giornata. Gli slot mancati riportano l'incidente.
 pub async fn patrol_dashboard(State(st): State<AppState>, h: HeaderMap) -> R {
-    use chrono::Duration;
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "giri").await?;
     // CA-11: il cruscotto mostra dove sono le guardie: solo a chi supervisiona
     if !is_supervisor(&s) { return Err(err(StatusCode::FORBIDDEN, "cruscotto vigilanza riservato a chi supervisiona")); }
+    patrol_dashboard_data(&st, tid).await.map(Json)
+}
+/// Lotto 4 AI (02/12/2026): dati del cruscotto vigilanza per la pagina e per lo strumento dell'agente
+/// `query_patrols` (stessa regola, un solo codice). Il chiamante controlla modulo e permesso.
+pub(crate) async fn patrol_dashboard_data(st: &AppState, tid: Uuid) -> Result<Value, (StatusCode, String)> {
+    use chrono::Duration;
     let now = st.clock.now(); // orologio controllabile (coerente col resto; TEST_CLOCK)
     let ttz: chrono_tz::Tz = sqlx::query_scalar::<_,String>("SELECT timezone FROM app.tenants WHERE id=$1").bind(tid)
         .fetch_optional(&st.owner_pool).await.ok().flatten().and_then(|z| parse_tz(&z)).unwrap_or(chrono_tz::Europe::Rome);
@@ -2090,8 +2095,8 @@ pub async fn patrol_dashboard(State(st): State<AppState>, h: HeaderMap) -> R {
         "started_at":r.get::<chrono::DateTime<chrono::Utc>,_>("started_at").to_rfc3339(),
         "done":r.get::<i32,_>("done"),"total":r.get::<i32,_>("total"),
         "dev_lat":r.try_get::<f64,_>("dev_lat").ok(),"dev_lon":r.try_get::<f64,_>("dev_lon").ok() })).collect();
-    Ok(Json(json!({"live":live_v,"slots":slots,"timezone":ttz.name(),"today_local":now.with_timezone(&ttz).format("%Y-%m-%d").to_string(),
-        "summary":{"svolte":done_n,"mancanti":miss_n,"attese":up_n,"anomalie_oggi":anom_today}})))
+    Ok(json!({"live":live_v,"slots":slots,"timezone":ttz.name(),"today_local":now.with_timezone(&ttz).format("%Y-%m-%d").to_string(),
+        "summary":{"svolte":done_n,"mancanti":miss_n,"attese":up_n,"anomalie_oggi":anom_today}}))
 }
 
 /// CA-12: ronda pianificata non svolta entro la scadenza -> incidente «Ronda mancata» (escalation
@@ -2622,7 +2627,6 @@ pub async fn delete_coverage(State(st): State<AppState>, h: HeaderMap, Path(id):
 /// coprono l'INTERA fascia (con sede/qualifica giusta) e segnala i giorni sotto il minimo (i "buchi").
 pub async fn coverage_check(State(st): State<AppState>, h: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>) -> R {
-    use chrono::{Datelike, TimeZone};
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "workforce").await?;
     // CA-10: la copertura (chi è in turno dove) è un dato di pianificazione, non di tutti
@@ -2635,6 +2639,14 @@ pub async fn coverage_check(State(st): State<AppState>, h: HeaderMap,
     if (to - from).num_days() > 62 { to = from + chrono::Duration::days(62); } // cap
     // filtro facoltativo a un singolo requisito (?requirement=<id>)
     let only: Option<Uuid> = q.get("requirement").and_then(|v| Uuid::parse_str(v).ok());
+    let (gaps, n_reqs) = coverage_gaps_compute(&st, tid, tz, from, to, only).await;
+    Ok(Json(json!({"gaps":gaps,"requirements":n_reqs,"from":from.to_rfc3339(),"to":to.to_rfc3339()})))
+}
+/// Lotto 4 AI (02/12/2026): i buchi di copertura calcolati per la pagina e per lo strumento dell'agente
+/// `query_coverage_gaps` (stessa regola, un solo codice). Ritorna i buchi e il numero di requisiti.
+pub(crate) async fn coverage_gaps_compute(st: &AppState, tid: Uuid, tz: chrono_tz::Tz, from: chrono::DateTime<chrono::Utc>, to: chrono::DateTime<chrono::Utc>,
+    only: Option<Uuid>) -> (Vec<Value>, usize) {
+    use chrono::Datelike;
     let reqs = sqlx::query("SELECT c.id,c.site_id,c.days_mask,c.cov_start,c.cov_end,c.min_people,c.required_qualification,s.name AS site
         FROM app.coverage_requirements c LEFT JOIN app.sites s ON s.id=c.site_id WHERE c.tenant_id=$1 AND ($2::uuid IS NULL OR c.id=$2)")
         .bind(tid).bind(only).fetch_all(&st.owner_pool).await.unwrap_or_default();
@@ -2673,7 +2685,7 @@ pub async fn coverage_check(State(st): State<AppState>, h: HeaderMap,
             d = d.succ_opt().unwrap();
         }
     }
-    Ok(Json(json!({"gaps":gaps,"requirements":reqs.len(),"from":from.to_rfc3339(),"to":to.to_rfc3339()})))
+    (gaps, reqs.len())
 }
 /// Equità (vincolo MORBIDO, informativo): distribuzione del carico per persona nell'intervallo —
 /// ore, numero turni, weekend, notti. Aiuta a bilanciare; non blocca nulla.

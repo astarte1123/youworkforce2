@@ -6,6 +6,7 @@ mod field;
 mod ai;
 mod ai_centrale; // lotto 2 AI «Centrale»: suggerimento di smistamento, sintesi arricchita, passaggio di consegne
 mod ai_documenti; // lotto 3 AI «Documenti»: rapporto post-incidente, report per ambito
+mod ai_strumenti; // lotto 4 AI «Strumenti dell'agente»: strumenti di sola lettura, assistente sopra l'agente, memoria breve
 mod oncall; mod crypto;
 #[allow(dead_code)] mod escalation; // calcolo dei gradini di escalation (libreria pura, testata)
 mod delivery; // canali di consegna nativi dell'escalation (SMS/voce/email, sink di prova)
@@ -665,6 +666,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/ai/features", get(api::ai_features_get).post(api::ai_features_set))
         .route("/api/ai/agent", post(api::ai_agent))
         .route("/api/ai/agent/confirm", post(api::ai_agent_confirm))
+        .route("/api/ai/memory", get(ai_strumenti::ai_memory_get).delete(ai_strumenti::ai_memory_clear))
         .route("/api/ai/reports", get(api::ai_reports_list))
         .route("/api/ai/reports/generate", post(ai_documenti::scope_report_generate))
         .route("/api/ai/reports/:id", get(api::ai_report_get))

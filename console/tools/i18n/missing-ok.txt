@@ -110,3 +110,37 @@ la presa in carico resta salva-vita
 3 volte su 12
 preso in carico dopo 4 minuti
 chiamato al {0}, ok
+# lotto 4 AI (02/12/2026): istruzioni al modello, parole chiave dell'assistente senza AI e dati di prova dei test unitari
+QUALIFICHE E PATENTINI scaduti o in scadenza entro N giorni, per persona.
+SCRITTURA: aggiunge una spesa a un proprio consuntivo.
+SCRITTURA: registra una nota nel diario di lavoro.
+SCRITTURA: salva un report di testo consultabile in seguito.
+VIETATO: l'assistente è in sola lettura e può usare solo gli strumenti di lettura offerti: nessuna scrittura né proposta. Se la persona vuole agire, lo fa a mano nella console.
+che tempo fa? pioggia domani?
+check-in scaduti al sito milano
+chi lavora
+chi è reperibile adesso?
+chiamare mario@x.it al 333-1234567, posizione 45.46427, 9.18951
+ci sono buchi nella reperibilità?
+consuntivi da approvare
+fai salire
+gli id restano
+moduli degradati
+non pianificat
+ordini attivi
+ore lavorate
+ore registrate
+patentini scaduti
+pianificazione automatica
+piano automatico
+piano proposto
+prendi in carico
+previsioni del tempo
+proposta di pianificazione
+ricostruisci l'ultimo allarme
+ronde di oggi
+sensori che non comunicano
+senza nessun
+turni di domani
+L’agente ricorda le ultime
+richieste di questa sessione.
