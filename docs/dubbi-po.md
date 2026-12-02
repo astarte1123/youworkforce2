@@ -343,10 +343,16 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
 
-- **AI-L3-6** · Interventi · «Completati nel periodo» nei report — Data di completamento approssimata
-  - **Contesto**: Lotto 3. `app.work_orders` non ha una data di completamento: il report conta come «completati nel periodo» gli interventi completati il cui ultimo aggiornamento cade nel periodo (`updated_at`), e la cifra lo dice. Un intervento completato e poi ritoccato (es. firma o nota dopo giorni) cambia periodo.
-  - **Opzioni**: A) Così, con la voce esplicita (applicato). B) Aggiungere `completed_at` (migrazione) valorizzato al passaggio a «completato».
+- **AI-L3-6** · Interventi · «Completati nel periodo» nei report — Data di completamento vera dalla revisione, ma senza storia per i completamenti vecchi
+  - **Contesto**: Lotto 3, rivisto il 01/12/2026. Prima il report usava `updated_at`, che cambia a ogni modifica (anche indiretta: un cliente cancellato mette a NULL `client_id` e «ridata» l'intervento). Ora c'è `work_orders.completed_at` (mig 0197), scritto solo nel passaggio a «completato» con l'orologio di dominio, e il report filtra su quello. Per gli interventi completati prima della revisione la data viene dal registro attività («order_complete»): nel DB di sviluppo 59 interventi su 3 089 completati; gli altri (dati dimostrativi o completati fuori dalla console) restano senza data e non contano come «completati nel periodo». Gli annullati si contano tra quelli creati nel periodo (non c'è una data di annullamento).
+  - **Opzioni**: A) Così (applicato). B) Stimare la data mancante (es. dalla firma `signed_at` o dal primo consuntivo), segnandola come stimata. C) Aggiungere anche `cancelled_at`.
   - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
+- **AI-L3-7** · Assistente AI · Testi liberi nella bozza del rapporto con un fornitore esterno — Non inviati: solo dati strutturati
+  - **Contesto**: Revisione del lotto 3 (01/12/2026). Note, esito e testi liberi della cronologia possono contenere dati sulla salute anche su allarmi non sanitari (es. SOS con nota «malore… sospetta frattura»): la regola art. 9 per tipo di allarme non li ferma. Scelta prudente applicata come predefinita: con un fornitore AI NON dichiarato in sede, alla bozza del rapporto vanno solo i dati strutturati (tipo, orari, durate, catena di avviso, persone e loro ruolo, chi ha preso in carico e chiuso); note, esito, esiti dei cambi di stato e note di attribuzione no (al loro posto «testo libero non inviato al fornitore AI esterno») e il modello è avvisato di lasciare «DA COMPILARE» le parti che ne avrebbero bisogno. La pagina lo spiega sotto il pulsante. Con un server interno tutto come prima (testi senza email, telefoni e coordinate). Restano da decidere i processi del lotto 2 che mandano la cronologia con le note a un fornitore esterno per gli allarmi non sanitari (sintesi AI).
+  - **Opzioni**: A) Nessun testo libero al fornitore esterno nel rapporto (applicato). B) Mandarli dopo un filtro di parole sanitarie (incompleto per natura). C) Estendere la regola A anche alla «Sintesi AI» del lotto 2.
+  - **Applicato nel frattempo**: A per il rapporto; la sintesi del lotto 2 resta com'era.
   - **Decisione PO**: —
 
 ### Console, superadmin e i18n

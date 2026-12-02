@@ -960,10 +960,21 @@ non bastano (di solito fattori contributivi e azioni correttive, che decide chi 
 «Numeri da verificare». Le sezioni che hai già scritto restano tue. Ogni sezione dice da dove viene il
 testo: **Testo dell'AI**, **Testo dell'AI modificato da te**, oppure niente se l'hai scritto tu.
 
+Con un fornitore AI **esterno** all'AI vanno solo i dati strutturati (orari, persone, catena di avviso):
+**note, esito e testi liberi della cronologia no**, perché possono contenere dati sulla salute; la pagina lo dice
+sotto il pulsante e le parti narrative restano da scrivere a mano. Con un server AI interno all'azienda vanno
+anche le note (senza email, telefoni e coordinate).
+
+**Nuova versione del rapporto** parte dal testo dell'ultima versione firmata: le fonti sono riportate ai dati di
+adesso e una sezione scritta dall'AI resta marcata come tale («Testo dell'AI della versione precedente», oppure
+«modificato» se la cambi).
+
 **Firma e salva** chiede conferma: il rapporto porta il tuo nome come persona che lo **convalida e firma**
 (mai l'AI) e diventa la **versione 1, 2, …**: una versione firmata non si modifica più; per correggerla si
-salva una nuova versione. Se nel frattempo un collega ha salvato una versione, il salvataggio si ferma e
-chiede di rileggere l'ultima. I dati del sistema li ricalcola il server al salvataggio; i riferimenti che
+salva una nuova versione. Se nel frattempo un collega ha salvato una versione, o se i dati dell'allarme sono cambiati
+(una nuova voce di cronologia, un nuovo assegnatario), il salvataggio si ferma: la pagina ricarica i dati e
+chiede di controllare le fonti prima di firmare di nuovo. Il rapporto firmato mostra nome e ruolo di chi
+l'ha firmato com'erano alla firma. I dati del sistema li ricalcola il server al salvataggio; i riferimenti che
 non esistono vengono tolti anche lì; il marchio «testo dell'AI» lo mette il sistema (un testo qualsiasi
 non può essere fatto passare per testo dell'AI, un testo dell'AI resta marcato anche se incollato). Nel
 rapporto firmato ogni sezione dice «Testo dell'AI · fornitore», «Testo dell'AI modificato da chi firma» o

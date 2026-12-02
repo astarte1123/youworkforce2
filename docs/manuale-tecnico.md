@@ -655,8 +655,37 @@ Lotto 3 AI «Documenti» (P1-2 + report per ambito, 01/12/2026), codice in `core
   `TL_PLAIN` toglie l'icona HTML dalle etichette della cronologia (prima restava nel testo delle fonti).
   Agente: «Report AI per ambito» (`repScopesLoad`, `reportGen`, `repScopeHtml`). Pagina AI: processo
   `incident_report` «Bozza del rapporto sull'allarme» con i dati inviati.
-- e2e: `qa/ai-documenti-e2e.sh` (50 controlli, finto fornitore locale; in run-all); unità
-  `ai_documenti::lotto3_tests` (4).
+- **Revisione del lotto 3** (01/12/2026, mig 0197):
+  - `scrub_phones`: cifre con al massimo 3 separatori alla volta tra spazio, «-», «.», «/», «(», «)», inizio con cifra,
+    «+» o «(»; 9-15 cifre, o «+» e 8+; le date (`date_at`: gg/mm[/aa|aaaa] con «/», «.», «-»; aaaa-mm-gg) non sono
+    mai numeri di telefono, nemmeno se seguite da un orario;
+  - `numbers_not_in`: un numero va bene solo se c'è uguale nei fatti (niente più «pezzo di una data o di un
+    orario»); «19.04» vale «19:04»; «30/11» vale se c'è la data intera;
+  - impronta dei fatti: `GET /report` e `POST /report/ai` restituiscono `facts_sha` (sha256 di fatti e fonti); la
+    firma richiede `facts_sha` e `expected_version` (400 senza) e risponde 409 «i dati dell'allarme sono cambiati:
+    ricarica» se l'impronta è diversa (es. nuovo assegnatario: i riferimenti P si spostano). Le frasi salvate hanno
+    `lines[].sources` = tipo e id veri di ogni riferimento; `prev_sections` riporta le frasi dell'ultima versione
+    alle fonti di adesso (per tipo e id) per «Nuova versione»;
+  - testi liberi: con un fornitore non in sede `ext_facts` (esito, note, esiti dei cambi di stato, note di
+    attribuzione sostituiti da «testo libero non inviato al fornitore AI esterno», `tl_structured`) e
+    `REPORT_EXT_NOTE` al modello; risposta con `free_text`; in sede i fatti completi;
+  - marchio: `ai_drafts.section` (`ai_draft_save_sec`/`ai_draft_mark_sec`): un'impronta vale solo nella sua
+    sezione (400 «di un'altra sezione»); senza impronta un testo uguale a una bozza recente resta marcato; la
+    nuova versione porta avanti il marchio della precedente (uguale = com'era, cambiato = modificato da chi firma);
+  - firma: `signer_name` (nome completo o email) e `signer_role` (etichetta del ruolo) fotografati alla firma, letti
+    da lì (dopo un'anonimizzazione «persona anonimizzata»); misura del JSON delle sezioni controllata prima del
+    vincolo di 40 000 caratteri (400 in parole);
+  - persone e avvisati: un errore del DB ferma il rapporto (`rep_people` e registro delle consegne propagano
+    l'errore); `incident_is_art9` con un errore del DB risponde «art. 9» (si chiude); dispositivo solo per
+    etichetta (mai `external_id`: IMEI/SIM), anche nel report IoT; regola art. 9 del report IoT come
+    `is_health_metric`/`is_art9_etype` (spazi, «caduta»);
+  - interventi: `work_orders.completed_at` scritto da `field::order_transition` nel passaggio a «completato»
+    (`st.clock`); recupero dal registro attività `order_complete` (trigger di `updated_at` sospeso durante il
+    recupero); il report conta i completati su `completed_at` e gli annullati tra quelli creati nel periodo;
+  - console: icona della riga del fornitore con la sua misura (`.ai-head`; prima un'icona senza misura riempiva il
+    fondo del pannello), `repReload` su 409, avviso dei testi liberi, «Nuova versione» precompilata.
+- e2e: `qa/ai-documenti-e2e.sh` (64 controlli, finto fornitore locale; in run-all, con un giro in console vero se ci sono
+  playwright-core e Chrome); unità `ai_documenti::lotto3_tests` (5).
 
 ---
 

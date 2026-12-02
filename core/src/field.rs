@@ -638,10 +638,15 @@ pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &
     let states = from_states.iter().map(|x| format!("'{x}'")).collect::<Vec<_>>().join(",");
     let keep = matches!(set_val, Some(SetVal::TsKeep(_)));
     let extra = set_col.map(|c| if keep { format!("{c}=COALESCE({c},$3), ") } else { format!("{c}=$3, ") }).unwrap_or_default();
-    let sql = format!("UPDATE app.work_orders SET {extra}state='{to}', version=version+1, updated_at=now()
+    // lotto 3 AI, revisione (01/12/2026): ora di completamento vera, dall'orologio di dominio, scritta solo nel
+    // passaggio a «completato» (prima i report usavano updated_at, che cambia a ogni modifica)
+    let done = to == "completato";
+    let done_set = if done { format!("completed_at=${}, ", if set_val.is_some() { 4 } else { 3 }) } else { String::new() };
+    let sql = format!("UPDATE app.work_orders SET {extra}{done_set}state='{to}', version=version+1, updated_at=now()
          WHERE id=$1 AND version=$2 AND state IN ({states})");
     let mut q = sqlx::query(&sql).bind(iid).bind(b.version);
     if let Some(v) = set_val { q = match v { SetVal::Txt(t) => q.bind(t), SetVal::Id(u) => q.bind(u), SetVal::TsKeep(t) => q.bind(t) }; }
+    if done { q = q.bind(st.clock.now()); }
     let n = q.execute(&mut *tx).await.map_err(ise)?.rows_affected();
     if n == 0 { let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova")); }
     tx.commit().await.map_err(ise)?;

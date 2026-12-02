@@ -513,8 +513,11 @@ pub(crate) fn is_health_scenario(code: &str, sector: &str, metrics: &[&str]) -> 
 pub(crate) async fn incident_is_art9(st: &AppState, tid: Uuid, iid: Uuid) -> bool {
     let r = sqlx::query("SELECT i.etype, i.correlation, e.payload_ref FROM app.incidents i
             LEFT JOIN app.events e ON e.id=i.event_id AND e.tenant_id=i.tenant_id WHERE i.id=$1 AND i.tenant_id=$2")
-        .bind(iid).bind(tid).fetch_optional(&st.owner_pool).await.ok().flatten();
-    let Some(r) = r else { return false };
+        .bind(iid).bind(tid).fetch_optional(&st.owner_pool).await;
+    // lotto 3, revisione: errore del database = si chiude (trattato come art. 9: nulla va al fornitore esterno);
+    // un allarme che non esiste non è art. 9 (risponde 404 chi lo cerca)
+    let r = match r { Ok(Some(r)) => r, Ok(None) => return false,
+        Err(e) => { tracing::warn!("incident_is_art9: lettura non riuscita ({e}): trattato come dato sulla salute"); return true; } };
     art9_of(&r.get::<String,_>("etype"), &r.try_get::<String,_>("correlation").unwrap_or_default(),
         r.try_get::<Option<Value>,_>("payload_ref").ok().flatten().as_ref())
 }

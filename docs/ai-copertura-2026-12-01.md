@@ -427,3 +427,46 @@ etichette della cronologia (fonti dello smistamento, rapporto).
 **Prova reale finale (acme, server interno 10.20.10.24): non eseguita.** Il server alle 22:45 non accettava
 collegamenti (`GET /v1/models` senza risposta in 8 s), come alla fine del lotto 2: la qualità delle risposte
 del modello vero sul rapporto e sui report va ancora provata. Dubbi per il PO: AI-L3-1..6 in `docs/dubbi-po.md`.
+
+### Revisione del lotto 3 (01/12/2026)
+
+Una revisione indipendente di f5ce667 ha trovato quattro difetti importanti e alcuni minori, corretti in un commit a
+parte (mig 0197).
+
+- **Telefoni con separatori (importante).** «333-1234567», «+39 333-1234567», «(02) 1234567», «333/1234567»,
+  «345.1234567» passavano al fornitore. Ora `scrub_phones` accetta come separatori spazio, «-», «.», «/», «(»,
+  «)» (al massimo 3 di fila) con 9-15 cifre, o «+» e 8+; le date («30/11/2026», «2026-11-30») e gli orari che le
+  seguono non vengono mai scambiati per numeri di telefono.
+- **Fonti spostate tra bozza e firma (importante).** I riferimenti P/T sono posizioni ricalcolate a ogni
+  lettura: un nuovo assegnatario spostava i P e una frase firmata poteva citare la persona sbagliata. Ora pagina
+  e bozza danno l'impronta dei fatti (`facts_sha`), la firma la richiede e risponde 409 «i dati dell'allarme
+  sono cambiati: ricarica» se è diversa (la console ricarica dati e fonti e chiede di ricontrollare); le frasi
+  salvate tengono tipo e id veri di ogni fonte e «Nuova versione» riporta le frasi alle fonti di adesso.
+- **Art. 9 nei testi liberi (importante).** Con un fornitore esterno note ed esito andavano al fornitore parola
+  per parola (es. «malore… sospetta frattura» su un SOS). Ora con un fornitore non dichiarato in sede vanno solo i
+  dati strutturati; la pagina dice che le parti narrative si scrivono a mano (AI-L3-7). In sede come prima.
+- **«Completati nel periodo» (importante).** Il report usava `updated_at`, che cambia a ogni modifica (anche per
+  la cancellazione di un cliente). Ora c'è `work_orders.completed_at`, scritto nel passaggio a «completato» con
+  l'orologio di dominio e recuperato dal registro attività per i completamenti passati (AI-L3-6 aggiornato).
+- **Minori.** Numeri da verificare senza il ripiego «pezzo di una data o di un orario» («dopo 4 minuti» inventato
+  ora segnalato; «19.04» = «19:04»; «30/11» se c'è la data intera); versione di partenza obbligatoria; marchio
+  dell'AI per sezione (`ai_drafts.section`) e portato avanti nelle nuove versioni (testo precompilato); nome e
+  ruolo di chi firma fotografati alla firma; dispositivo solo per etichetta (mai IMEI/SIM), anche nel report IoT;
+  limite di 40 000 caratteri con un messaggio in parole; regola art. 9 del report IoT uguale a quella degli
+  allarmi; `incident_is_art9` chiuso in caso di errore del DB; errori del DB su persone e avvisati non più
+  ignorati; in console un'icona senza misura sotto «Scrivi la bozza con l'AI» disegnava una grande forma grigia
+  in fondo al pannello: ora misura 14×14, in chiaro e in scuro.
+
+**Verifiche:** `qa/ai-documenti-e2e.sh` 64/64 (14 controlli nuovi: fatti cambiati tra bozza e firma → 409; versione e
+impronta obbligatorie; impronta di un'altra sezione; limite di 40 000 caratteri; v2 e v3 con il marchio portato
+avanti e le fonti con tipo e id; firma fotografata dopo un cambio di nome; due firme contemporanee → una 200 e una
+409; fornitore esterno senza nota ed esito; tutti i formati di telefono nella nota (in sede) e nella richiesta del
+report, con data e orario che restano; «dopo 4 minuti» segnalato; completamento dalla console con `completed_at` e
+cliente cancellato che non ridata un intervento di 60 giorni fa; export GDPR della reperibile citata ma non
+firmataria; giro vero in console con Chrome senza finestra al posto del controllo sul testo della pagina). Unità
+`ai_documenti::lotto3_tests` 5/5 (17/17 con lotti 1-2 e Parametri). Suite: `ai-centrale-e2e` 76/76, `ai-foundations-e2e` 59/59, `ai-e2e` 20/20, `ai-agent-e2e` 20/20, `ai-guards-e2e` 53/53, `field-guards-e2e` 52/52 (il primo giro, insieme alle altre suite, si era fermato senza errori a metà; da solo è passato intero), `field-po-e2e` 100/100, `loneworker-e2e` 15/15, `life-safety-guards-e2e` 22/22, `sos-status-e2e` 8/8, `console-po-e2e` 35/35, `gdpr-audit-e2e` 26/26. Gate verdi
+(`console-syntax`, `handler-guards` 517 rotte, `owner-pool-audit` 548 query, `secret-columns-check`, `i18n-gate`,
+`ui-drift-check`, `glossary-check`, `state-tones-check`, `touch-targets-check`). Giro cliccato 48/48 a 1440 e
+390 px, tutte le schermate guardate: in più icona della riga del fornitore di 14×14 in chiaro e in scuro, avviso
+dei testi liberi con il fornitore esterno, «Nuova versione» precompilata con «Testo dell'AI della versione
+precedente», bozza dell'AI che lascia le sezioni già scritte.

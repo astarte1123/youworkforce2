@@ -1859,18 +1859,29 @@ function repFactsHtml(f,pfx){ f=f||{}; const a=f.allarme||{}, o=f.orari||{}, du=
 async function repOpen(id){ drawer('Rapporto sull’allarme',`<div id="repBox">${aiWaitHtml('Calcolo i dati del rapporto…')}</div>`);
   try{ const d=await api('/incidents/'+id+'/report'); const box=$('#repBox'); if(!box) return;
     if(!d.can_report){ box.innerHTML=`<div class="ai-off small">${esc(d.state_note||'')}</div>`; return; }
-    REP={id,d,ai:null,secs:{}}; REP_SEC.forEach(([k])=>REP.secs[k]={text:REP_TODO,ai:null,draft:null,numbers:[]}); repRender(); }
+    REP={id,d,ai:null,secs:{}}; repSecsFrom(d); repRender(); }
   catch(e){ const b=$('#repBox'); if(b) b.innerHTML=aiErrHtml(e); } }
+// sezioni di partenza: vuote, oppure (Nuova versione) il testo della versione firmata più recente, con il marchio AI
+function repSecsFrom(d){ const by={}; (d.sections||[]).forEach(x=>by[x.key]=x);
+  REP_SEC.forEach(([k])=>{ const p=by[k]||{}, t=p.text||REP_TODO, pa=p.prev_ai&&p.prev_ai.provider?p.prev_ai:null;
+    REP.secs[k]={text:t,ai:null,draft:null,numbers:[],prev:pa,prevText:t}; }); }
+// revisione: i dati sono cambiati (409): si ricaricano fatti e fonti, i testi restano
+async function repReload(){ if(!REP) return; repSync();
+  try{ const d=await api('/incidents/'+REP.id+'/report'); if(!REP) return; REP.d=Object.assign({},d,{sections:REP.d.sections}); repRender();
+    toast('Dati dell’allarme aggiornati: controlla le fonti e firma di nuovo','warn'); }
+  catch(e){ toast(e,'bad'); } }
 function repSync(){ if(REP) REP_SEC.forEach(([k])=>{ const ta=$('#repS-'+k); if(ta) REP.secs[k].text=ta.value; }); }
 const repIsTodo=v=>{ const t=String(v||'').trim(); return !t||t.toUpperCase().replace(/[^A-Z ]/g,'').trim()===REP_TODO; };
 function repRender(){ const box=$('#repBox'); if(!box||!REP) return; const d=REP.d, a=d.ai||{};
   const aiBtn=a.on?`<button type="button" class="btn ghost small" onclick="repAi(this)">${icon('sparkles')} Scrivi la bozza con l’AI</button>`
     :a.off_reason?`<button type="button" class="btn ghost small" disabled>${icon('sparkles')} Scrivi la bozza con l’AI</button><div class="ai-off small">${esc(a.off_reason)}</div>`
     :a.provider_label?'<div class="small mut">La bozza dell’AI è spenta: la accende l’amministratore nella pagina AI.</div>':'';
+  // revisione: con un fornitore esterno all'AI vanno solo i dati strutturati
+  const ftx=a.on&&a.free_text===false?`<div class="small mut ai-hint">Con un fornitore AI esterno (${esc(a.provider_label||'')}) all’AI vanno solo i dati strutturati: note, esito e testi liberi della cronologia no, perché possono contenere dati sulla salute. Le parti narrative restano da scrivere a mano.</div>`:'';
   box.innerHTML=`<div class="rep-doc"><div class="rep-top"><span class="chip s-bozza">BOZZA</span><span class="small mut">Da rileggere, correggere e firmare. I dati calcolati dal sistema non si modificano; le sezioni in parole sì.</span></div>
     ${d.latest_version?`<div class="small mut"><span>Ultima versione firmata:</span> ${esc(String(d.latest_version))}</div>`:''}
     ${repFactsHtml(d.facts,'')}
-    ${aiBtn?`<section class="rep-sec"><h3>Bozza dell’AI</h3>${aiBtn}<div id="repAiOut">${REP.ai?`<div class="small mut">${icon('sparkles')} <span>${esc(REP.ai.prov)}</span>${REP.ai.dropped?` · <span>tolti ${esc(String(REP.ai.dropped))} riferimenti che non esistono nei dati</span>`:''}${REP.ai.kept?' · <span>le sezioni che avevi già scritto restano tue</span>':''}</div>`:''}</div>
+    ${aiBtn?`<section class="rep-sec"><h3>Bozza dell’AI</h3>${aiBtn}${ftx}<div id="repAiOut">${REP.ai?`<div class="small mut ai-head">${icon('sparkles')} <span>${esc(REP.ai.prov)}</span>${REP.ai.dropped?` · <span>riferimenti inventati tolti:</span> ${esc(String(REP.ai.dropped))}`:''}${REP.ai.kept?' · <span>le sezioni che avevi già scritto restano tue</span>':''}</div>`:''}</div>
       <div class="small mut ai-hint">Solo una bozza da verificare: l’AI non cambia l’allarme e non firma.</div></section>`:''}
     ${REP_SEC.map(([k,t])=>`<section class="rep-sec"><h3><label for="repS-${k}">${t}</label> <span id="repM-${k}"></span></h3>
       <textarea id="repS-${k}" rows="4" maxlength="4000" class="rep-ta" oninput="repMark('${k}')"></textarea><div id="repC-${k}" class="rep-cites"></div></section>`).join('')}
@@ -1880,8 +1891,9 @@ function repRender(){ const box=$('#repBox'); if(!box||!REP) return; const d=REP
   REP_SEC.forEach(([k])=>{ const ta=$('#repS-'+k); if(ta) ta.value=REP.secs[k].text; repMark(k); }); }
 // marchio della sezione: da compilare, testo dell'AI, testo dell'AI modificato; fonti citate e numeri da verificare
 function repMark(k){ const ta=$('#repS-'+k), m=$('#repM-'+k), c=$('#repC-'+k); if(!ta||!REP) return; const s=REP.secs[k], v=ta.value.trim();
-  const mine=s.ai&&v===s.ai.trim();
-  if(m) m.innerHTML=repIsTodo(v)?'<span class="chip s-bozza">Da compilare</span>':s.ai?`<span class="chip">${icon('sparkles')} ${mine?'Testo dell’AI':'Testo dell’AI modificato da te'}</span>`:'';
+  const mine=s.ai&&v===s.ai.trim(), prevSame=s.prev&&v===String(s.prevText||'').trim();
+  if(m) m.innerHTML=repIsTodo(v)?'<span class="chip s-bozza">Da compilare</span>':s.ai?`<span class="chip">${icon('sparkles')} ${mine?'Testo dell’AI':'Testo dell’AI modificato da te'}</span>`
+    :s.prev?`<span class="chip">${icon('sparkles')} ${prevSame?'Testo dell’AI della versione precedente':'Testo dell’AI modificato da te'}</span>`:'';
   if(!c) return; const src={}; (REP.d.sources||[]).forEach(x=>src[x.ref]=x);
   const refs=[...new Set((v.match(/\[([TPD]\d{1,3})\]/g)||[]).map(x=>x.slice(1,-1)))], ok=refs.filter(r=>src[r]), bad=refs.filter(r=>!src[r]);
   const nosrc=s.ai?v.split('\n').map(x=>x.trim()).filter(x=>x&&!repIsTodo(x)&&!/\[[TPD]\d{1,3}\]/.test(x)).length:0;
@@ -1894,24 +1906,26 @@ async function repAi(btn){ const out=$('#repAiOut'); if(!REP||!out) return; repS
     let kept=false;
     // l'AI riempie solo le sezioni ancora da compilare (o con un suo testo non toccato): quello che la persona ha scritto resta suo
     (r.sections||[]).forEach(x=>{ const s=REP.secs[x.key]; if(!s||x.todo) return;
-      if(repIsTodo(s.text)||(s.ai&&s.text.trim()===s.ai.trim())){ s.text=x.text; s.ai=x.text; s.draft=x.draft_id||null; s.numbers=x.numbers_to_check||[]; } else kept=true; });
+      if(repIsTodo(s.text)||(s.ai&&s.text.trim()===s.ai.trim())){ s.text=x.text; s.ai=x.text; s.draft=x.draft_id||null; s.numbers=x.numbers_to_check||[]; s.prev=null; } else kept=true; });
+    // revisione: le fonti citate dalla bozza sono quelle dei dati di adesso (stessa impronta al salvataggio)
+    if(r.facts){ REP.d.facts=r.facts; REP.d.sources=r.sources||[]; REP.d.facts_sha=r.facts_sha; }
     REP.ai={prov:aiProvLab(r),dropped:r.dropped_refs||0,kept}; repRender(); }
   catch(e){ if(document.body.contains(out)) out.innerHTML=aiErrHtml(e); }
   finally{ if(btn&&document.body.contains(btn)) btn.disabled=false; } }
 async function repSave(btn){ if(!REP) return; repSync(); const n=(REP.d.latest_version||0)+1;
   if(!await askConfirm(`Firmare e salvare il rapporto come versione ${n}? Porta il tuo nome come persona che lo convalida e non si modifica più: per correggerlo si salva una nuova versione.`,{danger:false,ok:'Firma e salva'})) return;
   if(btn) btn.disabled=true;
-  try{ const r=await api('/incidents/'+REP.id+'/reports',{method:'POST',body:JSON.stringify({expected_version:REP.d.latest_version||0,
+  try{ const r=await api('/incidents/'+REP.id+'/reports',{method:'POST',body:JSON.stringify({expected_version:REP.d.latest_version||0,facts_sha:REP.d.facts_sha,
       sections:REP_SEC.map(([k])=>({key:k,text:REP.secs[k].text,draft_id:REP.secs[k].ai?REP.secs[k].draft:null}))})});
     toast('Rapporto firmato e salvato','ok'); const id=REP.id; REP=null; if(r&&r.report) repViewShow(id,r.report); repIncLoad(id); }
-  catch(e){ toast(e,'bad'); if(btn&&document.body.contains(btn)) btn.disabled=false; } }
+  catch(e){ toast(e,'bad'); if(btn&&document.body.contains(btn)) btn.disabled=false; if(e&&e.status===409) repReload(); } }
 function repShow(id,ver){ const r=(REP_SAVED[id]||[]).find(x=>x.version===ver); if(r) repViewShow(id,r); }
 function repViewShow(id,r){ REP_VIEW={id,r};
   drawer('Rapporto sull’allarme',repDocHtml(r,'v')+`<div class="ho-acts"><button type="button" class="btn ghost" onclick="repCopy(REP_VIEW.r)">Copia il testo</button>
     <button type="button" class="btn ghost" onclick="repPrint(REP_VIEW.r)">Stampa</button><button type="button" class="btn ghost" onclick="closeDrawer();openIncident('${esc(id)}')">Torna all’allarme</button></div><div id="repCopyBox"></div>`); }
 // bozza non firmata nella stessa forma di un rapporto salvato (per stampa e copia)
 function repDraftDoc(){ repSync(); return {version:null,facts:Object.assign({},REP.d.facts,{fonti:REP.d.sources}),sections:REP_SEC.map(([k,t])=>{ const s=REP.secs[k], v=s.text.trim(), todo=repIsTodo(v);
-  return {key:k,title:t,todo,ai:s.ai?{provider:REP.ai?REP.ai.prov:'',edited:v!==s.ai.trim()}:null,numbers_to_check:[],
+  return {key:k,title:t,todo,ai:s.ai?{provider:REP.ai?REP.ai.prov:'',edited:v!==s.ai.trim()}:(s.prev&&!todo)?{provider:s.prev.provider,edited:!!s.prev.edited||v!==String(s.prevText||'').trim()}:null,numbers_to_check:[],
     lines:todo?[]:v.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>({text:x.replace(/\s*\[[TPD]\d{1,3}\]/g,'').trim(),refs:(x.match(/\[([TPD]\d{1,3})\]/g)||[]).map(y=>y.slice(1,-1))}))}; })}; }
 function repDocHtml(r,pfx){ const f=r.facts||{}, src=f.fonti||[];
   const head=r.version?`<span class="chip s-attivo">Firmato</span><span class="small"><span>Versione ${esc(String(r.version))}</span> · <span>Firmato da</span> <b>${esc(r.signer)}</b>${r.signer_role?' ('+esc(r.signer_role)+')':''} · ${esc(fmtDT(r.signed_at))}</span>`

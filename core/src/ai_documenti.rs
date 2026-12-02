@@ -26,33 +26,67 @@ use uuid::Uuid;
 use crate::state::{AppState, Session};
 use crate::db;
 use crate::api::*;
-use crate::ai_centrale::{acl_vec, acl_sql, art9_etypes, health_metrics, art9_sql, ai_draft_save, ai_draft_mark, dur_words, esc_words,
-    tl_text, trunc, cite_split, pos_words, strip_num};
+use crate::ai_centrale::{acl_vec, acl_sql, art9_etypes, health_metrics, art9_sql, ai_draft_save_sec, ai_draft_mark_sec, dur_words, esc_words,
+    tl_text, trunc, cite_split, pos_words, strip_num, text_sha};
 
 // ------------------------------------------------------------------ minimizzazione dei dati
-/// Numeri di telefono nel testo libero -> «[telefono nascosto]»: «+» seguito da almeno 8 cifre, oppure almeno
-/// 9 cifre di fila (anche separate da spazi singoli), al massimo 15. Date (30/11/2026), orari, importi e
-/// conteggi restano.
+/// Data all'inizio di `ch[i..]`: «30/11/2026», «30.11.26», «30-11» (giorno 1-31, mese 1-12, anno di 2 o 4
+/// cifre facoltativo) oppure «2026-11-30». Ritorna dove finisce. Serve a non scambiare una data seguita da un
+/// orario («30/11/2026 20:33») per un numero di telefono.
+fn date_at(ch: &[char], i: usize) -> Option<usize> {
+    let grp = |k: usize, min: usize, max: usize| -> Option<(usize, u32)> {
+        let mut j = k; while j < ch.len() && ch[j].is_ascii_digit() && j - k < max { j += 1; }
+        if j - k < min || (j < ch.len() && ch[j].is_ascii_digit()) { return None; }
+        Some((j, ch[k..j].iter().collect::<String>().parse().ok()?))
+    };
+    let sep = |k: usize| k < ch.len() && matches!(ch[k], '/' | '.' | '-');
+    // aaaa-mm-gg
+    if let Some((j, _)) = grp(i, 4, 4) {
+        if j < ch.len() && ch[j] == '-' { if let Some((j2, m)) = grp(j + 1, 1, 2) { if (1..=12).contains(&m) && j2 < ch.len() && ch[j2] == '-' {
+            if let Some((j3, d)) = grp(j2 + 1, 1, 2) { if (1..=31).contains(&d) { return Some(j3); } } } } }
+        return None;
+    }
+    let (j, d) = grp(i, 1, 2)?;
+    if !(1..=31).contains(&d) || !sep(j) { return None; }
+    let (j2, m) = grp(j + 1, 1, 2)?;
+    if !(1..=12).contains(&m) { return None; }
+    if sep(j2) && ch[j2] == ch[j] { if let Some((j3, _)) = grp(j2 + 1, 2, 4) { if j3 - j2 - 1 != 3 { return Some(j3); } } }
+    Some(j2)
+}
+/// Numeri di telefono nel testo libero -> «[telefono nascosto]». Un numero è una sequenza di cifre con in
+/// mezzo al massimo 3 separatori alla volta tra spazio, «-», «.», «/», «(», «)», che inizia con una cifra,
+/// «+» o «(»: con 9-15 cifre, oppure con «+» e almeno 8 cifre. Esempi: «333 1234567», «333-1234567», «+39
+/// 333-1234567», «(02) 1234567», «333/1234567», «+39 (0)2 1234 5678». Date («30/11/2026», «2026-11-30»),
+/// orari («20:33»), importi e conteggi restano.
 pub(crate) fn scrub_phones(s: &str) -> String {
     let ch: Vec<char> = s.chars().collect();
+    let n = ch.len();
+    let is_sep = |c: char| matches!(c, ' ' | '-' | '.' | '/' | '(' | ')');
     let (mut out, mut i) = (String::new(), 0usize);
-    while i < ch.len() {
-        let plus = ch[i] == '+' && ch.get(i + 1).is_some_and(|c| c.is_ascii_digit());
+    while i < n {
+        let c = ch[i];
         let prev_ok = i == 0 || !(ch[i - 1].is_alphanumeric() || ch[i - 1] == '+');
-        if prev_ok && (plus || ch[i].is_ascii_digit()) {
-            let mut j = if plus { i + 1 } else { i };
+        let lead = (c == '+' || c == '(') && ch.get(i + 1).is_some_and(|x| x.is_ascii_digit());
+        if prev_ok && (c.is_ascii_digit() || lead) {
+            if c.is_ascii_digit() { if let Some(e) = date_at(&ch, i) { out.extend(&ch[i..e]); i = e; continue; } }
+            let plus = c == '+';
+            let mut j = if lead { i + 1 } else { i };
             let (mut digits, mut end) = (0usize, j);
-            while j < ch.len() {
-                if ch[j].is_ascii_digit() { digits += 1; j += 1; end = j; }
-                else if ch[j] == ' ' && ch.get(j + 1).is_some_and(|c| c.is_ascii_digit()) && ch.get(j.wrapping_sub(1)).is_some_and(|c| c.is_ascii_digit()) { j += 1; }
-                else { break; }
+            while j < n {
+                if ch[j].is_ascii_digit() { digits += 1; j += 1; end = j; continue; }
+                let mut k = j; while k < n && k - j < 3 && is_sep(ch[k]) { k += 1; }
+                if k > j && k < n && ch[k].is_ascii_digit() && date_at(&ch, k).is_none() { j = k; } else { break; }
             }
-            let next_ok = end >= ch.len() || !ch[end].is_alphanumeric();
+            let next_ok = end >= n || !ch[end].is_alphanumeric();
             if next_ok && digits <= 15 && ((plus && digits >= 8) || digits >= 9) {
                 out.push_str("[telefono nascosto]"); i = end; continue;
             }
+            // non è un telefono: si copia tutta la sequenza di cifre (una parte non diventa un telefono)
+            let mut k = i; out.push(ch[k]); k += 1;
+            while k < n && ch[k].is_ascii_digit() { out.push(ch[k]); k += 1; }
+            i = k; continue;
         }
-        out.push(ch[i]); i += 1;
+        out.push(c); i += 1;
     }
     out
 }
@@ -106,11 +140,17 @@ fn num_tokens(s: &str) -> Vec<(String, String, Vec<String>)> {
     out
 }
 /// Revisione delle cifre: numeri del testo dell'AI che NON compaiono nei dati calcolati dal sistema (`facts`,
-/// già in parole e in ora locale). Riferimenti tra parentesi, numerazione delle righe, «art. 9», «D.Lgs 81/08»
-/// e i numeri di emergenza non contano. Ritorna i numeri da verificare (al massimo 20, senza doppioni).
+/// già in parole e in ora locale). Un numero va bene solo se c'è uguale nei dati: «20:33» come orario, «8» come
+/// numero a sé (non basta che sia un pezzo di una data o di un orario). «19.04» vale come «19:04»; «30/11» vale
+/// se nei dati c'è la data intera «30/11/2026». Riferimenti tra parentesi, numerazione delle righe, «art. 9»,
+/// «D.Lgs 81/08» e i numeri di emergenza non contano. Ritorna i numeri da verificare (al massimo 20).
 pub(crate) fn numbers_not_in(text: &str, facts: &str) -> Vec<String> {
-    let mut comp: HashSet<String> = HashSet::new(); let mut parts: HashSet<String> = HashSet::new();
-    for (_, c, p) in num_tokens(facts) { comp.insert(c); for x in p { parts.insert(x); } }
+    let mut comp: HashSet<String> = HashSet::new();
+    for (_, c, p) in num_tokens(facts) {
+        // giorno/mese di una data intera dei dati
+        if p.len() == 3 && c.matches('/').count() == 2 { comp.insert(format!("{}/{}", p[0], p[1])); }
+        comp.insert(c);
+    }
     for w in ["112", "118", "115", "113", "1515", "81/8", "81/2008"] { comp.insert(w.to_string()); }
     let mut flagged: Vec<String> = vec![];
     for line in text.lines() {
@@ -128,7 +168,10 @@ pub(crate) fn numbers_not_in(text: &str, facts: &str) -> Vec<String> {
             }
         }
         for (orig, c, p) in num_tokens(&c2) {
-            let ok = comp.contains(&c) || (p.len() == 1 && parts.contains(&p[0]));
+            // «19.04» scritto con il punto: orario se ore 0-23 e minuti di due cifre 0-59
+            let as_time = (p.len() == 2 && c.contains('.') && !c.contains(':') && orig.split(['.', ',']).nth(1).is_some_and(|m| m.len() == 2)
+                && p[0].parse::<u32>().is_ok_and(|h| h <= 23) && p[1].parse::<u32>().is_ok_and(|m| m <= 59)).then(|| format!("{}:{}", p[0], p[1]));
+            let ok = comp.contains(&c) || as_time.is_some_and(|t| comp.contains(&t));
             if !ok && !flagged.contains(&orig) { flagged.push(orig); }
         }
     }
@@ -140,9 +183,10 @@ pub(crate) fn numbers_not_in(text: &str, facts: &str) -> Vec<String> {
 /// Persone dell'azienda: nome da mostrare (nome completo, altrimenti «Persona N» come `ai_people`), e
 /// ricerca per email, telefono e recapiti (per chi ha preso in carico, chiuso, scritto note, è stato avvisato).
 struct RepPeople { name: HashMap<Uuid, String>, by_email: HashMap<String, Uuid>, by_value: HashMap<String, Uuid>, email_name: HashMap<String, String> }
-async fn rep_people(st: &AppState, tid: Uuid) -> RepPeople {
+/// Revisione: un errore del database ferma il rapporto (mai un rapporto firmato con persone mancanti in silenzio).
+async fn rep_people(st: &AppState, tid: Uuid) -> Result<RepPeople, (StatusCode, String)> {
     let rows = sqlx::query("SELECT id, lower(email) AS e, NULLIF(btrim(full_name),'') AS n, phone FROM app.users WHERE tenant_id=$1 ORDER BY created_at, id")
-        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default();
+        .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let mut p = RepPeople { name: HashMap::new(), by_email: HashMap::new(), by_value: HashMap::new(), email_name: HashMap::new() };
     for (i, r) in rows.iter().enumerate() {
         let id: Uuid = r.get("id"); let e: String = r.get("e");
@@ -151,10 +195,10 @@ async fn rep_people(st: &AppState, tid: Uuid) -> RepPeople {
         if let Some(ph) = r.try_get::<Option<String>,_>("phone").ok().flatten().filter(|x| !x.trim().is_empty()) { p.by_value.insert(ph.trim().to_lowercase(), id); }
     }
     for r in sqlx::query("SELECT user_id, lower(btrim(value)) AS v FROM app.user_contact_methods WHERE tenant_id=$1")
-        .bind(tid).fetch_all(&st.owner_pool).await.unwrap_or_default() {
+        .bind(tid).fetch_all(&st.owner_pool).await.map_err(ise)? {
         if let Ok(Some(u)) = r.try_get::<Option<Uuid>,_>("user_id") { p.by_value.entry(r.get::<String,_>("v")).or_insert(u); }
     }
-    p
+    Ok(p)
 }
 
 // ------------------------------------------------------------------ P1-2: fatti del rapporto post-incidente
@@ -166,12 +210,25 @@ const TL_MAX: usize = 120;
 /// Fatti del rapporto, calcolati dal codice. `facts` va alla console, nel rapporto salvato e (in parole e
 /// ora locale con `AiCtx::facts`) al fornitore; `sources` e `refs` sono le fonti citabili (T cronologia, P
 /// persone, D1 dispositivo).
-pub(crate) struct RepFacts { pub facts: Value, pub sources: Vec<Value>, pub refs: HashSet<String>, pub state: String, pub etype: String }
+/// Revisione: `ext_facts` = gli stessi fatti senza testi liberi (note, esito, dettagli scritti a mano della
+/// cronologia), per un fornitore AI esterno; `sha` = impronta dei fatti e delle fonti (il salvataggio la confronta
+/// per non firmare frasi che citano una persona o una voce spostata nel frattempo).
+pub(crate) struct RepFacts { pub facts: Value, pub ext_facts: Value, pub sources: Vec<Value>, pub refs: HashSet<String>, pub state: String, pub etype: String, pub sha: String }
+/// Dettaglio di una voce della cronologia senza testo libero: note, esiti e note di attribuzione non ci sono;
+/// restano chi ha agito e i dati della catena di avviso.
+fn tl_structured(kind: &str, d: &Value, names: &HashMap<String, String>) -> String {
+    match kind {
+        "transition" => { let mut d2 = d.clone(); if let Some(o) = d2.as_object_mut() { o.remove("outcome"); } tl_text(kind, &d2, names) }
+        "human_ack" | "assegnazione" | "esc_delivery" | "esc_delivery_failed" | "esc_nessun_destinatario" | "esc_rete_ultima_istanza" | "esc_ack_inbound" => tl_text(kind, d, names),
+        _ => String::new(),
+    }
+}
+const FREE_TEXT_OFF: &str = "testo libero non inviato al fornitore AI esterno";
 
 pub(crate) async fn report_facts(st: &AppState, tid: Uuid, iid: Uuid) -> Result<RepFacts, (StatusCode, String)> {
     let h = sqlx::query("SELECT i.etype,i.state,i.priority,i.opened_at,i.closed_at,i.outcome,i.assigned_user,
             COALESCE(i.worker_user_id, d.assigned_user) AS wid, s.name AS site,
-            d.id AS dev_id, COALESCE(NULLIF(btrim(d.label),''), d.external_id) AS dev_label,
+            d.id AS dev_id, NULLIF(btrim(d.label),'') AS dev_label,
             COALESCE(e.indoor,false) AS indoor, e.zone AS ev_zone, e.accuracy_m, (COALESCE(e.lat,b.lat) IS NOT NULL) AS has_gps,
             b.zone_name, b.floor, fp.name AS floorplan_name, es.step AS esc_step, es.status AS esc_status
           FROM app.incidents i
@@ -184,7 +241,7 @@ pub(crate) async fn report_facts(st: &AppState, tid: Uuid, iid: Uuid) -> Result<
          WHERE i.id=$1 AND i.tenant_id=$2")
         .bind(iid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allarme non trovato"))?;
-    let p = rep_people(st, tid).await;
+    let p = rep_people(st, tid).await?;
     let etype: String = h.get("etype"); let state: String = h.get("state");
     let opened: Dt = h.get("opened_at"); let closed: Option<Dt> = h.try_get("closed_at").ok().flatten();
     let mut sources: Vec<Value> = vec![]; let mut refs: HashSet<String> = HashSet::new();
@@ -219,7 +276,7 @@ pub(crate) async fn report_facts(st: &AppState, tid: Uuid, iid: Uuid) -> Result<
     add(h.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten(), "assegnatario", &mut persons);
     // avvisati dalla catena di avviso: recapiti del registro delle consegne ricondotti alle persone
     let mut notified: Vec<Uuid> = sqlx::query("SELECT DISTINCT lower(btrim(to_value)) AS v FROM app.esc_delivery_log WHERE tenant_id=$1 AND incident_id=$2")
-        .bind(tid).bind(iid).fetch_all(&st.owner_pool).await.unwrap_or_default().iter()
+        .bind(tid).bind(iid).fetch_all(&st.owner_pool).await.map_err(ise)?.iter()
         .filter_map(|r| p.by_value.get(&r.get::<String,_>("v")).copied()).collect();
     notified.sort_by(|a, b| p.name.get(a).cmp(&p.name.get(b))); notified.dedup();
     for u in notified { add(Some(u), "avvisato dalla catena di avviso", &mut persons); }
@@ -252,18 +309,24 @@ pub(crate) async fn report_facts(st: &AppState, tid: Uuid, iid: Uuid) -> Result<
     }
     let pname = |u: Option<Uuid>| -> Option<String> { u.and_then(|x| p.name.get(&x).cloned()) };
     let dev_id: Option<Uuid> = h.try_get("dev_id").ok().flatten();
-    let dev_name = h.try_get::<Option<String>,_>("dev_label").ok().flatten();
+    // revisione: solo l'etichetta del dispositivo (mai l'identificativo, che può essere l'IMEI o la SIM)
+    let dev_name = dev_id.map(|_| h.try_get::<Option<String>,_>("dev_label").ok().flatten()
+        .map(|x| minimise(&trunc(&x, 80), &p.email_name)).unwrap_or_else(|| "dispositivo senza etichetta".into()));
     if let Some(d) = dev_id {
-        sources.push(json!({"ref":"D1","kind":"device","id":d,"name":dev_name.clone().unwrap_or_else(|| "dispositivo".into())}));
+        sources.push(json!({"ref":"D1","kind":"device","id":d,"name":dev_name.clone().unwrap_or_default()}));
         refs.insert("D1".into());
     }
-    let mut cron = vec![];
+    let mut cron = vec![]; let mut cron_ext = vec![];
     for (k, r) in tl.iter().take(TL_MAX).enumerate() {
         let rf = format!("T{}", k + 1); let kind: String = r.get("kind"); let at: Dt = r.get("at"); let id: Uuid = r.get("id");
-        let det = minimise(&tl_text(&kind, &r.try_get::<Value,_>("detail").unwrap_or(Value::Null), &p.email_name), &p.email_name);
+        let dj = r.try_get::<Value,_>("detail").unwrap_or(Value::Null);
+        let det = minimise(&tl_text(&kind, &dj, &p.email_name), &p.email_name);
+        let det_s = minimise(&tl_structured(&kind, &dj, &p.email_name), &p.email_name);
         let mut v = json!({"rif":rf,"quando":at.to_rfc3339(),"evento_cronologia":kind});
+        let mut ve = v.clone();
         if !det.is_empty() { v["dettaglio"] = json!(det); }
-        cron.push(v);
+        if !det_s.is_empty() { ve["dettaglio"] = json!(det_s); } else if !det.is_empty() { ve["dettaglio"] = json!(FREE_TEXT_OFF); }
+        cron.push(v); cron_ext.push(ve);
         sources.push(json!({"ref":rf,"kind":"timeline","id":id,"tl_kind":kind,"at":at.to_rfc3339()}));
         refs.insert(rf);
     }
@@ -293,7 +356,11 @@ pub(crate) async fn report_facts(st: &AppState, tid: Uuid, iid: Uuid) -> Result<
     });
     let mut facts = facts;
     if (n("total") as usize) > TL_MAX { facts["cronologia_nota"] = json!(format!("nel rapporto le prime {TL_MAX} voci della cronologia su {}", n("total"))); }
-    Ok(RepFacts { facts, sources, refs, state, etype })
+    let mut ext_facts = facts.clone();
+    ext_facts["cronologia"] = json!(cron_ext);
+    if ext_facts["esito"] != json!("non indicato") { ext_facts["esito"] = json!(FREE_TEXT_OFF); }
+    let sha = text_sha(&serde_json::to_string(&json!([&facts, &sources])).unwrap_or_default());
+    Ok(RepFacts { facts, ext_facts, sources, refs, state, etype, sha })
 }
 
 /// Il rapporto si scrive su un allarme preso in carico o chiuso.
@@ -331,6 +398,11 @@ impl Sec {
         self.lines.iter().map(|(t, r)| format!("{t}{}", r.iter().map(|x| format!(" [{x}]")).collect::<String>())).collect::<Vec<_>>().join("\n")
     }
     pub(crate) fn json_lines(&self) -> Value { json!(self.lines.iter().map(|(t, r)| json!({"text":t,"refs":r})).collect::<Vec<_>>()) }
+    /// Revisione: ogni riferimento legato alla sua fonte stabile (tipo e id veri), non alla posizione.
+    pub(crate) fn json_lines_ids(&self, sources: &[Value]) -> Value {
+        json!(self.lines.iter().map(|(t, r)| json!({"text":t,"refs":r,"sources":r.iter().filter_map(|x| sources.iter().find(|s| s["ref"].as_str() == Some(x.as_str()))
+            .map(|s| json!({"ref":x,"kind":s["kind"],"id":s["id"]}))).collect::<Vec<_>>()})).collect::<Vec<_>>())
+    }
 }
 /// Frasi di una sezione (testo dell'AI o della persona) con le fonti verificate sui riferimenti veri.
 pub(crate) fn parse_sec(body: &str, valid: &HashSet<String>) -> Sec {
@@ -361,6 +433,8 @@ pub(crate) fn parse_sections(text: &str, valid: &HashSet<String>) -> Option<Hash
 
 const REPORT_SYS: &str = "Sei l'assistente di chi redige il RAPPORTO POST-INCIDENTE (D.Lgs 81/08) di YouWorkforce. Scrivi la BOZZA delle sezioni in parole usando SOLO i dati. Orari, durate, chi ha preso in carico e chiuso, passi della catena di avviso e persone coinvolte li calcola il sistema e la pagina li mostra accanto alla bozza: non ricalcolarli e non scrivere numeri che non siano nei dati; cita invece la voce con il suo riferimento. Formato obbligatorio: quattro sezioni in quest'ordine, ognuna con la sua intestazione su una riga da sola:\n## COSA_E_SUCCESSO\n## ESITO\n## FATTORI_CONTRIBUTIVI\n## AZIONI_CORRETTIVE\nSotto ogni intestazione frasi brevi, una per riga; ogni frase finisce con i riferimenti dei dati da cui viene, tra parentesi quadre (es. [T3] [P1]): usa solo i valori «rif» presenti nei dati, mai riferimenti inventati. Se i dati non bastano per una sezione (di solito fattori contributivi e azioni correttive, che decide chi fa l'indagine) scrivi sotto l'intestazione soltanto: DA COMPILARE. Non inventare cause, testimoni, lesioni, diagnosi, decisioni o misure. È una bozza che una persona rilegge, corregge e firma.";
 
+const REPORT_EXT_NOTE: &str = "Con questo fornitore AI esterno note, esito e testi liberi della cronologia NON sono nei dati (possono contenere dati sulla salute): non dedurli e non inventarli; le parti che ne avrebbero bisogno restano DA COMPILARE e le scrive la persona.";
+
 /// Sezioni vuote (tutte da compilare): il rapporto si scrive anche senza AI.
 fn empty_sections() -> Vec<Value> {
     REP_SECTIONS.iter().map(|(k, t, _)| json!({"key":k,"title":t,"text":TODO,"lines":[],"todo":true,"ai":false})).collect()
@@ -373,6 +447,37 @@ async fn latest_version(st: &AppState, tid: Uuid, iid: Uuid) -> Result<i32, (Sta
     Ok(v.unwrap_or(0))
 }
 
+/// Revisione: sezioni dell'ultima versione firmata, con i riferimenti delle frasi riportati alle fonti di adesso
+/// (per tipo e id veri: una voce o una persona che ha cambiato posizione resta la stessa; una fonte sparita viene
+/// tolta). Servono a precompilare «Nuova versione» e a portare avanti il marchio dell'AI.
+async fn prev_sections(st: &AppState, tid: Uuid, iid: Uuid, cur: &[Value]) -> Result<Option<(i32, HashMap<String, (String, Value)>)>, (StatusCode, String)> {
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let r = sqlx::query("SELECT version, sections, facts->'fonti' AS fonti FROM app.incident_reports WHERE tenant_id=$1 AND incident_id=$2 ORDER BY version DESC LIMIT 1")
+        .bind(tid).bind(iid).fetch_optional(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
+    let Some(r) = r else { return Ok(None) };
+    let old: Vec<Value> = r.try_get::<Option<Value>,_>("fonti").ok().flatten().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    let key = |s: &Value| format!("{}|{}", s["kind"].as_str().unwrap_or(""), s["id"].as_str().unwrap_or(""));
+    let now_ref: HashMap<String, String> = cur.iter().map(|s| (key(s), s["ref"].as_str().unwrap_or("").to_string())).collect();
+    let mut out = HashMap::new();
+    for sec in r.get::<Value,_>("sections").as_array().cloned().unwrap_or_default() {
+        let k = sec["key"].as_str().unwrap_or("").to_string();
+        let text = if sec["todo"].as_bool() == Some(true) { TODO.to_string() } else {
+            sec["lines"].as_array().cloned().unwrap_or_default().iter().map(|l| {
+                let ids: Vec<String> = match l["sources"].as_array() {
+                    Some(a) => a.iter().map(key).collect(),
+                    None => l["refs"].as_array().cloned().unwrap_or_default().iter()
+                        .filter_map(|x| old.iter().find(|s| s["ref"] == *x).map(key)).collect(),
+                };
+                let refs: String = ids.iter().filter_map(|i| now_ref.get(i)).map(|x| format!(" [{x}]")).collect();
+                format!("{}{refs}", l["text"].as_str().unwrap_or(""))
+            }).collect::<Vec<_>>().join("\n")
+        };
+        out.insert(k, (text, sec["ai"].clone()));
+    }
+    Ok(Some((r.get::<i32,_>("version"), out)))
+}
+
 /// P1-2: dati del rapporto post-incidente (sempre, anche senza AI) e disponibilità della bozza dell'AI.
 pub async fn incident_report_facts(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?;
@@ -383,9 +488,17 @@ pub async fn incident_report_facts(State(st): State<AppState>, h: HeaderMap, Pat
     let f = report_facts(&st, tid, id).await?;
     let latest = latest_version(&st, tid, id).await?;
     let (on, off, prov) = report_ai_state(&st, tid, id).await;
-    Ok(Json(json!({"facts":f.facts,"sources":f.sources,"state":f.state,"etype":f.etype,"can_report":report_state_ok(&f.state),
+    let onprem = ai_conn(&st, tid).await.map(|c| c.onprem).unwrap_or(false);
+    // revisione: «Nuova versione» parte dal testo dell'ultima versione firmata (con il suo marchio dell'AI)
+    let prev = prev_sections(&st, tid, id, &f.sources).await?;
+    let sections: Vec<Value> = match &prev {
+        Some((_, m)) => REP_SECTIONS.iter().map(|(k, t, _)| { let (txt, ai) = m.get(*k).cloned().unwrap_or((TODO.to_string(), Value::Null));
+            json!({"key":k,"title":t,"text":txt,"todo":is_todo(&txt),"prev_ai":ai}) }).collect(),
+        None => empty_sections(),
+    };
+    Ok(Json(json!({"facts":f.facts,"sources":f.sources,"facts_sha":f.sha,"state":f.state,"etype":f.etype,"can_report":report_state_ok(&f.state),
         "state_note": if report_state_ok(&f.state) { Value::Null } else { json!(STATE_MSG) },
-        "latest_version":latest,"sections":empty_sections(),"ai":{"on":on,"off_reason":off,"provider_label":prov}})))
+        "latest_version":latest,"sections":sections,"ai":{"on":on,"off_reason":off,"provider_label":prov,"free_text":onprem}})))
 }
 
 /// P1-2: bozza delle sezioni in parole scritta dall'AI (feature `incident_report`). Sola lettura: l'allarme,
@@ -407,8 +520,11 @@ pub async fn incident_report_ai(State(st): State<AppState>, h: HeaderMap, Path(i
     }
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
     ai_admit(&st, &s, "incident_report", "").await?; // AI-10
-    let facts_txt = cx.facts(&f.facts);
-    let user = format!("Dati dell'allarme calcolati dal sistema (ogni dato citabile ha il suo «rif»):\n{facts_txt}");
+    // revisione: con un fornitore esterno nessun testo libero (note, esito, dettagli scritti a mano), che può
+    // contenere dati sulla salute («malore», «sospetta frattura»): solo i dati strutturati
+    let facts_txt = cx.facts(if c.onprem { &f.facts } else { &f.ext_facts });
+    let user = format!("Dati dell'allarme calcolati dal sistema (ogni dato citabile ha il suo «rif»):\n{facts_txt}{}",
+        if c.onprem { String::new() } else { format!("\n\n{REPORT_EXT_NOTE}") });
     let out = ai_chat(&st, &c, AiClass::Button, &cx.sys(&format!("{REPORT_SYS} {AI_SAFE}")), &user).await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
     let secs = parse_sections(&out, &f.refs)
@@ -421,17 +537,21 @@ pub async fn incident_report_ai(State(st): State<AppState>, h: HeaderMap, Path(i
     for (k, title, _) in REP_SECTIONS {
         let sec = &secs[k]; dropped += sec.dropped;
         let text = sec.text();
-        let draft = if sec.todo { None } else { ai_draft_save(&st, &s, "rapporto", Some(id), &text, &prov).await };
+        let draft = if sec.todo { None } else { ai_draft_save_sec(&st, &s, "rapporto", Some(id), Some(k), &text, &prov).await };
         out_secs.push(json!({"key":k,"title":title,"text":text,"lines":sec.json_lines(),"todo":sec.todo,"ai":!sec.todo,"draft_id":draft,
             "dropped_refs":sec.dropped,"numbers_to_check": if sec.todo { json!([]) } else { json!(numbers_not_in(&text, &facts_txt)) }}));
     }
     audit(&st, tid, &s.email, "ai_incident_report_draft", json!({"id":id,"sezioni_ai":out_secs.iter().filter(|x| x["ai"] == true).count(),
         "riferimenti_scartati":dropped,"fornitore":prov})).await;
-    Ok(Json(json!({"provider":c.provider,"provider_label":prov,"sections":out_secs,"dropped_refs":dropped,"facts":f.facts,"sources":f.sources})))
+    Ok(Json(json!({"provider":c.provider,"provider_label":prov,"sections":out_secs,"dropped_refs":dropped,"facts":f.facts,"sources":f.sources,
+        "facts_sha":f.sha,"free_text":c.onprem})))
 }
 
 #[derive(Deserialize)] pub struct RepSecIn { pub key: String, #[serde(default)] pub text: String, #[serde(default)] pub draft_id: Option<Uuid> }
-#[derive(Deserialize)] pub struct RepSave { pub sections: Vec<RepSecIn>, #[serde(default)] pub expected_version: Option<i32> }
+/// Revisione: `expected_version` (ultima versione che la persona ha visto, 0 se nessuna) e `facts_sha` (impronta dei
+/// fatti ricevuti con GET /report o con la bozza dell'AI) sono obbligatori.
+#[derive(Deserialize)] pub struct RepSave { pub sections: Vec<RepSecIn>, #[serde(default)] pub expected_version: Option<i32>, #[serde(default)] pub facts_sha: Option<String> }
+const REP_MAX_JSON: usize = 40_000;
 /// P1-2: la persona firma e salva il rapporto. I fatti li ricalcola il core (mai quelli della console); le
 /// fonti delle frasi si verificano di nuovo sui riferimenti veri; ogni sezione è marcata come testo dell'AI
 /// solo con la sua impronta (`ai_draft_mark`: uguale = dell'AI, diversa = modificata da chi firma, id falso =
@@ -444,6 +564,14 @@ pub async fn incident_report_save(State(st): State<AppState>, h: HeaderMap, Path
     guard_incident_site(&st, &s, id).await?;
     let f = report_facts(&st, tid, id).await?;
     if !report_state_ok(&f.state) { return Err(err(StatusCode::CONFLICT, STATE_MSG)); }
+    let Some(expected) = b.expected_version else {
+        return Err(err(StatusCode::BAD_REQUEST, "manca la versione da cui parte il rapporto: riapri il rapporto e salva di nuovo"));
+    };
+    match b.facts_sha.as_deref() {
+        None => return Err(err(StatusCode::BAD_REQUEST, "mancano i dati del rapporto che hai letto: riapri il rapporto e salva di nuovo")),
+        Some(x) if x != f.sha => return Err(err(StatusCode::CONFLICT, "i dati dell'allarme sono cambiati da quando hai aperto il rapporto (nuova voce di cronologia, persona o orario): ricarica il rapporto, controlla le fonti e salva di nuovo")),
+        _ => {}
+    }
     for x in &b.sections {
         if !REP_SECTIONS.iter().any(|(k, _, _)| *k == x.key) { return Err(err(StatusCode::BAD_REQUEST, "sezione del rapporto sconosciuta")); }
         if x.text.chars().count() > 4000 { return Err(err(StatusCode::BAD_REQUEST, "sezione troppo lunga: al massimo 4000 caratteri")); }
@@ -451,37 +579,60 @@ pub async fn incident_report_save(State(st): State<AppState>, h: HeaderMap, Path
     let names = ai_people(&st, tid).await;
     let cx = ai_ctx(&st, tid, ai_lang(&h)).await;
     let facts_txt = cx.facts(&f.facts);
+    let prev = prev_sections(&st, tid, id, &f.sources).await?.map(|x| x.1).unwrap_or_default();
     let mut secs = vec![]; let (mut provider, mut n_ai, mut n_edit) = (None::<String>, 0i32, 0i32);
     for (k, title, _) in REP_SECTIONS {
         let inp = b.sections.iter().find(|x| x.key == *k);
         let raw = inp.map(|x| x.text.trim().to_string()).unwrap_or_default();
         let raw = if raw.is_empty() { TODO.to_string() } else { raw };
-        let mark = if is_todo(&raw) { None } else { ai_draft_mark(&st, &s, &["rapporto"], Some(id), inp.and_then(|x| x.draft_id), &raw).await? };
+        let draft = inp.and_then(|x| x.draft_id);
+        // revisione: un'impronta vale solo nella sua sezione (messaggio chiaro prima del controllo generale)
+        if let Some(d) = draft { draft_section_check(&st, tid, d, k).await?; }
+        let mark = if is_todo(&raw) { None } else { ai_draft_mark_sec(&st, &s, &["rapporto"], Some(id), Some(k), draft, &raw).await? };
         let sec = parse_sec(&scrub_emails(&raw, &names), &f.refs);
         let text = sec.text();
-        let ai = mark.as_ref().map(|m| { n_ai += 1; if m.edited { n_edit += 1; } provider.get_or_insert(m.provider.clone()); json!({"provider":m.provider,"edited":m.edited}) });
-        secs.push(json!({"key":k,"title":title,"text":text,"lines":sec.json_lines(),"todo":sec.todo,"ai":ai,"dropped_refs":sec.dropped,
+        // revisione: «Nuova versione» porta avanti il marchio dell'AI della versione precedente (uguale = com'era,
+        // cambiato = testo dell'AI modificato da chi firma)
+        let carried = if mark.is_none() && !sec.todo {
+            prev.get(*k).and_then(|(pt, pa)| pa.get("provider").and_then(|x| x.as_str())
+                .map(|pv| (pv.to_string(), pa.get("edited").and_then(|x| x.as_bool()).unwrap_or(false) || *pt != text)))
+        } else { None };
+        let ai = match (&mark, carried) {
+            (Some(m), _) => Some((m.provider.clone(), m.edited)),
+            (None, Some(c)) => Some(c),
+            _ => None,
+        }.map(|(pv, ed)| { n_ai += 1; if ed { n_edit += 1; } provider.get_or_insert(pv.clone()); json!({"provider":pv,"edited":ed}) });
+        secs.push(json!({"key":k,"title":title,"text":text,"lines":sec.json_lines_ids(&f.sources),"todo":sec.todo,"ai":ai,"dropped_refs":sec.dropped,
             "numbers_to_check": if sec.todo { json!([]) } else { json!(numbers_not_in(&text, &facts_txt)) }}));
     }
-    let signer: String = sqlx::query_scalar("SELECT COALESCE(NULLIF(btrim(full_name),''),'') FROM app.users WHERE id=$1 AND tenant_id=$2")
-        .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?.unwrap_or_default();
+    if serde_json::to_string(&secs).map(|x| x.len()).unwrap_or(0) > REP_MAX_JSON {
+        return Err(err(StatusCode::BAD_REQUEST, "rapporto troppo lungo: accorcia le sezioni (in tutto circa 30 000 caratteri)"));
+    }
+    // revisione: nome e ruolo di chi firma fotografati alla firma (il rapporto mostra quelli di allora)
+    let who = sqlx::query("SELECT COALESCE(NULLIF(btrim(full_name),''), email) AS n, role FROM app.users WHERE id=$1 AND tenant_id=$2")
+        .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+    let (signer, signer_role): (String, Option<String>) = match &who {
+        Some(r) => (r.get("n"), r.try_get::<String,_>("role").ok().map(|x| ai_role_label(&x).map(String::from).unwrap_or_else(|| x.replace('_', " ")))),
+        None => (String::new(), None),
+    };
     let mut stored = f.facts.clone(); stored["fonti"] = json!(f.sources);
     let now = st.clock.now();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let cur: Option<i32> = sqlx::query_scalar("SELECT max(version) FROM app.incident_reports WHERE tenant_id=$1 AND incident_id=$2")
         .bind(tid).bind(id).fetch_one(&mut *tx).await.map_err(ise)?;
     let cur = cur.unwrap_or(0);
-    if let Some(ev) = b.expected_version { if ev != cur {
+    if expected != cur {
         return Err(err(StatusCode::CONFLICT, &format!("nel frattempo è stata salvata la versione {cur} del rapporto: riapri il rapporto, rileggi l'ultima versione e salva di nuovo")));
-    } }
-    let row = sqlx::query("INSERT INTO app.incident_reports(tenant_id,incident_id,version,facts,sections,ai_provider,ai_sections,ai_edited,signed_by,signer_name,signed_at,created_at)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING id, version")
-        .bind(tid).bind(id).bind(cur + 1).bind(&stored).bind(json!(secs)).bind(&provider).bind(n_ai).bind(n_edit).bind(s.user_id).bind(&signer).bind(now)
+    }
+    let row = sqlx::query("INSERT INTO app.incident_reports(tenant_id,incident_id,version,facts,sections,ai_provider,ai_sections,ai_edited,signed_by,signer_name,signer_role,signed_at,created_at)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING id, version")
+        .bind(tid).bind(id).bind(cur + 1).bind(&stored).bind(json!(secs)).bind(&provider).bind(n_ai).bind(n_edit).bind(s.user_id).bind(&signer).bind(&signer_role).bind(now)
         .fetch_one(&mut *tx).await;
     let row = match row {
         Ok(r) => r,
         Err(e) if e.to_string().contains("incident_reports_version_uq") =>
             return Err(err(StatusCode::CONFLICT, "un'altra persona ha appena salvato una versione del rapporto: riapri il rapporto e salva di nuovo")),
+        Err(e) if e.to_string().contains("incident_reports_len_chk") => return Err(err(StatusCode::BAD_REQUEST, "rapporto troppo lungo: accorcia le sezioni (in tutto circa 30 000 caratteri)")),
         Err(e) => return Err(ise(e)),
     };
     tx.commit().await.map_err(ise)?;
@@ -493,8 +644,10 @@ pub async fn incident_report_save(State(st): State<AppState>, h: HeaderMap, Path
 
 async fn reports_of(st: &AppState, tid: Uuid, iid: Uuid) -> Result<Vec<Value>, (StatusCode, String)> {
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT r.id,r.version,r.facts,r.sections,r.ai_provider,r.ai_sections,r.ai_edited,r.signed_at,u.role AS signer_role,
-            CASE WHEN u.anonymized_at IS NOT NULL THEN 'persona anonimizzata' ELSE COALESCE(NULLIF(btrim(u.full_name),''), NULLIF(r.signer_name,''), u.email, '—') END AS signer
+    // revisione: nome e ruolo fotografati alla firma; dopo un'anonimizzazione «persona anonimizzata»
+    let rows = sqlx::query("SELECT r.id,r.version,r.facts,r.sections,r.ai_provider,r.ai_sections,r.ai_edited,r.signed_at,
+            CASE WHEN u.anonymized_at IS NOT NULL THEN NULL ELSE r.signer_role END AS signer_role,
+            CASE WHEN u.anonymized_at IS NOT NULL THEN 'persona anonimizzata' ELSE COALESCE(NULLIF(r.signer_name,''), '—') END AS signer
           FROM app.incident_reports r LEFT JOIN app.users u ON u.id=r.signed_by AND u.tenant_id=r.tenant_id
          WHERE r.tenant_id=$1 AND r.incident_id=$2 ORDER BY r.version DESC LIMIT 50")
         .bind(tid).bind(iid).fetch_all(&mut *tx).await.map_err(ise)?;
@@ -502,7 +655,18 @@ async fn reports_of(st: &AppState, tid: Uuid, iid: Uuid) -> Result<Vec<Value>, (
     Ok(rows.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"version":r.get::<i32,_>("version"),"facts":r.get::<Value,_>("facts"),
         "sections":r.get::<Value,_>("sections"),"ai_provider":r.try_get::<Option<String>,_>("ai_provider").ok().flatten(),
         "ai_sections":r.get::<i32,_>("ai_sections"),"ai_edited":r.get::<i32,_>("ai_edited"),"signed_at":r.get::<Dt,_>("signed_at").to_rfc3339(),
-        "signer":r.get::<String,_>("signer"),"signer_role":r.try_get::<Option<String>,_>("signer_role").ok().flatten().and_then(|x| ai_role_label(&x).map(String::from))})).collect())
+        "signer":r.get::<String,_>("signer"),"signer_role":r.try_get::<Option<String>,_>("signer_role").ok().flatten()})).collect())
+}
+/// Impronta usata in un'altra sezione del rapporto: errore chiaro.
+async fn draft_section_check(st: &AppState, tid: Uuid, d: Uuid, k: &str) -> Result<(), (StatusCode, String)> {
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let sec: Option<Option<String>> = sqlx::query_scalar("SELECT section FROM app.ai_drafts WHERE id=$1 AND tenant_id=$2").bind(d).bind(tid)
+        .fetch_optional(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
+    if let Some(Some(x)) = sec { if x != k {
+        return Err(err(StatusCode::BAD_REQUEST, "testo dell'AI di un'altra sezione del rapporto: il marchio vale solo nella sezione per cui l'AI l'ha scritto"));
+    } }
+    Ok(())
 }
 /// P1-2: rapporti firmati di un allarme (tutte le versioni, dalla più recente), nella scheda dell'allarme.
 pub async fn incident_reports_list(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
@@ -749,20 +913,20 @@ pub(crate) async fn scope_facts(st: &AppState, s: &Session, tid: Uuid, key: &str
                WHERE o.tenant_id=$1 AND {}", sites_sql("o.site_id", 4, 5));
             let r = sqlx::query(&format!("SELECT count(*) FILTER (WHERE o.created_at >= $2 AND o.created_at <= $3) AS creati,
                     count(*) FILTER (WHERE o.scheduled_start >= $2 AND o.scheduled_start <= $3) AS pianificati,
-                    count(*) FILTER (WHERE o.state='completato' AND o.updated_at >= $2 AND o.updated_at <= $3) AS completati,
-                    count(*) FILTER (WHERE o.state='annullato' AND o.updated_at >= $2 AND o.updated_at <= $3) AS annullati,
+                    count(*) FILTER (WHERE o.state='completato' AND o.completed_at >= $2 AND o.completed_at <= $3) AS completati,
+                    count(*) FILTER (WHERE o.state='annullato' AND o.created_at >= $2 AND o.created_at <= $3) AS annullati,
                     count(*) FILTER (WHERE o.created_at >= $2 AND o.created_at <= $3 AND o.is_extra) AS extra,
                     count(*) FILTER (WHERE o.created_at >= $2 AND o.created_at <= $3 AND o.priority >= 3) AS alta,
                     count(*) FILTER (WHERE o.scheduled_end < $3 AND o.state NOT IN ('completato','annullato')) AS ritardo,
                     count(*) FILTER (WHERE o.state NOT IN ('completato','annullato')) AS aperti,
-                    COALESCE(sum(o.work_minutes) FILTER (WHERE o.state='completato' AND o.updated_at >= $2 AND o.updated_at <= $3),0)::bigint AS minuti,
-                    percentile_cont(0.5) WITHIN GROUP (ORDER BY o.work_minutes) FILTER (WHERE o.state='completato' AND o.updated_at >= $2 AND o.updated_at <= $3 AND o.work_minutes IS NOT NULL) AS m_work,
-                    percentile_cont(0.5) WITHIN GROUP (ORDER BY (o.work_minutes - o.estimated_minutes)) FILTER (WHERE o.state='completato' AND o.updated_at >= $2 AND o.updated_at <= $3 AND o.work_minutes IS NOT NULL AND o.estimated_minutes IS NOT NULL) AS m_dev
+                    COALESCE(sum(o.work_minutes) FILTER (WHERE o.state='completato' AND o.completed_at >= $2 AND o.completed_at <= $3),0)::bigint AS minuti,
+                    percentile_cont(0.5) WITHIN GROUP (ORDER BY o.work_minutes) FILTER (WHERE o.state='completato' AND o.completed_at >= $2 AND o.completed_at <= $3 AND o.work_minutes IS NOT NULL) AS m_work,
+                    percentile_cont(0.5) WITHIN GROUP (ORDER BY (o.work_minutes - o.estimated_minutes)) FILTER (WHERE o.state='completato' AND o.completed_at >= $2 AND o.completed_at <= $3 AND o.work_minutes IS NOT NULL AND o.estimated_minutes IS NOT NULL) AS m_dev
                   {base}"))
                 .bind(tid).bind(from).bind(to).bind(&acl).bind(site).fetch_one(pool).await.map_err(ise)?;
             let g = |k: &str| r.try_get::<i64,_>(k).unwrap_or(0);
             fx.n("Interventi creati nel periodo", g("creati")); fx.n("Interventi pianificati nel periodo", g("pianificati"));
-            fx.n("Completati (ultimo aggiornamento nel periodo)", g("completati")); fx.n("Annullati nel periodo", g("annullati"));
+            fx.n("Completati nel periodo", g("completati")); fx.n("Annullati tra quelli creati nel periodo", g("annullati"));
             fx.n("Extra tra quelli creati", g("extra")); fx.n("Con priorità alta tra quelli creati", g("alta"));
             fx.n("Ancora da completare adesso", g("aperti")); fx.n("Oltre la fine prevista e non completati", g("ritardo"));
             fx.n("Tempo lavorato sugli interventi completati", hours_words(g("minuti")));
@@ -774,7 +938,7 @@ pub(crate) async fn scope_facts(st: &AppState, s: &Session, tid: Uuid, key: &str
             let st_ = sqlx::query(&format!("SELECT o.state AS k, count(*) AS n {base} AND o.created_at >= $2 AND o.created_at <= $3 GROUP BY o.state ORDER BY n DESC, k"))
                 .bind(tid).bind(from).bind(to).bind(&acl).bind(site).fetch_all(pool).await.map_err(ise)?;
             fx.top("Interventi creati nel periodo, per stato di adesso", rows_kv(&st_, |k| ai_state_label(&k).map(String::from).unwrap_or_else(|| k.replace('_', " "))));
-            let ok_ = sqlx::query(&format!("SELECT o.outcome_kind AS k, count(*) AS n {base} AND o.state='completato' AND o.updated_at >= $2 AND o.updated_at <= $3 AND o.outcome_kind IS NOT NULL GROUP BY 1 ORDER BY n DESC, k"))
+            let ok_ = sqlx::query(&format!("SELECT o.outcome_kind AS k, count(*) AS n {base} AND o.state='completato' AND o.completed_at >= $2 AND o.completed_at <= $3 AND o.outcome_kind IS NOT NULL GROUP BY 1 ORDER BY n DESC, k"))
                 .bind(tid).bind(from).bind(to).bind(&acl).bind(site).fetch_all(pool).await.map_err(ise)?;
             fx.top("Esito degli interventi completati", rows_kv(&ok_, |k| match k.as_str() { "completato" => "lavoro completato".into(), "parziale" => "lavoro parziale".into(),
                 "cliente_assente" => "cliente assente".into(), "accesso_impedito" => "accesso impedito".into(), "ritorno" => "da ripetere (ritorno)".into(), o => o.replace('_', " ") }));
@@ -815,7 +979,9 @@ pub(crate) async fn scope_facts(st: &AppState, s: &Session, tid: Uuid, key: &str
             fx.top("Totale delle spese per valuta", ex.iter().map(|r| (r.get::<String,_>("cur"), json!(money(r.get::<i64,_>("tot"), &r.get::<String,_>("cur"))))).collect());
         }
         "iot" => {
-            let health = "(lower(coalesce(a.metric,'')) = ANY($7) OR lower(coalesce(a.rule_etype,'')) = ANY($8))";
+            let nm = ai_people(st, tid).await;
+            // revisione: stessa regola di `is_health_metric` (minuscolo, senza spazi) e di `is_art9_etype` (anche «caduta»)
+            let health = "(lower(btrim(coalesce(a.metric,''))) = ANY($7) OR lower(btrim(coalesce(a.rule_etype,''))) = ANY($8) OR strpos(lower(coalesce(a.rule_etype,'')),'caduta') > 0)";
             let base = format!("FROM app.iot_alerts a LEFT JOIN app.devices d ON d.id=a.device_id AND d.tenant_id=a.tenant_id
                WHERE a.tenant_id=$1 AND a.opened_at >= $2 AND a.opened_at <= $3 AND {} AND ($6 OR NOT {health})", sites_sql("d.site_id", 4, 5));
             let r = sqlx::query(&format!("SELECT count(*) AS n, count(*) FILTER (WHERE a.severity='critical') AS crit,
@@ -831,14 +997,16 @@ pub(crate) async fn scope_facts(st: &AppState, s: &Session, tid: Uuid, key: &str
             fx.n("Tempo mediano alla chiusura", med(r.try_get::<Option<f64>,_>("m_close").ok().flatten(), "nessuna chiusura"));
             let q = |sel: &str, tail: &str| format!("SELECT {sel} {base} {tail}");
             for (sel, title, lab) in [("a.kind AS k, count(*) AS n", "Per tipo", 0u8), ("a.severity AS k, count(*) AS n", "Per gravità", 1),
-                                      ("a.metric AS k, count(*) AS n", "Grandezze più frequenti", 2), ("COALESCE(NULLIF(btrim(d.label),''), d.external_id) AS k, count(*) AS n", "Dispositivi con più allarmi", 2)] {
+                                      ("a.metric AS k, count(*) AS n", "Grandezze più frequenti", 2), ("COALESCE(NULLIF(btrim(d.label),''), 'dispositivo senza etichetta') AS k, count(*) AS n", "Dispositivi con più allarmi", 3)] {
                 let rows = sqlx::query(&q(sel, "GROUP BY 1 ORDER BY n DESC, k LIMIT 5"))
                     .bind(tid).bind(from).bind(to).bind(&acl).bind(site).bind(onprem).bind(&hm).bind(&a9).fetch_all(pool).await.map_err(ise)?;
-                fx.top(title, rows_kv(&rows, |k| match lab { 0 => ai_iot_kind_label(&k), 1 => ai_severity_label(&k).map(String::from).unwrap_or(k), _ => if k.trim().is_empty() { "non indicato".into() } else { k } }));
+                fx.top(title, rows_kv(&rows, |k| match lab { 0 => ai_iot_kind_label(&k), 1 => ai_severity_label(&k).map(String::from).unwrap_or(k),
+                    3 => minimise(&trunc(&k, 80), &nm), _ => if k.trim().is_empty() { "non indicato".into() } else { minimise(&trunc(&k, 80), &nm) } }));
             }
             if !onprem {
                 excluded = sqlx::query_scalar(&format!("SELECT count(*) FROM app.iot_alerts a LEFT JOIN app.devices d ON d.id=a.device_id AND d.tenant_id=a.tenant_id
-                       WHERE a.tenant_id=$1 AND a.opened_at >= $2 AND a.opened_at <= $3 AND {} AND (lower(coalesce(a.metric,'')) = ANY($6) OR lower(coalesce(a.rule_etype,'')) = ANY($7))", sites_sql("d.site_id", 4, 5)))
+                       WHERE a.tenant_id=$1 AND a.opened_at >= $2 AND a.opened_at <= $3 AND {} AND (lower(btrim(coalesce(a.metric,''))) = ANY($6)
+                         OR lower(btrim(coalesce(a.rule_etype,''))) = ANY($7) OR strpos(lower(coalesce(a.rule_etype,'')),'caduta') > 0)", sites_sql("d.site_id", 4, 5)))
                     .bind(tid).bind(from).bind(to).bind(&acl).bind(site).bind(&hm).bind(&a9).fetch_one(pool).await.map_err(ise)?;
                 fx.avv.push("Con un fornitore AI esterno gli allarmi IoT su grandezze sanitarie (battito, ossigenazione, cadute, temperatura corporea…) non sono nel report (art. 9 GDPR).".into());
             }
@@ -947,15 +1115,28 @@ mod lotto3_tests {
         assert!(!t.contains("333") && !t.contains("0212345678"), "{t}");
         assert!(!t.contains("45.46427") && !t.contains("9.18951"), "{t}");
         assert!(t.contains("30/11/2026") && t.contains("19:04") && t.contains("3 volte") && t.contains("15%"), "{t}");
-        assert_eq!(scrub_phones("Badge 12, 2026-11-30"), "Badge 12, 2026-11-30");
+        // revisione: tutti i formati con separatori
+        for ph in ["333 1234567", "333-1234567", "+39 333-1234567", "(02) 1234567", "333/1234567", "333.1234567", "+39 (0)2 1234 5678",
+                   "+393331234567", "0039 333 1234567", "02-1234-5678", "+39 02 12345678"] {
+            assert_eq!(scrub_phones(&format!("chiamato al {ph}, ok")), "chiamato al [telefono nascosto], ok", "{ph}");
+        }
+        assert_eq!(scrub_phones("chiamato 3331234567 il 30/11/2026 20:33"), "chiamato [telefono nascosto] il 30/11/2026 20:33");
+        // da NON nascondere: date, orari, importi, conteggi, elenchi numerati
+        for keep in ["30/11/2026 20:33", "il 30/11/2026 alle 20:33, poi 1/12/2026 08:05", "2026-11-30 10:00", "30.11.2026 ore 19.04",
+                     "€ 1.234,50", "3 volte su 12", "batteria 15%", "Badge 12, 2026-11-30", "dal 30/11 al 2/12", "1) chiamare 2) attendere", "versione 2 del 01/12/26"] {
+            assert_eq!(scrub_phones(keep), keep, "{keep}");
+        }
     }
     #[test]
     fn numbers_not_in_facts_flagged() {
-        let facts = r#"{"orari":{"aperto_il":"30/11/2026 19:00"},"durate":{"x":"4 minuti"},"cifre":[{"voce":"Avvisi","valore":12}]}"#;
-        let f = numbers_not_in("1. Aperto alle 19:00 [T1], preso in carico in 4 minuti [T2].\n2. Inviati 12 avvisi, 17 non riusciti; art. 9 e D.Lgs 81/08, chiamare il 112.", facts);
+        let facts = r#"{"orari":{"aperto_il":"30/11/2026 19:04"},"durate":{"x":"8 minuti"},"cifre":[{"voce":"Avvisi","valore":12}]}"#;
+        let f = numbers_not_in("1. Aperto alle 19:04 [T1], preso in carico dopo 8 minuti [T2].\n2. Inviati 12 avvisi, 17 non riusciti; art. 9 e D.Lgs 81/08, chiamare il 112.", facts);
         assert_eq!(f, vec!["17".to_string()]);
-        assert!(numbers_not_in("alle 19 il 30 novembre 2026", facts).is_empty());
-        assert_eq!(numbers_not_in("alle 19:45", facts), vec!["19:45".to_string()]);
+        // revisione: un pezzo di una data o di un orario non basta più
+        assert_eq!(numbers_not_in("preso in carico dopo 4 minuti", facts), vec!["4".to_string()], "4 non è nei dati (solo 8)");
+        assert_eq!(numbers_not_in("alle 19 del 30 novembre", facts), vec!["19".to_string(), "30".to_string()]);
+        assert!(numbers_not_in("alle 19.04 del 30/11", facts).is_empty(), "19.04 = 19:04; 30/11 = data intera dei dati");
+        assert_eq!(numbers_not_in("alle 19:45 del 29/11", facts), vec!["19:45".to_string(), "29/11".to_string()]);
     }
     #[test]
     fn sections_parsed_with_real_refs_and_todo() {

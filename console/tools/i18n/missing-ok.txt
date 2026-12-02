@@ -107,3 +107,6 @@ Richiesta della persona: {0}
 Non so.
 T99 non esiste
 la presa in carico resta salva-vita
+3 volte su 12
+preso in carico dopo 4 minuti
+chiamato al {0}, ok

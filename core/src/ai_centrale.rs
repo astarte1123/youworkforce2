@@ -64,10 +64,15 @@ pub(crate) fn text_sha(s: &str) -> String { use sha2::{Digest, Sha256}; hex::enc
 const DRAFT_VALID_H: i64 = 24;
 /// Registra l'impronta di un testo prodotto dall'AI (mai il testo) e ne restituisce l'id.
 pub(crate) async fn ai_draft_save(st: &AppState, s: &Session, kind: &str, incident: Option<Uuid>, text: &str, provider: &str) -> Option<Uuid> {
+    ai_draft_save_sec(st, s, kind, incident, None, text, provider).await
+}
+/// Lotto 3, revisione: come `ai_draft_save`, con la sezione del documento (es. «esito» del rapporto
+/// sull'allarme): l'impronta vale solo per quella sezione.
+pub(crate) async fn ai_draft_save_sec(st: &AppState, s: &Session, kind: &str, incident: Option<Uuid>, section: Option<&str>, text: &str, provider: &str) -> Option<Uuid> {
     let tid = s.tenant_id?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.ok()?;
-    let id: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.ai_drafts(tenant_id,user_id,kind,incident_id,text_sha256,provider,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id")
-        .bind(tid).bind(s.user_id).bind(kind).bind(incident).bind(text_sha(text)).bind(provider).bind(st.clock.now())
+    let id: Option<Uuid> = sqlx::query_scalar("INSERT INTO app.ai_drafts(tenant_id,user_id,kind,incident_id,section,text_sha256,provider,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id")
+        .bind(tid).bind(s.user_id).bind(kind).bind(incident).bind(section).bind(text_sha(text)).bind(provider).bind(st.clock.now())
         .fetch_one(&mut *tx).await.ok();
     tx.commit().await.ok()?;
     id
@@ -79,14 +84,20 @@ pub(crate) async fn ai_draft_save(st: &AppState, s: &Session, kind: &str, incide
 pub(crate) struct AiMark { pub provider: String, pub edited: bool, pub draft: Uuid, pub kind: String }
 pub(crate) async fn ai_draft_mark(st: &AppState, s: &Session, kinds: &[&str], incident: Option<Uuid>, draft: Option<Uuid>, text: &str)
     -> Result<Option<AiMark>, (StatusCode, String)> {
+    ai_draft_mark_sec(st, s, kinds, incident, None, draft, text).await
+}
+/// Lotto 3, revisione: con l'id della bozza vale solo nella sua sezione (un'impronta della sezione «esito» non
+/// marca la sezione «azioni»); senza id un testo uguale a una bozza recente resta marcato in qualunque sezione.
+pub(crate) async fn ai_draft_mark_sec(st: &AppState, s: &Session, kinds: &[&str], incident: Option<Uuid>, section: Option<&str>, draft: Option<Uuid>, text: &str)
+    -> Result<Option<AiMark>, (StatusCode, String)> {
     let tid = s.tenant_id.unwrap();
     let since = st.clock.now() - Duration::hours(DRAFT_VALID_H);
     let kinds: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let row = match draft {
         Some(d) => sqlx::query("SELECT id,kind,provider,text_sha256 FROM app.ai_drafts WHERE id=$1 AND tenant_id=$2 AND user_id=$3 AND kind = ANY($4)
-                AND incident_id IS NOT DISTINCT FROM $5 AND created_at >= $6")
-            .bind(d).bind(tid).bind(s.user_id).bind(&kinds).bind(incident).bind(since).fetch_optional(&mut *tx).await.map_err(ise)?,
+                AND incident_id IS NOT DISTINCT FROM $5 AND created_at >= $6 AND section IS NOT DISTINCT FROM $7")
+            .bind(d).bind(tid).bind(s.user_id).bind(&kinds).bind(incident).bind(since).bind(section).fetch_optional(&mut *tx).await.map_err(ise)?,
         None => sqlx::query("SELECT id,kind,provider,text_sha256 FROM app.ai_drafts WHERE tenant_id=$1 AND text_sha256=$2 AND kind = ANY($3)
                 AND incident_id IS NOT DISTINCT FROM $4 AND created_at >= $5 ORDER BY created_at DESC LIMIT 1")
             .bind(tid).bind(text_sha(text)).bind(&kinds).bind(incident).bind(since).fetch_optional(&mut *tx).await.map_err(ise)?,
