@@ -24,6 +24,7 @@
 #  IO-40  l'anteprima elenca anche i dispositivi che mandano la misura negli EVENTI (/api/ingest)
 #  GDPR   l'anonimizzazione toglie l'email della persona dalla cronologia e dagli alert IoT
 # Tenant usa-e-getta (eliminati in uscita). Il parametro MQTT viene rimesso com'era.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -36,7 +37,7 @@ py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)" 2>/dev/null; 
 q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | head -1 | tr -d '[:space:]'; }
 waitq(){ for i in $(seq 1 ${3:-30}); do [ "$(q "$1")" = "$2" ] && return 0; sleep 1; done; return 1; }
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 sa(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 sacode(){ curl -s -o "$J/last" -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }

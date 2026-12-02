@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Modulo spento dal superadmin -> la gestione sparisce anche via API (403).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -7,7 +8,7 @@ ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 csrfh(){ awk '$6=="yw_csrf"{print $7}' "$1" | tail -1; }
 JS=$(mktemp); JA=$(mktemp)
-curl -s -o /dev/null -c "$JS" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$JS" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 curl -s -o /dev/null -c "$JA" -X POST "$BASE/api/login" -H 'content-type: application/json' -H 'x-tenant-slug: acme' -d '{"email":"admin@acme.loneworker.eu","password":"demo"}'
 CS=$(csrfh "$JS")
 TID=$(curl -s -b "$JS" "$BASE/api/superadmin/tenants" | python -c "import sys,json

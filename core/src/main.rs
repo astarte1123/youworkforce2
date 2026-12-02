@@ -705,6 +705,51 @@ async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Superadmin dei test automatici (qa/, qa/lib/sa.sh). Bug 02/12/2026: le suite entravano con l'account
+/// superadmin vero dello sviluppo (admin@loneworker.eu); quando il suo titolare ha attivato la verifica
+/// in due passaggi i test si sono rotti e la sua MFA è stata azzerata. Ora i test usano SOLO questo
+/// account, che esiste e funziona SOLO in sviluppo (YW_SEED_DEMO=1). La password è di solo sviluppo.
+pub const QA_SUPERADMIN_EMAIL: &str = "qa-superadmin@loneworker.local";
+const QA_SUPERADMIN_PASS: &str = "qa-superadmin-dev";
+/// Credenziali del superadmin dei test: presenti solo con il seed di sviluppo.
+fn qa_superadmin_seed(seed_demo: bool) -> Option<(&'static str, &'static str)> {
+    seed_demo.then_some((QA_SUPERADMIN_EMAIL, QA_SUPERADMIN_PASS))
+}
+/// In sviluppo il superadmin dei test si crea o si riporta a uno stato noto (attivo, password di
+/// sviluppo, senza MFA: i test entrano dalla macchina stessa con la sola password). Senza
+/// YW_SEED_DEMO=1, se esiste (database nato in sviluppo) viene disattivato e le sue sessioni chiuse.
+async fn qa_superadmin_bootstrap(pool: &sqlx::PgPool, seed_demo: bool) -> anyhow::Result<()> {
+    match qa_superadmin_seed(seed_demo) {
+        Some((email, pass)) => {
+            let row: Option<(String, bool, bool)> = sqlx::query_as(
+                "SELECT pass_hash, disabled, (totp_secret IS NOT NULL OR totp_pending IS NOT NULL) FROM app.superadmins WHERE lower(email)=$1")
+                .bind(email).fetch_optional(pool).await?;
+            match row {
+                None => {
+                    sqlx::query("INSERT INTO app.superadmins(email,pass_hash,created_by) VALUES($1,$2,'sviluppo: test automatici') ON CONFLICT DO NOTHING")
+                        .bind(email).bind(auth::hash_password(pass)).execute(pool).await?;
+                    tracing::info!("seeded superadmin DEV dei test {email} (YW_SEED_DEMO=1)");
+                }
+                Some((hash, disabled, mfa)) if disabled || mfa || !auth::verify_password(pass, &hash) => {
+                    sqlx::query("UPDATE app.superadmins SET disabled=false, pass_hash=$2, totp_secret=NULL, totp_pending=NULL, totp_enabled_at=NULL, totp_last_step=NULL WHERE lower(email)=$1")
+                        .bind(email).bind(auth::hash_password(pass)).execute(pool).await?;
+                    tracing::info!("superadmin DEV dei test {email} riportato allo stato noto");
+                }
+                Some(_) => {}
+            }
+        }
+        None => {
+            let r = sqlx::query("UPDATE app.superadmins SET disabled=true WHERE lower(email)=$1 AND NOT disabled")
+                .bind(QA_SUPERADMIN_EMAIL).execute(pool).await?;
+            if r.rows_affected() > 0 {
+                sqlx::query("DELETE FROM app.sessions WHERE tenant_id IS NULL AND lower(email)=$1").bind(QA_SUPERADMIN_EMAIL).execute(pool).await?;
+                tracing::warn!("superadmin dei test {QA_SUPERADMIN_EMAIL} disattivato: YW_SEED_DEMO non è 1");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Idempotent seed. SICUREZZA: nessun superadmin/tenant demo hardcoded in produzione.
 /// - Superadmin iniziale: da YW_SUPERADMIN_EMAIL/YW_SUPERADMIN_PASS; in mancanza, solo se
 ///   YW_SEED_DEMO=1 si usa l'admin di sviluppo; altrimenti si avvisa e non si crea nulla.
@@ -729,6 +774,7 @@ async fn bootstrap(pool: &sqlx::PgPool) -> anyhow::Result<()> {
             _ => tracing::warn!("nessun superadmin: imposta YW_SUPERADMIN_EMAIL/YW_SUPERADMIN_PASS (o YW_SEED_DEMO=1 in dev)"),
         }
     }
+    qa_superadmin_bootstrap(pool, seed_demo).await?;
     if !seed_demo { return Ok(()); }
     let acme: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.tenants WHERE slug='acme'")
         .fetch_optional(pool).await?;
@@ -783,4 +829,17 @@ async fn bootstrap(pool: &sqlx::PgPool) -> anyhow::Result<()> {
             .bind(slug).bind(&codes).execute(pool).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod qa_superadmin_tests {
+    use super::*;
+    #[test]
+    fn superadmin_dei_test_solo_in_sviluppo() {
+        assert_eq!(qa_superadmin_seed(false), None, "senza YW_SEED_DEMO=1 il superadmin dei test non si crea");
+        let (e, p) = qa_superadmin_seed(true).expect("in sviluppo esiste");
+        assert_eq!(e, QA_SUPERADMIN_EMAIL);
+        assert_ne!(e, "admin@loneworker.eu", "i test non usano mai il superadmin vero");
+        assert!(crate::superadmin::valid_email(e) && !p.is_empty());
+    }
 }

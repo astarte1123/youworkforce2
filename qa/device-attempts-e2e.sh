@@ -6,6 +6,7 @@
 #  - IMEI censito in due aziende: rifiutato come «conteso», l'admin del tenant lo vede sul SUO badge
 #  - azienda senza modulo dispositivi: rifiutato come «modulo spento»
 # Tenant usa-e-getta. Richiede il bridge Teltonika in ascolto (YW_TELTONIKA_PORT, default 5027).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"; TPORT="${TPORT:-5027}"; THOST="${THOST:-127.0.0.1}"
 PASS=0; FAIL=0
@@ -15,7 +16,7 @@ q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | tr -d '[:s
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))')
 mk(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

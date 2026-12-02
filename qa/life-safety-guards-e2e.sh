@@ -6,6 +6,7 @@
 #  SL-02        una regola sensori alza un evento ma non declassa un SOS in arrivo
 #  GP-03        un GPS/badge nuovo richiede il modello; la scheda «Stato» avvisa se manca
 # Tenant usa-e-getta, sul core reale.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -17,7 +18,7 @@ sqlq(){ docker exec -i ywdb psql -U postgres -d youworkforce -qc "$1" >/dev/null
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="ls$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

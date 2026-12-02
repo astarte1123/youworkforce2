@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Vigilanza V1: tempi per tratta + anomalie (saltato, non completato) alla chiusura ronda.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 BASE="${BASE:-http://localhost:8080}"
 J=$(mktemp -d); PASS=0; FAIL=0
 say(){ printf '%-62s' "$1"; }
@@ -9,7 +10,7 @@ csrfh(){ awk '$6=="yw_csrf"{print $7}' "$1" 2>/dev/null | tail -1; }
 jq1(){ python -c "import sys,json;$1" 2>/dev/null; }
 
 echo "== Vigilanza V1 — tempi + anomalie =="
-curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}' -o /dev/null
+curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d "$SA_LOGIN_JSON" -o /dev/null
 SC=$(csrfh "$J/sa")
 AID=$(curl -s -b "$J/sa" $BASE/api/superadmin/tenants | jq1 "print(next((t['id'] for t in json.load(sys.stdin) if t.get('slug')=='acme'),''))")
 curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST $BASE/api/superadmin/tenants/$AID/modules -d '{"module_code":"giri","state":"attivo"}' -o /dev/null

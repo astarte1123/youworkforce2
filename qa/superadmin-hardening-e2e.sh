@@ -5,6 +5,7 @@
 #  SA-7 impersonazione: solo un amministratore reale (altrimenti 409); all'uscita la sessione
 #        superadmin porta l'id del superadmin, non quello dell'utente impersonato.
 # Tenant usa-e-getta (creato ed eliminato dalla suite). Mai acme/globex.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -13,7 +14,7 @@ no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | tr -d '[:space:]'; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 CS=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 S(){ curl -s -b "$J/sa" -H "x-csrf-token: $CS" "$@"; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="hard$R"
@@ -44,7 +45,7 @@ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "UPDATE app.tenants SE
 C=$(S -o /dev/null -w "%{http_code}" "$BASE/api/superadmin/tenants/$TID/logo"); [ "$C" = "404" ] && ok "SVG legacy non servito (404)" || no "legacy" "$C"
 
 echo "== SA-7 impersonazione =="
-SAID=$(q "SELECT id FROM app.superadmins WHERE email='admin@loneworker.eu'")
+SAID=$(q "SELECT id FROM app.superadmins WHERE email='$SA_EMAIL'")
 C=$(S -o /dev/null -w "%{http_code}" -c "$J/imp" -X POST "$BASE/api/superadmin/tenants/$TID/impersonate"); [ "$C" = "200" ] && ok "impersona l'amministratore reale" || no "imp" "$C"
 IC=$(awk '$6=="yw_csrf"{print $7}' "$J/imp" | tail -1)
 C=$(curl -s -o /dev/null -w "%{http_code}" -b "$J/imp" -c "$J/back" -H "x-csrf-token: $IC" -X POST "$BASE/api/impersonate/stop"); [ "$C" = "200" ] && ok "uscita dall'impersonazione" || no "stop" "$C"

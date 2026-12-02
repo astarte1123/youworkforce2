@@ -4,6 +4,7 @@
 #  - saved config actually drives behaviour (check-in clamp)
 #  - superadmin availability gate hides a tool from the tenant
 #  - RBAC: non-admin roles cannot configure
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -20,7 +21,7 @@ curl -s -o /dev/null -c "$JA" -X POST "$BASE/api/login" -H 'content-type: applic
 curl -s -o /dev/null -c "$JO" -X POST "$BASE/api/login" -H 'content-type: application/json' -H 'x-tenant-slug: acme' \
   -d '{"email":"operatore@acme.loneworker.eu","password":"demo"}'
 curl -s -o /dev/null -c "$JS" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 TID=$(curl -s -b "$JS" "$BASE/api/superadmin/tenants" | grep -o '"slug":"acme"[^}]*' >/dev/null && \
       curl -s -b "$JS" "$BASE/api/superadmin/tenants" | python -c 'import sys,json;[print(t["id"]) for t in json.load(sys.stdin) if t["slug"]=="acme"]')
 

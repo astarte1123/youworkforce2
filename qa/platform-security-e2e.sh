@@ -6,6 +6,7 @@
 # caratteri (non byte), password dell'admin di una nuova azienda controllata dal server (difetto:
 # «x» accettata), scadenza degli inviti, regole pubbliche per le pagine. I parametri valgono per tutta
 # la piattaforma: i valori di partenza sono salvati e ripristinati alla fine.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -16,7 +17,7 @@ py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1"; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 sa(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 sac(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }

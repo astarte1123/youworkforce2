@@ -12,6 +12,7 @@
 #    della sessione (logout verso Autentika con id_token_hint)
 # ATTENZIONE: imposta sul DB di sviluppo la passphrase di recupero di test YW_E2E_RECOVERY
 # (default «e2e-passphrase-di-recupero»). Non usare su un DB di produzione.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"; P="${YW_E2E_RECOVERY:-e2e-passphrase-di-recupero}"
 PASS=0; FAIL=0
@@ -20,7 +21,7 @@ no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | head -1 | tr -d '[:space:]'; }
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 sa(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 sac(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SL-15 + SA-10 (decisioni PO 26/11/2026): catalogo dei tipi di evento e catalogo dei pacchetti nel DB,
 # gestiti dal superadmin. Modifica e ripristina un nome; i pacchetti e i tenant di prova vengono eliminati.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -8,7 +9,7 @@ ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d); R=$(python -c 'import random;print(random.randint(100000,999999))')
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 sa(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 sac(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }

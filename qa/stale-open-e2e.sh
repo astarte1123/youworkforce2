@@ -5,6 +5,7 @@
 #    il giro torna avviabile; senza finestra il limite è 8 ore
 #  - presenza di cantiere aperta oltre 16 ore: chiusa a durata zero, marcata da verificare
 # Tenant usa-e-getta. Richiede TEST_CLOCK=1 (hook del controllo e orologio delle presenze).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -18,7 +19,7 @@ py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 WD(){ curl -s -o /dev/null -X POST "$BASE/api/_test/stale-open-watchdog"; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="so$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

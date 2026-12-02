@@ -11,6 +11,7 @@
 #  SL-11/ES-12  azienda sospesa: SOS/ingest/check-in/escalation salva-vita attivi, resto bloccato
 # Tenant usa-e-getta (eliminati in uscita). Consegne al sink di prova; numeri fittizi +3900…; il servizio
 # push è un ricevitore locale su 127.0.0.1 (nessuna notifica reale).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -22,7 +23,7 @@ sqlx(){ docker exec -i ywdb psql -U postgres -d youworkforce -v ON_ERROR_STOP=1 
 jget(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)" 2>/dev/null; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' "$@"; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="po$R"; SLUG2="pob$R"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Isolamento multi-tenant degli allarmi: una chiusura (singola o bulk) in un tenant NON deve
 # toccare gli allarmi di un altro tenant. Richiede core :8080 con seed demo + TEST_CLOCK.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 BASE="${BASE:-http://localhost:8080}"
 J=$(mktemp -d); PASS=0; FAIL=0
 say(){ printf '%-62s' "$1"; }
@@ -15,7 +16,7 @@ RUN=$(date +%s)-$$
 echo "== Isolamento multi-tenant allarmi =="
 
 # superadmin: abilita loneworker su globex (per dargli allarmi reali)
-req POST /api/superadmin/login "$J/sa" '{"email":"admin@loneworker.eu","password":"admin"}' >/dev/null
+req POST /api/superadmin/login "$J/sa" "$SA_LOGIN_JSON" >/dev/null
 GID=$(req GET /api/superadmin/tenants "$J/sa" | python -c "import sys,json;print(next((t['id'] for t in json.load(sys.stdin) if t.get('slug')=='globex'),''))" 2>/dev/null)
 PREV_LW=$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT COALESCE((SELECT state FROM app.tenant_modules WHERE tenant_id='$GID' AND module_code='loneworker'),'non_abilitato')" | tr -d '[:space:]')
 req POST "/api/superadmin/tenants/$GID/modules" "$J/sa" '{"module_code":"loneworker","state":"attivo"}' >/dev/null

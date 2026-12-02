@@ -19,6 +19,7 @@
 #    codice; periodo che finisce adesso; smistamento su un allarme di un'altra azienda (404); consegne salvate
 #    senza email né nomi, export GDPR solo delle voci della persona, anonimizzazione
 # Due aziende usa-e-getta (eliminate alla fine). Nessuna modifica ad acme.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -73,7 +74,7 @@ last(){ tail -1 "$J/req.log"; }
 lastu(){ last | python -c "import sys,json;print(' '.join(m.get('content') or '' for m in json.load(sys.stdin)['messages']))"; }
 # fatti (JSON) mandati nell'ultima richiesta: l'oggetto nel messaggio dell'utente
 lastj(){ last | python -c "import sys,json;u=json.load(sys.stdin)['messages'][-1]['content'];print(u[u.index('{'):])"; }
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="aic$R"; SLUG2="aicb$R"

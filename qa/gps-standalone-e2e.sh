@@ -5,6 +5,7 @@
 #  - SA-2: un tenant con solo GPS (niente Lone Worker né IoT) vede la Centrale allarmi e configura
 #          l'escalation; i check-in restano di Lone Worker (403).
 # Usa globex; salva e ripristina lo stato dei moduli. Mai acme.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -17,7 +18,7 @@ A=$(q "SELECT available FROM app.modules_catalog WHERE code='gps'")
 
 S=$(mktemp); G=$(mktemp)
 curl -s -o /dev/null -c "$S" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 CS=$(awk '$6=="yw_csrf"{print $7}' "$S" 2>/dev/null | tail -1)
 GID=$(curl -s -b "$S" "$BASE/api/superadmin/tenants" | python -c "import sys,json;print([t['id'] for t in json.load(sys.stdin) if t['slug']=='globex'][0])")
 sm(){ curl -s -o /dev/null -w "%{http_code}" -b "$S" -H 'content-type: application/json' -H "x-csrf-token: $CS" \

@@ -174,3 +174,9 @@ turn dentro notturni
 turno, non notturno
 vento dentro evento
 è una domanda: {0}
+# MFA superadmin (02/12/2026): messaggi dei test di unità di core/src/api.rs (mai mostrati)
+base32 troppo corto: nuova chiave
+chiave cifrata e leggibile: si riusa
+chiave dei segreti che non la apre: nuova chiave
+chiave salvata in chiaro: se ne genera una nuova
+testo non base32: nuova chiave

@@ -2,6 +2,7 @@
 # youworker.ai (piattaforma AI di YouCo) — integrazione DA YouWorkforce:
 # connessione cifrata/mascherata/verify (superadmin), feature per-processo (tenant_admin),
 # gating, assistente con grounding deterministico, endpoint per-processo reachable-aware.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -11,7 +12,7 @@ sql(){ docker exec ywdb psql -U postgres -d youworkforce -tAc "$1"; }
 jv(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 
 # --- superadmin ---
-SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$SJ" | tail -1)
 sapi(){ curl -s -b "$SJ" -H "x-csrf-token: $SC" "$@"; }
 TID=$(sapi "$BASE/api/superadmin/tenants" | jv '[t["id"] for t in d if t["slug"]=="acme"][0]')

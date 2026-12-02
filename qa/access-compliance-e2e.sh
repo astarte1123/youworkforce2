@@ -17,6 +17,7 @@
 # Tenant usa-e-getta (eliminati e, a fine prova, cancellati anche dal registro). Finto fornitore AI e
 # finto Autentika locali: nessuna connessione esterna, nessun dato reale. Orologio reale: il tempo di
 # conservazione si simula spostando indietro la data di eliminazione dell'azienda.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -51,7 +52,7 @@ if ! curl -s -o /dev/null --max-time 2 "$M/.well-known/jwks.json"; then
   for i in $(seq 1 30); do curl -s -o /dev/null --max-time 1 "$M/.well-known/jwks.json" && break; sleep 0.3; done
 fi
 sleep 1
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 SAC(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }

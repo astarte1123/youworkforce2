@@ -4,6 +4,7 @@
 # Verifica: scelta della fonte per tenant, scaricamento per zona con User-Agent dell'applicazione,
 # fasce orarie poi da 6 ore senza sovrapposizioni, conversione m/s → km/h, cache di almeno 3 ore,
 # richiesta condizionale (304), errore registrato sulla zona, avvisi sull'intervento, permessi.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -21,7 +22,7 @@ if ! curl -s -o /dev/null --max-time 2 "http://127.0.0.1:18098/x"; then
   for i in $(seq 1 20); do curl -s -o /dev/null --max-time 1 "http://127.0.0.1:18098/x" && break; sleep 0.3; done
 else echo "(finto MET già in ascolto: le richieste non finiranno nel registro di questo test)"; fi
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="mn$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

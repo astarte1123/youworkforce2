@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test against a running core (default :8080).
 # Evidence profile: SIMULATO. Covers T01/T02/T03/T04/T05/T06 priority chains.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 BASE="${BASE:-http://localhost:8080}"
 J=$(mktemp -d); PASS=0; FAIL=0
 # Unique per-run keys so the SOS chain is reproducible against a persistent DB
@@ -23,7 +24,7 @@ say "T00 health";
 
 # ---- T01 control plane ----
 say "T01 superadmin login"
-req POST /api/superadmin/login "$J/s" '{"email":"admin@loneworker.eu","password":"admin"}' | grep -q superadmin && ok || no "login"
+req POST /api/superadmin/login "$J/s" "$SA_LOGIN_JSON" | grep -q superadmin && ok || no "login"
 say "T01 list tenants has acme+globex"
 T=$(req GET /api/superadmin/tenants "$J/s"); echo "$T" | grep -q acme && echo "$T" | grep -q globex && ok || no "$T"
 

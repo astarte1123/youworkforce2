@@ -21,6 +21,7 @@
 #  - AC-20 creazione/eliminazione tenant, licenze e logo con il superadmin che ha agito
 #  - AC-24 lo stesso codice MFA non vale due volte
 # Tenant e superadmin usa-e-getta (eliminati alla fine). Orologio reale.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -31,7 +32,7 @@ py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 sql(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" 2>&1 | head -1 | tr -d '\r'; }
 sha(){ python -c "import hashlib,sys;print(hashlib.sha256(sys.argv[1].encode()).hexdigest())" "$1"; }
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 SAC(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
@@ -168,15 +169,15 @@ grep -q 'src="/vendor/xlsx-0.20.3.full.min.js"' "$(dirname "$0")/../console/stat
 echo "== AC-20 registro delle azioni del superadmin =="
 T2=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG2\",\"name\":\"Ad $R\",\"admin_email\":\"a@$SLUG2.test\",\"admin_password\":\"DirectPass9\"}" | py "d.get('id','')")
 SA DELETE "/api/superadmin/tenants/$T2" "{\"slug\":\"$SLUG2\"}" >/dev/null
-[ "$(sql "SELECT string_agg(actor,'|' ORDER BY action) FROM app.audit_log WHERE tenant_id IS NULL AND action IN ('create_tenant','delete_tenant') AND detail->>'slug'='$SLUG2'")" = "superadmin:admin@loneworker.eu|superadmin:admin@loneworker.eu" ] \
+[ "$(sql "SELECT string_agg(actor,'|' ORDER BY action) FROM app.audit_log WHERE tenant_id IS NULL AND action IN ('create_tenant','delete_tenant') AND detail->>'slug'='$SLUG2'")" = "superadmin:$SA_EMAIL|superadmin:$SA_EMAIL" ] \
   && ok "creazione ed eliminazione del tenant con il superadmin che ha agito" || no "attore tenant" "-"
 SA POST "/api/superadmin/tenants/$TID/admin" '{"mobile_app_licenses":7,"iot_device_licenses":null,"brand_primary":"#112233"}' >/dev/null
-[ "$(sql "SELECT (detail->'dopo'->>'mobile_app_licenses')||'|'||coalesce(detail->'prima'->>'mobile_app_licenses','illimitate')||'|'||actor FROM app.audit_log WHERE tenant_id='$TID' AND action='set_tenant_admin' ORDER BY at DESC LIMIT 1")" = "7|illimitate|superadmin:admin@loneworker.eu" ] \
+[ "$(sql "SELECT (detail->'dopo'->>'mobile_app_licenses')||'|'||coalesce(detail->'prima'->>'mobile_app_licenses','illimitate')||'|'||actor FROM app.audit_log WHERE tenant_id='$TID' AND action='set_tenant_admin' ORDER BY at DESC LIMIT 1")" = "7|illimitate|superadmin:$SA_EMAIL" ] \
   && ok "licenze e colori: valori prima e dopo nel registro" || no "set_tenant_admin" "$(sql "SELECT detail FROM app.audit_log WHERE tenant_id='$TID' AND action='set_tenant_admin' ORDER BY at DESC LIMIT 1")"
 python -c "import base64,sys;sys.stdout.buffer.write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))" > "$J/l.png"
 curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: image/png' -X POST "$BASE/api/superadmin/tenants/$TID/logo" --data-binary @"$J/l.png"
 SAC DELETE "/api/superadmin/tenants/$TID/logo" >/dev/null
-sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='tenant_logo_removed' AND actor='superadmin:admin@loneworker.eu'" | grep -qx 1 && ok "rimozione del logo nel registro" || no "logo audit" "-"
+sql "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='tenant_logo_removed' AND actor='superadmin:$SA_EMAIL'" | grep -qx 1 && ok "rimozione del logo nel registro" || no "logo audit" "-"
 
 echo "== AC-04 / AC-09 / AC-17 / AC-24 superadmin =="
 NID=$(SA POST /api/superadmin/admins "{\"email\":\"$SAEM\",\"password\":\"$SAPW\"}" | py "d.get('id','')")

@@ -4,6 +4,7 @@
 # - azione sensibile (create_sensor_rule) NON eseguita -> pending -> confirm la esegue
 # - difesa: tool sulla catena di sicurezza rifiutato
 # - report AI generato e SALVATO su DB
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -44,7 +45,7 @@ PY
 python /tmp/mockagent.py & MOCK=$!; sleep 1
 
 # --- superadmin: connessione provider=openai verso il mock ---
-SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$SJ"|tail -1)
 sapi(){ curl -s -b "$SJ" -H "x-csrf-token: $SC" "$@"; }
 TID=$(sapi "$BASE/api/superadmin/tenants" | jv '[t["id"] for t in d if t["slug"]=="acme"][0]')

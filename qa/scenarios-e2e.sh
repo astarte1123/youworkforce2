@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Ambienti / casi d'uso (thingsboard.io/use-cases) attivabili dal superadmin su qualsiasi
 # tenant: catalogo, applicazione (moduli + regole + demo), idempotenza, rimozione pulita.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -24,7 +25,7 @@ http.server.HTTPServer(('127.0.0.1',9093),H).serve_forever()
 PY
 python /tmp/mockscnai.py & MSCNAI=$!
 
-SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+SJ=$(mktemp); curl -s -o /dev/null -c "$SJ" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$SJ"|tail -1)
 sapi(){ curl -s -b "$SJ" -H "x-csrf-token: $SC" "$@"; }
 TID=$(sapi "$BASE/api/superadmin/tenants" | jv '[t["id"] for t in d if t["slug"]=="acme"][0]')

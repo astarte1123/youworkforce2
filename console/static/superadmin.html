@@ -67,6 +67,15 @@
   .sa-steps{padding-left:var(--s-18);margin:0 0 var(--s-10)}
   .msg-err{color:var(--bad-ink);min-height:var(--s-16)}
   .sel-all{user-select:all;overflow-wrap:anywhere}
+  /* MFA (bug 02/12/2026): QR da inquadrare, sempre scuro su chiaro anche nel tema scuro (--code-*),
+     con il margine bianco intorno (quiet zone) che le app richiedono; almeno 200 px sul telefono. */
+  .mfa-qr{width:240px;max-width:100%;aspect-ratio:1;margin:0 auto var(--s-12);padding:var(--s-8);background:var(--code-paper);
+    border-radius:var(--r-sm);box-shadow:var(--sh)}
+  .mfa-qr svg{display:block;width:100%;height:100%} .mfa-qr rect{fill:var(--code-ink)}
+  .mfa-qr .mfa-qr-off{color:var(--code-ink);text-align:center;padding:var(--s-16) var(--s-8)}
+  .mfa-key{font-family:var(--mono);font-size:var(--fs-lg);letter-spacing:.5px;margin-top:var(--s-4)}
+  .mfa-acts{display:flex;flex-wrap:wrap;gap:var(--s-8);margin-top:var(--s-8)}
+  .mfa-act{min-height:var(--tap)}
   .logo.logo-sm{width:26px;height:26px}
   /* pannelli, riquadri, finestre */
   .sa-panel{padding:var(--s-16)} .sa-panel.tight{padding:var(--s-12)}
@@ -110,6 +119,8 @@
   .trow-h:focus-visible{outline-offset:-2px}
 </style>
 <script src="/app.js"></script>
+<!-- QR della verifica in due passaggi: generato qui con ZXing (libreria servita da /vendor, nessun servizio esterno) -->
+<script src="/vendor/zxing-library/0.18.6/index.min.js" integrity="sha384-TtsuxcGiK05VJdl5IpM/c6yjO35xVteBu9ZuED0SSz+dq2/tgdwNB/PrzzXIt9QK"></script>
 <script src="/i18n-en.js"></script><script src="/i18n.js"></script>
 <script>
 let TENANTS=[];
@@ -154,19 +165,66 @@ async function mfaGate(){
       <button class="btn ghost block" onclick="out()">Esci</button>`);
     $('#ub').onclick=async()=>{ try{ await api('/superadmin/secrets/unlock',{method:'POST',body:JSON.stringify({passphrase:$('#rp').value})}); toast('Chiave sbloccata: accedi di nuovo con il codice','ok'); out(); }catch(e){ $('#um').textContent=friendlyError(e); } };
     return; }
-  let su; try{ su=await api('/superadmin/mfa/setup',{method:'POST'}); }catch(e){ $('#root').innerHTML=wrap(`<div class="t-bad" role="alert">${esc(friendlyError(e))}</div><button class="btn ghost" onclick="out()">Esci</button>`); return; }
-  const grp=String(su.secret).replace(/(.{4})/g,'$1 ').trim();
+  // Bug 02/12/2026: il server restituisce SEMPRE la stessa chiave in attesa (anche dopo che la sessione di
+  // attivazione è scaduta e si rientra con la password); una chiave nuova solo con «Genera una nuova chiave».
+  const setup=async nuova=>{
+    let su; try{ su=await api('/superadmin/mfa/setup',{method:'POST',body:JSON.stringify(nuova?{nuova:true}:{})}); }
+    catch(e){ $('#root').innerHTML=wrap(`<div class="t-bad" role="alert">${esc(friendlyError(e))}</div><button class="btn ghost block mfa-act" onclick="out()">Esci</button>`); return; }
+    mfaSetupRender(st,su,wrap,setup);
+  };
+  return setup(false);
+}
+function mfaSetupRender(st,su,wrap,setup){
+  const key=String(su.secret), grp=key.replace(/(.{4})/g,'$1 ').trim();
   $('#root').innerHTML=wrap(`<h2 class="mb-8">Attiva la verifica in due passaggi</h2>
-    <div class="small mut mb-10">Per il piano di controllo serve, oltre alla password, un codice che cambia ogni 30 secondi. Usa un’app di autenticazione (per esempio Google Authenticator, Microsoft Authenticator, FreeOTP).</div>
+    <div class="small mut mb-10">Per il piano di controllo serve, oltre alla password, un codice che cambia ogni 30 secondi e che ti dà un’app di autenticazione sul telefono.</div>
     <ol class="small sa-steps">
-      <li>Nell’app scegli «aggiungi account» e poi «inserisci una chiave», oppure, dal telefono, tocca <a href="${esc(su.otpauth)}">questo collegamento</a>.</li>
-      <li>Account: <b>${esc(st.email)}</b> · chiave: <code class="sel-all">${esc(grp)}</code> · tipo: basato sull’ora.</li>
-      <li>Scrivi qui sotto il codice di 6 cifre che l’app mostra.</li></ol>
-    <div class="field"><label for="mc">Codice</label><input id="mc" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></div>
-    <button class="btn block" id="mb">Attiva</button><div class="small msg-err" id="mm" role="alert"></div>
-    <button class="btn ghost block" onclick="out()">Esci</button>`);
-  $('#mc').focus(); $('#mc').onkeydown=e=>{if(e.key==='Enter')$('#mb').click();};
+      <li>Inquadra il QR con l’app (Google Authenticator, Microsoft Authenticator, FreeOTP…) oppure inserisci la chiave.</li>
+      <li>Scrivi qui sotto il codice di 6 cifre che l’app mostra e premi «Attiva la verifica».</li></ol>
+    <div class="mfa-qr" id="mfaQr" role="img" aria-label="Codice QR da inquadrare con l’app di autenticazione"></div>
+    <div class="sa-box mb-10">
+      <div class="small mut">Account: <b>${esc(st.email)}</b> · tipo: basato sull’ora</div>
+      <div class="small mut mt-6">Chiave da inserire a mano</div>
+      <code class="mfa-key sel-all blk" id="mfaKey">${esc(grp)}</code>
+      <div class="mfa-acts"><button type="button" class="btn ghost mfa-act" id="mfaCopy">Copia chiave</button>
+        <a class="btn ghost mfa-act" id="mfaLink" href="${esc(su.otpauth)}">Apri nell’app (dal telefono)</a></div>
+    </div>
+    <div class="field"><label for="mc">Codice di 6 cifre</label><input id="mc" class="mfa-act" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></div>
+    <button type="button" class="btn block mfa-act mt-8" id="mb">Attiva la verifica</button><div class="small msg-err" id="mm" role="alert"></div>
+    <div class="small mut mt-12" id="mfaKeep"><span>${su.nuova?'Chiave nuova: aggiungila nell’app.':'È la stessa chiave mostrata prima: se l’hai già aggiunta nell’app, scrivi solo il codice.'}</span>
+      <span>Resta la stessa anche se chiudi questa pagina o rientri più tardi, finché non attivi la verifica.</span></div>
+    <button type="button" class="btn ghost block mfa-act mt-8" id="mfaNew">Genera una nuova chiave</button>
+    <button type="button" class="btn ghost block mfa-act mt-8" onclick="out()">Esci</button>`);
+  mfaQrDraw($('#mfaQr'),su.otpauth);
+  $('#mfaCopy').onclick=()=>mfaCopyKey(key,$('#mfaCopy'));
+  $('#mfaNew').onclick=async()=>{ if(!await askConfirm('Generare una nuova chiave? La voce già aggiunta nell’app di autenticazione smetterà di funzionare: dovrai toglierla e aggiungere quella nuova.',{danger:true,ok:'Genera la nuova chiave'})) return; setup(true); };
+  // sul telefono niente fuoco automatico: la tastiera coprirebbe il QR e la chiave
+  if(!matchMedia('(pointer:coarse)').matches) $('#mc').focus();
+  $('#mc').onkeydown=e=>{if(e.key==='Enter')$('#mb').click();};
   $('#mb').onclick=async()=>{ try{ await api('/superadmin/mfa/enable',{method:'POST',body:JSON.stringify({code:$('#mc').value})}); toast('Verifica in due passaggi attiva','ok'); shell(); }catch(e){ $('#mm').textContent=friendlyError(e); } };
+}
+// QR dell'URI otpauth disegnato nel browser (SVG di ZXing, da /vendor): la chiave non esce mai dalla pagina.
+function mfaQrDraw(el,uri){ if(!el) return;
+  try{
+    const hints=new Map([[ZXing.EncodeHintType.ERROR_CORRECTION,'M'],[ZXing.EncodeHintType.MARGIN,4]]);
+    const svg=new ZXing.BrowserQRCodeSvgWriter().write(uri,240,240,hints);
+    const w=svg.getAttribute('width'), h=svg.getAttribute('height');
+    svg.setAttribute('viewBox',`0 0 ${w} ${h}`); svg.removeAttribute('width'); svg.removeAttribute('height');
+    svg.setAttribute('shape-rendering','crispEdges'); svg.setAttribute('aria-hidden','true'); svg.setAttribute('focusable','false');
+    el.replaceChildren(svg);
+  }catch(e){ el.removeAttribute('role'); el.removeAttribute('aria-label');
+    el.innerHTML='<div class="small mfa-qr-off">QR non disponibile: inserisci la chiave a mano.</div>'; }
+}
+// Copia della chiave (senza spazi): funziona anche aprendo la pagina da un indirizzo http non locale,
+// dove il browser non dà gli appunti a navigator.clipboard.
+async function mfaCopyKey(key,btn){
+  let ok=false;
+  try{ if(navigator.clipboard&&window.isSecureContext){ await navigator.clipboard.writeText(key); ok=true; } }catch(e){}
+  if(!ok){ try{ const ta=document.createElement('textarea'); ta.value=key; ta.setAttribute('readonly',''); ta.className='sr-only';
+    document.body.appendChild(ta); ta.select(); ok=document.execCommand('copy'); ta.remove(); }catch(e){} }
+  if(ok) toast('Chiave copiata','ok');
+  else{ const r=document.createRange(); r.selectNodeContents($('#mfaKey')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Copia non riuscita: la chiave è selezionata, copiala a mano',''); }
+  if(btn) btn.focus();
 }
 async function shell(){
   $('#root').innerHTML=`

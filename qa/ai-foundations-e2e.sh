@@ -14,6 +14,7 @@
 #    IoT dell'agente) con fornitore esterno e in sede; tetto complessivo dell'agente con fornitore lento;
 #    lavoratore indicato per nome nell'attivazione di un dispositivo; stato degli interventi in parole
 # Tenant usa-e-getta (eliminato alla fine); Parametri della piattaforma toccati ripristinati come prima.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -67,7 +68,7 @@ python "$J/mock.py" "$MPORT" "$J/req.log" "$J/mode" & MOCK=$!; sleep 1
 mode(){ echo "$1" > "$J/mode"; }
 nreq(){ wc -l < "$J/req.log" | tr -d ' '; }
 last(){ tail -1 "$J/req.log"; }
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 # Parametri della piattaforma toccati: valore di prima (null = predefinito) per il ripristino

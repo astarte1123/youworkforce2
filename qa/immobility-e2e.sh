@@ -7,6 +7,7 @@
 #  - fermo oltre la soglia: un incidente critico `immobilita`, uno solo
 #  - uno spostamento oltre la soglia del profilo riarma il conteggio
 # Tenant usa-e-getta (pacchetto completo: serve il modulo turni). Richiede TEST_CLOCK=1.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -18,7 +19,7 @@ q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | tr -d '[:s
 ADV(){ curl -s -o /dev/null -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d "{\"seconds\":$1}"; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="imm$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

@@ -2193,9 +2193,15 @@ La console superadmin gestisce tutte le aziende della piattaforma. Ha cinque sch
 ### Accesso e verifica in due passaggi
 - Ogni account superadmin usa **password e codice** di un'app di autenticazione (verifica in due
   passaggi obbligatoria).
-- Al primo accesso con la password si apre solo la pagina di attivazione: inserisci la chiave
-  nell'app di autenticazione e conferma con un codice. Da lì servono sempre password e codice. Lo
-  stesso codice non vale due volte.
+- Al primo accesso con la password si apre solo la pagina di attivazione. Inquadra il **QR** con
+  l'app di autenticazione (Google Authenticator, Microsoft Authenticator, FreeOTP…) oppure inserisci
+  la chiave (pulsante **Copia chiave**; dal telefono anche **Apri nell'app**), poi scrivi il codice
+  di 6 cifre e premi **Attiva la verifica**. Da lì servono sempre password e codice. Lo stesso codice
+  non vale due volte.
+- La chiave **resta la stessa** finché non attivi la verifica: se chiudi la pagina o la sessione
+  scade, rientri con la password e ritrovi lo stesso QR; se l'hai già aggiunta nell'app scrivi solo
+  il codice. **Genera una nuova chiave** serve solo se vuoi ricominciare: dopo la conferma la voce
+  già aggiunta nell'app smette di funzionare e va sostituita.
 - **Sistema → Account superadmin**: nuovo account (password di almeno 12 caratteri, o di più se
   impostato in Parametri), disattiva o
   riattiva (mai sé stessi, sempre almeno uno attivo), nuova password, **azzeramento della

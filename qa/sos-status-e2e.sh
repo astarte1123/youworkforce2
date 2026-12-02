@@ -5,6 +5,7 @@
 #  - un utente di un ALTRO tenant non lo vede (404): isolamento allarmi per tenant
 #  - senza nome in anagrafica si mostra il nome ricavato dall'email, mai l'indirizzo grezzo
 # Tenant usa-e-getta (eliminati a fine suite).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -12,7 +13,7 @@ ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="sst$R"; SLUG2="ssx$R"
 mk(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

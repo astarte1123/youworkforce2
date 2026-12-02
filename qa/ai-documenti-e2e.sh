@@ -19,6 +19,7 @@
 #    interventi, export GDPR di chi è citato, giro in console vero (Chrome senza finestra, se disponibile);
 #    l'AI non cambia mai lo stato degli allarmi
 # Due aziende usa-e-getta (eliminate alla fine). Nessuna modifica ad acme.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -71,7 +72,7 @@ mode(){ echo "$1" > "$J/mode"; }
 nreq(){ wc -l < "$J/req.log" | tr -d ' '; }
 last(){ tail -1 "$J/req.log"; }
 lastu(){ last | python -c "import sys,json;print(' '.join(m.get('content') or '' for m in json.load(sys.stdin)['messages']))"; }
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SACSRF=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SACSRF" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="aid$R"; SLUG2="aidb$R"

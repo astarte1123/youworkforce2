@@ -3,6 +3,7 @@
 # e il superadmin lo accende/spegne per tenant SENZA deploy, con effetto immediato.
 # Usa globex (loneworker attivo; iot spento). Contratto ingest dispositivi (/api/ingress/gps): basta
 # UN modulo dispositivi attivo (loneworker, gps o iot); senza nessuno -> 403.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -20,7 +21,7 @@ C=$(code -X POST "$BASE/api/events" -H 'content-type: application/json' -H 'x-in
 
 S=$(mktemp)
 curl -s -o /dev/null -c "$S" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 CS=$(awk '$6=="yw_csrf"{print $7}' "$S" 2>/dev/null | tail -1)
 GID=$(curl -s -b "$S" "$BASE/api/superadmin/tenants" | python -c "import sys,json;print([t['id'] for t in json.load(sys.stdin) if t['slug']=='globex'][0])")
 sm(){ curl -s -o /dev/null -w "%{http_code}" -b "$S" -H 'content-type: application/json' -H "x-csrf-token: $CS" \

@@ -5,6 +5,7 @@
 # ruolo dal token), collegamento per email verificata, email non verificata non collegata, accesso
 # negato dall'IdP, state monouso, nonce e firma sbagliati rifiutati, login con password ancora attivo,
 # back-channel logout, logout verso Autentika, «crea al primo accesso» spento, login disattivato.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 M="http://127.0.0.1:18097"
@@ -19,7 +20,7 @@ if ! curl -s -o /dev/null --max-time 2 "$M/.well-known/jwks.json"; then
   for i in $(seq 1 30); do curl -s -o /dev/null --max-time 1 "$M/.well-known/jwks.json" && break; sleep 0.3; done
 fi
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 SAC(){ curl -s -o /dev/null -w "%{http_code}" -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }

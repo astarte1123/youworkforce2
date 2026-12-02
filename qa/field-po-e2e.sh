@@ -15,6 +15,7 @@
 #         IP ammessi per chiave applicati a ogni chiamata, promemoria di rotazione (registro + console)
 # Funziona sul core reale (senza TEST_CLOCK): il fermo del sistema si simula spostando indietro l'ultimo
 # giro del controllo ronde DEL SOLO tenant usa-e-getta. Tenant eliminato in uscita.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -25,7 +26,7 @@ q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | head -1 | 
 sqlx(){ docker exec -i ywdb psql -U postgres -d youworkforce -v ON_ERROR_STOP=1 -qtAc "$1"; }
 jget(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)" 2>/dev/null; }
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' "$@"; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="fp$R"

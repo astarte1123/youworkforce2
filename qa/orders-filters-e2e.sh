@@ -7,6 +7,7 @@
 #  - calendario: l'intervento di squadra porta squadra (group_id, nome nel titolo); gli annullati
 #    non compaiono; il calendario personale del membro include gli interventi della sua squadra
 # Tenant usa-e-getta.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -16,7 +17,7 @@ q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | tr -d '[:s
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="of$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

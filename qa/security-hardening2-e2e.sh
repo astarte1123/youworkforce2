@@ -7,6 +7,7 @@
 #  AC-05  accessi riusciti, falliti e bloccati nel registro, con IP
 #  PL-01  la chiave di integrazione non eredita il ruolo del creatore (diario: solo con il permesso)
 # Tenant usa-e-getta sul core reale (con YW_ESC_SINK_URL configurato = installazione di prova).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -16,7 +17,7 @@ no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | head -1 | tr -d '\r'; }
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 S(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' "$@"; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="sh$R"
@@ -54,7 +55,7 @@ echo "== AC-03: impersonazione nel registro =="
 S -o /dev/null -c "$J/imp" -X POST "$BASE/api/superadmin/tenants/$TID/impersonate"
 call imp POST /api/sites '{"name":"Sede creata in impersonazione"}' >/dev/null
 ACT=$(q "SELECT actor FROM app.audit_log WHERE tenant_id='$TID' AND action='create_site' ORDER BY at DESC LIMIT 1")
-echo "$ACT" | grep -q "^superadmin:admin@loneworker.eu come a@$SLUG.test$" && ok "azione in impersonazione registrata come «superadmin:… come …»" || no "impersonazione" "$ACT"
+echo "$ACT" | grep -q "^superadmin:$SA_EMAIL come a@$SLUG.test$" && ok "azione in impersonazione registrata come «superadmin:… come …»" || no "impersonazione" "$ACT"
 
 echo "== AC-05: accessi nel registro =="
 login X "a@$SLUG.test" sbagliata

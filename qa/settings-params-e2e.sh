@@ -5,6 +5,7 @@
 # isolamento fra aziende, EFFETTO reale (raggio della timbratura con la distanza dalla commessa,
 # chiusura d'ufficio delle presenze col limite dell'azienda) e parametri della piattaforma (superadmin).
 # Aziende di prova: acme (cantieri attivo) e globex (senza cantieri). Lascia tutto come l'ha trovato.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -83,7 +84,7 @@ sql "DELETE FROM app.commessa_presenze WHERE commessa_id='$CID'; DELETE FROM app
 
 # piattaforma (superadmin)
 curl -s -c "$TMP/sa" -o /dev/null -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d "{\"email\":\"${YW_SA_EMAIL:-admin@loneworker.eu}\",\"password\":\"${YW_SA_PASS:-admin}\"}"
+  -d "{\"email\":\"$SA_EMAIL\",\"password\":\"$SA_PASS\"}"
 SCS=$(grep -i csrf "$TMP/sa" | awk '{print $NF}' | head -1)
 sa(){ curl -s -b "$TMP/sa" -H "x-csrf-token: $SCS" -H 'content-type: application/json' "$@"; }
 R=$(sa "$BASE/api/superadmin/params")

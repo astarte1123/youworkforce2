@@ -8,6 +8,7 @@
 #       retrocesso -> nuovo ruolo subito).
 #  TA-3 il tenant non resta mai senza amministratore (modifica di sé o di altri, eliminazione).
 # Tenant usa-e-getta, eliminato a fine suite.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -16,7 +17,7 @@ no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 J=$(mktemp -d)
 jget(){ python -c "import sys,json;d=json.load(sys.stdin);print(d$1)" 2>/dev/null; }
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="iam$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

@@ -669,17 +669,53 @@ pub async fn super_mfa_status(State(st): State<AppState>, h: HeaderMap) -> R {
     Ok(Json(json!({"enabled": r.get::<bool,_>("on"), "enabled_at": r.try_get::<Option<Dt>,_>("totp_enabled_at").ok().flatten().map(|d| d.to_rfc3339()),
         "required": superadmin_mfa_required_for(&h), "setup_session": !s.is_super, "secrets_locked": !st.secrets.enabled(), "email": s.email})))
 }
-/// Avvia l'attivazione: nuovo segreto (cifrato, in attesa) + URI otpauth per l'app di autenticazione.
-pub async fn super_mfa_setup(State(st): State<AppState>, h: HeaderMap) -> R {
+/// Chiave in attesa ancora utilizzabile: salvata cifrata, leggibile con la chiave dei segreti attuale
+/// e in base32 valido (almeno 80 bit). Altrimenti se ne genera una nuova.
+pub(crate) fn mfa_pending_usable(stored: &str, plain: &str) -> bool {
+    stored.starts_with("enc:") && !plain.starts_with("enc:")
+        && auth::base32_decode(plain).map(|b| b.len() >= 10).unwrap_or(false)
+}
+#[derive(Deserialize, Default)] pub struct MfaSetupReq { #[serde(default)] pub nuova: bool }
+/// Avvia o RIPRENDE l'attivazione dell'MFA: restituisce la chiave in attesa (cifrata nel DB) e l'URI
+/// otpauth per l'app di autenticazione. Bug 02/12/2026: prima ogni apertura della pagina generava una
+/// chiave nuova, così la voce già aggiunta nell'app smetteva di valere se la pagina si chiudeva o la
+/// sessione di attivazione scadeva prima di «Attiva». Ora la chiave in attesa resta la stessa finché
+/// non viene attivata; una chiave nuova si genera solo se non ce n'è una o su richiesta esplicita
+/// (`{"nuova":true}`, pulsante «Genera una nuova chiave»). Il segreto già attivo non cambia qui: lo
+/// sostituisce solo `super_mfa_enable` con un codice valido della chiave in attesa.
+pub async fn super_mfa_setup(State(st): State<AppState>, h: HeaderMap, body: axum::body::Bytes) -> R {
     let s = require_super_or_setup(&st, &h).await?;
-    let secret = auth::totp_new_secret();
-    // segreto: app.superadmins.totp_pending (inventario crypto::SECRET_COLUMNS)
-    let enc = st.secrets.encrypt(&secret).map_err(|_| err(StatusCode::CONFLICT, "chiave dei segreti bloccata: sbloccala prima di attivare l'MFA"))?;
-    sqlx::query("UPDATE app.superadmins SET totp_pending=$2 WHERE id=$1").bind(s.user_id).bind(&enc).execute(&st.owner_pool).await.map_err(ise)?;
+    let req: MfaSetupReq = if body.iter().all(|b| b.is_ascii_whitespace()) { MfaSetupReq::default() }
+        else { serde_json::from_slice(&body).map_err(|_| err(StatusCode::BAD_REQUEST, "richiesta non valida"))? };
+    let mut generated = false;
+    let mut secret = String::new();
+    // Due schede aperte insieme non devono produrre due chiavi diverse: si scrive solo se la chiave in
+    // attesa è ancora quella letta (altrimenti si rilegge e si usa quella scritta dall'altra richiesta).
+    for _ in 0..3 {
+        let stored: Option<String> = sqlx::query_scalar("SELECT totp_pending FROM app.superadmins WHERE id=$1").bind(s.user_id)
+            .fetch_optional(&st.owner_pool).await.map_err(ise)?.ok_or_else(|| err(StatusCode::NOT_FOUND, "account inesistente"))?;
+        if !req.nuova {
+            if let Some(p) = stored.as_deref().map(|e| (e, st.secrets.decrypt(e))).filter(|(e, p)| mfa_pending_usable(e, p)).map(|(_, p)| p) {
+                secret = p; break;
+            }
+        }
+        let fresh = auth::totp_new_secret();
+        // segreto: app.superadmins.totp_pending (inventario crypto::SECRET_COLUMNS)
+        let enc = st.secrets.encrypt(&fresh).map_err(|_| err(StatusCode::CONFLICT, "chiave dei segreti bloccata: sbloccala prima di attivare l'MFA"))?;
+        let n = sqlx::query("UPDATE app.superadmins SET totp_pending=$2 WHERE id=$1 AND totp_pending IS NOT DISTINCT FROM $3")
+            .bind(s.user_id).bind(&enc).bind(&stored).execute(&st.owner_pool).await.map_err(ise)?.rows_affected();
+        if n == 1 { secret = fresh; generated = true; break; }
+        if req.nuova { return Err(err(StatusCode::CONFLICT, "la chiave è cambiata nel frattempo: ricarica la pagina")); }
+    }
+    if secret.is_empty() { return Err(err(StatusCode::CONFLICT, "la chiave è cambiata nel frattempo: ricarica la pagina")); }
+    if generated {
+        sa_audit(&st, &s.email, "superadmin_mfa_key_generated", json!({"account": s.email,
+            "motivo": if req.nuova { "nuova chiave richiesta" } else { "prima chiave" }})).await;
+    }
     let issuer = "YouWorkforce";
     let uri = format!("otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30",
         issuer, urlenc(&s.email), secret, issuer);
-    Ok(Json(json!({"secret": secret, "otpauth": uri})))
+    Ok(Json(json!({"secret": secret, "otpauth": uri, "nuova": generated})))
 }
 pub(crate) fn urlenc(v: &str) -> String { v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect() }
 #[derive(Deserialize)] pub struct OtpReq { pub code: String }
@@ -4005,5 +4041,19 @@ mod bulk_event_tests {
         assert_eq!(p["bulk"], true);
         let msg = json!({"tenant_id": Uuid::new_v4(), "payload": p}).to_string();
         assert!(msg.len() < 8000, "pg_notify accetta al massimo 8000 byte: {}", msg.len());
+    }
+}
+
+#[cfg(test)]
+mod mfa_pending_tests {
+    use super::*;
+    #[test]
+    fn chiave_in_attesa_riusata_solo_se_cifrata_e_leggibile() {
+        let k = auth::totp_new_secret();
+        assert!(mfa_pending_usable("enc:v3:1:aa:bb", &k), "chiave cifrata e leggibile: si riusa");
+        assert!(!mfa_pending_usable(&k, &k), "chiave salvata in chiaro: se ne genera una nuova");
+        assert!(!mfa_pending_usable("enc:v3:9:aa:bb", "enc:v3:9:aa:bb"), "chiave dei segreti che non la apre: nuova chiave");
+        assert!(!mfa_pending_usable("enc:v3:1:aa:bb", "ABC"), "base32 troppo corto: nuova chiave");
+        assert!(!mfa_pending_usable("enc:v3:1:aa:bb", "non-base32!"), "testo non base32: nuova chiave");
     }
 }

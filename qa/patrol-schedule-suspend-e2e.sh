@@ -2,6 +2,7 @@
 # Piani di ronda sospendibili (mig 0164): sospeso = nessuna ronda dovuta; riattivato = le ronde
 # dovute ripartono da adesso (niente ronde mancate arretrate del periodo sospeso). Eliminare o
 # sospendere un piano inesistente: 404. Tenant usa-e-getta.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -9,7 +10,7 @@ ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 J=$(mktemp -d); R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="ps$R"
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \
   -d "{\"slug\":\"$SLUG\",\"name\":\"Ps $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"giri\"]}" | py "d.get('id','')")

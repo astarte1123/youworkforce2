@@ -9,6 +9,7 @@
 #     PO) con la guardia indicata; attesa oltre la durata massima impostabile in Parametri.
 # Metodo: azienda usa-e-getta in un fuso dove ADESSO sono le 03:xx, ronde retrodatate nel DB.
 # Gira sul core reale (non serve TEST_CLOCK): aspetta i controlli periodici (~30-60 s).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -18,7 +19,7 @@ py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | head -1 | tr -d '[:space:]'; }
 J=$(mktemp -d)
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d "{\"email\":\"${YW_SA_EMAIL:-admin@loneworker.eu}\",\"password\":\"${YW_SA_PASS:-admin}\"}"
+  -d "{\"email\":\"$SA_EMAIL\",\"password\":\"$SA_PASS\"}"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$RANDOM$RANDOM; SLUG="pr$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

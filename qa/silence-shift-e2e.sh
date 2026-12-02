@@ -8,6 +8,7 @@
 #    dell'app; il battito successivo lo chiude
 #  - chi ha un badge in servizio: l'app non è sorvegliata (niente doppi allarmi)
 # Tenant usa-e-getta. Richiede TEST_CLOCK=1 e il bridge Teltonika (YW_TELTONIKA_PORT, default 5027).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"; TPORT="${TPORT:-5027}"; THOST="${THOST:-127.0.0.1}"
 PASS=0; FAIL=0
@@ -21,7 +22,7 @@ NOW=$(adv 0); [ -n "$NOW" ] || { echo "SKIP: core senza TEST_CLOCK=1"; exit 0; }
 WD(){ curl -s -o /dev/null -X POST "$BASE/api/_test/gps-silence-watchdog"; }
 J=$(mktemp -d); ADVF="$J/adv"; echo 0 > "$ADVF"
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="ss$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

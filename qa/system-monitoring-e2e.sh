@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Superadmin: monitoring sistema (/system: hardware/DB/worker/code) + storico alert watchdog.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 BASE="${BASE:-http://localhost:8080}"
 J=$(mktemp -d); PASS=0; FAIL=0
 say(){ printf '%-62s' "$1"; }
@@ -10,7 +11,7 @@ jq1(){ python -c "import sys,json;$1" 2>/dev/null; }
 code(){ curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 echo "== Superadmin — monitoring sistema =="
-curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}' -o /dev/null
+curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d "$SA_LOGIN_JSON" -o /dev/null
 S="-b $J/sa"
 
 say "1 /system: struttura completa (status/server/db/worker/checks)"

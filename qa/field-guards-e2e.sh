@@ -13,6 +13,7 @@
 #  - CA-14 avvio lavoro sull'orologio di dominio (verificabile solo con TEST_CLOCK=1)
 #  - CA-16 ore e costo di manodopera sulla stessa base; ore chiuse in automatico «da verificare»
 # (CA-15 è nell'app del lavoratore: prova cliccata a parte.) Tenant usa-e-getta, fuso Europe/Rome.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -22,7 +23,7 @@ no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 sql(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | head -1 | tr -d '\r'; }
 J=$(mktemp -d)
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="fg$R"
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \

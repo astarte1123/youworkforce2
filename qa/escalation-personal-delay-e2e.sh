@@ -3,6 +3,7 @@
 # anche gli avvisi ritardati (SMS subito, chiamata dopo 5 min) quando l'escalation è già passata allo
 # step successivo. Prima la chiamata veniva saltata se lo step aspettava meno di 5 min.
 # Tenant usa-e-getta; orologio di test (TEST_CLOCK).
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 # Senza TEST_CLOCK=1 il core risponde 403 a /api/_test/* (orologio fermo, watchdog non lanciabili): la suite si
@@ -15,7 +16,7 @@ no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
 py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 sql(){ docker exec ywdb psql -U postgres -d youworkforce -Atc "$1"; }
 J=$(mktemp -d); R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="ep$R"
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 TID=$(curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \
   -d "{\"slug\":\"$SLUG\",\"name\":\"Ep $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"loneworker\"]}" | py "d.get('id','')")

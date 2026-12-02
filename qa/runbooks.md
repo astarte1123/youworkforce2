@@ -37,4 +37,9 @@ docker exec ywdb pg_dump -U postgres youworkforce > backup.sql     # backup
 
 CI (`.github/workflows/ci.yml`): un solo job `core` (Postgres service, `YW_SEED_DEMO=1 TEST_CLOCK=1`):
 unit test (`cargo test`) + tutte le suite e2e (`MODE=core`). `YW_SEED_DEMO=1` è necessario: i tenant
-demo acme/globex si creano solo con quel flag.
+demo acme/globex si creano solo con quel flag, come il superadmin dei test.
+
+Superadmin dei test: le suite entrano SOLO con `qa-superadmin@loneworker.local` (`qa/lib/sa.sh`,
+variabili `SA_EMAIL`/`SA_PASS`/`SA_LOGIN_JSON`), che il core crea solo con `YW_SEED_DEMO=1`; mai con
+l'account superadmin usato dalle persone. Il controllo statico `qa/real-superadmin-check.sh` lo
+verifica (vedi docs/manuale-tecnico.md, «Superadmin dei test automatici»).

@@ -149,7 +149,8 @@ Da fare una volta per server, prima di creare aziende.
   applicativo `app_rt`). La prima migrazione crea `app_rt` con una password di sviluppo: in
   produzione **cambiala subito** (`ALTER ROLE app_rt PASSWORD '…'`) e aggiorna `YW_DB_RT`.
 - [ ] **Primo superadmin:** `YW_SUPERADMIN_EMAIL` e `YW_SUPERADMIN_PASS` al primo avvio, poi toglile.
-  Al primo accesso si attiva la **verifica in due passaggi**, obbligatoria.
+  Al primo accesso si attiva la **verifica in due passaggi**, obbligatoria (vedi
+  [MFA dei superadmin](#mfa-superadmin)).
 - [ ] **Cifratura dei segreti** (Superadmin → Sistema → Cifratura dei segreti): imposta la
   **passphrase di recupero** (almeno 12 caratteri) e conservala fuori dal server. Senza, dopo un
   ripristino su un altro server le chiavi AI e i canali di consegna vanno reinseriti.
@@ -868,6 +869,46 @@ solo ciò che riguarda i moduli attivi.
   backup se il contratto lo richiede.
 - **Stato del sistema:** semaforo e storico alert in Sistema. Le soglie si impostano lì.
 
+<a id="mfa-superadmin"></a>
+### MFA dei superadmin (verifica in due passaggi)
+
+- **Obbligatoria** per ogni superadmin (SA-12). Senza MFA attiva, dopo la password si apre solo la
+  pagina di attivazione (sessione `superadmin_setup`, nessun accesso al piano di controllo).
+  Eccezione di sviluppo: con `YW_SEED_DEMO=1` non è imposta a chi accede dalla macchina stessa
+  (loopback, AC-09); da ogni altro indirizzo serve sempre. Un account con l'MFA attiva la usa sempre.
+- **Attivazione** (`POST /api/superadmin/mfa/setup`, poi `POST /api/superadmin/mfa/enable` con il
+  codice): la pagina mostra un **QR** (generato nel browser con ZXing da `/vendor`, nessun servizio
+  esterno), la chiave da inserire a mano con **Copia chiave** e il collegamento `otpauth://` per il
+  telefono. La chiave in attesa sta cifrata in `app.superadmins.totp_pending` (inventario
+  `crypto::SECRET_COLUMNS`).
+- **Chiave stabile** (bug 02/12/2026): `mfa/setup` restituisce **sempre la stessa chiave in attesa**
+  finché non viene attivata, anche se la pagina si chiude o la sessione di attivazione scade e si
+  rientra con la password: la voce già aggiunta nell'app resta valida. Prima ogni apertura generava
+  una chiave nuova e chi rientrava doveva registrarsi da capo. Una chiave nuova si genera solo se
+  non ce n'è una utilizzabile oppure con `{"nuova":true}` (pulsante **Genera una nuova chiave**, con
+  conferma: la voce vecchia nell'app smette di valere). Ogni chiave generata va nel registro
+  attività (`superadmin_mfa_key_generated`, motivo «prima chiave» o «nuova chiave richiesta»).
+- **Dopo l'attivazione** l'accesso chiede password + codice di 6 cifre; ogni codice vale una sola
+  volta. `mfa/setup` non cambia il segreto attivo: lo sostituisce solo `mfa/enable` con un codice
+  valido della nuova chiave. Il codice si verifica con l'orologio reale, mai con `TEST_CLOCK` (AC-24).
+- **Telefono perso:** un altro superadmin usa **azzera MFA** (Sistema → Account superadmin).
+
+<a id="superadmin-test"></a>
+### Superadmin dei test automatici
+
+- Le suite in `qa/` entrano **solo** con il superadmin di QA `qa-superadmin@loneworker.local`
+  (password di sviluppo `qa-superadmin-dev`), da `qa/lib/sa.sh` (`SA_EMAIL`, `SA_PASS`,
+  `SA_LOGIN_JSON`). Mai con l'account superadmin di sviluppo usato dalle persone: il 01/12/2026 i
+  test entravano con quello, si sono rotti quando il titolare ha attivato l'MFA e la sua MFA è stata
+  azzerata.
+- L'account esiste **solo con `YW_SEED_DEMO=1`**: il core lo crea all'avvio e lo riporta a uno stato
+  noto (attivo, password di sviluppo, senza MFA; `qa_superadmin_bootstrap` in `core/src/main.rs`).
+  Senza `YW_SEED_DEMO=1` non viene creato e, se esiste da un database nato in sviluppo, viene
+  disattivato e le sue sessioni chiuse.
+- Controllo statico `qa/real-superadmin-check.sh` (in `qa/run-all.sh`): nessun file in `qa/` usa
+  l'account superadmin vero (né per entrare, né per azzerarne l'MFA, né per modificarlo) e ogni
+  `UPDATE`/`DELETE` su `app.superadmins` ha un `WHERE`.
+
 ### Aggiornamento di versione
 
 1. Backup del database.
@@ -1017,6 +1058,7 @@ L'indice completo per pubblico è in [README.md](README.md).
 | `qa/owner_pool_audit.py` | ogni query privilegiata filtra per azienda |
 | `qa/console-syntax.sh` | sintassi delle pagine |
 | `qa/glossary-check.py` | nomi vecchi vietati, es. «giro» al posto di «ronda» |
+| `qa/real-superadmin-check.sh` | nessun test usa l'account superadmin vero: le suite entrano con quello di QA ([dettagli](#superadmin-test)) |
 
 ### Regole del progetto
 

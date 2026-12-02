@@ -7,6 +7,7 @@
 #  3. riattivazione -> login e ingress di nuovo ok
 #  4. sospensione immediata -> sessioni aperte chiuse subito
 # Usa globex (ripristinato a 'attivo' anche se la suite si interrompe). Richiede TEST_CLOCK=1.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
@@ -20,7 +21,7 @@ q(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | tr -d '[:s
 
 S=$(mktemp); A=$(mktemp)
 curl -s -o /dev/null -c "$S" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' \
-  -d '{"email":"admin@loneworker.eu","password":"admin"}'
+  -d "$SA_LOGIN_JSON"
 CS=$(awk '$6=="yw_csrf"{print $7}' "$S" | tail -1)
 GID=$(curl -s -b "$S" "$BASE/api/superadmin/tenants" | python -c "import sys,json;print([t['id'] for t in json.load(sys.stdin) if t['slug']=='globex'][0])")
 setst(){ curl -s -b "$S" -H 'content-type: application/json' -H "x-csrf-token: $CS" -X POST "$BASE/api/superadmin/tenants/$GID/status" -d "$1"; }

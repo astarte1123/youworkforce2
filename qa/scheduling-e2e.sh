@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # W2 — motore regole turni: overlap bloccato (hard), avvisi riposo/ore, preflight validate, force.
 # Richiede core :8080 con seed demo + TEST_CLOCK. Abilita workforce su acme.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 BASE="${BASE:-http://localhost:8080}"
 J=$(mktemp -d); PASS=0; FAIL=0
 say(){ printf '%-62s' "$1"; }
@@ -11,7 +12,7 @@ jq1(){ python -c "import sys,json;$1" 2>/dev/null; }
 RUN=$(date +%s)
 
 echo "== Motore regole turni (W2) =="
-curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}' -o /dev/null
+curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d "$SA_LOGIN_JSON" -o /dev/null
 SC=$(csrfh "$J/sa")
 AID=$(curl -s -b "$J/sa" $BASE/api/superadmin/tenants | jq1 "print(next((t['id'] for t in json.load(sys.stdin) if t.get('slug')=='acme'),''))")
 curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST $BASE/api/superadmin/tenants/$AID/modules -d '{"module_code":"workforce","state":"attivo"}' -o /dev/null

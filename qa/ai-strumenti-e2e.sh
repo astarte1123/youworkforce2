@@ -12,6 +12,7 @@
 #  - memoria breve: per persona, azienda e sessione, senza email né telefoni, cancellata all'uscita; RLS
 #  - prima/dopo: l'AI non cambia mai allarmi, cronologia né reperibilità
 # Due aziende usa-e-getta (eliminate alla fine). Nessuna modifica ad acme. Parametri della piattaforma ripristinati.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 set -uo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 BASE="${BASE:-http://localhost:8080}"
@@ -65,7 +66,7 @@ python "$J/mock.py" "$MPORT" "$J/req.log" "$J/mode" & MOCK=$!; sleep 1
 mode(){ echo "$1" > "$J/mode"; }
 nreq(){ wc -l < "$J/req.log" | tr -d ' '; }
 last(){ tail -1 "$J/req.log"; }
-curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}'
+curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 PKEYS="ai.attesa_pulsante_s ai.attesa_agente_s ai.attesa_agente_totale_s ai.memoria_turni"

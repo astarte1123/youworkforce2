@@ -41,6 +41,9 @@
   /* Bersaglio minimo al tocco (WCAG 2.5.5 / linee guida iOS-Android): ogni comando su telefono o
      schermo touch è almeno --tap × --tap. Usato da .btn, .btn-ico, .btn-back, .go-link, .btn-x. */
   --tap:44px;
+  /* Codici da inquadrare con la fotocamera (QR dell'MFA del superadmin): moduli scuri su fondo chiaro
+     in OGNI tema, come vogliono le app che li leggono. Volutamente non ridefiniti nel tema scuro. */
+  --code-paper:#FFFFFF; --code-ink:#000000;
   --sh:0 1px 2px rgba(16,24,40,.05),0 0 0 1px var(--line-soft);
   --sh-lg:0 12px 32px rgba(16,24,40,.08);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;

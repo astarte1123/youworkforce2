@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # W1 — Calendario core condiviso: eventi aggregati (turni+interventi) + iCal personale.
 # Richiede core :8080 con seed demo + TEST_CLOCK. Abilita workforce+interventi su acme.
+. "$(dirname "$0")/lib/sa.sh"  # superadmin dei test (mai l'account vero)
 BASE="${BASE:-http://localhost:8080}"
 J=$(mktemp -d); PASS=0; FAIL=0
 say(){ printf '%-62s' "$1"; }
@@ -11,7 +12,7 @@ jq1(){ python -c "import sys,json;$1" 2>/dev/null; }
 
 echo "== Calendario (W1) =="
 # superadmin: abilita workforce + interventi su acme
-curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d '{"email":"admin@loneworker.eu","password":"admin"}' -o /dev/null
+curl -s -c "$J/sa" -X POST $BASE/api/superadmin/login -H 'content-type: application/json' -d "$SA_LOGIN_JSON" -o /dev/null
 SC=$(csrfh "$J/sa")
 AID=$(curl -s -b "$J/sa" $BASE/api/superadmin/tenants | jq1 "print(next((t['id'] for t in json.load(sys.stdin) if t.get('slug')=='acme'),''))")
 for m in workforce interventi; do curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST $BASE/api/superadmin/tenants/$AID/modules -d "{\"module_code\":\"$m\",\"state\":\"attivo\"}" -o /dev/null; done

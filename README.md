@@ -89,6 +89,7 @@ La CI (`.github/workflows/ci.yml`) esegue unit test e suite e2e a ogni push.
 | Ruolo | Tenant | Utente | Password |
 |---|---|---|---|
 | Superadmin | — | `admin@loneworker.eu` | `admin` |
+| Superadmin dei test automatici (solo suite `qa/`, mai a mano) | — | `qa-superadmin@loneworker.local` | `qa-superadmin-dev` |
 | Tenant admin | acme | `admin@acme.loneworker.eu` | `demo` |
 | Operatore centrale | acme | `operatore@acme.loneworker.eu` | `demo` |
 | Lavoratore (PWA) | acme | `mario@acme.loneworker.eu` | `demo` |
