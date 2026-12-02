@@ -75,6 +75,9 @@ d={p['key']:p for p in json.load(sys.stdin)['params']}
 for k in '$PKEYS'.split(): p=d.get(k); print(k, json.dumps(p['value'] if p and p.get('custom') else None))" > "$J/params.before"
 pset(){ SA POST /api/superadmin/params "{\"key\":\"$1\",\"value\":$2}" >/dev/null; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="ais$R"; SLUG2="aisb$R"
+# IMEI di prova diverso a ogni giro: l'identificativo GPS è unico in tutta la piattaforma, e un'azienda rimasta da un
+# giro interrotto (trap non eseguito) non deve far fallire i giri dopo
+IMEI="35630704${R}1"
 MODS='"loneworker","gps","assistant","interventi","consuntivi","workforce","giri","qualifiche","mezzi","meteo","pianificazione","iot"'
 TID=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG\",\"name\":\"Ai strumenti $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"modules\":[$MODS]}" | py "d.get('id','')")
 TID2=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG2\",\"name\":\"Ai strumenti B $R\",\"admin_email\":\"a@$SLUG2.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"loneworker\",\"assistant\"]}" | py "d.get('id','')")
@@ -82,7 +85,7 @@ cleanup(){ kill $MOCK 2>/dev/null
   while read -r k v; do [ -n "$k" ] && pset "$k" "$v"; done < "$J/params.before"
   for x in "$TID:$SLUG" "$TID2:$SLUG2"; do t=${x%%:*}; s=${x#*:}; [ -n "$t" ] && curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$t" -d "{\"slug\":\"$s\"}"; done
   rm -rf "$J"; }
-trap cleanup EXIT
+trap cleanup EXIT; trap 'exit 1' INT TERM
 [ -n "$TID" ] && [ -n "$TID2" ] || { echo "FAIL crea tenant"; exit 1; }
 pset ai.memoria_turni 6
 for t in "$TID" "$TID2"; do SA POST "/api/superadmin/tenants/$t/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"api_key\":\"sk-mock\",\"chat_path\":\"/v1/chat/completions\"}" >/dev/null; done
@@ -140,7 +143,7 @@ for x in "$TS1:120" "$TS2:90" "$TS3:30"; do sql "INSERT INTO app.timesheet_lines
 # qualifiche e mezzi
 Q1=$(sql "INSERT INTO app.qualifications(tenant_id,name) VALUES('$TID','Patentino PLE') RETURNING id")
 sql "INSERT INTO app.user_qualifications(tenant_id,user_id,qualification_id,expires_at) VALUES('$TID','$W','$Q1',now()+interval '10 days'),('$TID','$W2','$Q1',now()-interval '3 days')" >/dev/null
-AS1=$(sql "INSERT INTO app.assets(tenant_id,name,kind,identifier,status,site_id) VALUES('$TID','Furgone 1','veicolo','356307042441013','disponibile','$SN') RETURNING id")
+AS1=$(sql "INSERT INTO app.assets(tenant_id,name,kind,identifier,status,site_id) VALUES('$TID','Furgone 1','veicolo','$IMEI','disponibile','$SN') RETURNING id")
 AS2=$(sql "INSERT INTO app.assets(tenant_id,name,kind,status) VALUES('$TID','Piattaforma','attrezzatura','fermo') RETURNING id")
 sql "INSERT INTO app.asset_deadlines(tenant_id,asset_id,kind,due_date) VALUES('$TID','$AS1','revisione',(now()::date)+5),('$TID','$AS2','verifica',(now()::date)-2)" >/dev/null
 # meteo: zona (con coordinate) della sede Nord, previsioni salvate per domani
@@ -153,13 +156,17 @@ PR=$(sql "INSERT INTO app.planning_runs(tenant_id,engine,period_from,period_to,s
 sql "INSERT INTO app.planning_run_items(run_id,tenant_id,work_order_id,order_version,reason) VALUES('$PR','$TID','$OS',1,'Nessuna squadra ha «Patentino PLE» valida nei giorni del periodo.')" >/dev/null
 sql "INSERT INTO app.planning_run_items(run_id,tenant_id,work_order_id,order_version,starts_at,ends_at) VALUES('$PR','$TID','$OW',1,now()+interval '1 day',now()+interval '1 day 2 hours')" >/dev/null
 # allarmi (chiusi: niente escalation) e segnalazioni dei dispositivi: Nord, Sud, senza sede, uomo a terra, battito
-DV=$(sql "INSERT INTO app.devices(tenant_id,external_id,source,label,assigned_user,site_id,enabled) VALUES('$TID','356307042441013','gps','Badge 356307042441013','$W','$SN',true) RETURNING id")
+DV=$(sql "INSERT INTO app.devices(tenant_id,external_id,source,label,assigned_user,site_id,enabled) VALUES('$TID','$IMEI','gps','Badge $IMEI','$W','$SN',true) RETURNING id")
 inc(){ sql "INSERT INTO app.incidents(tenant_id,site_id,etype,state,priority,correlation,opened_at,closed_at,outcome) VALUES('$TID',$1,'$2','chiuso',2,'ais-$2-$R-$3',now()-interval '$3 hours',now()-interval '$3 hours'+interval '5 minutes','$4') RETURNING id"; }
 IN=$(inc "'$SN'" sos 5 "falso allarme, chiamato al 333-1234567"); IS=$(inc "'$SS'" sos 4 "riservato Sud"); I0=$(inc NULL sos 3 "senza sede")
 IM=$(inc "'$SN'" man_down 2 "malore, sospetta frattura")
 ev(){ sql "INSERT INTO app.events(tenant_id,source,source_event,idem_key,etype,origin_ts,correlation,device_id,site_id,payload_ref) VALUES('$TID','gps','e-$R-$1','e-$R-$1','$2',now()-interval '$1 minutes','ev-$R-$1','$DV',$3,'$4') RETURNING id"; }
 EN=$(ev 1 batteria_bassa "'$SN'" '{"battery":15}'); ES=$(ev 2 batteria_bassa "'$SS'" '{}'); E0=$(ev 3 device_offline NULL '{}')
 EH=$(ev 4 sensore_critico "'$SN'" '{"heart_rate":150}')
+# preparazione verificata: un inserimento rifiutato (es. dati rimasti da un giro interrotto) si dice subito
+for x in "$DV" "$EN" "$ES" "$E0" "$EH" "$IM" "$OW" "$TS1" "$GT" "$RT"; do
+  python -c "import uuid,sys;uuid.UUID(sys.argv[1])" "$x" 2>/dev/null || { echo "FAIL  preparazione dei dati di prova non riuscita ($x)"; exit 1; }
+done
 # azienda B: dati che non devono mai comparire
 sql "INSERT INTO app.alarm_groups(tenant_id,name) VALUES('$TID2','SEGRETO-B-$R')" >/dev/null
 SL=$SLUG2 login B "a@$SLUG2.test" DirectPass9 "$SLUG2"
@@ -293,7 +300,7 @@ for t in "query_shifts|giorni=7" query_patrols query_vehicles "query_weather|sed
 grep -q "@$SLUG" "$J/req.log" && no "email al fornitore" "$(grep -o "[a-z.]*@$SLUG[a-z.]*" "$J/req.log" | head -2)" || ok "nessuna email delle persone nei risultati mandati al fornitore"
 grep -qE "333-1234567|3337654321" "$J/req.log" && no "telefono al fornitore" "-" || ok "nessun telefono nei risultati mandati al fornitore"
 grep -qE "45\.46427|9\.18951" "$J/req.log" && no "coordinate al fornitore" "-" || ok "nessuna coordinata (zona meteo, punti di controllo, titolo) mandata al fornitore"
-grep -q "356307042441013" "$J/req.log" && no "IMEI al fornitore" "-" || ok "nessun IMEI (identificativo del mezzo, etichetta e codice del dispositivo) mandato al fornitore"
+grep -q "$IMEI" "$J/req.log" && no "IMEI al fornitore" "-" || ok "nessun IMEI (identificativo del mezzo, etichetta e codice del dispositivo) mandato al fornitore"
 grep -q "Mario Bianchi" "$J/req.log" && ok "le persone arrivano per nome" || no "nomi" "-"
 
 echo "== Art. 9: fornitore esterno e server in sede =="
