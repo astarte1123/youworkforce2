@@ -445,6 +445,12 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A.
   - **Decisione PO**: —
 
+- **AI-L5-11** · Interventi · Intervento della voce di diario e del mancato infortunio proposti dall'AI — Solo l'intervento scelto dall'operaio, mai quello riconosciuto dall'AI
+  - **Contesto**: Giro cliccato del 03/12/2026. Nella nota strutturata l'AI indica a quale intervento si riferisce la nota (riferimento I1, I2…). Oggi quel riferimento vale solo per le ore (la tendina «Intervento» delle ore parte da lì e l'operaio la può cambiare). La voce di diario e il mancato infortunio si collegano solo all'intervento scelto dall'operaio in «Collega a un intervento»: se non lo sceglie restano senza intervento. Un mancato infortunio senza intervento non ha sede e lo vedono tutti quelli che leggono i mancati infortuni (regola SL-6), non solo i responsabili della sede.
+  - **Opzioni**: A) Così (applicato): il collegamento lo decide sempre l'operaio. B) Anche diario e mancato infortunio con una tendina «Intervento» che parte da quello riconosciuto dall'AI, modificabile prima della conferma (come le ore).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
 ### Console, superadmin e i18n
 
 - **UI-06** · Console web · Librerie e servizi esterni — 11 script caricati da CDN pubblici senza integrity (SRI), più mappe e geocodifica da OpenStreetMap, contro la regola «self-contained»
