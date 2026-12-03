@@ -946,8 +946,10 @@ solo ciò che riguarda i moduli attivi.
 - **Assistenza:** **Impersona admin** per vedere ciò che vede l'amministratore. Uscendo si torna
   alla propria identità. Resta traccia nel registro attività.
 - **Licenze e moduli:** si cambiano dalla scheda dell'azienda, con effetto immediato.
-- **Sospensione:** subito o alla data, con motivo. Un'azienda sospesa è ferma del tutto: allarmi,
-  app e dispositivi compresi. **Riattiva** fa ripartire l'escalation degli allarmi rimasti aperti.
+- **Sospensione:** subito o alla data, con motivo. Un'azienda sospesa ha console e funzioni
+  commerciali bloccate, ma restano attivi ricezione, controlli ed escalation dei soli allarmi
+  salva-vita (SOS, uomo a terra, check-in scaduti, silenzio, immobilità), con la Centrale per chi
+  gestisce gli allarmi (decisione PO SL-11/ES-12 del 30/11/2026). **Riattiva** fa ripartire tutto.
 - **Eliminazione:** definitiva; per confermare si riscrive lo slug. Prima fare un'esportazione o un
   backup se il contratto lo richiede.
 - **Stato del sistema:** semaforo e storico alert in Sistema. Le soglie si impostano lì.
