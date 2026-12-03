@@ -739,7 +739,7 @@ function renderSysDetail(){ const el=$('#sysDetail'); if(!el)return;
 }
 // SA-14: tipo di controllo che ha generato l'alert (kind emessi da system_snapshot nel core)
 const SYS_ALERT_LABELS={db:'Database',db_conns:'Connessioni al database',disk:'Spazio su disco',mem:'Memoria',cpu:'Processore (CPU)',
-  worker:'Motore di elaborazione (worker)',outbox:'Messaggi in uscita',esc_backlog:'Coda escalation allarmi',secrets:'Cifratura dei segreti',delivery:'Consegna allarmi'};
+  worker:'Motore di elaborazione (worker)',esc_loop:'Ciclo di consegna degli allarmi ai reperibili',outbox:'Messaggi in uscita',esc_backlog:'Coda escalation allarmi',secrets:'Cifratura dei segreti',delivery:'Consegna allarmi'};
 function sysAlertLabel(k){ return SYS_ALERT_LABELS[k] || humanizeCode(k) || 'Controllo di sistema'; }
 function renderSysAlerts(al){
   const row=a=>`<div class="alert-item"><span class="dot ${a.severity}" aria-hidden="true"></span>

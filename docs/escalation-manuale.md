@@ -378,6 +378,7 @@ e la consegna deve essere **reale**.
 | Allarme critico senza destinatari | nessun routing né gruppo di default, o fuori copertura | imposta il gruppo di default e la rete di ultima istanza |
 | Allarmi di sensori/dispositivi non inoltrati | manutenzione attiva | **Termina** la manutenzione (i salva-vita passano comunque) |
 | La pagina Escalation non compare | nessun modulo che apre allarmi è attivo, o manca il permesso | attiva Lone Worker, GPS, IoT o Ronde; permesso «Escalation e reperibilità» |
+| Sistema: «Ciclo di consegna degli allarmi ai reperibili» in rosso | il ciclo di escalation non gira più (processo bloccato o macchina sospesa), oppure «un giro di consegna è fermo da N min» (query bloccata sul database) | controlla lo stato del server e del database (lock lunghi); il core fa ripartire il ciclo da solo, altrimenti riavvia il core |
 
 ---
 
@@ -395,8 +396,29 @@ e la consegna deve essere **reale**.
 - `core/src/delivery.rs` — adattatori di consegna (Twilio REST, Slack `chat.postMessage`, relay
   email, ricevitore di prova, modalità «solo log»), canali configurabili dal superadmin
   (`CHANNEL_KEYS`, `chan`), stato di consegna (`delivery_status`), verifica della firma Twilio.
-- `core/src/worker.rs` — il worker lancia il runner a ogni allarme nuovo (outbox `notify`) e con la
-  scansione periodica (`escalation_delivery_scan`, circa ogni 30 s, un tenant per volta).
+- `core/src/worker.rs` — `escalation_loop`, il **ciclo di escalation**, separato dal worker
+  (dal 03/12/2026). Il worker non consegna mai: a ogni allarme nuovo (outbox `notify`) chiama
+  `escalation_wake(tenant)` e il ciclo parte subito. In più c'è una scansione completa ogni 30 s
+  (`oncall::escalation_scan_tenants`: aziende con allarmi aperti; le sospese solo per i salva-vita).
+  - **Giri per azienda.** Ogni azienda ha il suo giro di consegna su un task proprio, al massimo 8
+    insieme, e il ciclo **non li aspetta**. Il pool di connessioni del core è a 12, così i controlli
+    salva-vita trovano sempre una connessione libera anche con 8 giri in corso. Un canale lento o irraggiungibile (relay, ricevitore,
+    Twilio: fino a 8 s per invio) non ritarda né le altre aziende né i controlli del worker che
+    aprono gli allarmi salva-vita (check-in scaduti, immobilità, silenzio dei dispositivi).
+  - **Mai due giri insieme per la stessa azienda.** Un risveglio che arriva durante un giro lo fa
+    ripetere appena finisce. Vale anche per «Esegui ora» (`POST /api/escalation/delivery/run`):
+    aspetta il giro automatico in corso (fino a 60 s, poi risponde «riprova tra poco»).
+  - **Centrale aggiornata.** A fine giro, se è partito almeno un invio, la Centrale riceve un
+    evento con gli allarmi interessati e mostra subito lo stato degli invii.
+  - **Sorveglianza.** Il ciclo riparte da solo se si interrompe e ha un battito proprio:
+    Sistema → «Ciclo di consegna degli allarmi ai reperibili», con la stessa soglia del worker.
+    La voce diventa rossa anche se un singolo giro è fermo da più di 5 minuti (query bloccata:
+    il ciclo batte ma quell'azienda non riceve consegne). Soglia: `YW_SYS_ESC_RUN_STUCK_S`, 300.
+  - **Cronologia.** La riga «nessun reperibile raggiungibile» compare una volta per gradino e
+    motivo, non più a ogni passaggio del ciclo.
+  - **Prima.** Fino al 02/12 la consegna girava dentro il ciclo del worker e la scansione aspettava
+    tutte le aziende. Con un relay lento (7 s per invio) un check-in scaduto di un'altra azienda
+    apriva l'allarme dopo 26 s invece di 2.
 
 ### Instradamento
 
@@ -470,6 +492,7 @@ della firma `X-Twilio-Signature`.
 
 ### Prove
 
-`qa/escalation-fallback-e2e.sh`, `qa/sms-ack-e2e.sh`, `qa/delivery-status-e2e.sh`,
+`qa/escalation-isolation-e2e.sh` (relay lento su un'azienda: il check-in scaduto e il SOS di un'altra
+partono in pochi secondi, Sistema verde), `qa/escalation-fallback-e2e.sh`, `qa/sms-ack-e2e.sh`, `qa/delivery-status-e2e.sh`,
 `qa/delivery-channels-e2e.sh`, `qa/miei-allarmi-e2e.sh` e le suite di escalation del gate
 `MODE=core` (`qa/run-all.sh`).

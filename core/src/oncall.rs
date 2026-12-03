@@ -1974,8 +1974,14 @@ pub(crate) async fn esc_unreachable_check(st: &AppState, tid: Uuid, iid: Uuid, e
     let motivo = if sd.reachable == 0 { "nessun reperibile ha un recapito utilizzabile (telefono mancante o in opt-out)" }
         else if sd.delivered > 0 && sd.ok == 0 && sd.pending == 0 { "tutti gli invii ai reperibili sono falliti" }
         else { return };
-    let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'esc_nessun_destinatario',$3)")
+    // una sola riga per gradino e motivo: il controllo gira a ogni passaggio del ciclo (ogni 30 s e a
+    // ogni risveglio) e prima ripeteva la stessa riga in cronologia finché l'allarme restava aperto
+    let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail)
+                         SELECT $1,$2,'esc_nessun_destinatario',$3
+                          WHERE NOT EXISTS (SELECT 1 FROM app.incident_timeline WHERE tenant_id=$1 AND incident_id=$2
+                                AND kind='esc_nessun_destinatario' AND detail->>'step'=$4 AND detail->>'motivo'=$5)")
         .bind(tid).bind(iid).bind(json!({"step":step,"motivo":motivo,"reperibili":oncall.len()}))
+        .bind(step.to_string()).bind(motivo)
         .execute(&st.owner_pool).await;
     esc_fallback_start(st, tid, iid, "irraggiungibili", now).await;
 }
@@ -2178,25 +2184,16 @@ pub async fn slack_announce_scan(st: &AppState) {
 
 /// Scansione consegna del motore nativo (dal worker). SELF-SUFFICIENT: copre OGNI tenant che ha
 /// incidenti aperti (qualunque modulo li produca: sicurezza/IoT/GPS).
-pub async fn escalation_delivery_scan(st: &AppState) {
-    let tids: Vec<Uuid> = sqlx::query_scalar(
+/// Aziende con allarmi aperti da consegnare (le sospese solo per i salva-vita, SL-11/ES-12). I giri di
+/// consegna li lancia `worker::escalation_loop`, ciascuno su un task proprio e senza aspettarli.
+/// ES-04 (audit 30/11) li aveva messi in parallelo (massimo 8) ma la scansione li ASPETTAVA tutti e
+/// girava dentro il ciclo del worker: un canale lento fermava anche i controlli salva-vita (03/12/2026).
+pub async fn escalation_scan_tenants(st: &AppState) -> Vec<Uuid> {
+    sqlx::query_scalar(
         "SELECT DISTINCT i.tenant_id FROM app.incidents i JOIN app.tenants t ON t.id=i.tenant_id
           WHERE i.state <> 'chiuso' AND (t.status <> 'sospeso' OR i.etype = ANY($1))")
         .bind(LIFE_SAFETY)
-        .fetch_all(&st.owner_pool).await.unwrap_or_default();
-    // Per-tenant su task DEDICATO: il future (profondo) del tenant viene pollato dal runtime dalla
-    // cima dello stack del task, non annidato nel frame dello scan -> isolamento di profondità.
-    // ES-04 (audit 30/11): prima un tenant alla volta, così un carrier lento di un'azienda ritardava gli
-    // allarmi di tutte le altre. Ora task separati in parallelo (massimo 8): ogni task ha il proprio
-    // stack, la profondità per thread non cresce (lo stack overflow storico era l'annidamento dei
-    // future nello stesso task, che resta invariato). Dentro un tenant gli invii restano in ordine.
-    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
-    let mut set = tokio::task::JoinSet::new();
-    for tid in tids {
-        let st2 = st.clone(); let sem2 = sem.clone();
-        set.spawn(async move { let _p = sem2.acquire_owned().await; escalation_delivery_run_tenant(&st2, tid).await; });
-    }
-    while set.join_next().await.is_some() {}
+        .fetch_all(&st.owner_pool).await.unwrap_or_default()
 }
 
 /// Riepilogo delle consegne (admin): conteggi per stato + ultime consegne.
@@ -2226,7 +2223,9 @@ pub async fn escalation_delivery_run(State(st): State<AppState>, h: HeaderMap) -
     let s = require_tenant(&st, &h).await?; require_cap(&s, "escalation.manage")?;
     require_any_module(&st, s.tenant_id.unwrap(), ESCALATION_MODS).await?; // AR-1: controllo del modulo dichiarato
     let tid = s.tenant_id.unwrap();
-    let (seen, delivered) = escalation_delivery_run_tenant(&st, tid).await;
+    // un giro per azienda alla volta: si aspetta quello del ciclo automatico se è in corso
+    let Some((seen, delivered)) = crate::worker::escalation_run_now(&st, tid).await
+        else { return Err(err(StatusCode::CONFLICT, "c'è già un giro di consegna in corso da più di un minuto: riprova tra poco")); };
     Ok(Json(json!({"ok":true,"incidents":seen,"deliveries":delivered})))
 }
 

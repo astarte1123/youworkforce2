@@ -25,6 +25,137 @@ pub async fn system_watchdog_loop(st: AppState) {
     }
 }
 
+// ============================================================================
+// Ciclo di ESCALATION separato (03/12/2026). Prima la consegna degli avvisi ai reperibili girava
+// dentro `tick`: con un canale lento o irraggiungibile (relay, sink, Twilio: fino a 8 s per invio,
+// invii in fila) il ciclo del worker durava minuti e con lui si fermavano i controlli che APRONO gli
+// allarmi salva-vita (check-in scaduti, immobilità, silenzio dei dispositivi) di tutte le aziende.
+// Ora:
+// - il worker non consegna mai: un nuovo allarme sveglia questo ciclo (`escalation_wake`);
+// - ogni azienda ha il suo giro di consegna su un task proprio; il ciclo NON aspetta che finisca,
+//   quindi un'azienda lenta non ritarda né le altre né il prossimo risveglio;
+// - mai due giri contemporanei per la stessa azienda (il runner è idempotente, ma due giri insieme
+//   raddoppierebbero le attese sullo stesso canale); un risveglio arrivato durante un giro rifà il
+//   giro appena finisce, così l'allarme nuovo non aspetta la scansione completa;
+// - scansione completa di tutte le aziende con allarmi aperti ogni 30 s (ripetizioni, passi
+//   successivi, rete di ultima istanza), come prima;
+// - battito proprio (`ESC_HEARTBEAT`), controllato dal semaforo di Sistema («Ciclo di escalation»).
+// ============================================================================
+
+pub static ESC_HEARTBEAT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+type TidSet = std::sync::Mutex<std::collections::HashSet<Uuid>>;
+static ESC_WAKE: std::sync::LazyLock<(TidSet, tokio::sync::Notify)> =
+    std::sync::LazyLock::new(|| (std::sync::Mutex::new(Default::default()), tokio::sync::Notify::new()));
+/// Aziende con un giro di consegna in corso (mai due insieme per la stessa azienda) e da quando:
+/// un giro fermo da troppo (query bloccata) fa diventare rosso «Ciclo di consegna» in Sistema.
+static ESC_RUNNING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<Uuid, std::time::Instant>>> =
+    std::sync::LazyLock::new(Default::default);
+/// Giri di consegna contemporanei al massimo (aziende diverse). Unico per il processo: se il ciclo
+/// viene riavviato dal supervisore, i giri ancora in corso continuano a contare.
+/// Resta sotto le connessioni del pool owner (12) così i controlli salva-vita trovano sempre posto.
+const ESC_MAX_PARALLEL: usize = 8;
+static ESC_SEM: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+    std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(ESC_MAX_PARALLEL)));
+
+/// Un lock avvelenato (panic altrove mentre era tenuto) non deve fermare le consegne per sempre.
+fn esc_lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// Chiede un giro di consegna subito per l'azienda (nuovo allarme, presa in carico, chiusura...).
+pub fn escalation_wake(tid: Uuid) {
+    esc_lock(&ESC_WAKE.0).insert(tid);
+    ESC_WAKE.1.notify_one();
+}
+
+/// Il giro in corso da più tempo, in secondi (0 se nessuno): per il semaforo di Sistema.
+pub fn escalation_longest_run_secs() -> u64 {
+    esc_lock(&ESC_RUNNING).values().map(|t| t.elapsed().as_secs()).max().unwrap_or(0)
+}
+
+/// Toglie l'azienda dai giri in corso anche se il giro va in panic (altrimenti resterebbe bloccata).
+struct EscRunGuard(Uuid);
+impl Drop for EscRunGuard {
+    fn drop(&mut self) {
+        esc_lock(&ESC_RUNNING).remove(&self.0);
+        // risvegli arrivati durante il giro (di questa o di altre aziende in attesa di un posto):
+        // il ciclo li riprende subito invece di aspettare il passaggio dei 2 s
+        if !esc_lock(&ESC_WAKE.0).is_empty() { ESC_WAKE.1.notify_one(); }
+    }
+}
+
+/// Segna l'azienda come «giro in corso»; None se ce n'è già uno.
+fn esc_try_claim(tid: Uuid) -> Option<EscRunGuard> {
+    let mut r = esc_lock(&ESC_RUNNING);
+    if r.contains_key(&tid) { return None; }
+    r.insert(tid, std::time::Instant::now());
+    Some(EscRunGuard(tid))
+}
+
+/// Un giro di consegna per l'azienda; a fine giro, se ha inviato qualcosa, la Centrale si aggiorna
+/// (lo stato degli invii compare subito, non al prossimo evento).
+async fn esc_run_and_publish(st: &AppState, tid: Uuid) -> (i64, i64) {
+    let last: i64 = sqlx::query_scalar("SELECT COALESCE(max(id),0) FROM app.esc_delivery_log WHERE tenant_id=$1")
+        .bind(tid).fetch_one(&st.owner_pool).await.unwrap_or(0);
+    let (seen, delivered) = Box::pin(api::escalation_delivery_run_tenant(st, tid)).await;
+    if delivered > 0 {
+        let ids: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT incident_id FROM app.esc_delivery_log WHERE tenant_id=$1 AND id>$2 AND incident_id IS NOT NULL")
+            .bind(tid).bind(last).fetch_all(&st.owner_pool).await.unwrap_or_default();
+        if !ids.is_empty() {
+            crate::api::publish_event(st, TenantEvent{tenant_id:tid,payload:json!({"type":"notify_sent","incident_ids":ids})}).await;
+        }
+    }
+    (seen, delivered)
+}
+
+/// Giro di consegna chiesto a mano (pulsante dell'amministratore): rispetta la regola «un giro per
+/// azienda alla volta» aspettando quello in corso (fino a 60 s), così non si sovrappone al ciclo.
+pub async fn escalation_run_now(st: &AppState, tid: Uuid) -> Option<(i64, i64)> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let guard = loop {
+        if let Some(g) = esc_try_claim(tid) { break g; }
+        if std::time::Instant::now() >= deadline { return None; }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    let out = esc_run_and_publish(st, tid).await;
+    drop(guard);
+    Some(out)
+}
+
+pub async fn escalation_loop(st: AppState) {
+    let full_every = std::time::Duration::from_secs(30);
+    let mut last_full: Option<std::time::Instant> = None;
+    loop {
+        ESC_HEARTBEAT.store(chrono::Utc::now().timestamp(), std::sync::atomic::Ordering::Relaxed);
+        let mut tids: Vec<Uuid> = {
+            let running: std::collections::HashSet<Uuid> = esc_lock(&ESC_RUNNING).keys().cloned().collect();
+            let mut s = esc_lock(&ESC_WAKE.0);
+            // si prendono solo le aziende senza un giro in corso; le altre restano in attesa
+            let take: Vec<Uuid> = s.iter().filter(|t| !running.contains(t)).cloned().collect();
+            for t in &take { s.remove(t); }
+            take
+        };
+        if last_full.is_none_or(|t| t.elapsed() >= full_every) {
+            last_full = Some(std::time::Instant::now());
+            for t in Box::pin(api::escalation_scan_tenants(&st)).await { if !tids.contains(&t) { tids.push(t); } }
+        }
+        for tid in tids {
+            let Ok(permit) = ESC_SEM.clone().try_acquire_owned() else {
+                // troppi giri insieme: resta in attesa; si riparte quando un giro finisce (Drop del
+                // guard) o al passaggio dei 2 s, senza girare a vuoto
+                esc_lock(&ESC_WAKE.0).insert(tid);
+                continue;
+            };
+            let Some(guard) = esc_try_claim(tid) else { continue; }; // giro già in corso
+            let st2 = st.clone();
+            tokio::spawn(async move {
+                let _g = guard; let _p = permit;
+                esc_run_and_publish(&st2, tid).await;
+            });
+        }
+        // risveglio immediato su nuovo allarme, altrimenti ogni 2 s
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), ESC_WAKE.1.notified()).await;
+    }
+}
+
 async fn tick(st: &AppState) -> anyhow::Result<()> {
     // heartbeat monitoring: timestamp dell'ultimo giro del worker (per il cruscotto superadmin).
     st.worker_heartbeat.store(chrono::Utc::now().timestamp(), std::sync::atomic::Ordering::Relaxed);
@@ -49,8 +180,7 @@ async fn tick(st: &AppState) -> anyhow::Result<()> {
     if n % 1800 == 0 { Box::pin(privacy::purge_retention(st)).await; }
     if n % 1800 == 900 { api::purge_connect_attempts(st).await; }
     if n % 1800 == 450 { api::ai_housekeeping(st).await; } // AI-11: proposte dell'agente usate o scadute
-    // #4 escalation nativo FASE 2 (consegna in ombra): ~ogni 30s, verso sink di prova, idempotente
-    if n % 15 == 7 { Box::pin(api::escalation_delivery_scan(st)).await; }
+    // (03/12/2026) la consegna dell'escalation NON gira più qui: vedi escalation_loop
     // F3 annunci Slack on-call (onchange/schedulati): ~ogni minuto, best-effort
     if n % 30 == 11 { Box::pin(api::slack_announce_scan(st)).await; }
     // S1 heartbeat monitor nativo: ~ogni 30s controlla i monitor scaduti
@@ -254,7 +384,11 @@ async fn drain_outbox(st: &AppState) -> anyhow::Result<()> {
                 let _ = sqlx::query("INSERT INTO app.incident_timeline(tenant_id,incident_id,kind,detail) VALUES($1,$2,'notify_dispatched',$3)")
                     .bind(tid).bind(iid).bind(json!({"engine":"native"})).execute(&st.owner_pool).await;
             }
-            let _ = Box::pin(crate::api::escalation_delivery_run_tenant(st, tid)).await;
+            // 03/12/2026: la consegna NON gira più qui dentro. Prima il runner del tenant (invii
+            // SMS/voce/email in fila, fino a 8 s l'uno con un canale lento) girava nel ciclo del
+            // worker: check-in scaduti, immobilità e silenzio di TUTTE le aziende aspettavano.
+            // Ora si sveglia il ciclo di escalation (escalation_loop), che consegna subito.
+            escalation_wake(tid);
             crate::api::publish_event(&st, TenantEvent{tenant_id:tid,payload:json!({"type":"notify_sent","incident_id":incident_id})}).await;
         }
     }

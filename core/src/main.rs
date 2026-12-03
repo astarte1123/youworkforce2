@@ -221,7 +221,7 @@ fn main() -> anyhow::Result<()> {
     // frame profondi; sotto carico concorrente il default tokio (2 MB) andava in stack-overflow.
     // Default YW 32 MB (era 16, marginale al picco di concorrenza: un worker sforava). Oltre allo
     // stack, i frame profondi sono ridotti con Box::pin sui leaf caldi (esc_dispatch) e con
-    // l'esecuzione per-tenant su task dedicato in escalation_delivery_scan.
+    // l'esecuzione per-tenant su task dedicato nel ciclo di escalation (worker::escalation_loop).
     let stack = std::env::var("YW_WORKER_STACK_MB").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(32);
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -237,7 +237,9 @@ async fn run() -> anyhow::Result<()> {
     let owner_url = env("YW_DB_OWNER", "postgres://postgres:postgres@localhost:5432/youworkforce");
     let rt_url    = env("YW_DB_RT",    "postgres://app_rt:app_rt_pw@localhost:5432/youworkforce");
 
-    let owner_pool = PgPoolOptions::new().max_connections(5)
+    // 12: i giri di consegna dell'escalation (fino a 8 insieme, worker::ESC_MAX_PARALLEL) non devono
+    // togliere connessioni ai controlli che aprono gli allarmi salva-vita (check-in, immobilità, silenzio).
+    let owner_pool = PgPoolOptions::new().max_connections(12)
         .after_connect(|c, _| Box::pin(async move {
             sqlx::query("SET search_path TO app, public").execute(c).await.map(|_| ()) }))
         .connect(&owner_url).await?;
@@ -292,6 +294,17 @@ async fn run() -> anyhow::Result<()> {
             match tokio::spawn(worker::run(wst.clone())).await {
                 Err(e) => tracing::error!("worker terminato ({e}): riavvio tra 2 s"),
                 Ok(()) => tracing::error!("worker uscito dal ciclo: riavvio tra 2 s"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    }); }
+    // 03/12/2026: consegna dell'escalation su un ciclo PROPRIO, sorvegliato come il worker: un canale
+    // lento o irraggiungibile non ferma più i controlli che aprono gli allarmi salva-vita.
+    { let est = st.clone(); tokio::spawn(async move {
+        loop {
+            match tokio::spawn(worker::escalation_loop(est.clone())).await {
+                Err(e) => tracing::error!("ciclo di escalation terminato ({e}): riavvio tra 2 s"),
+                Ok(()) => tracing::error!("ciclo di escalation uscito: riavvio tra 2 s"),
             }
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }

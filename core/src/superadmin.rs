@@ -398,6 +398,17 @@ pub async fn system_snapshot(st: &AppState) -> Value {
     add("cpu", lvl_pct(cpu_pct,cpu_max), format!("CPU al {:.0}%", cpu_pct));
     let wsev = if hb_age<0 || hb_age>worker_stale {"bad"} else if hb_age>worker_stale/2 {"warn"} else {"ok"};
     add("worker", wsev, if hb_age<0 {"worker mai visto".into()} else {format!("ultimo ciclo del worker {}s fa", hb_age)});
+    // 03/12/2026: il ciclo di escalation è separato dal worker e ha il suo battito (stessa soglia)
+    let ehb = crate::worker::ESC_HEARTBEAT.load(std::sync::atomic::Ordering::Relaxed);
+    let ehb_age = if ehb>0 { (chrono::Utc::now().timestamp() - ehb).max(0) } else { -1 };
+    let esev = if ehb_age<0 || ehb_age>worker_stale {"bad"} else if ehb_age>worker_stale/2 {"warn"} else {"ok"};
+    // un giro di consegna fermo (query bloccata) non ferma il battito del ciclo: va segnalato a parte
+    let stuck = crate::worker::escalation_longest_run_secs() as i64;
+    if ehb_age>=0 && stuck > sys_env_i64("YW_SYS_ESC_RUN_STUCK_S", 300) {
+        add("esc_loop", "bad", format!("un giro di consegna degli allarmi è fermo da {} min", stuck/60));
+    } else {
+        add("esc_loop", esev, if ehb_age<0 {"ciclo di escalation mai partito".into()} else {format!("ultimo passaggio del ciclo di escalation {}s fa", ehb_age)});
+    }
     if outbox_error>0 { add("outbox", if outbox_error>20 {"bad"} else {"warn"}, format!("{} messaggi outbox in errore", outbox_error)); }
     // Backlog di ESCALATION ATTIVA del tenant più carico (stesso working-set dello scan consegna):
     // sorveglia la coda che il motore deve drenare. In salute è piccolo; se cresce (emergenza di
