@@ -591,8 +591,8 @@ async function loadSeal(){ const box=$('#sealBox'), bb=$('#backupBox'); if(!box)
 async function backupKeyNew(){
   if(!await askConfirm('Creare una nuova chiave per lo script di backup? La chiave attuale smette subito di funzionare: dovrai mettere la nuova nello script del server.')) return;
   let r; try{ r=await api('/superadmin/seal/backup-key',{method:'POST'}); }catch(e){ toast(friendlyError(e),'bad'); return; }
-  $('#backupKeyOut').innerHTML=`<div class="card-b" style="background:var(--warn-soft);border-radius:var(--r-sm);margin-top:var(--s-8)"><div class="small mb-6"><b>Copiala adesso</b>: non si potrà più rivedere. Va nella variabile YW_BACKUP_REPORT_KEY dello script di backup.</div>
-    <input readonly class="mono" style="width:100%" id="backupKeyVal" aria-label="Chiave dello script di backup"></div>`;
+  $('#backupKeyOut').innerHTML=`<div class="card-b seal-keybox"><div class="small mb-6"><b>Copiala adesso</b>: non si potrà più rivedere. Va nella variabile YW_BACKUP_REPORT_KEY dello script di backup.</div>
+    <input readonly class="mono seal-keyval" id="backupKeyVal" aria-label="Chiave dello script di backup"></div>`;
   const i=$('#backupKeyVal'); i.value=r.key; i.focus(); i.select(); loadSeal(); }
 // ===== SA-12: gestione account superadmin =====
 async function loadAdmins(){ const box=$('#saBox'); if(!box) return;

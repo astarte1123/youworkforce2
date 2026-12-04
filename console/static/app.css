@@ -1004,3 +1004,6 @@ i.fab-i{width:22px;height:22px;margin:0}
 .seal-verify .seal-res.warn{background:var(--warn-soft);color:var(--warn)}
 @media (prefers-reduced-motion:reduce){.seal-pill .seal-sheen{animation:none;display:none}}
 @media (max-width:720px){.seal-chip .seal-chip-t{display:none}}
+/* superadmin › Sigillo: chiave dello script di backup mostrata una volta */
+.seal-keybox{background:var(--warn-soft);border-radius:var(--r-sm);margin-top:var(--s-8)}
+.seal-keyval{width:100%}

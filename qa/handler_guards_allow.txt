@@ -99,3 +99,11 @@ GET    /api/auth/oidc/start             auth,module  # avvio del login: nessuna 
 GET    /api/auth/oidc/callback          auth,module  # ritorno da Autentika: lo state monouso identifica il login
 POST   /api/auth/backchannel-logout     auth,module,perm  # chiamata server-server di Autentika: logout_token firmato e verificato
 POST   /api/ai/agent                    perm    # lotto 4 AI: il permesso è per strumento (ag_available/ag_run, stessi controlli delle pagine) dentro ag_loop; l'agente di per sé è di ogni persona con il processo «agent» acceso
+
+# --- sigillo «Privacy e sicurezza verificate» (04/12/2026, docs/sigillo-privacy-sicurezza.md) ---
+GET    /api/seal                        auth,module  # pagina di accesso: solo sì/no e le etichette dei controlli dell'installazione, mai i dettagli
+GET    /api/compliance                  module  # sigillo dell'azienda per tutti; dettagli solo a chi amministra (controllo nel gestore)
+POST   /api/compliance/recompute        module  # solo chi amministra l'azienda (controllo nel gestore, 403 agli altri)
+POST   /api/documents                   module  # ogni export della console riceve il codice di verifica, in qualunque modulo
+POST   /api/documents/verify            module,perm  # chiunque dell'azienda può verificare un documento; isolato per azienda e registrato
+POST   /api/system/backup-report        auth,module,perm  # script di backup del server: chiave «ywb_…» dedicata (impronta, confronto a tempo costante)
