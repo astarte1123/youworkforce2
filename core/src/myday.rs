@@ -64,7 +64,7 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     let bookings = if mezzi_on { sqlx::query("SELECT b.work_order_id, x.id, x.name, x.kind, x.identifier FROM app.asset_bookings b JOIN app.assets x ON x.id=b.asset_id
             WHERE b.work_order_id = ANY($1) ORDER BY x.name").bind(&oids).fetch_all(&mut *tx).await.map_err(ise)? } else { vec![] };
     // squadre con i membri e chi è assente quel giorno
-    let members = sqlx::query("SELECT m.group_id, u.id, u.email,
+    let members = sqlx::query("SELECT m.group_id, u.id, u.email, COALESCE(u.full_name,u.email) AS name,
             EXISTS(SELECT 1 FROM app.worker_absences w WHERE w.user_id=u.id AND w.starts_at < $3 AND w.ends_at > $2) AS absent
          FROM app.user_group_members m JOIN app.users u ON u.id=m.user_id JOIN app.user_groups g ON g.id=m.group_id
          WHERE m.group_id = ANY($1) AND g.kind='squadra' AND u.anonymized_at IS NULL ORDER BY u.email").bind(&gids).bind(a).bind(z).fetch_all(&mut *tx).await.map_err(ise)?;
@@ -143,7 +143,7 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     };
     let teams: Vec<Value> = groups.iter().filter(|g| g.get::<String,_>("kind") == "squadra").map(|g| { let gid: Uuid = g.get("id");
         json!({"id": gid, "name": g.get::<String,_>("name"), "members": members.iter().filter(|m| m.get::<Uuid,_>("group_id") == gid)
-            .map(|m| json!({"email": m.get::<String,_>("email"), "me": m.get::<Uuid,_>("id") == s.user_id, "absent": m.get::<bool,_>("absent")})).collect::<Vec<_>>()}) }).collect();
+            .map(|m| json!({"email": m.get::<String,_>("email"), "name": m.get::<String,_>("name"), "me": m.get::<Uuid,_>("id") == s.user_id, "absent": m.get::<bool,_>("absent")})).collect::<Vec<_>>()}) }).collect();
     Ok(Json(json!({"date": day, "today": today, "is_today": day == today, "timezone": tz.name(),
         "depot": depot.map(|d| json!({"name": d.0, "lat": d.1, "lon": d.2})), "teams": teams, "orders": items,
         "vehicles": vehicles.into_values().collect::<Vec<_>>(), "weather": day_weather, "here": here, "route_url": route_url,

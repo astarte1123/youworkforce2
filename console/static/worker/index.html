@@ -128,6 +128,31 @@
   /* UX fase 1: azioni in INCHIOSTRO; il rosso pieno resta solo all'SOS, così non si confonde con «Sono arrivato» */
   .bigbtn.pri{background:var(--ink);color:var(--ink-fg);border:none} .bigbtn.sec{background:var(--surface);color:var(--fg);border:1.5px solid var(--line)}
   .bigbtn.ok{background:var(--ok);color:var(--ink-fg);border:none} .bigbtn svg{width:20px;height:20px}
+  /* M2 (bozza approvata 04/12/2026, foto opzione B): scheda completa, foto prima/dopo, segnalazioni */
+  .bigbtn.warn{background:var(--warn-soft);color:var(--warn);border:1.5px solid var(--warn)} .bigbtn.block{width:100%}
+  .ex-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-8) var(--s-10);margin-top:var(--s-8)}
+  .ex-wx{display:flex;align-items:center;gap:var(--s-8);padding:var(--s-8) var(--s-10);border-radius:10px;background:var(--surface2);margin-top:var(--s-8)}
+  .ex-sec{border-top:1px solid var(--line);margin-top:var(--s-14);padding-top:var(--s-12)} .ex-h{font-size:var(--fs-lg);margin:0 0 var(--s-8)}
+  .ex-ph2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-10)} .ex-ph2>div{display:flex;flex-direction:column;gap:var(--s-6)}
+  .ex-k{font-size:var(--fs-xs);font-weight:700;color:var(--mut)}
+  .ex-tile{height:130px;border-radius:12px;position:relative;overflow:hidden;background:var(--surface2)} .ex-tile img{width:100%;height:100%;object-fit:cover;display:block}
+  .ex-tile .ex-n{position:absolute;right:var(--s-8);bottom:var(--s-8);font-size:var(--fs-xs);font-weight:700;padding:3px 8px;border-radius:999px;background:var(--surface);color:var(--fg)}
+  .ex-empty{height:100%;border:2px dashed var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s-6);font-size:var(--fs-sm);font-weight:600;text-align:center;cursor:pointer;padding:0 var(--s-8)}
+  .ex-empty svg,.ex-add svg{width:22px;height:22px}
+  .ex-add{min-height:44px;display:flex;align-items:center;justify-content:center;gap:var(--s-6)} .ex-ph2 [hidden]{display:none!important}
+  .ex-altre{display:flex;align-items:center;gap:var(--s-10);border-top:1px solid var(--line);margin-top:var(--s-12);padding-top:var(--s-10);flex-wrap:wrap}
+  .ex-altre .btn{min-height:44px}
+  .is-item{display:flex;gap:var(--s-10);align-items:flex-start;padding:var(--s-10);border-radius:10px;background:var(--surface2);margin-top:var(--s-8)}
+  .is-ph{position:relative;flex:none} .is-ph img{width:48px;height:48px;border-radius:8px;object-fit:cover;display:block}
+  .is-x{position:absolute;top:-10px;right:-10px;width:28px;height:28px;border-radius:999px;border:0;background:var(--ink);color:var(--ink-fg);font:inherit;font-size:var(--fs-lg);line-height:1;cursor:pointer}
+  .is-st{font-size:var(--fs-xs);font-weight:600;padding:3px 8px;border-radius:999px;background:var(--surface);flex:none;white-space:nowrap}
+  .is-st.info{background:var(--info-soft);color:var(--info)} .is-st.warn{background:var(--warn-soft);color:var(--warn)} .is-st.ok{background:var(--ok-soft);color:var(--ok)}
+  .is-k{min-height:96px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg);font:inherit;text-align:left;padding:var(--s-10);display:flex;flex-direction:column;gap:var(--s-4);cursor:pointer}
+  .is-k[aria-pressed="true"]{border:2px solid var(--ink);background:var(--surface2)}
+  .is-seg{gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:var(--s-6)} .is-seg button{min-height:44px;border:0;background:var(--surface);color:var(--fg);font:inherit;font-weight:600;cursor:pointer}
+  .is-seg button[aria-pressed="true"]{background:var(--ink);color:var(--ink-fg)}
+  .is-phs{flex-wrap:wrap;margin-top:var(--s-6)} .is-phs .is-ph img{width:64px;height:64px}
+  .is-note{padding:var(--s-8) var(--s-10);border-radius:10px;background:var(--surface2)}
   .seq{padding:var(--s-6) var(--s-16)} .seq .row1{display:flex;align-items:center;gap:var(--s-12);padding:var(--s-10) 0;cursor:pointer;background:none;border:none;width:100%;text-align:left;font:inherit;color:inherit}
   .seq .num{width:28px;height:28px;border-radius:50%;background:var(--surface2);color:var(--fg);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
   .seq .num.cur{background:var(--ink);color:var(--ink-fg)} .seq .num.done{background:var(--ok);color:#fff}
@@ -425,7 +450,7 @@ async function planConfirm(id){ try{ await api('/shift-plans/'+id,{method:'POST'
 // (giornata, clienti, note di accesso, bozze, profilo). Resta solo un eventuale SOS ancora in coda.
 function localKeys(){ const k=[]; try{ for(let i=0;i<localStorage.length;i++){ const x=localStorage.key(i); if(x) k.push(x); } }catch(e){} return k; }
 function pendingDrafts(){ return localKeys().filter(k=>k.startsWith('yw_draft_')).length; }
-function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k==='yw_notes'||k==='yw_notes_rej'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
+function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k.startsWith('yw_issue_draft_')||k==='yw_notes'||k==='yw_notes_rej'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
 function askConfirmW(msg,yes){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
   m.innerHTML=`<div class="tcard"><div class="mb-6" id="_wcMsg">${esc(msg)}</div>
@@ -1033,7 +1058,7 @@ function mapFocus(i,quiet){ const D=DAY||{orders:[]}; const L=(D.orders||[]).fil
     <div class="grow minw-0"><b>${esc(o.site||o.title)}</b><div class="small mut">${o.site_address?esc(o.site_address)+' · ':''}${hm(o.start)}</div></div></div>
     <div class="two" style="margin-top:12px">${D.is_today?`<button type="button" class="bigbtn sec" onclick="openDayOrder('${o.id}')">Apri la scheda</button>`:`<span></span>`}
       ${navUrl(o)?`<a class="bigbtn pri" href="${navUrl(o)}" target="_blank" rel="noopener">${TICO.nav}Naviga</a>`:''}</div>`; }
-async function openDayOrder(id){ try{ const L=await api('/orders?id='+id); if(L&&L[0]) openOrderExec(L[0]); else toast('Intervento non trovato','bad'); }catch(e){ toast(e,'bad'); } }
+async function openDayOrder(id){ try{ const L=await api('/orders?id='+id); if(L&&L[0]) openOrderExec(L[0],dayItem(id)); else toast('Intervento non trovato','bad'); }catch(e){ toast(e,'bad'); } }
 async function loadOrders(){
   const box=$('#orders'); let O; try{ O=await api('/orders?state=open'); await mapServices(); }catch(e){ box.innerHTML=errorBox(e,'loadOrders()'); return; } ORDERS=O;
   const mine=O.filter(o=>['assegnato','in_corso'].includes(o.state));
@@ -1157,7 +1182,46 @@ let _exMat=[];
 // della piattaforma «Pulsante Naviga» (Mappe e indirizzi), con le coordinate del luogo; vuoto
 // (predefinito) = nessun pulsante, la scheda mostra indirizzo e la mappa del luogo (con «Copia coordinate»).
 function navUrl(o){ return navTplUrl(o.site_lat,o.site_lon); }
-function openOrderExec(o){
+// ---- M2 (bozza approvata 04/12/2026): scheda completa, foto prima/dopo (opzione B), segnalazioni dal campo ----
+const ISS_KIND={problema:'Problema',extra:'Lavoro extra'};
+const ISS_ST={nuova:'Inviata',presa:'Presa in carico',convertita:'Diventata un intervento',chiusa:'Chiusa'};
+const ISS_TONE={nuova:'info',presa:'warn',convertita:'ok'};
+const WARN_ICO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>';
+const MIC_ICO='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const CAM_ICO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+function dayItem(id){ return ((DAY&&DAY.orders)||[]).find(x=>x.id===id)||null; }
+function whenShort(t){ if(!t) return ''; const d=new Date(t); return d.toDateString()===new Date().toDateString()?hm(t):d.toLocaleDateString(ywI18n.locale(),{day:'2-digit',month:'2-digit'})+' '+hm(t); }
+// cosa e quando: dalla giornata (orario, attività, cliente, mezzi, colleghi, meteo) o, aperta dall'elenco, dall'intervento
+function exInfoHtml(o,d){ d=d||{};
+  const team=((DAY&&DAY.teams)||[]).find(t=>t.name===d.team);
+  const mates=team?team.members.filter(x=>!x.me).map(x=>esc(x.name||x.email)+(x.absent?' (assente)':'')).join(', '):'';
+  const cell=(k,v)=>v?`<div><div class="small mut">${k}</div><div class="small"><b>${v}</b></div></div>`:'';
+  const start=d.start||o.scheduled_start, end=d.end||o.scheduled_end;
+  const act=d.activity?esc(d.activity)+(d.quantity!=null?' · '+wn(d.quantity)+' '+esc(UNIT_W[d.unit]||d.unit||''):''):'';
+  const w=d.weather;
+  return `${start&&end?`<div class="small mut mt-4">${hm(start)} – ${hm(end)}${d.minutes?' · '+dmin(d.minutes):''}</div>`:''}
+    <div class="ex-grid">${cell('Attività',act)}${cell('Cliente',esc(d.client||o.client_name||''))}${cell('Mezzi',(d.assets||[]).map(a=>esc(a.name)).join(', '))}${cell('Con te',mates)}</div>
+    ${w?`<div class="ex-wx">${wxIcon(w.condition,20)}<span class="small">${wxLine(w)}</span></div>`:''}
+    ${(d.weather_warnings||[]).map(x=>`<div class="small t-warn mt-4">⚠ ${esc(x.message)}</div>`).join('')}`; }
+function exPhotosHtml(o){ const open=!['completato','annullato'].includes(o.state);
+  const inp=(id,ph)=>open?`<input type="file" id="${id}" accept="image/*" capture="environment" hidden onchange="exPhotoPhase('${o.id}','${ph}',this)">`:'';
+  return `<section class="ex-sec" aria-labelledby="exFotoH"><h3 class="ex-h" id="exFotoH">Foto del lavoro</h3>
+    <div class="ex-ph2">
+      <div><div class="ex-k">PRIMA</div><div class="ex-tile" id="fPrima" data-open="${open?1:0}"></div>${inp('fPrimaIn','prima')}
+        ${open?`<label for="fPrimaIn" class="btn ghost ex-add">${CAM_ICO}Aggiungi</label>`:''}</div>
+      <div><div class="ex-k">DOPO</div><div class="ex-tile" id="fDopo" data-open="${open?1:0}"></div>${inp('fDopoIn','dopo')}
+        ${open?`<label for="fDopoIn" class="btn ghost ex-add" id="fDopoAdd" hidden>${CAM_ICO}Aggiungi</label><div class="small mut ex-add" id="fDopoHint">Prima di inviare il rapporto</div>`:''}</div>
+    </div>
+    <div class="ex-altre"><div id="fAltre" class="grow small mut">Durante e altre foto · 0</div>${inp('fAltraIn','durante')}
+      ${open?`<label for="fAltraIn" class="btn ghost">+ Altra foto</label>`:''}</div>
+    ${open?'':'<div class="small mut mt-6">Intervento chiuso: le foto non si cambiano più.</div>'}</section>`; }
+function exIssuesHtml(o){ if(o.state==='annullato') return '';
+  return `<section class="ex-sec" aria-labelledby="exIssH"><h3 class="ex-h" id="exIssH">Segnalazioni</h3>
+    <button type="button" class="bigbtn warn block" onclick="issueSheet('${o.id}')">${WARN_ICO}Segnala problema / lavoro extra</button>
+    <div class="small mut mt-6">Arriva al pianificatore come richiesta. Non serve fare il lavoro extra adesso.</div>
+    <div id="isList" aria-live="polite"></div></section>`; }
+function openOrderExec(o,d){
+  d=d||dayItem(o.id);
   _exMat=(o.materials||[]).slice();
   const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
   const cl=o.checklist||[];
@@ -1165,6 +1229,7 @@ function openOrderExec(o){
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>${esc(o.title)}</b>${chip(o.state)}</div>
     <div class="small mut my-4">${esc(o.site||'—')}${o.site_address?' · '+esc(o.site_address):''}</div>
+    ${exInfoHtml(o,d)}
     <div id="exPos"></div>
     ${navUrl(o)?`<a class="btn block my-4" href="${navUrl(o)}" target="_blank" rel="noopener"><span aria-hidden="true">🧭</span> Naviga verso il luogo</a>`
       :''}
@@ -1174,7 +1239,9 @@ function openOrderExec(o){
     <div class="row gap-6 my-8">
       <button class="btn ghost" ${o.arrived_at?'disabled':''} onclick="oArrive('${o.id}')">${o.arrived_at?'✓ Arrivato':'<span aria-hidden="true">📍</span> Registra arrivo'}</button>
       ${o.state==='assegnato'?`<button class="btn" onclick="oStartExec('${o.id}',${o.version})">▶ Avvia lavoro</button>`:''}</div>
-    ${exec?`
+    ${o.state!=='annullato'?exPhotosHtml(o):''}
+    ${exIssuesHtml(o)}
+    ${exec?`<div class="ex-sec"><h3 class="ex-h">Rapporto</h3></div>
       <div class="small mut" id="exClH">Checklist</div>
       <div id="exCl" role="group" aria-labelledby="exClH">${cl.map((c,i)=>`<label class="row cl-item"><input type="checkbox" data-i="${i}" ${c.done?'checked':''}> <span class="small">${esc(c.label)}</span></label>`).join('')||'<span class="small mut">nessuna</span>'}</div>
       <label class="flbl blk mt-8" for="exReport">Note / report</label>
@@ -1183,16 +1250,14 @@ function openOrderExec(o){
       <div class="small mut mt-8" id="exMatH">Materiali</div>
       <div id="exMat" aria-live="polite"></div>
       <div class="row gap-4" role="group" aria-labelledby="exMatH"><input id="exMd" placeholder="materiale" aria-label="Materiale" class="grow minw-0"><input id="exMq" type="number" inputmode="decimal" placeholder="q" aria-label="Quantità" class="w-60"><button class="btn ghost" onclick="exMatAdd()" aria-label="Aggiungi materiale">+</button></div>
-      <label class="flbl blk mt-8" for="exFile">Foto (online)</label>
-      <div id="exAtt" class="small mut">—</div>
-      <div class="row gap-6"><input type="file" id="exFile" accept="image/*" capture="environment" class="fs-12 grow minw-0"><button class="btn ghost" onclick="exPhoto('${o.id}')" title="Carica la foto" aria-label="Carica la foto selezionata">⬆</button></div>
       <div class="row gap-6 mt-10"><label class="flbl" for="exOutcome">Esito</label>
         <select id="exOutcome" class="grow minw-0"><option value="completato">completato</option><option value="parziale">parziale</option><option value="cliente_assente">cliente assente</option><option value="accesso_impedito">accesso impedito</option><option value="ritorno">ritorno da programmare</option></select></div>
       <div class="row gap-6 mt-10"><button class="btn ghost" onclick="exSave('${o.id}',false)">💾 Salva bozza</button><button class="btn ok" onclick="exSave('${o.id}',true)">✓ Invia rapporto</button></div>
       ${(typeof MODS!=='undefined' && MODS.has('consuntivi'))?`<button class="btn ghost block mt-6" onclick="oGenTimesheet('${o.id}')">🧾 Genera consuntivo dall’intervento</button><div class="small mut mt-2">Precompila ore e materiali; la tariffa la valorizzi nel consuntivo.</div>`:''}
     `:''}
     <button class="btn ghost block mt-12" onclick="this.closest('.modal').remove()">Chiudi</button></div>`;
-  document.body.appendChild(m); wDialog(m,'Intervento: '+(o.title||''),()=>m.remove()); if(exec){ exMatRender(); exAttLoad(o.id); }
+  document.body.appendChild(m); wDialog(m,'Intervento: '+(o.title||''),()=>m.remove()); if(exec){ exMatRender(); }
+  if(o.state!=='annullato'){ exAttLoad(o.id); issuesLoad(o.id); }
   // PO 01/12/2026: il luogo dell'intervento su mappa (nasce quando la scheda è visibile; senza rete solo testo)
   if(posOk(o.site_lat,o.site_lon)){ const pe=m.querySelector('#exPos'); if(pe) posMap(pe,{lat:o.site_lat,lon:o.site_lon,who:o.site||o.title||'',tone:'info'}); }
 }
@@ -1226,12 +1291,96 @@ async function exSave(id,send){ const body=exCollect();
     toast('Offline: bozza in attesa (le foto restano online)','warn'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); } }
 async function flushDrafts(){ for(const o of (ORDERS||[])){ const k='yw_draft_'+o.id; let d=null; try{ d=localStorage.getItem(k); }catch(e){}
   if(d){ try{ await api('/orders/'+o.id+'/report',{method:'POST',body:d}); localStorage.removeItem(k); }catch(e){} } } }
-async function exAttLoad(id){ const el=$('#exAtt'); if(!el)return; try{ const A=await api('/orders/'+id+'/attachments');
-  el.innerHTML=(A||[]).filter(a=>a.kind!=='signature').map(a=>`<a href="/api/orders/attachments/${a.id}" target="_blank" ${a.content_type&&a.content_type.startsWith('image/')?'':'aria-label="Documento allegato"'}>${a.content_type&&a.content_type.startsWith('image/')?`<img src="/api/orders/attachments/${a.id}" class="att-thumb" alt="Foto allegata">`:'📄'}</a>`).join('')||'<span class="small mut">nessuna</span>'; }catch(e){ el.textContent='—'; } }
-async function exPhoto(id){ const f=$('#exFile'); const file=f&&f.files&&f.files[0]; if(!file){ toast('Scegli una foto','bad'); return; }
-  try{ const res=await fetch('/api/orders/'+id+'/attachments?'+new URLSearchParams({kind:'photo',filename:file.name}),{method:'POST',credentials:'include',headers:{'x-tenant-slug':store.slug,'x-csrf-token':csrfToken(),'content-type':file.type||'image/jpeg'},body:file});
-    if(!res.ok) throw new Error('HTTP '+res.status); f.value=''; toast('Foto caricata','ok'); exAttLoad(id);
-  }catch(e){ toast('Foto: '+friendlyError(e),'bad'); } }
+// foto del lavoro raggruppate: PRIMA e DOPO nei riquadri (ultima foto + quante), il resto (durante,
+// foto senza fase di prima di M2, documenti) nella riga «Durante e altre foto»
+async function exAttLoad(id){ const P=$('#fPrima'), D=$('#fDopo'), R=$('#fAltre'); if(!P) return; let A;
+  try{ A=await api('/orders/'+id+'/attachments'); }catch(e){ P.textContent='—'; return; }
+  const L=(A||[]).filter(a=>a.kind!=='signature'), img=a=>(a.content_type||'').startsWith('image/');
+  const url=a=>'/api/orders/attachments/'+a.id;
+  const tile=(el,list,ph,empty)=>{ const open=el.dataset.open==='1';
+    if(list.length){ const last=list[list.length-1];
+      el.innerHTML=`<a href="${url(last)}" target="_blank" rel="noopener"><img src="${url(last)}" alt="Foto ${ph==='prima'?'prima':'dopo'} del lavoro"></a><span class="ex-n">${list.length} foto</span>`; }
+    else el.innerHTML=open?`<label for="f${ph==='prima'?'Prima':'Dopo'}In" class="ex-empty">${CAM_ICO}${empty}</label>`:'<div class="ex-empty">Nessuna foto</div>'; };
+  tile(P,L.filter(a=>a.phase==='prima'),'prima','Scatta la foto prima');
+  const dopo=L.filter(a=>a.phase==='dopo'); tile(D,dopo,'dopo','Scatta la foto dopo');
+  const da=$('#fDopoAdd'), dh=$('#fDopoHint'); if(da) da.hidden=!dopo.length; if(dh) dh.hidden=!!dopo.length;
+  const rest=L.filter(a=>a.phase!=='prima'&&a.phase!=='dopo');
+  R.innerHTML=`${rest.map(a=>`<a href="${url(a)}" target="_blank" rel="noopener" ${img(a)?'':'aria-label="Documento allegato"'}>${img(a)?`<img src="${url(a)}" class="att-thumb" alt="Foto durante il lavoro">`:'📄'}</a>`).join('')} Durante e altre foto · ${rest.length}`; }
+async function upFile(url,file){ const res=await fetch(url,{method:'POST',credentials:'include',headers:{'x-tenant-slug':store.slug,'x-csrf-token':csrfToken(),'content-type':file.type||'image/jpeg'},body:file});
+  if(!res.ok){ let t=''; try{ t=await res.text(); }catch(e){} throw new Error(t||('HTTP '+res.status)); }
+  try{ return await res.json(); }catch(e){ return {}; } }
+async function exPhotoPhase(id,phase,inp){ const file=inp&&inp.files&&inp.files[0]; if(!file) return;
+  if(OFFLINE||!navigator.onLine){ inp.value=''; toast('Serve la rete per caricare le foto','warn'); return; }
+  try{ await upFile('/api/orders/'+id+'/attachments?'+new URLSearchParams({kind:'photo',phase,filename:file.name}),file);
+    toast(phase==='prima'?'Foto prima caricata':phase==='dopo'?'Foto dopo caricata':'Foto caricata','ok'); exAttLoad(id);
+  }catch(e){ toast('Foto: '+friendlyError(e),'bad'); } finally{ inp.value=''; } }
+// segnalazioni dell'intervento (anche dei colleghi): chi, quando, stato in parole, foto; × sulle proprie foto finché «Inviata»
+async function issuesLoad(id){ const box=$('#isList'); if(!box) return; let L;
+  try{ L=await api('/orders/'+id+'/issues'); }catch(e){ box.innerHTML=''; return; }
+  box.innerHTML=(L||[]).map(i=>`<div class="is-item">
+    ${(i.photos||[]).map(p=>`<span class="is-ph"><a href="/api/requests/attachments/${p.id}" target="_blank" rel="noopener"><img src="/api/requests/attachments/${p.id}" alt="Foto della segnalazione"></a>${p.mine&&i.status==='nuova'?`<button type="button" class="is-x" aria-label="Togli la foto" onclick="issuePhotoDel('${p.id}','${id}')">×</button>`:''}</span>`).join('')}
+    <div class="grow minw-0"><b class="small">${esc(ISS_KIND[i.kind]||'Segnalazione')}</b><div class="small">${esc(i.description||'')}</div>
+      <div class="small mut">${i.mine?'Tu':esc(i.created_by_name||'')} · ${whenShort(i.reported_at)}${i.priority>=3?' · <b class="t-bad">urgente</b>':''}</div></div>
+    <span class="is-st ${ISS_TONE[i.status]||''}">${esc(ISS_ST[i.status]||'')}</span></div>`).join(''); }
+async function issuePhotoDel(aid,oid){ if(!await askConfirmW('Togliere questa foto dalla segnalazione?','Togli')) return;
+  try{ await api('/requests/attachments/'+aid,{method:'DELETE'}); toast('Foto tolta','ok'); issuesLoad(oid); }catch(e){ toast(friendlyError(e),'bad'); } }
+let _isFiles=[], _isKind='', _isPri=2, _isBusy=false, _isRec=null;
+function isDraftKey(oid){ return 'yw_issue_draft_'+oid; }
+function isDraft(oid){ try{ localStorage.setItem(isDraftKey(oid),JSON.stringify({kind:_isKind,priority:_isPri,description:($('#isDesc')||{}).value||''})); }catch(e){} }
+function issueSheet(oid){ let dr={}; try{ dr=JSON.parse(localStorage.getItem(isDraftKey(oid))||'{}')||{}; }catch(e){}
+  _isFiles=[]; _isKind=dr.kind||''; _isPri=dr.priority===3?3:2;
+  const m=document.createElement('div'); m.className='modal'; m.id='isModal'; m.onclick=e=>{ if(e.target===m){ isDraft(oid); m.remove(); } };
+  m.innerHTML=`<div class="sheet">
+    <b>Segnala al pianificatore</b>
+    <div class="small mt-10" id="isKindH"><b>Che cosa segnali?</b></div>
+    <div class="two mt-6" id="isKind" role="group" aria-labelledby="isKindH">
+      <button type="button" class="is-k" data-k="problema" aria-pressed="false" onclick="isPickKind('${oid}','problema')"><b>Problema</b><span class="small mut">Guasto, danno, accesso impossibile</span></button>
+      <button type="button" class="is-k" data-k="extra" aria-pressed="false" onclick="isPickKind('${oid}','extra')"><b>Lavoro extra</b><span class="small mut">Lavoro in più, anche chiesto dal cliente</span></button></div>
+    <label class="flbl blk mt-10" for="isDesc">Descrizione</label>
+    <textarea id="isDesc" class="ta-60" oninput="isDraft('${oid}')">${esc(dr.description||'')}</textarea>
+    <div class="row gap-6 mt-4"><button type="button" class="btn ghost" id="isMic" onclick="isDictate('${oid}')">${MIC_ICO}Detta</button><span class="small mut" id="isMicSt" aria-live="polite"></span></div>
+    <div class="small mt-10" id="isPriH"><b>Urgenza</b></div>
+    <div class="two is-seg" role="group" aria-labelledby="isPriH"><button type="button" data-p="2" onclick="isPickPri('${oid}',2)">Normale</button><button type="button" data-p="3" onclick="isPickPri('${oid}',3)">Urgente</button></div>
+    <div class="small mt-10"><b>Foto</b></div>
+    <div class="row gap-6 is-phs" id="isPhotos"></div>
+    <input type="file" id="isPhotoIn" accept="image/*" capture="environment" hidden onchange="isAddPhoto(this)">
+    <label for="isPhotoIn" class="btn ghost ex-add mt-6">${CAM_ICO}Aggiungi foto</label>
+    <div class="small mut mt-10 is-note">Diventa una richiesta per il pianificatore, che decide se e quando farla. Non è un allarme: se c'è un pericolo usa SOS.</div>
+    <button type="button" class="bigbtn pri block mt-10" id="isSend" onclick="issueSend('${oid}')">Invia al pianificatore</button>
+    <button type="button" class="btn ghost block mt-6" onclick="isDraft('${oid}');this.closest('.modal').remove()">Annulla</button></div>`;
+  document.body.appendChild(m); wDialog(m,'Segnala al pianificatore',()=>{ isDraft(oid); m.remove(); });
+  isPickKind(oid,_isKind,true); isPickPri(oid,_isPri,true); }
+function isPickKind(oid,k,quiet){ _isKind=k||''; document.querySelectorAll('#isKind .is-k').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===_isKind))); if(!quiet) isDraft(oid); }
+function isPickPri(oid,p,quiet){ _isPri=p; document.querySelectorAll('.is-seg button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.p)===p))); if(!quiet) isDraft(oid); }
+function isRenderPhotos(){ const box=$('#isPhotos'); if(!box) return;
+  box.innerHTML=_isFiles.map((f,i)=>`<span class="is-ph"><img src="${f._url}" alt="Foto ${i+1} da inviare"><button type="button" class="is-x" aria-label="Togli la foto ${i+1}" onclick="isDelPhoto(${i})">×</button></span>`).join(''); }
+function isAddPhoto(inp){ const f=inp.files&&inp.files[0]; inp.value=''; if(!f) return;
+  if(f.size>10e6){ toast('Foto troppo grande (massimo 10 MB)','bad'); return; }
+  f._url=URL.createObjectURL(f); _isFiles.push(f); isRenderPhotos(); }
+function isDelPhoto(i){ const f=_isFiles.splice(i,1)[0]; try{ URL.revokeObjectURL(f._url); }catch(e){} isRenderPhotos(); }
+function isDictate(oid){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition, st=$('#isMicSt');
+  if(!SR){ st.textContent='Riconoscimento vocale non disponibile: scrivi a mano'; return; }
+  if(_isRec){ try{_isRec.stop();}catch(e){} _isRec=null; st.textContent=''; return; }
+  const ta=$('#isDesc'), base=ta.value; _isRec=new SR(); _isRec.lang=ywI18n.locale(); _isRec.interimResults=true; _isRec.continuous=true;
+  _isRec.onresult=e=>{ let t=''; for(let i=0;i<e.results.length;i++) t+=e.results[i][0].transcript; ta.value=(base?base+' ':'')+t; isDraft(oid); };
+  _isRec.onerror=e=>{ st.textContent='Microfono non disponibile: scrivi a mano'; _isRec=null; };
+  _isRec.onend=()=>{ _isRec=null; if(st.textContent==='In ascolto…') st.textContent=''; };
+  try{ _isRec.start(); st.textContent='In ascolto…'; }catch(e){ st.textContent='Microfono non avviabile'; _isRec=null; } }
+async function issueSend(oid){ if(_isBusy) return; const desc=(($('#isDesc')||{}).value||'').trim();
+  if(!_isKind){ toast('Scegli se è un problema o un lavoro extra','bad'); return; }
+  if(!desc){ toast('Scrivi che cosa hai visto o che cosa chiede il cliente','bad'); $('#isDesc').focus(); return; }
+  if(_isRec){ try{_isRec.stop();}catch(e){} _isRec=null; }
+  if(OFFLINE||!navigator.onLine){ isDraft(oid); toast('Serve la rete per inviare la segnalazione: il testo resta qui','warn'); return; }
+  _isBusy=true; const b=$('#isSend'); if(b) b.disabled=true;
+  try{ const r=await api('/orders/'+oid+'/issues',{method:'POST',body:JSON.stringify({kind:_isKind,description:desc,priority:_isPri})});
+    const n=_isFiles.length; let sent=0;
+    for(const f of _isFiles){ try{ await upFile('/api/requests/'+r.id+'/attachments?'+new URLSearchParams({filename:f.name}),f); sent++; }catch(e){} }
+    try{ localStorage.removeItem(isDraftKey(oid)); }catch(e){}
+    const m=$('#isModal'); if(m) m.remove();
+    if(sent<n) toast('Segnalazione inviata, ma non tutte le foto sono arrivate: '+sent+' di '+n,'warn'); else toast('Segnalazione inviata al pianificatore','ok');
+    issuesLoad(oid);
+  }catch(e){ if(!navigator.onLine){ isDraft(oid); toast('Serve la rete per inviare la segnalazione: il testo resta qui','warn'); } else toast(friendlyError(e),'bad'); }
+  finally{ _isBusy=false; if(b) b.disabled=false; } }
 // Prompt non-bloccante (window.prompt è bloccato in alcune webview): bottom-sheet con Promise.
 function askPrompt(msg,val){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='modal';

@@ -10,7 +10,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | Fase | Contenuto | Stato |
 |---|---|---|
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
-| M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | da fare |
+| M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | in corso (app fatta 04/12/2026, console da fare) |
 | M3 | Cambi di programma: avviso in app (badge «cambiato») e poi notifiche push dal nostro server | da fare |
 | M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | da fare |
 
@@ -86,6 +86,31 @@ giornata e quella delle proprie squadre.
 comune delle etichette di stato con una sua versione per la riga della giornata. Ora quella si chiama
 `dayStepLabel` e `qa/console-syntax.sh` segnala ogni funzione di `app.js` ridefinita da una pagina,
 salvo quelle volute elencate nel controllo (`sessionExpired` dell'app, che chiude anche SOS e battito).
+
+## M2 — Scheda completa, foto prima e dopo, segnalazioni dal campo (04/12/2026)
+
+Progetto: `docs/superpowers/specs/2026-12-04-app-operaio-m2-design.md`; bozza grafica approvata
+(foto: opzione B) https://claude.ai/artifact/J1SubivhucGEqAyPVQJqK3. Prove `qa/field-issues-e2e.sh`.
+
+- **Scheda completa:** aperta dalla giornata, la scheda mostra anche orario e durata, attività e
+  quantità, cliente, mezzi, «Con te» (i colleghi della squadra, col nome; `GET /api/my/day` dà ora
+  `name` per ogni membro) e il meteo della fascia con gli avvisi. Ordine: cosa e quando → dove →
+  istruzioni → arrivo e avvio → foto → segnalazioni → rapporto.
+- **Foto del lavoro (opzione B):** due riquadri affiancati, PRIMA (ultima foto, quante, «Aggiungi»)
+  e DOPO (vuoto: «Scatta la foto dopo», con il suggerimento «Prima di inviare il rapporto»), poi la
+  riga «Durante e altre foto» con «+ Altra foto». Si possono scattare anche prima di «Avvia lavoro».
+  Ogni foto porta la fase (`phase=prima|durante|dopo` su `POST /api/orders/:id/attachments`); le foto
+  caricate prima di M2 finiscono tra le «altre». A intervento chiuso le foto si vedono ma non cambiano.
+  Servono la rete (la coda delle azioni senza rete è M4).
+- **Segnala problema / lavoro extra:** pulsante sempre visibile (non sugli annullati). Foglio con
+  tipo (Problema / Lavoro extra, con una riga di spiegazione), descrizione obbligatoria con dettatura,
+  urgenza normale o urgente, foto. «Invia al pianificatore» crea una **richiesta** (`POST
+  /api/orders/:id/issues`, poi le foto su `/api/requests/:id/attachments`): l'operaio non fa il lavoro
+  extra finché il pianificatore non lo programma. Senza rete il testo resta nel foglio come bozza
+  (`yw_issue_draft_<intervento>`, cancellata all'uscita). Sotto il pulsante le segnalazioni
+  dell'intervento, anche dei colleghi (`GET /api/orders/:id/issues`), con chi e quando, lo stato in
+  parole (Inviata, Presa in carico, Diventata un intervento, Chiusa) e le foto; chi ha segnalato
+  toglie una sua foto finché la richiesta è «Inviata».
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

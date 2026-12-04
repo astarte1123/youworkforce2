@@ -32,6 +32,7 @@ call A PUT /api/settings/timezone '{"timezone":"Europe/Rome"}' >/dev/null
 mk(){ call A POST /api/users "{\"email\":\"$1@$SLUG.test\",\"role\":\"lavoratore\",\"password\":\"WorkPass9\"}" | py "d['id']"; }
 W1=$(mk luca); W2=$(mk sara); W3=$(mk piero); W4=$(mk ugo)
 login L "luca@$SLUG.test" WorkPass9; login U "ugo@$SLUG.test" WorkPass9
+sqlq "UPDATE app.users SET full_name='Sara Conti' WHERE id='$W2'"  # M2: «Con te» mostra il nome
 G1=$(call A POST /api/user-groups '{"name":"Squadra Nord","kind":"squadra"}' | py "d['id']")
 G2=$(call A POST /api/user-groups '{"name":"Squadra Sud","kind":"squadra"}' | py "d['id']")
 for u in $W1 $W2 $W3; do call A POST "/api/user-groups/$G1/members" "{\"user_id\":\"$u\"}" >/dev/null; done
@@ -62,6 +63,7 @@ echo "$D" | py "(d['orders'][0]['seq'], d['orders'][0]['travel_minutes']>0, d['o
   && ok "spostamenti: dal deposito, tra le tappe e rientro" || no "spostamenti" "$(echo "$D" | py "d['totals']")"
 echo "$D" | py "([v['name'] for v in d['vehicles']], d['depot']['name'])" | grep -q "(\['Furgone FV 105'\], 'Deposito')" && ok "mezzi da ritirare al deposito" || no "mezzi" "-"
 echo "$D" | py "[(m['email'].split('@')[0], m['absent']) for m in d['teams'][0]['members']]" | grep -q "('sara', True)" && ok "squadra con gli assenti del giorno" || no "squadra" "$(echo "$D" | py "d['teams']")"
+echo "$D" | py "sorted(m['name'] for m in d['teams'][0]['members'])" | grep -q "'Sara Conti', 'luca@$SLUG.test', 'piero@$SLUG.test'" && ok "squadra: nome della persona (altrimenti l'email)" || no "nomi squadra" "$(echo "$D" | py "d['teams'][0]['members']")"
 echo "$D" | py "(d['orders'][0]['weather']['condition'], d['orders'][0]['weather']['rain_mm'])" | grep -q "('pioggia', 3.0)" && ok "meteo della sede nella fascia dell'intervento (pioggia in proporzione)" || no "meteo" "$(echo "$D" | py "d['orders'][0]['weather']")"
 echo "$D" | py "[w['code'] for w in d['orders'][0]['weather_warnings']]" | grep -q "weather_rain" && ok "avviso: pioggia oltre il limite del taglio erba" || no "avviso" "-"
 echo "$D" | py "d['weather'][0]['zone']" | grep -q "Milano Nord" && ok "riepilogo meteo della giornata per zona" || no "riepilogo" "-"
