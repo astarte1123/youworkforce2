@@ -32,9 +32,11 @@ code(){ curl -s -o /dev/null -w '%{http_code}' -b "$J" -H "x-tenant-slug: $SLUG"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}')" = "200" ] \
   || { echo "SKIP  richiede TEST_CLOCK=1"; exit 0; }
 U1=$(one "SELECT id FROM app.users WHERE tenant_id='$TID' AND role='tenant_admin' LIMIT 1")
-U2=$(one "SELECT id FROM app.users WHERE tenant_id='$TID' AND id<>'$U1' ORDER BY created_at LIMIT 1")
-
 R=$RANDOM$RANDOM
+# seconda persona creata dalla prova (in CI globex ha solo l'amministratore): eliminata al teardown
+U2=$(A -X POST "$BASE/api/users" -d "{\"email\":\"svc-$R@globex.test\",\"role\":\"lavoratore\",\"password\":\"SvcPass9x$R\"}" | jv "d.get('id','')")
+[ -n "$U2" ] || U2=$(one "SELECT id FROM app.users WHERE tenant_id='$TID' AND email='svc-$R@globex.test'")
+[ -n "$U2" ] && ok "seconda persona di prova creata" || no "seconda persona" "-"
 mk(){ one "INSERT INTO app.devices(tenant_id,external_id,label,source,assigned_user,enabled) VALUES('$TID','$1','$2','gps',$3,${4:-true}) RETURNING id"; }
 WD(){ curl -s -o /dev/null -X POST "$BASE/api/_test/gps-silence-watchdog"; }
 NOWC(){ curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' | jv "d['now']"; }
@@ -112,9 +114,11 @@ for D in "$D1" "$D2" "$D2B" "$D3" "$D4" "$D5" "$D6" "$DI"; do
   sql "DELETE FROM app.devices WHERE id='$D'" >/dev/null 2>&1
 done
 sql "DELETE FROM app.ingest_tokens WHERE token='$TOK'" >/dev/null
+sql "DELETE FROM app.device_assignments WHERE user_id='$U2'" >/dev/null 2>&1
+[ -n "$U2" ] && { A -X DELETE "$BASE/api/users/$U2" >/dev/null; sql "DELETE FROM app.users WHERE id='$U2'" >/dev/null 2>&1; }
 if [ -n "$P_CFG" ]; then sql "UPDATE app.tenant_module_config SET config='$P_CFG'::jsonb WHERE tenant_id='$TID' AND module_code='gps' AND tool_code='alarm_map'" >/dev/null
 else sql "DELETE FROM app.tenant_module_config WHERE tenant_id='$TID' AND module_code='gps' AND tool_code='alarm_map'" >/dev/null; fi
 setm gps "$P_GPS"; setm loneworker "$P_LW"
-[ "$(one "SELECT count(*) FROM app.devices WHERE external_id LIKE 'svc%-$R'")" = "0" ] && ok "teardown completo" || no "teardown"
+[ "$(one "SELECT count(*) FROM app.devices WHERE external_id LIKE 'svc%-$R'")" = "0" ] && [ "$(one "SELECT count(*) FROM app.users WHERE email='svc-$R@globex.test'")" = "0" ] && ok "teardown completo" || no "teardown"
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" = 0 ]

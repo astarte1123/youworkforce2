@@ -73,7 +73,7 @@ done
 [ "$EXT" = 0 ] && ok "nessuna pagina (console, app, superadmin, accesso, invito) carica librerie da altri server" || no "librerie esterne" "$EXT"
 [ "$VEND" -ge 14 ] && [ "$BADH" = 0 ] && ok "$VEND librerie servite da /vendor, ognuna con SRI uguale al file servito" || no "vendor sri" "$VEND/$BADH"
 W=$(curl -s -o /dev/null -w "%{http_code} %{content_type}" "$CONSOLE/vendor/pdf.js/3.11.174/pdf.worker.min.js")
-grep -q "workerSrc='/vendor/pdf.js/3.11.174/pdf.worker.min.js'" <<<"$(curl -s "$CONSOLE/app.html")" && grep -q "^200 application/javascript" <<<"$W" \
+grep -q "workerSrc='/vendor/pdf.js/3.11.174/pdf.worker.min.js'" <<<"$(curl -s "$CONSOLE/app.html")" && grep -Eq "^200 (application|text)/javascript" <<<"$W" \
   && ok "worker di pdf.js servito dal server (piantine da PDF senza CDN)" || no "pdf worker" "$W"
 I=$(for f in layers.png marker-icon.png marker-shadow.png marker-icon-2x.png; do curl -s -o /dev/null -w "%{http_code}" "$CONSOLE/vendor/leaflet/1.9.4/images/$f"; done)
 [ "$I" = "200200200200" ] && ok "immagini di Leaflet (segnaposto, livelli) servite dal server" || no "immagini leaflet" "$I"
