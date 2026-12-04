@@ -64,7 +64,9 @@ SA POST /api/superadmin/channels '{"key":"YW_ESC_FROM","value":null}' >/dev/null
 
 echo "== UI-17 scadenze da Parametri =="
 AS=$(call A POST /api/assets "{\"name\":\"Furgone $R\",\"kind\":\"veicolo\"}" | py "d['id']")
-D75=$(python -c "import datetime;print(datetime.date.today()+datetime.timedelta(days=75))")
+# «oggi» nel fuso dell'azienda, come lo conta il server (la data UTC del runner tra le 23 e mezzanotte
+# è il giorno prima e dava 74 giorni invece di 75)
+D75=$(sql "SELECT ((now() AT TIME ZONE COALESCE(NULLIF(timezone,''),'Europe/Rome'))::date + 75) FROM app.tenants WHERE id='$TID'")
 call A POST "/api/assets/$AS/deadlines" "{\"kind\":\"revisione\",\"due_date\":\"$D75\"}" >/dev/null
 DL=$(call A GET /api/deadlines)
 echo "$DL" | py "d['days']==60 and d['warn_days']==30 and not d['items']" | grep -q True && ok "predefiniti 60/30: la scadenza a 75 giorni non compare" || no "predefiniti" "$DL"
