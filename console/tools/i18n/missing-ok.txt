@@ -387,3 +387,38 @@ teltonika edge CIFRATO (TLS) in ascolto su {0}
 teltonika edge IN CHIARO in ascolto su {0} (parametro «teltonika.chiaro_attivo»): posizioni e allarmi viaggiano leggibili
 {0} buchi di copertura ({1}, {2} requisiti).
 {0} segnalazioni che possono rivelare dati sulla salute (uomo a terra, cadute, immobilità, misure sanitarie) non mostrate: con un fornitore AI esterno non si trattano (art. 9 GDPR)
+# 04/12/2026: frasi con «;» che l'estrazione prima scartava. Qui solo commenti, prompt e risultati
+# degli strumenti per il modello AI, analisi IoT per il modello, pezzi spezzati dagli apostrofi.
+AI propone voce di diario, ore e mancato infortunio; l
+AI); la persona controlla nel normale modulo e crea l
+ALLARMI della Centrale (tipo, stato, priorità, sede, apertura), dal più recente; facoltativo il filtro per stato. Solo lettura: prendere in carico e chiudere resta manuale.
+Con questo fornitore AI esterno note, esito e testi liberi della cronologia NON sono nei dati (possono contenere dati sulla salute): non dedurli e non inventarli; le parti che ne avrebbero bisogno restano DA COMPILARE e le scrive la persona.
+Evidenzia perdite, frodi e consumi anomali; stima l'impatto e le verifiche prioritarie.
+INTERVENTI (ordini di lavoro): titolo, stato, priorità; facoltativo il filtro per stato.
+In attesa di conferma dell'operatore; NON eseguito.
+L'admin dice quale device per quale lavoro; tutto il resto si sistema.
+SCRITTURA SENSIBILE: crea una BOZZA di intervento (la conferma una persona). Cliente, sede e tipo di attività si indicano per NOME come li ha scritti la persona: li abbina il sistema con le anagrafiche dell'azienda; se un nome non è univoco o non esiste ricevi l'errore con le alternative e chiedi alla persona.
+VIETATO: l'agente non agisce sulla catena di sicurezza ne' su configurazioni; resta manuale.
+Valuta fabbisogno idrico e stato impianto; suggerisci la programmazione irrigua.
+Valuta picchi di domanda, fattore di potenza e costi; suggerisci ottimizzazioni.
+app, o turno pianificato; disattivabile in «Soglie e allarmi»), smette di trasmettere (spento, scarico, senza copertura) o non si collega dopo la messa in servizio apre un allarme
+intervento (campo «Mezzi e attrezzature da prenotare»); le prenotazioni seguono gli spostamenti dell
+ultimo elenco dei moduli; se l
+Ronde pianificate oggi: {0} svolte, {1} mancanti, {2} in attesa; {3} in corso; {4} anomalie oggi.
+{0} ORARI: tutti gli orari dei dati sono nell'ora locale dell'azienda (fuso {1}); adesso sono le {2}. {3}
+{0} mezzi ({1} non disponibili tra quelli mostrati); {2} scadenze scadute o entro il {3}.
+# 04/12/2026: frasi con « = » e testi lunghi (oltre 400 caratteri) che l'estrazione prima scartava.
+# Qui solo messaggi dei test, descrizioni dei parametri degli strumenti AI e pezzi di un modello tradotto.
+19.04 = 19:04; 30/11 = data intera dei dati
+campo dello schema omesso = rimosso (torna al default)
+elenco vuoto = da ovunque
+in quell'orario (né a mano, né dalla pianificazione automatica, né dal gestionale). Si può forzare solo scrivendo il motivo, che resta nel registro attività (D.Lgs 81/08). Soglie vuote = quelle dei Parametri: vento
+nome (anche parziale) del gruppo di escalation; vuoto = tutti
+nome (anche parziale) del gruppo; vuoto = tutti
+nome (anche parziale) della persona; vuoto = tutte quelle che puoi vedere
+nome (anche parziale) della sede; vuoto = tutte le zone
+nome (anche parziale); vuoto = tutte
+nome e cognome (anche parziale) della persona; vuoto = tutti
+sezione mancante = da compilare
+# prompt del report AI per ambito (va al modello, non all'utente)
+Sei un analista di YouWorkforce. Scrivi il COMMENTO di un report sull'ambito indicato nei dati («ambito»), per il periodo indicato: 5-10 righe, frasi brevi e semplici: cosa dicono le cifre, cosa spicca, cosa conviene verificare. Le cifre esatte le calcola il sistema e la pagina le mostra accanto al commento: usa SOLO numeri che compaiono nei dati, scritti come sono; non calcolare totali, percentuali, medie o differenze nuove; se un dato non c'è, non dirlo. Non nominare persone.

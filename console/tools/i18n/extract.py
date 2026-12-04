@@ -33,9 +33,9 @@ def italianish(s):
 
 
 def good(s):
-    if len(s) < 2 or len(s) > 400: return False
+    if len(s) < 2 or len(s) > 2000: return False   # 04/12/2026: prima 400, gli aiuti lunghi dei Parametri restavano fuori
     if not re.search(r"[A-Za-zÀ-ú]{2}", s): return False
-    if re.search(r"[{};=<>`]|=>|\(\)|function|\$\(|^'\+|\+'$|\bSELECT\b|\bWHERE\b|\bINSERT\b|https?://", s): return False
+    if re.search(r"[{}<>`]|(?<! )=|=(?! )|;(?!$|[\s»”])|=>|\(\)|function|\$\(|^'\+|\+'$|\bSELECT\b|\bWHERE\b|\bINSERT\b|https?://", s): return False
     if re.fullmatch(r"[A-Za-z0-9_.\-/:#@]+", s) and re.search(r"[_.\-/:#@0-9]", s): return False  # codici e chiavi
     return bool(IT.search(s)) or italianish(s)
 
@@ -61,16 +61,16 @@ for f in PAGES:
     src = open(os.path.join(ROOT, f), encoding='utf-8').read()
     src = ICOTAG.sub('', src)  # <i class=ic-nome></i>: icona, non testo
     cands = []
-    for m in re.finditer(r">([^<>`]{2,400})<", src):
+    for m in re.finditer(r">([^<>`]{2,2000})<", src):
         # le icone dentro il testo (${icon('x')}, ${ii('x')}, ${wxSvg(...)}) non sono testo: si tolgono
         seg = ICO.sub('', m.group(1)); parts = DYN.split(seg); cands.extend(parts)
         if len(parts) > 1:
             t = numbered(seg, DYN)
             if '$' not in t: add_tpl(t)
     for m in re.finditer(r'(?:placeholder|title|aria-label)="([^"$`]{2,300})"', src): cands.append(m.group(1))
-    for m in re.finditer(r"'((?:[^'\\\n]|\\.){2,400})'", src): cands.append(m.group(1))      # ogni letterale '...'
-    for m in re.finditer(r'"((?:[^"\\\n]|\\.){2,400})"', src): cands.append(m.group(1))      # ogni letterale "..."
-    for m in re.finditer(r"`((?:[^`\\<>]|\\.){2,400})`", src):                                # template senza HTML
+    for m in re.finditer(r"'((?:[^'\\\n]|\\.){2,2000})'", src): cands.append(m.group(1))      # ogni letterale '...'
+    for m in re.finditer(r'"((?:[^"\\\n]|\\.){2,2000})"', src): cands.append(m.group(1))      # ogni letterale "..."
+    for m in re.finditer(r"`((?:[^`\\<>]|\\.){2,2000})`", src):                                # template senza HTML
         seg = m.group(1); parts = DYN.split(seg); cands.extend(parts)
         if len(parts) > 1:
             t = numbered(seg, DYN)
@@ -86,7 +86,7 @@ FMT = re.compile(r"\{[a-z_0-9]*(?::[^}]*)?\}")
 for f in glob.glob(os.path.join(ROOT, 'core', 'src', '*.rs')):
     if f.endswith('main.rs'): continue   # dati dimostrativi (nomi di sedi, persone): sono dati, non interfaccia
     src = open(f, encoding='utf-8').read()
-    for m in re.finditer(r'"((?:[^"\\\n]|\\.){3,400})"', src):
+    for m in re.finditer(r'"((?:[^"\\\n]|\\.){3,2000})"', src):
         c = norm(m.group(1))
         if FMT.search(c):
             t = numbered(c, FMT)
@@ -96,7 +96,7 @@ for f in glob.glob(os.path.join(ROOT, 'core', 'src', '*.rs')):
 for f in glob.glob(os.path.join(ROOT, 'core', 'migrations', '*.sql')):
     src = open(f, encoding='utf-8').read()
     if not re.search(r"INSERT INTO app\.(event_types|plans_catalog|modules|iot_scenarios)", src): continue
-    for m in re.finditer(r"'((?:[^'\n]|'')\s*[^'\n]{2,400})'", src):
+    for m in re.finditer(r"'((?:[^'\n]|'')\s*[^'\n]{2,2000})'", src):
         c = norm(m.group(1).replace("''", "'"))
         if good(c): phr.add(c)
 

@@ -32,10 +32,18 @@ python -I -X utf8 console/tools/i18n/build.py              # rigenera console/st
 Controllo in `qa/run-all.sh` (`qa/i18n-gate.sh` → `build.py --gate`): fallisce se una frase vera
 mostrata all'utente non ha traduzione. I frammenti che l'estrazione trova ma che non sono frasi
 intere (pezzi spezzati dagli apostrofi, dati di prova, messaggi dei test) stanno in
-`missing-ok.txt`, una riga per testo: una frase nuova si traduce, non si aggiunge lì. Le parentesi
-tonde contano come testo normale («Allarmi (DVR)»); è codice solo la parentesi attaccata a una parola
-(`fn(x)`). Fino al 04/12/2026 il controllo saltava ogni frase con una parentesi e circa 100 frasi
-mostrate erano rimaste senza inglese. Quando l'estrazione trova solo un pezzo di una frase con parti
+`missing-ok.txt`, una riga per testo: una frase nuova si traduce, non si aggiunge lì.
+
+Cosa conta come testo e cosa come codice (estrazione e controllo usano le stesse regole):
+
+- le parentesi tonde sono testo («Allarmi (DVR)»); è codice la parentesi attaccata a una parola (`fn(x)`);
+- il punto e virgola è testo se seguito da spazio, da «»» o «”» o a fine testo («separatore «;» o «,»»);
+  è codice se attaccato al seguito (`a;b`);
+- l'uguale è testo con uno spazio per parte («vuoto = tutte»); è codice attaccato (`a=b`, `=>`);
+- i testi arrivano fino a 2000 caratteri (gli aiuti lunghi dei Parametri).
+
+Fino al 04/12/2026 ognuno di questi casi scartava la frase e circa 200 frasi mostrate erano rimaste
+senza inglese. Quando l'estrazione trova solo un pezzo di una frase con parti
 variabili (spezzata da un apostrofo dentro `${…}`), si traduce il **modello** intero in `templates`
 (`"Chiavi di integrazione ({0})"`) e il pezzo va in `missing-ok.txt`.
 
