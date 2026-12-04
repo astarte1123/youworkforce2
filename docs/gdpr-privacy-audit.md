@@ -137,7 +137,17 @@ segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sed
   massimo 10 MB. Le vede chi legge la richiesta, chi l'ha creata e chi vede l'intervento da cui
   nasce (i colleghi della squadra). Chi ha segnalato le aggiunge o le toglie solo finché la richiesta
   è «nuova»; poi solo chi pianifica. Si cancellano con la richiesta (CASCADE). Registro attività:
-  `request_from_field`, `request_attachment_add`, `request_attachment_del`.
+  `request_from_field`, `request_attachment_add`, `request_attachment_del`. Su una richiesta già
+  diventata un intervento le foto non cambiano più per nessuno (sono state copiate nell'intervento);
+  lo stato si ricontrolla con un blocco sulla riga, così una foto inviata durante la conversione non
+  resta indietro.
+- **Chi le modifica, cancella o converte** (revisione del 04/12/2026): solo chi ha `plan`, e solo per
+  le richieste delle proprie sedi o senza sede, come per la lettura. Lo stato si imposta a mano solo
+  a «nuova», «presa» o «chiusa» (vincolo nel database, mig 0203); una richiesta convertita non si
+  modifica più, quindi non si converte due volte.
+- **Anonimizzazione** di chi ha segnalato: le segnalazioni restano (sono dell'azienda) con lo
+  pseudonimo al posto del nome in «richiedente», e la riga «Segnalato da … durante …» delle
+  istruzioni degli interventi creati dalle sue segnalazioni prende lo pseudonimo.
 
 ## Ritenzione dati
 

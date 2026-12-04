@@ -598,20 +598,40 @@ pub async fn create_request(State(st): State<AppState>, h: HeaderMap, Json(b): J
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"id":id})))
 }
+/// Revisione M2: chi scrive su una richiesta (modifica, cancellazione, conversione) pianifica E la
+/// richiesta è di una sua sede (o senza sede), come per la lettura. Restituisce lo stato attuale.
+async fn guard_request_write(st: &AppState, s: &Session, tid: Uuid, id: Uuid) -> Result<String,(StatusCode,String)> {
+    require_cap(s, "plan")?;
+    let r = sqlx::query("SELECT status,site_id FROM app.service_requests WHERE id=$1 AND tenant_id=$2")
+        .bind(id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "richiesta non trovata"))?;
+    if !site_allowed(&allowed_sites(st, s).await, r.try_get::<Option<Uuid>,_>("site_id").ok().flatten()) {
+        return Err(err(StatusCode::FORBIDDEN, "richiesta di una sede che non ti è assegnata"));
+    }
+    Ok(r.get("status"))
+}
 pub async fn update_request(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<RequestReq>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
-    require_module(&st, tid, "interventi").await?; require_cap(&s, "plan")?;
+    require_module(&st, tid, "interventi").await?;
+    // revisione M2: a mano solo nuova, presa, chiusa («convertita» la scrive solo la conversione)
+    if let Some(x) = b.status.as_deref() {
+        if !matches!(x, "nuova" | "presa" | "chiusa") { return Err(err(StatusCode::BAD_REQUEST, "stato della richiesta non valido: nuova, presa in carico o chiusa")); }
+    }
+    let cur = guard_request_write(&st, &s, tid, id).await?;
+    if cur == "convertita" { return Err(err(StatusCode::CONFLICT, "richiesta già diventata un intervento: non si modifica più")); }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let n = sqlx::query("UPDATE app.service_requests SET title=COALESCE($2,title),description=$3,priority=COALESCE($4,priority),status=COALESCE($5,status),requester=$6,client_id=$7 WHERE id=$1")
+    let n = sqlx::query("UPDATE app.service_requests SET title=COALESCE($2,title),description=$3,priority=COALESCE($4,priority),status=COALESCE($5,status),requester=$6,client_id=$7 WHERE id=$1 AND status<>'convertita'")
         .bind(id).bind(if b.title.trim().is_empty(){None}else{Some(b.title.trim())}).bind(&b.description).bind(b.priority).bind(&b.status).bind(&b.requester).bind(b.client_id)
         .execute(&mut *tx).await.map_err(ise)?.rows_affected();
     tx.commit().await.map_err(ise)?;
-    if n==0 { return Err(err(StatusCode::NOT_FOUND, "richiesta non trovata")); }
+    // convertita nel frattempo da un'altra persona
+    if n==0 { return Err(err(StatusCode::CONFLICT, "richiesta già diventata un intervento: non si modifica più")); }
     Ok(Json(json!({"ok":true})))
 }
 pub async fn delete_request(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
-    require_module(&st, tid, "interventi").await?; require_cap(&s, "plan")?;
+    require_module(&st, tid, "interventi").await?;
+    guard_request_write(&st, &s, tid, id).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     sqlx::query("DELETE FROM app.service_requests WHERE id=$1").bind(id).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
@@ -620,7 +640,8 @@ pub async fn delete_request(State(st): State<AppState>, h: HeaderMap, Path(id): 
 /// Converte la richiesta in un intervento (bozza) e la segna "convertita".
 pub async fn convert_request(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
-    require_module(&st, tid, "interventi").await?; require_cap(&s, "plan")?;
+    require_module(&st, tid, "interventi").await?;
+    guard_request_write(&st, &s, tid, id).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     // CA-13: presa atomica (due conversioni contemporanee non creano due ordini); una richiesta
     // chiusa o già convertita non si converte

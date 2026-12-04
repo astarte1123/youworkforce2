@@ -122,15 +122,32 @@ pub(crate) async fn request_view_allowed(st: &AppState, s: &Session, rid: Uuid) 
     if let Some(o) = src { if order_view_allowed(st, s, o).await.is_ok() { return Ok((tid, m)); } }
     Err(err(StatusCode::FORBIDDEN, "non autorizzato su questa richiesta"))
 }
-/// Chi modifica le foto: chi pianifica (sede ammessa) sempre; chi ha segnalato solo finché la
-/// richiesta è «nuova» (poi è in mano al pianificatore).
-async fn guard_request_photo_edit(st: &AppState, s: &Session, m: &RequestMeta, owner: Option<Uuid>) -> Result<(),(StatusCode,String)> {
-    if is_planner(s) && site_allowed(&allowed_sites(st, s).await, m.site_id) { return Ok(()); }
+const MSG_CONVERTITA: &str = "La richiesta è già diventata un intervento: aggiungi le foto all'intervento";
+const MSG_PRESA: &str = "La richiesta è già in mano al pianificatore: le foto non si cambiano più";
+/// Chi modifica le foto: chi pianifica (sede ammessa) finché la richiesta non è diventata un
+/// intervento (le foto sono già state copiate); chi ha segnalato solo finché è «nuova» (poi è in mano
+/// al pianificatore). Restituisce true se ammesso come pianificatore.
+async fn guard_request_photo_edit(st: &AppState, s: &Session, m: &RequestMeta, owner: Option<Uuid>) -> Result<bool,(StatusCode,String)> {
+    if m.status == "convertita" { return Err(err(StatusCode::CONFLICT, MSG_CONVERTITA)); }
+    if is_planner(s) && site_allowed(&allowed_sites(st, s).await, m.site_id) { return Ok(true); }
     if owner == Some(s.user_id) {
-        if m.status != "nuova" { return Err(err(StatusCode::CONFLICT, "La richiesta è già in mano al pianificatore: le foto non si cambiano più")); }
-        return Ok(());
+        if m.status != "nuova" { return Err(err(StatusCode::CONFLICT, MSG_PRESA)); }
+        return Ok(false);
     }
     Err(err(StatusCode::FORBIDDEN, "non autorizzato su questa richiesta"))
+}
+/// Revisione M2: lo stato si ricontrolla dentro la transazione con il blocco FOR SHARE, che aspetta
+/// una conversione in corso (FOR NO KEY UPDATE): una foto non resta indietro su una richiesta appena
+/// convertita, né cambia dopo la presa in carico.
+async fn recheck_request_status(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, tid: Uuid, rid: Uuid, as_planner: bool) -> Result<(),(StatusCode,String)> {
+    let st0: Option<String> = sqlx::query_scalar("SELECT status FROM app.service_requests WHERE id=$1 AND tenant_id=$2 FOR SHARE")
+        .bind(rid).bind(tid).fetch_optional(&mut **tx).await.map_err(ise)?;
+    match st0.as_deref() {
+        None => Err(err(StatusCode::NOT_FOUND, "richiesta inesistente")),
+        Some("convertita") => Err(err(StatusCode::CONFLICT, MSG_CONVERTITA)),
+        Some(x) if !as_planner && x != "nuova" => Err(err(StatusCode::CONFLICT, MSG_PRESA)),
+        _ => Ok(()),
+    }
 }
 /// POST /api/requests/:id/attachments — corpo = byte della foto, `filename` in query.
 pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>,
@@ -138,7 +155,7 @@ pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Pa
     let s = require_tenant(&st, &h).await?;
     let (tid, m) = request_view_allowed(&st, &s, id).await?;
     let creator = m.created_by;
-    guard_request_photo_edit(&st, &s, &m, creator).await?;
+    let as_planner = guard_request_photo_edit(&st, &s, &m, creator).await?;
     if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
     if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
     // CA-01: tipo dai byte; qui solo foto
@@ -146,6 +163,7 @@ pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Pa
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "solo foto (JPEG, PNG o WebP)"))?;
     let filename = q.get("filename").map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    recheck_request_status(&mut tx, tid, id, as_planner).await?;
     let aid: Uuid = sqlx::query_scalar("INSERT INTO app.service_request_attachments(tenant_id,request_id,filename,content_type,data,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
         .bind(tid).bind(id).bind(&filename).bind(ct).bind(body.as_ref()).bind(s.user_id).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
@@ -183,8 +201,11 @@ pub async fn request_attachment_del(State(st): State<AppState>, h: HeaderMap, Pa
     let s = require_tenant(&st, &h).await?;
     let (_, rid, owner) = attachment_row(&st, &s, aid).await?;
     let (tid, m) = request_view_allowed(&st, &s, rid).await?;
-    guard_request_photo_edit(&st, &s, &m, owner).await?;
-    sqlx::query("DELETE FROM app.service_request_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    let as_planner = guard_request_photo_edit(&st, &s, &m, owner).await?;
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    recheck_request_status(&mut tx, tid, rid, as_planner).await?;
+    sqlx::query("DELETE FROM app.service_request_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_attachment_del", json!({"id":aid,"request_id":rid})).await;
     Ok(Json(json!({"ok":true})))
 }

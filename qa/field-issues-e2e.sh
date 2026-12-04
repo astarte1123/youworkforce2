@@ -140,5 +140,28 @@ NO4=$(call pl POST "/api/requests/$ISS4/convert" '{}' | py "d.get('id','')")
 [ -n "$NO4" ] && [ "$(sqlv "SELECT COALESCE(instructions,'') NOT LIKE '%Segnalato da%' AND site_id='$S1' FROM app.work_orders WHERE id='$NO4'")" = t ] \
   && ok "e si converte, senza riferimento all'intervento che non c'è più" || no "converti senza origine" "$NO4"
 
+echo "== revisione finale: sede anche in scrittura, stati, foto dopo la conversione, privacy =="
+# pianificatore ristretto alla sede S1: niente modifica, cancellazione o conversione di richieste della sede S2
+[ "$(code pr POST "/api/requests/$RS2/convert" '{}')" = 403 ] && ok "ristretto: non converte una richiesta di un'altra sede (403)" || no "pr converte RS2" "$(code pr POST "/api/requests/$RS2/convert" '{}')"
+[ "$(code pr POST "/api/requests/$RS2" '{"title":"x","status":"chiusa"}')" = 403 ] && ok "ristretto: non modifica una richiesta di un'altra sede (403)" || no "pr modifica RS2" "-"
+[ "$(code pr DELETE "/api/requests/$RS2")" = 403 ] && ok "ristretto: non cancella una richiesta di un'altra sede (403)" || no "pr cancella RS2" "-"
+[ "$(sqlv "SELECT count(*) FROM app.service_requests WHERE id='$RS2' AND status='nuova' AND order_id IS NULL")" = 1 ] && ok "la richiesta dell'altra sede è intatta" || no "RS2 toccata" "-"
+# stati: solo nuova, presa, chiusa; una richiesta convertita non si riapre (niente seconda conversione)
+[ "$(code pl POST "/api/requests/$RN" '{"title":"Senza sede","status":"boh"}')" = 400 ] && ok "stato sconosciuto: 400" || no "stato boh" "$(code pl POST "/api/requests/$RN" '{"title":"Senza sede","status":"boh"}')"
+[ "$(code pl POST "/api/requests/$RN" '{"title":"Senza sede","status":"convertita"}')" = 400 ] && ok "«convertita» non si imposta a mano: 400" || no "stato convertita a mano" "-"
+[ "$(code pl POST "/api/requests/$ISS3" '{"title":"x","status":"nuova"}')" = 409 ] && ok "una richiesta convertita non si riapre (409)" || no "riapre convertita" "$(code pl POST "/api/requests/$ISS3" '{"title":"x","status":"nuova"}')"
+[ "$(code pl POST "/api/requests/$ISS3/convert" '{}')" = 409 ] && [ "$(sqlv "SELECT count(*) FROM app.work_orders WHERE tenant_id='$TID' AND origin='richiesta' AND site_id='$S1' AND instructions LIKE '%Irrigatore rotto vicino%'")" = 1 ] \
+  && ok "e non si converte una seconda volta" || no "seconda conversione" "-"
+# foto: su una richiesta già diventata intervento non si aggiungono né si tolgono (vanno sull'intervento)
+R=$(upload pl "/api/requests/$ISS3/attachments?filename=tardi.jpg" "$J/f.jpg"); [ "${R##* }" = 409 ] && ok "foto su richiesta convertita: 409 anche per chi pianifica" || no "pl foto su convertita" "$R"
+PA3=$(call pl GET "/api/requests/$ISS3/attachments" | py "d[0]['id']")
+[ "$(code pl DELETE "/api/requests/attachments/$PA3")" = 409 ] && ok "e non se ne tolgono (409)" || no "pl toglie foto convertita" "$(code pl DELETE "/api/requests/attachments/$PA3")"
+# privacy: anonimizzato l'operaio, il suo nome sparisce dalle richieste e dalle istruzioni «Segnalato da …»
+[ "$(code A POST "/api/gdpr/anonymize/$W1" '{}')" = 200 ] && ok "anonimizzazione dell'operaio che ha segnalato" || no "anonimizza w1" "$(call A POST "/api/gdpr/anonymize/$W1" '{}' | head -c 200)"
+[ "$(sqlv "SELECT count(*) FROM app.service_requests WHERE tenant_id='$TID' AND requester LIKE '%Marco Bianchi%'")" = 0 ] && ok "il nome non resta nelle richieste" || no "nome nelle richieste" "-"
+[ "$(sqlv "SELECT count(*) FROM app.work_orders WHERE tenant_id='$TID' AND instructions LIKE '%Marco Bianchi%'")" = 0 ] \
+  && [ "$(sqlv "SELECT instructions LIKE '%Segnalato da anonimizzato-% durante %' FROM app.work_orders WHERE id='$NO'")" = t ] \
+  && ok "né nelle istruzioni degli interventi creati (resta lo pseudonimo)" || no "nome nelle istruzioni" "$(sqlv "SELECT instructions FROM app.work_orders WHERE id='$NO'")"
+
 echo "== risultato: $PASS passati, $FAIL falliti =="
 [ "$FAIL" -eq 0 ]

@@ -232,6 +232,16 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
                      WHERE tenant_id=$1 AND (strpos(facts::text,$2)>0 OR strpos(sections::text,$2)>0)")
             .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
     }
+    // App operaio M2 (revisione finale): segnalazioni dal campo della persona. Chi ha segnalato resta come
+    // id (il nome si ricava alla lettura); il nome copiato in «requester» e nella riga «Segnalato da …»
+    // delle istruzioni degli interventi creati dalla segnalazione diventa lo pseudonimo.
+    sqlx::query("UPDATE app.service_requests SET requester=$3 WHERE tenant_id=$1 AND created_by=$2 AND kind IS NOT NULL")
+        .bind(tid).bind(uid).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    for ident in old_name.iter().map(|n| n.as_str()).chain([old_email.as_str()]) {
+        sqlx::query("UPDATE app.work_orders SET instructions=replace(instructions, 'Segnalato da '||$2||' durante ', 'Segnalato da '||$3||' durante ')
+                     WHERE tenant_id=$1 AND origin='richiesta' AND strpos(coalesce(instructions,''), 'Segnalato da '||$2||' durante ')>0")
+            .bind(tid).bind(ident).bind(&anon_label).execute(&mut *tx).await.map_err(ise)?;
+    }
     // email/telefono in chiaro in audit, log di consegna e comandi: sostituiti
     let mut idents: Vec<String> = vec![old_email.clone()];
     if let Some(p) = old_phone.clone().filter(|p| !p.is_empty()) { idents.push(p); }
