@@ -625,7 +625,7 @@ pub async fn convert_request(State(st): State<AppState>, h: HeaderMap, Path(id):
     // CA-13: presa atomica (due conversioni contemporanee non creano due ordini); una richiesta
     // chiusa o già convertita non si converte
     let r = sqlx::query("UPDATE app.service_requests SET status='convertita' WHERE id=$1 AND status NOT IN ('convertita','chiusa')
-                         RETURNING title,description,client_id,priority").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
+                         RETURNING title,description,client_id,priority,site_id,source_order_id,requester,reported_at").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
     let r = match r { Some(x)=>x, None=>{
         let st0: Option<String> = sqlx::query_scalar("SELECT status FROM app.service_requests WHERE id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(ise)?;
         return Err(match st0.as_deref() {
@@ -633,11 +633,30 @@ pub async fn convert_request(State(st): State<AppState>, h: HeaderMap, Path(id):
             Some("chiusa") => err(StatusCode::CONFLICT,"richiesta chiusa: non si converte"),
             _ => err(StatusCode::CONFLICT,"richiesta già convertita"),
         }); } };
+    // M2: la segnalazione dal campo porta sede, cliente, origine («Segnalato da … durante «…» del …»,
+    // solo se l'intervento d'origine esiste ancora) e le sue foto, che diventano foto «prima».
+    let mut instructions = r.try_get::<Option<String>,_>("description").ok().flatten();
+    if let Some(src) = r.try_get::<Option<Uuid>,_>("source_order_id").ok().flatten() {
+        let src_title: Option<String> = sqlx::query_scalar("SELECT title FROM app.work_orders WHERE id=$1").bind(src).fetch_optional(&mut *tx).await.map_err(ise)?;
+        if let Some(t) = src_title {
+            let when = r.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("reported_at").ok().flatten().unwrap_or_else(|| st.clock.now());
+            let day = when.with_timezone(&tenant_tz(&st, tid).await).format("%d/%m/%Y");
+            let who = r.try_get::<Option<String>,_>("requester").ok().flatten().unwrap_or_else(|| "un operaio".into());
+            let line = format!("Segnalato da {who} durante «{t}» del {day}");
+            instructions = Some(match instructions { Some(d) if !d.trim().is_empty() => format!("{d}\n\n{line}"), _ => line });
+        }
+    }
     let oid: Uuid = sqlx::query_scalar(
-        "INSERT INTO app.work_orders(tenant_id,title,instructions,state,created_by,priority,client_id,origin,is_extra) VALUES($1,$2,$3,'bozza',$4,$5,$6,'richiesta',true) RETURNING id")
-        .bind(tid).bind(r.get::<String,_>("title")).bind(r.try_get::<String,_>("description").ok()).bind(s.user_id).bind(r.get::<i32,_>("priority")).bind(r.try_get::<Uuid,_>("client_id").ok())
+        "INSERT INTO app.work_orders(tenant_id,title,instructions,state,created_by,priority,client_id,site_id,origin,is_extra) VALUES($1,$2,$3,'bozza',$4,$5,$6,$7,'richiesta',true) RETURNING id")
+        .bind(tid).bind(r.get::<String,_>("title")).bind(&instructions).bind(s.user_id).bind(r.get::<i32,_>("priority")).bind(r.try_get::<Uuid,_>("client_id").ok())
+        .bind(r.try_get::<Option<Uuid>,_>("site_id").ok().flatten())
         .fetch_one(&mut *tx).await.map_err(ise)?;
     sqlx::query("UPDATE app.service_requests SET order_id=$2 WHERE id=$1").bind(id).bind(oid).execute(&mut *tx).await.map_err(ise)?;
+    sqlx::query("INSERT INTO app.work_order_attachments(tenant_id,work_order_id,kind,filename,content_type,data,created_by,phase,created_at)
+            SELECT a.tenant_id,$2,'photo',a.filename,a.content_type,a.data,COALESCE(u.email,$3),'prima',a.created_at
+              FROM app.service_request_attachments a LEFT JOIN app.users u ON u.id=a.created_by
+             WHERE a.request_id=$1 ORDER BY a.created_at")
+        .bind(id).bind(oid).bind(&s.email).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_convert", json!({"request_id":id,"order_id":oid})).await;
     Ok(Json(json!({"id":oid})))

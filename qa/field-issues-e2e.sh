@@ -122,5 +122,23 @@ R=$(upload w1 "/api/orders/$O1/attachments?kind=doc&phase=prima&filename=x.pdf" 
 [ "$(code au DELETE "/api/orders/attachments/$OP1")" = 403 ] && ok "ma non la cancella" || no "au cancella" "$(code au DELETE "/api/orders/attachments/$OP1")"
 [ "$(code w3 GET "/api/orders/attachments/$OP1")" = 403 ] && ok "un operaio estraneo non apre la foto" || no "w3 foto" "-"
 
+echo "== conversione in intervento =="
+ISS3=$(call w1 POST "/api/orders/$O1/issues" '{"kind":"problema","description":"Irrigatore rotto vicino all ingresso"}' | py "d['id']")
+upload w1 "/api/requests/$ISS3/attachments?filename=irr.jpg" "$J/f.jpg" >/dev/null
+NO=$(call pl POST "/api/requests/$ISS3/convert" '{}' | py "d.get('id','')")
+[ -n "$NO" ] && ok "il pianificatore converte la segnalazione" || no "converti" "-"
+[ "$(sqlv "SELECT site_id='$S1' AND client_id='$CL' AND is_extra AND origin='richiesta' AND instructions LIKE '%Segnalato da Marco Bianchi durante %Potatura siepi% del __/__/____' FROM app.work_orders WHERE id='$NO'")" = t ] \
+  && ok "l'intervento nuovo ha sede, cliente e «Segnalato da … durante …»" || no "intervento nuovo" "$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT site_id,client_id,instructions FROM app.work_orders WHERE id='$NO'")"
+call pl GET "/api/orders/$NO/attachments" | py "[(a['kind'],a['phase']) for a in d]" | grep -q "\[('photo', 'prima')\]" \
+  && ok "le foto della segnalazione diventano foto «prima» dell'intervento" || no "foto copiate" "$(call pl GET "/api/orders/$NO/attachments" | head -c 200)"
+call w1 GET /api/my/issues | py "[(i['status'], i['order_id']=='$NO') for i in d if i['id']=='$ISS3']" | grep -q "('convertita', True)" \
+  && ok "l'operaio vede «diventata un intervento»" || no "stato convertita" "-"
+OX=$(O "Da cancellare" $S1 "\"assigned_group\":\"$G1\""); ISS4=$(call w1 POST "/api/orders/$OX/issues" '{"kind":"extra","description":"Siepe in piu"}' | py "d['id']")
+sqlq "DELETE FROM app.work_orders WHERE id='$OX'"
+[ "$(sqlv "SELECT source_order_id IS NULL FROM app.service_requests WHERE id='$ISS4'")" = t ] && ok "intervento d'origine cancellato: la richiesta resta" || no "origine cancellata" "-"
+NO4=$(call pl POST "/api/requests/$ISS4/convert" '{}' | py "d.get('id','')")
+[ -n "$NO4" ] && [ "$(sqlv "SELECT COALESCE(instructions,'') NOT LIKE '%Segnalato da%' AND site_id='$S1' FROM app.work_orders WHERE id='$NO4'")" = t ] \
+  && ok "e si converte, senza riferimento all'intervento che non c'è più" || no "converti senza origine" "$NO4"
+
 echo "== risultato: $PASS passati, $FAIL falliti =="
 [ "$FAIL" -eq 0 ]
