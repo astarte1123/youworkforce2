@@ -132,6 +132,12 @@ segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sed
   lettori. Prima del 04/12/2026 qualunque utente dell'azienda, operai compresi, le leggeva via API.
 - **Chi le crea in console**: solo chi ha `plan`. L'operaio segnala dall'intervento (sezione
   successiva) e vede solo le segnalazioni degli interventi su cui lavora e le proprie.
+- **Foto delle segnalazioni** (`app.service_request_attachments`): nel database dell'azienda, come
+  le foto degli interventi (nessun servizio esterno); solo immagini, tipo riconosciuto dai byte,
+  massimo 10 MB. Le vede chi legge la richiesta, chi l'ha creata e chi vede l'intervento da cui
+  nasce (i colleghi della squadra). Chi ha segnalato le aggiunge o le toglie solo finché la richiesta
+  è «nuova»; poi solo chi pianifica. Si cancellano con la richiesta (CASCADE). Registro attività:
+  `request_from_field`, `request_attachment_add`, `request_attachment_del`.
 
 ## Ritenzione dati
 

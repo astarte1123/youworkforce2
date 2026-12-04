@@ -505,6 +505,8 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/requests", get(api::list_requests).post(api::create_request))
         .route("/api/requests/:id", post(api::update_request).delete(api::delete_request))
         .route("/api/requests/:id/convert", post(api::convert_request))
+        .route("/api/requests/:id/attachments", get(api::request_attachments_list).post(api::request_attachment_add))
+        .route("/api/requests/attachments/:aid", get(api::request_attachment_get).delete(api::request_attachment_del))
         // Modulo Cantieri: commessa -> lavorazioni (WBS) -> SAL
         .route("/api/commesse", get(api::list_commesse).post(api::create_commessa))
         .route("/api/commesse/:id", get(api::get_commessa).post(api::update_commessa).delete(api::delete_commessa))

@@ -86,5 +86,30 @@ call w1 GET /api/my/issues | py "sorted((i['source_order_title'],i['status']) fo
 [ "$(sqlv "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='request_from_field' AND detail->>'request_id'='$ISS' AND detail->>'order_id'='$O1'")" = 1 ] \
   && ok "registro attività: request_from_field" || no "audit" "-"
 
+echo "== foto delle segnalazioni =="
+python -c "import sys;open(sys.argv[1],'wb').write(bytes.fromhex('ffd8ffe000104a46494600010100000100010000')+b'\0'*200+bytes.fromhex('ffd9'))" "$(cygpath -w "$J/f.jpg" 2>/dev/null || echo "$J/f.jpg")"
+printf '%%PDF-1.4\n%%fine\n' > "$J/f.pdf"
+python -c "import sys;open(sys.argv[1],'wb').write(bytes.fromhex('ffd8ffe0')+b'\0'*11000000)" "$(cygpath -w "$J/big.jpg" 2>/dev/null || echo "$J/big.jpg")"
+R1=$(upload w1 "/api/requests/$ISS/attachments?filename=gelso.jpg" "$J/f.jpg"); PH1=$(echo "$R1" | cut -d' ' -f1 | py "d.get('id','')")
+[ "${R1##* }" = 200 ] && [ -n "$PH1" ] && ok "chi ha segnalato aggiunge una foto" || no "foto w1" "$R1"
+R=$(upload w1 "/api/requests/$ISS/attachments?filename=x.pdf" "$J/f.pdf"); [ "${R##* }" = 400 ] && ok "un PDF non è una foto: 400" || no "pdf" "$R"
+R=$(upload w1 "/api/requests/$ISS/attachments?filename=big.jpg" "$J/big.jpg"); [ "${R##* }" = 400 ] && ok "oltre 10 MB: 400" || no "10MB" "${R##* }"
+R=$(upload w2 "/api/requests/$ISS/attachments?filename=x.jpg" "$J/f.jpg"); [ "${R##* }" = 403 ] && ok "il collega non aggiunge foto alla segnalazione altrui" || no "w2 aggiunge" "$R"
+call w2 GET "/api/orders/$O1/issues" | py "[len(i['photos']) for i in d if i['id']=='$ISS']" | grep -q "\[1\]" && ok "la foto compare nella segnalazione" || no "foto in elenco" "-"
+[ "$(code w2 GET "/api/requests/attachments/$PH1")" = 200 ] && ok "il collega di squadra vede la foto" || no "w2 legge" "$(code w2 GET "/api/requests/attachments/$PH1")"
+[ "$(code w3 GET "/api/requests/attachments/$PH1")" = 403 ] && ok "un operaio estraneo non la vede" || no "w3 legge" "$(code w3 GET "/api/requests/attachments/$PH1")"
+[ "$(code pr GET "/api/requests/attachments/$PH1")" = 200 ] && ok "il pianificatore della sede la vede" || no "pr legge" "-"
+[ "$(code X GET "/api/requests/attachments/$PH1")" != 200 ] && ok "un altro tenant non la vede" || no "X legge" "-"
+[ "$(code au GET "/api/requests/$ISS/attachments")" = 200 ] && ok "l'auditor legge l'elenco delle foto" || no "au elenco foto" "-"
+PS2=$(upload pl "/api/requests/$RS2/attachments?filename=s2.jpg" "$J/f.jpg" | cut -d' ' -f1 | py "d.get('id','')")
+[ "$(code pr GET "/api/requests/attachments/$PS2")" = 403 ] && ok "pianificatore ristretto: foto di un'altra sede no" || no "pr altra sede" "$(code pr GET "/api/requests/attachments/$PS2")"
+PH2=$(upload w1 "/api/requests/$ISS/attachments?filename=g2.jpg" "$J/f.jpg" | cut -d' ' -f1 | py "d.get('id','')")
+[ "$(code w1 DELETE "/api/requests/attachments/$PH2")" = 200 ] && ok "chi ha segnalato toglie una sua foto finché è «nuova»" || no "w1 toglie" "-"
+# presa in carico dal pianificatore (stato scritto nel DB: curl su Windows altera il «·» del titolo nel corpo)
+sqlq "UPDATE app.service_requests SET status='presa' WHERE id='$ISS'"
+R=$(upload w1 "/api/requests/$ISS/attachments?filename=x.jpg" "$J/f.jpg"); [ "${R##* }" = 409 ] && ok "presa in carico: l'operaio non aggiunge più foto (409)" || no "w1 dopo presa" "$R"
+[ "$(code w1 DELETE "/api/requests/attachments/$PH1")" = 409 ] && ok "presa in carico: l'operaio non toglie più foto (409)" || no "w1 toglie dopo presa" "$(code w1 DELETE "/api/requests/attachments/$PH1")"
+call w1 GET /api/my/issues | py "[i['status'] for i in d if i['id']=='$ISS']" | grep -q "presa" && ok "l'operaio vede «presa in carico»" || no "stato presa" "-"
+
 echo "== risultato: $PASS passati, $FAIL falliti =="
 [ "$FAIL" -eq 0 ]

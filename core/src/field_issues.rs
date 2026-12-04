@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
-use crate::state::AppState;
+use crate::state::{AppState, Session};
 use crate::db;
 use crate::api::*;
 
@@ -100,6 +100,93 @@ pub async fn my_issues(State(st): State<AppState>, h: HeaderMap) -> R {
     require_module(&st, tid, "interventi").await?;
     let since = st.clock.now() - chrono::Duration::days(30);
     Ok(Json(json!(issue_views(&st, tid, s.user_id, None, Some((s.user_id, since))).await?)))
+}
+
+// ---- foto delle richieste ----
+pub(crate) struct RequestMeta { pub created_by: Option<Uuid>, pub status: String, pub site_id: Option<Uuid> }
+async fn request_meta(st: &AppState, tid: Uuid, rid: Uuid) -> Result<(RequestMeta, Option<Uuid>),(StatusCode,String)> {
+    let r = sqlx::query("SELECT created_by,status,site_id,source_order_id FROM app.service_requests WHERE id=$1 AND tenant_id=$2")
+        .bind(rid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "richiesta inesistente"))?;
+    Ok((RequestMeta { created_by: r.try_get::<Option<Uuid>,_>("created_by").ok().flatten(), status: r.get("status"),
+        site_id: r.try_get::<Option<Uuid>,_>("site_id").ok().flatten() }, r.try_get::<Option<Uuid>,_>("source_order_id").ok().flatten()))
+}
+/// Chi vede una richiesta (e le sue foto): chi legge le richieste (permesso + sede), chi l'ha
+/// creata, chi può vedere l'intervento da cui nasce (i colleghi della squadra).
+pub(crate) async fn request_view_allowed(st: &AppState, s: &Session, rid: Uuid) -> Result<(Uuid, RequestMeta),(StatusCode,String)> {
+    let tid = s.tenant_id.unwrap();
+    require_module(st, tid, "interventi").await?;
+    let (m, src) = request_meta(st, tid, rid).await?;
+    if m.created_by == Some(s.user_id) { return Ok((tid, m)); }
+    if let Ok(sites) = requests_reader(st, s).await { if site_allowed(&sites, m.site_id) { return Ok((tid, m)); } }
+    if let Some(o) = src { if order_view_allowed(st, s, o).await.is_ok() { return Ok((tid, m)); } }
+    Err(err(StatusCode::FORBIDDEN, "non autorizzato su questa richiesta"))
+}
+/// Chi modifica le foto: chi pianifica (sede ammessa) sempre; chi ha segnalato solo finché la
+/// richiesta è «nuova» (poi è in mano al pianificatore).
+async fn request_photo_edit(st: &AppState, s: &Session, m: &RequestMeta, owner: Option<Uuid>) -> Result<(),(StatusCode,String)> {
+    if is_planner(s) && site_allowed(&allowed_sites(st, s).await, m.site_id) { return Ok(()); }
+    if owner == Some(s.user_id) {
+        if m.status != "nuova" { return Err(err(StatusCode::CONFLICT, "La richiesta è già in mano al pianificatore: le foto non si cambiano più")); }
+        return Ok(());
+    }
+    Err(err(StatusCode::FORBIDDEN, "non autorizzato su questa richiesta"))
+}
+/// POST /api/requests/:id/attachments — corpo = byte della foto, `filename` in query.
+pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>, body: axum::body::Bytes) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let (tid, m) = request_view_allowed(&st, &s, id).await?;
+    let creator = m.created_by;
+    request_photo_edit(&st, &s, &m, creator).await?;
+    if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
+    if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
+    // CA-01: tipo dai byte; qui solo foto
+    let ct = crate::api::file_kind(&body).filter(|k| k.starts_with("image/"))
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "solo foto (JPEG, PNG o WebP)"))?;
+    let filename = q.get("filename").map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let aid: Uuid = sqlx::query_scalar("INSERT INTO app.service_request_attachments(tenant_id,request_id,filename,content_type,data,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
+        .bind(tid).bind(id).bind(&filename).bind(ct).bind(body.as_ref()).bind(s.user_id).fetch_one(&mut *tx).await.map_err(ise)?;
+    tx.commit().await.map_err(ise)?;
+    audit(&st, tid, &s.email, "request_attachment_add", json!({"request_id":id,"bytes":body.len()})).await;
+    Ok(Json(json!({"id":aid})))
+}
+/// GET /api/requests/:id/attachments
+pub async fn request_attachments_list(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let (tid, _) = request_view_allowed(&st, &s, id).await?;
+    let rows = sqlx::query("SELECT id,filename,content_type,created_at,created_by FROM app.service_request_attachments WHERE tenant_id=$1 AND request_id=$2 ORDER BY created_at")
+        .bind(tid).bind(id).fetch_all(&st.owner_pool).await.map_err(ise)?;
+    Ok(Json(json!(rows.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"filename":r.try_get::<String,_>("filename").ok(),
+        "content_type":r.get::<String,_>("content_type"),"created_at":r.get::<chrono::DateTime<chrono::Utc>,_>("created_at"),
+        "mine": r.try_get::<Option<Uuid>,_>("created_by").ok().flatten() == Some(s.user_id)})).collect::<Vec<_>>())))
+}
+async fn attachment_row(st: &AppState, s: &Session, aid: Uuid) -> Result<(Uuid, Uuid, Option<Uuid>),(StatusCode,String)> {
+    let r = sqlx::query("SELECT request_id,created_by FROM app.service_request_attachments WHERE id=$1 AND tenant_id=$2")
+        .bind(aid).bind(s.tenant_id.unwrap()).fetch_optional(&st.owner_pool).await.map_err(ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "foto inesistente"))?;
+    Ok((aid, r.get("request_id"), r.try_get::<Option<Uuid>,_>("created_by").ok().flatten()))
+}
+/// GET /api/requests/attachments/:aid — i byte della foto.
+pub async fn request_attachment_get(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>)
+    -> Result<axum::response::Response,(StatusCode,String)> {
+    let s = require_tenant(&st, &h).await?;
+    let (_, rid, _) = attachment_row(&st, &s, aid).await?;
+    let (tid, _) = request_view_allowed(&st, &s, rid).await?;
+    let r = sqlx::query("SELECT data,filename FROM app.service_request_attachments WHERE id=$1 AND tenant_id=$2")
+        .bind(aid).bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    Ok(crate::api::serve_user_file(r.get("data"), r.try_get::<Option<String>,_>("filename").ok().flatten().as_deref()))
+}
+/// DELETE /api/requests/attachments/:aid — chi pianifica, o chi l'ha caricata finché la richiesta è «nuova».
+pub async fn request_attachment_del(State(st): State<AppState>, h: HeaderMap, Path(aid): Path<Uuid>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let (_, rid, owner) = attachment_row(&st, &s, aid).await?;
+    let (tid, m) = request_view_allowed(&st, &s, rid).await?;
+    request_photo_edit(&st, &s, &m, owner).await?;
+    sqlx::query("DELETE FROM app.service_request_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
+    audit(&st, tid, &s.email, "request_attachment_del", json!({"id":aid,"request_id":rid})).await;
+    Ok(Json(json!({"ok":true})))
 }
 
 #[cfg(test)]
