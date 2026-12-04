@@ -7,6 +7,7 @@
 #    ammesso dal superadmin rosso, impostata verde subito (ricalcolo al salvataggio)
 #  - regole del superadmin (04/12/2026): un controllo non richiesto non toglie il sigillo ma resta scritto
 #    come non superato e non richiesto (console, pagina di accesso, documenti, verifica); cambio nel registro
+#  - lingua dei documenti (SG-4): scelta dall'azienda in Parametri, non da chi genera
 #  - codici di verifica dei documenti: impronta una volta sola, file identico/modificato, isolamento
 #    tra aziende, ogni verifica nel registro attività
 #  - esito dei backup con chiave dedicata (senza chiave 401), backup riuscito → verde, fallito → rosso
@@ -130,6 +131,22 @@ NA=$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$T1' AND action='doc
 [ "$NA" -ge 3 ] && ok "ogni verifica nel registro attività ($NA righe)" || no "audit verifica" "$NA"
 [ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$T2' AND action='documento_verifica' AND detail->>'trovato'='false'")" = "1" ] && ok "anche la verifica fallita dell'altra azienda è registrata (nella sua)" || no "audit altra azienda" "-"
 [ "$(as "$J/a1" "$S1" -o /dev/null -w '%{http_code}' -X POST "$BASE/api/documents" -d '{"title":"x","format":"exe"}')" = "400" ] && ok "formato non previsto rifiutato" || no "formato" "-"
+
+echo "== Lingua dei documenti scelta dall'azienda (SG-4) =="
+echo "$D" | py "d.get('lang')" | grep -qx it && ok "lingua dei documenti predefinita: italiano" || no "lingua predefinita" "$D"
+P=$(as "$J/a1" "$S1" "$BASE/api/settings/params" | py "[p for p in d['params'] if p['key']=='documenti.lingua'][0]")
+echo "$P" | grep -q "'type': 'choice'" && echo "$P" | grep -q "'label': 'Italiano'" && echo "$P" | grep -q "'label': 'English'"   && ok "Parametri › Documenti: scelta con nomi leggibili (Italiano, English)" || no "parametro lingua" "$P"
+E=$(as "$J/a1" "$S1" -X POST "$BASE/api/settings/params" -d '{"key":"documenti.lingua","value":"fr"}')
+echo "$E" | grep -q "Italiano, English" && ok "lingua non prevista rifiutata con le voci ammesse" || no "lingua fr" "$E"
+as "$J/a1" "$S1" -X POST "$BASE/api/settings/params" -d '{"key":"documenti.lingua","value":"en"}' >/dev/null
+DE=$(as "$J/w1" "$S1" -X POST "$BASE/api/documents" -d '{"title":"Report in inglese","format":"md"}')
+echo "$DE" | py "d.get('lang')" | grep -qx en && ok "documento di un lavoratore (console in italiano): lingua dell'azienda, inglese" || no "lingua en" "$DE"
+DO=$(as "$J/a2" "$S2" -X POST "$BASE/api/documents" -d '{"title":"Altra azienda","format":"md"}')
+echo "$DO" | py "d.get('lang')" | grep -qx it && ok "un'altra azienda resta in italiano" || no "lingua altra azienda" "$DO"
+[ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$T1' AND action='setting_set' AND detail->>'key'='documenti.lingua'")" = "1" ] && ok "cambio della lingua nel registro attività" || no "audit lingua" "-"
+as "$J/a1" "$S1" -X POST "$BASE/api/settings/params" -d '{"key":"documenti.lingua","value":null}' >/dev/null
+DI=$(as "$J/w1" "$S1" -X POST "$BASE/api/documents" -d '{"title":"Di nuovo italiano","format":"md"}')
+echo "$DI" | py "d.get('lang')" | grep -qx it && ok "ripristinato il predefinito: di nuovo italiano" || no "lingua ripristino" "$DI"
 
 echo "== Regole del superadmin: controlli non richiesti =="
 SS=$(SA GET /api/superadmin/seal)

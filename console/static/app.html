@@ -521,7 +521,9 @@ function renderShell(){
         ${ME.suspension_notice.note?`<div style="margin-top:var(--s-4)">Motivo: ${esc(ME.suspension_notice.note)}</div>`:''}
         <div class="small" style="margin-top:var(--s-4)">Per evitarla contatta l'assistenza.</div>`):''}
       ${ME.tenant_suspended?banner('bad',`Accesso dell'azienda sospeso.`,`Restano attivi solo gli allarmi salva-vita (SOS, uomo a terra, immobilità, check-in mancato, perdita di contatto): arrivano ai reperibili e qui in Centrale, dove puoi prenderli in carico e chiuderli con l'esito. Le altre funzioni sono bloccate: per riattivarle contatta l'assistenza.`,{id:'suspBanner'}):''}
-      ${ME.password_limited&&!ME.tenant_suspended?banner('warn',`Accesso con password: solo gestione degli allarmi.`,`In questa azienda chi amministra entra con Autentika (verifica in due passaggi). Con la password puoi prendere in carico e chiudere gli allarmi salva-vita qui in Centrale; per le altre funzioni esci ed entra con «Login con Autentika».`,
+      ${ME.password_limited&&!ME.tenant_suspended&&ME.mfa_limited?banner('warn',`Verifica in due passaggi non confermata: solo gestione degli allarmi.`,`Sei entrato con Autentika, ma il tuo account non ha usato la verifica in due passaggi. Qui in Centrale puoi prendere in carico e chiudere gli allarmi salva-vita; per amministrare attiva la verifica in due passaggi sul tuo account Autentika, poi esci ed entra di nuovo.`,
+        {id:'pwLimBanner',action:`<button class="btn ghost small" id="pwLimAut" onclick="reloginAutentika()">Entra di nuovo con Autentika</button>`}):''}
+      ${ME.password_limited&&!ME.tenant_suspended&&!ME.mfa_limited?banner('warn',`Accesso con password: solo gestione degli allarmi.`,`In questa azienda chi amministra entra con Autentika (verifica in due passaggi). Con la password puoi prendere in carico e chiudere gli allarmi salva-vita qui in Centrale; per le altre funzioni esci ed entra con «Login con Autentika».`,
         {id:'pwLimBanner',action:`<button class="btn ghost small" id="pwLimAut" onclick="reloginAutentika()">Entra con Autentika</button>`}):''}
       ${(ME.license_notice||[]).length&&ME.role==='tenant_admin'?banner('warn',`Licenze superate:`,`${ME.license_notice.map(l=>`<span>${esc(l.label)}</span> ${l.used}/${l.limit}`).join(' · ')}.
         <span>Il servizio continua a funzionare normalmente; contatta l'assistenza per adeguare le licenze.</span>`,{cls:'lic-banner'}):''}
@@ -5358,12 +5360,12 @@ async function dokBulkRun(){
 function iotSetupGuide(r){
   const host=r.server_host||location.hostname;
   const ext=r.external_id||'';
-  if(r.protocol==='teltonika'){ const port=r.teltonika_port||5027;
+  if(r.protocol==='teltonika'){ const port=r.teltonika_port||5027, tls=!!r.teltonika_tls;
     return { title:'Configura il tracker Teltonika (2 minuti)', token_needed:false,
       primary:{label:'Server dati (dominio : porta)', value:host+':'+port},
       steps:[
         'Apri il dispositivo con l\'app Teltonika Configurator (via cavo) oppure mandagli il comando SMS del server.',
-        'Imposta il SERVER dati → Dominio/IP: '+host+'  ·  Porta: '+port+'  ·  Protocollo: TCP.',
+        'Imposta il SERVER dati → Dominio/IP: '+host+'  ·  Porta: '+port+'  ·  Protocollo: TCP'+(tls?'  ·  Cifratura: TLS attiva (collegamento cifrato, consigliato).':'.'),
         'Salva. L\'IMEI '+ext+' è già registrato: appena il tracker si collega i dati compaiono da soli (Mappa / Centrale).',
       ],
       note:'Nessun token da copiare: il Teltonika si identifica con l\'IMEI. Attenzione: senza una mappa degli ingressi del modello o dell\'azienda, l\'ingresso 1 (DIN1) vale come SOS. Su un localizzatore di veicolo DIN1 è spesso collegato al quadro: chiedi al gestore della piattaforma di impostare la mappa degli ingressi prima di metterlo in uso.' };

@@ -23,8 +23,10 @@ echo "$ET" | grep -q "man_down" && echo "$ET" | grep -q "sos" && ok "personale: 
 [ "$PROF" != "None" ] && [ -n "$PROF" ] && ok "personale: profilo di protezione creato" || no "profilo" "$PROF"
 [ -n "$TOK" ] && ok "personale: credenziale di ingest generata" || no "token" "-"
 # guida di collegamento: per un Teltonika (TCP, identità=IMEI) l'onboarding dà server+porta nativa
-PROTO=$(echo "$K1" | jq "d.get('protocol')"); SH=$(echo "$K1" | jq "d.get('server_host')"); TP=$(echo "$K1" | jq "d.get('teltonika_port')")
-{ [ "$PROTO" = "teltonika" ] && [ -n "$SH" ] && [ "$SH" != "None" ] && [ "$TP" = "5027" ]; } && ok "guida collegamento Teltonika: server_host + porta nativa 5027 (no token necessario)" || no "guida collegamento" "proto=$PROTO host=$SH port=$TP"
+PROTO=$(echo "$K1" | jq "d.get('protocol')"); SH=$(echo "$K1" | jq "d.get('server_host')"); TP=$(echo "$K1" | jq "d.get('teltonika_port')"); TTLS=$(echo "$K1" | jq "d.get('teltonika_tls')")
+# SG-1: con il ricevitore cifrato attivo la guida indica la porta cifrata (5028), altrimenti quella in chiaro
+if [ "$TTLS" = "True" ]; then EXP=5028; else EXP=5027; fi
+{ [ "$PROTO" = "teltonika" ] && [ -n "$SH" ] && [ "$SH" != "None" ] && [ "$TP" = "$EXP" ]; } && ok "guida collegamento Teltonika: server_host + porta $EXP (cifrata=$TTLS, no token necessario)" || no "guida collegamento" "proto=$PROTO host=$SH port=$TP tls=$TTLS"
 
 # --- Veicolo (Teltonika FMB920): nessun sos/man_down, nessun profilo ---
 K2=$(api -H 'content-type: application/json' -X POST "$BASE/api/devices/onboarding-kit" -d "{\"model_code\":\"teltonika-fmb920\",\"external_id\":\"IMEI-V-$RANDOM\",\"group_id\":\"$GID\"}")

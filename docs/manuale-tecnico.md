@@ -39,7 +39,7 @@ comprato.
 | Core | Rust (Axum, SQLx) | 8080 (`YW_BIND`) | API, motori nativi (escalation, dispositivi, IoT, meteo, pianificazione), migrazioni all'avvio |
 | Console | Go | 8081 | serve console, superadmin e app dell'operaio; inoltra `/api` al core |
 | Database | PostgreSQL 18 | 5432 | dati di tutti i tenant, isolati con Row Level Security |
-| Badge Teltonika | TCP nativo | 5027 (`YW_TELTONIKA_PORT`) | ricezione diretta dai badge GPS |
+| Badge Teltonika | TCP nativo | 5028 TLS (`YW_TELTONIKA_TLS_PORT`, certificato `YW_TELTONIKA_TLS_CERT`/`_KEY`); 5027 in chiaro (`YW_TELTONIKA_PORT`) finché il parametro `teltonika.chiaro_attivo` è 1 | ricezione diretta dai badge GPS |
 | Sensori IoT | MQTT | 8883 TLS (1883 in chiaro solo se acceso: parametro `mqtt.chiaro_attivo`) | telemetria |
 
 ### Indirizzi
@@ -160,7 +160,7 @@ Da fare una volta per server, prima di creare aziende.
 - [ ] **Monitoraggio** (Sistema → Configurazione monitoring): soglie e destinatari email/SMS degli
   alert di sistema; `YW_METRICS_TOKEN` per l'endpoint delle metriche.
 - [ ] **Porte:**
-  - 5027 (badge) solo da reti fidate (VPN, allowlist);
+  - badge Teltonika sulla porta cifrata 5028 (certificato in `YW_TELTONIKA_TLS_CERT`/`YW_TELTONIKA_TLS_KEY`); passati tutti i badge, spegnere la 5027 in chiaro da Superadmin → Parametri → Dispositivi (SG-1). Finché resta accesa: solo da reti fidate (VPN, allowlist);
   - MQTT su TLS (`YW_MQTT_TLS_CERT`, `YW_MQTT_TLS_KEY`); la porta in chiaro 1883 è spenta di base (GP-20): lasciare il parametro della piattaforma «Porta MQTT in chiaro» a 0 e non impostare `YW_MQTT_PLAIN=on`.
 - [ ] **Parametri della piattaforma** (Superadmin → Parametri): indirizzo pubblico (link in SMS,
   email e inviti), dominio delle email di allarme, contatto per MET Norway (lo chiedono i termini del

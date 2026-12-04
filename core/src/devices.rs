@@ -2608,7 +2608,10 @@ pub async fn dok_build(st: &AppState, tid: Uuid, actor: &str, b: DokReq) -> Resu
 
     audit(st, tid, actor, "device_onboarding_kit", json!({"device":dev_id,"model":b.model_code,"category":category,"etypes":etypes,"profile":profile_id})).await;
     let base = dok_ingress_base();
-    let tport = std::env::var("YW_TELTONIKA_PORT").ok().filter(|p| p!="off" && p!="0").unwrap_or_else(|| "5027".into());
+    // SG-1: porta cifrata se attiva (consigliata), altrimenti quella in chiaro
+    let (tls_port, plain_port) = crate::teltonika::ports();
+    let tport = tls_port.or(plain_port).map(|p| p.to_string())
+        .unwrap_or_else(|| std::env::var("YW_TELTONIKA_PORT").ok().filter(|p| p!="off" && p!="0").unwrap_or_else(|| "5027".into()));
     let host = { let h = base.trim_start_matches("https://").trim_start_matches("http://"); h.split(['/',':']).next().unwrap_or(h).to_string() };
     Ok(json!({
         "device_id": dev_id, "external_id": b.external_id.trim(), "model_code": b.model_code,
@@ -2618,7 +2621,8 @@ pub async fn dok_build(st: &AppState, tid: Uuid, actor: &str, b: DokReq) -> Resu
         "routing_kept": routing_kept,
         "token": secret, "handle": handle,
         // Dati per la guida di collegamento (la console costruisce i passi per protocollo).
-        "server_host": host, "teltonika_port": tport,
+        "server_host": host, "teltonika_port": tport, "teltonika_tls": tls_port.is_some(),
+        "teltonika_plain_port": plain_port,
         // GP-20 (decisione PO 30/11/2026): per l'invio JSON HTTP la credenziale va nell'intestazione
         // X-Ingest-Token, non nell'indirizzo (che finisce nei log di proxy e dispositivi). Il token
         // nell'indirizzo resta SOLO per OsmAnd, che non sa inviare intestazioni, con l'avviso.

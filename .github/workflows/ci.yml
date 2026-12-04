@@ -31,6 +31,9 @@ jobs:
       # chiave di macchina del server (crypto.rs): di base /var/lib/youworkforce, non scrivibile dal runner
       # (non root). Senza, ogni segreto cifrato (AI, Autentika, IoT, canali) fallisce e anche il test unitario.
       YW_KEYSTORE_DIR: /tmp/yw-keystore
+      # SG-1: ricevitore Teltonika cifrato (certificato autofirmato creato prima dell'avvio del core)
+      YW_TELTONIKA_TLS_CERT: /tmp/yw-tls/dev.crt
+      YW_TELTONIKA_TLS_KEY: /tmp/yw-tls/dev.key
     steps:
       - uses: actions/checkout@v4
       # Le suite in qa/ (e scripts/yw-backup.sh) leggono il DB con `docker exec [-i] ywdb …`, il nome del
@@ -89,6 +92,7 @@ jobs:
       - name: start core
         if: ${{ !cancelled() }}
         run: |
+          mkdir -p /tmp/yw-tls && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2             -subj "/CN=localhost" -keyout /tmp/yw-tls/dev.key -out /tmp/yw-tls/dev.crt 2>/dev/null
           ./core/target/release/yw-core &
           for i in $(seq 1 30); do curl -sf http://localhost:8080/health && break; sleep 1; done
       # La console (pagine, CSP, file statici, proxy /api) la controllano console-po, ai-documenti e i

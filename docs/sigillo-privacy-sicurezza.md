@@ -20,12 +20,12 @@ scritte false; chi amministra l'azienda vede invece cosa manca e dove si corregg
 |---|---|---|---|
 | Registro attività integro (catena di impronte) | installazione + azienda | `app.yw_audit_verify` non trova righe modificate, mancanti o senza impronta (catena `platform` e catena dell'azienda); un registro vuoto, senza righe né catena, è rosso (è ciò che lascerebbe chi lo cancella tutto: un'azienda nuova diventa verde dal primo accesso) | Privacy e audit › Registro attività |
 | Conservazione dei dati impostata | azienda | `privacy.retention_days` > 0 e non oltre `sigillo.conservazione_max_giorni` (predefinito 3650) | Parametri › Privacy |
-| Secondo fattore per chi amministra | installazione + azienda | superadmin: codice dell'app obbligatorio (non `YW_SEED_DEMO`) e attivo per tutti; azienda: accesso con Autentika attivo (gli amministratori con password possono solo gestire gli allarmi) | Autentika · Superadmin › Account |
+| Secondo fattore per chi amministra | installazione + azienda | superadmin: codice dell'app obbligatorio (non `YW_SEED_DEMO`) e attivo per tutti; azienda: accesso con Autentika attivo e, per amministrare, token di Autentika che conferma il secondo fattore (`amr`/`acr`, SG-2); con la password o senza conferma un amministratore può solo gestire gli allarmi | Autentika · Superadmin › Account |
 | Collegamento cifrato e cookie sicuri | installazione | `platform.public_base` in `https://` e cookie sicuri accesi (`rete.cookie_sicuri`). Con l'indirizzo in https il cookie di sessione è sempre `Secure`, anche per gli accessi in chiaro da indirizzo IP o `localhost` | chi gestisce il server |
 | Nessuna modalità di prova attiva | installazione | niente `TEST_CLOCK`, `YW_SEED_DEMO`, `YW_ESC_SINK_URL` | chi gestisce il server |
 | Backup della notte riuscito | installazione | ultimo backup riuscito entro `backup.ore_massime` (26, Parametri della piattaforma › Sigillo privacy e sicurezza) e l'ultimo tentativo non è fallito | chi gestisce il server (script di backup) |
 | Dati sanitari all'AI solo su server interno | azienda | nessuna AI, oppure fornitore esterno (i dati art. 9 sono bloccati dal codice), oppure server dichiarato interno con indirizzi tutti nella rete interna. Collegamento presente ma non leggibile (errore, chiave dei segreti bloccata) = rosso | Parametri › Intelligenza artificiale |
-| Nessun canale in chiaro (dispositivi, AI) | installazione + azienda | porta MQTT in chiaro spenta, ricezione Teltonika in chiaro spenta (`YW_TELTONIKA_PORT=off`), AI in `https` | chi gestisce il server · Parametri › AI |
+| Nessun canale in chiaro (dispositivi, AI) | installazione + azienda | porta MQTT in chiaro spenta, porta Teltonika in chiaro spenta (Parametri della piattaforma › Dispositivi, `teltonika.chiaro_attivo` = 0, oppure `YW_TELTONIKA_PORT=off`; i badge usano la porta cifrata TLS 5028, SG-1), AI in `https` (anche se interna, SG-3) | chi gestisce il server · Parametri › AI |
 | Prove di privacy e sicurezza della versione superate | installazione | `compliance-gate.json` accanto all'eseguibile, dello stesso commit, con tutte le prove richieste a zero fallimenti. Un eseguibile compilato con modifiche non registrate in git (`-dirty`) è sempre rosso | chi gestisce il server (collaudo) |
 
 La pagina di accesso usa solo i 7 controlli dell'installazione (prima dell'accesso non si sa di quale azienda
@@ -97,6 +97,12 @@ Regole di comportamento:
   - Stampe dal browser (rapporto sull'allarme, commessa): piè di pagina con codice e timbro; nessuna impronta
     (il file lo crea il browser).
   - CSV: niente (è un formato di dati, non un documento).
+- **Lingua dei documenti** (decisione PO SG-4, 04/12/2026): piè di pagina, timbro, foglio «Verifica» e riga del
+  Markdown sono nella lingua scelta dall'azienda in Parametri › Documenti (`documenti.lingua`: Italiano,
+  predefinito, o English), qualunque sia la lingua della console di chi genera. Il core la manda con il codice
+  (`POST /api/documents` → `lang`); l'inglese viene dal dizionario `/i18n-en.js`. Il piè di pagina delle stampe
+  ha `data-noi18n`, così il traduttore della console non lo cambia. Il contenuto del documento resta nella
+  lingua di chi lo genera.
 
 ## Verifica documento
 

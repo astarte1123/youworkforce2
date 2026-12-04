@@ -160,6 +160,9 @@ pub async fn oidc_start(State(st): State<AppState>, h: HeaderMap, Query(q): Quer
         ("scope", p.scope.clone()), ("state", state), ("nonce", nonce), ("code_challenge", challenge), ("code_challenge_method", "S256".into())];
     if let Some(hint) = p.idp_hint.clone().filter(|x| !x.is_empty()) { qs.push(("idp_hint", hint)); }
     if let Some(res) = p.resource.clone().filter(|x| !x.is_empty()) { qs.push(("resource", res)); }
+    // SG-2: livello di accesso chiesto ad Autentika (es. quello con la verifica in due passaggi)
+    let acr = crate::settings::platform_text("autentika.acr_richiesto");
+    if !acr.trim().is_empty() { qs.push(("acr_values", acr.trim().to_string())); }
     let sep = if authz.contains('?') { '&' } else { '?' };
     // AC-14 (audit 30/11/2026): lo state è legato al browser che ha avviato l'accesso (cookie con la sua
     // impronta, 10 minuti). Senza, un link di ritorno «preparato» da un altro faceva entrare la vittima
@@ -235,6 +238,10 @@ async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonc
     let email = c["email"].as_str().map(|s| s.trim().to_lowercase());
     let verified = c["email_verified"].as_bool().unwrap_or(false);
     let sid = c["sid"].as_str().map(|s| s.to_string());
+    // SG-2 (decisione PO 04/12/2026): verifica in due passaggi confermata dal token (amr / acr)
+    let accepted = accepted_mfa();
+    let mfa = mfa_confirmed(&c, &accepted);
+    let amr: Vec<String> = c["amr"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     // ruoli del prodotto dall'access token (se il client ha la risorsa)
     let mut roles: Vec<String> = vec![];
     if let (Some(res), Some(at)) = (p.resource.as_deref().filter(|x| !x.is_empty()), tr["access_token"].as_str()) {
@@ -279,10 +286,25 @@ async fn finish_login(st: &AppState, tid: Uuid, code: &str, verifier: &str, nonc
     // al logout) si salva cifrato, o non si salva se la chiave dei segreti è bloccata
     // segreto: app.sessions.auth_id_token (inventario crypto::SECRET_COLUMNS)
     let idt_enc = st.secrets.encrypt(idt).ok();
-    // AC-21/UI-12: sessione nata da Autentika (MFA dell'IdP): può amministrare
-    let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3, login_method='autentika' WHERE token=$1").bind(crate::api::hash_token(&tok)).bind(&sid).bind(idt_enc).execute(&st.owner_pool).await;
-    audit(st, tid, &uemail, "login_autentika", json!({"sub": sub, "match": how, "roles": roles})).await;
+    // AC-21/UI-12: sessione nata da Autentika con la verifica in due passaggi confermata: può amministrare.
+    // SG-2: senza conferma nel token ('autentika_1f') chi amministra gestisce solo gli allarmi (api::session_of).
+    let _ = sqlx::query("UPDATE app.sessions SET auth_sid=$2, auth_id_token=$3, login_method=$4 WHERE token=$1").bind(crate::api::hash_token(&tok)).bind(&sid).bind(idt_enc)
+        .bind(if mfa { "autentika" } else { "autentika_1f" }).execute(&st.owner_pool).await;
+    audit(st, tid, &uemail, "login_autentika", json!({"sub": sub, "match": how, "roles": roles, "secondo_fattore": mfa, "amr": amr, "acr": c["acr"]})).await;
     Ok((tok, csrf))
+}
+
+/// Valori di `amr` / `acr` che confermano la verifica in due passaggi (Parametri della piattaforma ›
+/// Autentika, «autentika.secondo_fattore»). Minuscoli, senza spazi.
+pub(crate) fn accepted_mfa() -> Vec<String> {
+    crate::settings::platform_text("autentika.secondo_fattore").split(',').map(|v| v.trim().to_lowercase()).filter(|v| !v.is_empty()).collect()
+}
+/// Il token conferma la verifica in due passaggi? Sì se `amr` contiene un metodo ammesso (RFC 8176:
+/// mfa, otp, hwk, …) oppure `acr` è uno dei valori ammessi. Nessuna conferma = no.
+pub(crate) fn mfa_confirmed(c: &Value, accepted: &[String]) -> bool {
+    let amr_ok = c["amr"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).any(|m| accepted.iter().any(|v| v == &m.trim().to_lowercase()))).unwrap_or(false);
+    let acr_ok = c["acr"].as_str().map(|a| accepted.iter().any(|v| v == &a.trim().to_lowercase())).unwrap_or(false);
+    amr_ok || acr_ok
 }
 
 /// Ruolo YW dai ruoli del prodotto: il più alto tra quelli mappati, altrimenti il ruolo predefinito.
@@ -418,6 +440,16 @@ mod tests {
     use super::*;
     fn prov(map: Value) -> Provider { Provider { tenant_id: Uuid::nil(), issuer: "https://x".into(), client_id: "c".into(), client_secret: "s".into(), redirect_uri: "https://r".into(),
         scope: "openid".into(), idp_hint: None, resource: None, enabled: true, jit: true, link_by_email: true, default_role: "lavoratore".into(), role_map: map } }
+    #[test] fn mfa_from_token() {
+        let acc: Vec<String> = ["mfa", "otp", "hwk", "urn:autentika:mfa"].iter().map(|s| s.to_string()).collect();
+        assert!(mfa_confirmed(&json!({"amr": ["pwd", "otp"]}), &acc));
+        assert!(mfa_confirmed(&json!({"amr": ["MFA"]}), &acc));
+        assert!(mfa_confirmed(&json!({"acr": "urn:autentika:mfa"}), &acc));
+        assert!(!mfa_confirmed(&json!({"amr": ["pwd"]}), &acc));
+        assert!(!mfa_confirmed(&json!({}), &acc));
+        assert!(!mfa_confirmed(&json!({"amr": "otp"}), &acc), "amr deve essere un elenco");
+        assert!(!mfa_confirmed(&json!({"amr": ["otp"]}), &[]), "senza valori ammessi nessuna conferma");
+    }
     #[test] fn roles() {
         let p = prov(json!({"admin":"tenant_admin","pianificatore":"pianificatore","member":"lavoratore"}));
         assert_eq!(map_role(&p, &["member".into(), "pianificatore".into()]), "pianificatore");

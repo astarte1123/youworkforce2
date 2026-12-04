@@ -144,17 +144,21 @@ pub async fn serve(st: AppState) {
     }
 }
 
-fn tls_acceptor() -> Option<tokio_rustls::TlsAcceptor> {
+fn tls_acceptor() -> Option<tokio_rustls::TlsAcceptor> { load_tls("YW_MQTT_TLS_CERT", "YW_MQTT_TLS_KEY", "mqtt") }
+
+/// Certificato e chiave (PEM) indicati da due variabili d'installazione -> accettatore TLS.
+/// Usato dal broker MQTT e dal ricevitore Teltonika. None se le variabili mancano o i file non vanno.
+pub(crate) fn load_tls(cert_env: &str, key_env: &str, who: &str) -> Option<tokio_rustls::TlsAcceptor> {
     use rustls_pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
-    let (cp, kp) = (std::env::var("YW_MQTT_TLS_CERT").ok()?, std::env::var("YW_MQTT_TLS_KEY").ok()?);
+    let (cp, kp) = (std::env::var(cert_env).ok().filter(|v| !v.trim().is_empty())?, std::env::var(key_env).ok().filter(|v| !v.trim().is_empty())?);
     let certs: Vec<CertificateDer<'static>> = match CertificateDer::pem_file_iter(&cp) {
-        Ok(it) => it.filter_map(|c| c.ok()).collect(), Err(e) => { tracing::warn!("mqtt tls: certificato {cp}: {e}"); return None; } };
-    let key = match PrivateKeyDer::from_pem_file(&kp) { Ok(k) => k, Err(e) => { tracing::warn!("mqtt tls: chiave {kp}: {e}"); return None; } };
+        Ok(it) => it.filter_map(|c| c.ok()).collect(), Err(e) => { tracing::warn!("{who} tls: certificato {cp}: {e}"); return None; } };
+    let key = match PrivateKeyDer::from_pem_file(&kp) { Ok(k) => k, Err(e) => { tracing::warn!("{who} tls: chiave {kp}: {e}"); return None; } };
     let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
     let cfg = tokio_rustls::rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions().ok()?
         .with_no_client_auth().with_single_cert(certs, key);
-    match cfg { Ok(c) => Some(tokio_rustls::TlsAcceptor::from(Arc::new(c))), Err(e) => { tracing::warn!("mqtt tls: configurazione: {e}"); None } }
+    match cfg { Ok(c) => Some(tokio_rustls::TlsAcceptor::from(Arc::new(c))), Err(e) => { tracing::warn!("{who} tls: configurazione: {e}"); None } }
 }
 
 async fn accept_loop(st: AppState, listener: TcpListener, tls: Option<tokio_rustls::TlsAcceptor>) {

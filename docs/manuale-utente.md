@@ -2527,6 +2527,10 @@ console, non da variabili d'ambiente.
   - *Privacy*: **conservazione dei dati** (0 = mai cancellare, oppure da 30 a 3650 giorni). Si
     cancellano allarmi chiusi, segnalazioni non collegate ad allarmi, misure dei sensori IoT, alert
     IoT chiusi e comandi ai dispositivi già conclusi; il registro attività resta almeno 365 giorni.
+  - *Documenti*: **lingua del piè di pagina e del timbro dei documenti** (Italiano, predefinito, o
+    English): data, pagina, codice di verifica, timbro «Privacy e sicurezza verificate» e foglio «Verifica»
+    di PDF, stampe, Excel e Markdown escono in questa lingua per tutti, qualunque sia la lingua della
+    console di chi li genera. Il contenuto del documento resta nella lingua di chi lo genera.
   - *Sensori IoT* (se il modulo IoT è attivo): **sensore silenzioso** (dopo quanti minuti un
     sensore senza una sua soglia risulta offline e apre l'alert; da 5 a 10080, predefinito 60,
     0 = nessun avviso), **scadenza dei comandi ai sensori** (da 1 a 10080 minuti, predefinito 60) e

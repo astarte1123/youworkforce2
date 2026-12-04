@@ -176,7 +176,10 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
                 (t.status = 'sospeso' AND s.impersonator IS NULL) AS susp,
                 -- AC-21/UI-12: sessione nata da password in un'azienda con Autentika attivo
                 (s.tenant_id IS NOT NULL AND s.impersonator IS NULL AND s.login_method = 'password'
-                 AND EXISTS (SELECT 1 FROM app.auth_providers ap WHERE ap.tenant_id = s.tenant_id AND ap.enabled)) AS aut_pw
+                 AND EXISTS (SELECT 1 FROM app.auth_providers ap WHERE ap.tenant_id = s.tenant_id AND ap.enabled)) AS aut_pw,
+                -- SG-2: sessione da Autentika SENZA verifica in due passaggi confermata nel token
+                (s.tenant_id IS NOT NULL AND s.impersonator IS NULL AND s.login_method = 'autentika_1f'
+                 AND EXISTS (SELECT 1 FROM app.auth_providers ap WHERE ap.tenant_id = s.tenant_id AND ap.enabled)) AS aut_1f
          FROM app.sessions s
          LEFT JOIN app.tenants t ON t.id = s.tenant_id
          LEFT JOIN app.users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
@@ -213,13 +216,17 @@ pub(crate) async fn session_of(state: &AppState, h: &HeaderMap) -> Option<Sessio
     // Centrale, app di sicurezza): un IdP mal configurato non lascia mai l'azienda senza chi gestisce
     // gli allarmi. Il resto risponde «entra con Autentika». Vale anche per le sessioni aperte prima
     // dell'attivazione di Autentika e per chi riceve un permesso *.manage dopo l'accesso.
+    // SG-2 (decisione PO 04/12/2026): lo stesso vale per una sessione da Autentika il cui token non
+    // conferma la verifica in due passaggi (amr/acr): chi amministra gestisce solo gli allarmi.
     let mut caps = caps;
-    if r.try_get::<Option<bool>,_>("aut_pw").ok().flatten().unwrap_or(false) && admin_privileged(&role, &caps) {
+    let aut_pw = r.try_get::<Option<bool>,_>("aut_pw").ok().flatten().unwrap_or(false);
+    let aut_1f = r.try_get::<Option<bool>,_>("aut_1f").ok().flatten().unwrap_or(false);
+    if (aut_pw || aut_1f) && admin_privileged(&role, &caps) {
         if !ls_scope() {
-            let _ = REQ_PWLIM.try_with(|c| c.set(2));
+            let _ = REQ_PWLIM.try_with(|c| c.set(if aut_1f { 4 } else { 2 }));
             return None;
         }
-        let _ = REQ_PWLIM.try_with(|c| c.set(1));
+        let _ = REQ_PWLIM.try_with(|c| c.set(if aut_1f { 3 } else { 1 }));
         caps = alarm_only_caps(&caps);
     }
     let impersonator = r.try_get::<Option<String>, _>("impersonator").ok().flatten();
@@ -247,7 +254,8 @@ tokio::task_local! { pub(crate) static REQ_LS: bool; }
 tokio::task_local! { pub(crate) static REQ_SUSP: std::cell::Cell<bool>; }
 // AC-21/UI-12: 0 = sessione normale; 1 = sessione da password di un amministratore con Autentika
 // attivo, su una funzione salva-vita (ammessa, permessi ridotti); 2 = stessa sessione su una
-// funzione di amministrazione (si risponde «entra con Autentika»).
+// funzione di amministrazione (si risponde «entra con Autentika»). SG-2: 3 e 4 = come 1 e 2 per una
+// sessione da Autentika senza verifica in due passaggi confermata (si risponde «attiva la verifica»).
 tokio::task_local! { pub(crate) static REQ_PWLIM: std::cell::Cell<u8>; }
 pub async fn audit_ctx_mw(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let ls = life_safety_path(req.method(), req.uri().path());
@@ -257,13 +265,15 @@ pub async fn audit_ctx_mw(req: axum::extract::Request, next: axum::middleware::N
         if blocked && (resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN) {
             return (StatusCode::FORBIDDEN, Json(json!({"error": SUSPENDED_MSG, "tenant_suspended": true}))).into_response();
         }
-        let pwlim = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0) == 2;
-        if pwlim && (resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN) {
-            return (StatusCode::FORBIDDEN, Json(json!({"error": ADMIN_AUTENTIKA_MSG, "autentika_required": true}))).into_response();
+        let pwlim = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0);
+        if (pwlim == 2 || pwlim == 4) && (resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN) {
+            return (StatusCode::FORBIDDEN, Json(if pwlim == 4 { json!({"error": ADMIN_MFA_MSG, "autentika_required": true, "mfa_required": true}) }
+                else { json!({"error": ADMIN_AUTENTIKA_MSG, "autentika_required": true}) })).into_response();
         }
         resp
     })))).await
 }
+pub(crate) const ADMIN_MFA_MSG: &str = "Autentika non ha confermato la verifica in due passaggi: l'accesso vale solo per la gestione degli allarmi. Per amministrare attiva la verifica in due passaggi sul tuo account Autentika, poi esci ed entra di nuovo";
 pub(crate) const ADMIN_AUTENTIKA_MSG: &str = "accesso con password limitato alla gestione degli allarmi: per le funzioni di amministrazione esci ed entra con «Login con Autentika» (verifica in due passaggi)";
 /// AC-21/UI-12 (revisione D4): permessi di AMMINISTRAZIONE. Sono `admin`, `devices.admin`
 /// (censimento, token di attivazione, geofence, provisioning) e ogni permesso *.manage, tranne
@@ -944,12 +954,13 @@ pub async fn me(State(st): State<AppState>, h: HeaderMap) -> R {
     // SL-11: azienda sospesa -> console e app mostrano che restano attive solo le funzioni salva-vita
     let suspended = match s.tenant_id { Some(tid) => crate::superadmin::tenant_suspended(&st, tid).await, None => false };
     // AC-21/UI-12: accesso con password di un amministratore con Autentika attivo (solo allarmi)
-    let pw_limited = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0) == 1;
+    let pwl = REQ_PWLIM.try_with(|c| c.get()).unwrap_or(0);
+    let pw_limited = pwl == 1 || pwl == 3;
     // UI-11: ogni quanti secondi la console ripete il suono di un salva-vita non preso in carico
     let alarm_repeat_s = match s.tenant_id { Some(tid) => crate::settings::tenant_int(&st, tid, "sicurezza.allarme_ripeti_s").await.clamp(3, 60), None => 10 };
     Ok(Json(json!({"alarm_repeat_s":alarm_repeat_s,"user_id":s.user_id,"email":s.email,"role":s.role,"is_super":s.is_super,"tenant_id":s.tenant_id,"impersonator":s.impersonator,"caps":s.caps,"suspension_notice":notice,"license_notice":license_notice,
         "tenant_suspended":suspended,"suspended_msg": if suspended { Some(SUSPENDED_MSG) } else { None },
-        "password_limited":pw_limited,"password_limited_msg": if pw_limited { Some(ADMIN_AUTENTIKA_MSG) } else { None }})))
+        "password_limited":pw_limited,"mfa_limited":pwl == 3,"password_limited_msg": if pwl == 3 { Some(ADMIN_MFA_MSG) } else if pw_limited { Some(ADMIN_AUTENTIKA_MSG) } else { None }})))
 }
 
 pub async fn logout(State(st): State<AppState>, h: HeaderMap) -> impl IntoResponse {

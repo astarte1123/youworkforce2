@@ -237,37 +237,37 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Contesto**: Sigillo «Privacy e sicurezza verificate» (03/12/2026). I Teltonika supportano TLS; oggi il core apre solo la porta in chiaro. Chi usa i Teltonika non può avere il sigillo, a meno di spegnere la porta (`YW_TELTONIKA_PORT=off`) o di metterla dietro un terminatore TLS (es. stunnel/HAProxy), cosa che il core non può verificare.
   - **Opzioni**: A) Ricezione Teltonika anche in TLS nel core, il sigillo resta rosso solo con la porta in chiaro (più sicuro, lavoro in più); B) parametro di piattaforma «la porta in chiaro è dietro un terminatore TLS» dichiarato dal superadmin (dichiarazione, non verifica); C) com'è ora.
   - **Applicato nel frattempo**: C (porta in chiaro accesa = controllo rosso, motivo «dispositivi solo su collegamenti cifrati»).
-  - **Decisione PO**: —
+  - **Decisione PO**: A (04/12/2026): ricezione Teltonika anche cifrata (TLS, porta 5028, `YW_TELTONIKA_TLS_CERT/KEY`) e porta in chiaro spegnibile dal superadmin (Parametri della piattaforma › Dispositivi, `teltonika.chiaro_attivo`); spenta, i badge in chiaro vengono scollegati e il controllo non segnala più Teltonika. Prova: `qa/teltonika-tls-e2e.sh`.
 
 - **SG-2** · core/compliance · Secondo fattore degli amministratori delle aziende — Il controllo «Secondo fattore per chi amministra» è verde per un'azienda quando Autentika è attivo (AC-21 B), ma il core non verifica che Autentika abbia davvero chiesto il secondo fattore (claim `amr`/`acr` del token).
   - **Contesto**: Il sigillo deve essere vero. Se Autentika fosse configurato con la sola password, il controllo sarebbe verde senza MFA reale.
   - **Opzioni**: A) Richiedere `acr`/`amr` con MFA nel token di Autentika e rifiutare l'accesso amministrativo senza (più sicuro, da concordare con YouCo); B) come ora, con il requisito scritto nel contratto con YouCo.
   - **Applicato nel frattempo**: B.
-  - **Decisione PO**: —
+  - **Decisione PO**: A (04/12/2026): con Autentika un amministratore amministra solo se il token conferma il secondo fattore (`amr` con un metodo ammesso o `acr` ammesso, parametri `autentika.secondo_fattore` e `autentika.acr_richiesto`); senza conferma entra solo per gli allarmi, con avviso. Prova: `qa/access-compliance-e2e.sh`.
 
 - **SG-3** · core/compliance · AI interna in http — Un server AI interno (rete locale) raggiungibile in `http` rende rosso «Nessun canale in chiaro», anche se il traffico non esce dalla rete.
   - **Contesto**: Molti server AI on-prem (Ollama, vLLM) partono in http. Il traffico porta dati personali e, per l'art. 9, dati sanitari.
   - **Opzioni**: A) com'è ora: serve https anche in rete interna (più sicuro); B) http ammesso se l'indirizzo è nella rete interna o sulla macchina stessa.
   - **Applicato nel frattempo**: A.
-  - **Decisione PO**: —
+  - **Decisione PO**: A (04/12/2026): resta così, il server AI interno deve essere in https.
 
 - **SG-4** · console/seal.js · Lingua del piè di pagina dei documenti — Il piè di pagina e il timbro dei documenti seguono la lingua di chi li genera (IT/EN); il codice di verifica è lo stesso.
   - **Contesto**: Un documento consegnato a un ente italiano potrebbe dover essere in italiano anche se generato da un utente con la console in inglese.
   - **Opzioni**: A) lingua di chi genera (com'è ora); B) lingua scelta per l'azienda in Parametri.
   - **Applicato nel frattempo**: A.
-  - **Decisione PO**: —
+  - **Decisione PO**: B (04/12/2026): lingua dei documenti scelta per l'azienda in Parametri › Documenti (`documenti.lingua`, italiano predefinito); vale qualunque sia la lingua della console di chi genera.
 
 - **SG-5** · core/compliance · Sigillo sulla pagina di accesso — La pagina di accesso mostra il sigillo con i soli 7 controlli dell'installazione: prima dell'accesso non si sa di quale azienda si tratti. Un'azienda senza conservazione impostata vede il sigillo all'accesso ma non dentro la console.
   - **Contesto**: Coerenza percepita: lo stesso utente vede il sigillo prima di entrare e un avviso ambra dopo (solo se amministra).
   - **Opzioni**: A) com'è ora; B) sigillo all'accesso solo se anche tutte le aziende attive sono verdi (più severo, ma un'azienda trascurata lo toglie a tutte).
   - **Applicato nel frattempo**: A, con la frase «controlli dell'installazione» nella finestra «Cosa verifichiamo» dell'accesso.
-  - **Decisione PO**: —
+  - **Decisione PO**: A (04/12/2026): resta così, all'accesso i soli controlli dell'installazione.
 
 - **SG-6** · core/api (cookie) · Cookie sempre `Secure` con l'indirizzo pubblico in https — Con `platform.public_base` in `https://` il cookie di sessione è ora sempre `Secure`, anche per chi entra in chiaro da indirizzo IP o `localhost` (prima l'eccezione AC-09 lo lasciava senza).
   - **Contesto**: Revisione del sigillo (04/12/2026): il controllo «Collegamento cifrato e cookie sicuri» affermava una cosa non vera finché restava l'eccezione. Effetto: un'installazione con indirizzo pubblico in https raggiunta in chiaro via IP dalla rete interna non mantiene più l'accesso (il browser non rimanda il cookie su http).
   - **Opzioni**: A) com'è ora: con l'indirizzo in https niente accessi in chiaro (più sicuro); B) eccezione per le reti interne, e il controllo del sigillo diventa «cookie sicuri sull'indirizzo pubblico» (testo più debole).
   - **Applicato nel frattempo**: A (prova in `qa/compliance-seal-e2e.sh`).
-  - **Decisione PO**: —
+  - **Decisione PO**: A (04/12/2026): resta così, con l'indirizzo pubblico in https niente accessi in chiaro.
 
 - **SG-7** · core/compliance + superadmin · Controlli del sigillo «non richiesti» — Dal 04/12/2026 il superadmin decide quali dei 9 controlli servono per il sigillo (`sigillo.richiesto_*`, predefinito tutti richiesti, nel DB). Un controllo non richiesto e rosso non toglie il sigillo; resta scritto «non superato, non richiesto» in console, accesso, superadmin e documenti.
   - **Contesto**: Richiesta PO «il superadmin può modificarle quando vuole e con i parametri che vuole». Il rischio è che la pillola «Privacy e sicurezza verificate · GDPR · NIS2» compaia su un'installazione che non rispetta punti importanti (es. nessun backup, modalità di prova): chi guarda solo la pillola non lo vede, lo vede solo aprendo «Cosa verifichiamo» o leggendo il piè di pagina del documento.

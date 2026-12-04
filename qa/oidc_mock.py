@@ -85,7 +85,10 @@ class H(BaseHTTPRequestHandler):
             now = int(time.time()); usr = c['user']
             idc = {'iss': ISS, 'sub': usr['sub'], 'aud': CLIENT, 'iat': now, 'exp': now + 300, 'jti': secrets.token_hex(8),
                    'nonce': 'altro' if c['mode'] == 'bad_nonce' else q.get('nonce'), 'sid': c['sid'], 'email': usr.get('email'),
-                   'email_verified': usr.get('email_verified') in (True, 'true', '1', 1), 'name': usr.get('name'), 'groups': []}
+                   'email_verified': usr.get('email_verified') in (True, 'true', '1', 1), 'name': usr.get('name'), 'groups': [],
+                   # SG-2: metodi di accesso (RFC 8176). Di base password + codice; un utente può averne altri
+                   'amr': usr.get('amr', ['pwd', 'otp'])}
+            if usr.get('acr'): idc['acr'] = usr['acr']
             out = {'token_type': 'Bearer', 'expires_in': 300, 'id_token': sign(idc, 'JWT', OTHER if c['mode'] == 'bad_sig' else None), 'refresh_token': secrets.token_urlsafe(16)}
             if q.get('resource'):
                 roles = usr.get('roles') or ['member']

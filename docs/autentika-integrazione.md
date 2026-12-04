@@ -178,7 +178,22 @@ Con Autentika **attivo** per l'azienda (codice: `api::session_of`, `api::tenant_
   permesso della Centrale (ruolo operatore) e non obbliga ad Autentika. Un nuovo `*.manage` è di
   amministrazione finché non viene dichiarato operativo in `OPERATIONAL_MANAGE_CAPS` (test di unità
   che controlla tutto il catalogo dei permessi);
-- con «Login con Autentika» la sessione (`login_method='autentika'`) ha tutti i permessi.
+- con «Login con Autentika» la sessione (`login_method='autentika'`) ha tutti i permessi **se il token
+  conferma il secondo fattore** (decisione PO SG-2, 04/12/2026, sotto).
+
+**Secondo fattore nel token (SG-2, 04/12/2026).** Il core non si fida della sola configurazione di
+Autentika: legge l'`id_token` (`autentika::mfa_confirmed`). Il secondo fattore è confermato se il
+claim `amr` (RFC 8176, elenco) contiene uno dei metodi ammessi oppure il claim `acr` è uno dei valori
+ammessi. I valori ammessi sono il parametro della piattaforma «Valori del token che confermano la
+verifica in due passaggi» (`autentika.secondo_fattore`, predefinito
+`mfa,otp,hwk,swk,sms,tel,fpt,face,iris,retina,sc,vbm`; confronto senza maiuscole). Facoltativo:
+«Livello di accesso chiesto ad Autentika» (`autentika.acr_richiesto`) aggiunge `acr_values` alla
+richiesta di accesso. Senza conferma la sessione nasce `login_method='autentika_1f'`: chi amministra
+vale come con la password (solo gestione degli allarmi, 403 con `mfa_required`), `/api/me` ha
+`mfa_limited: true` e la console mostra «Verifica in due passaggi non confermata: solo gestione degli
+allarmi» con «Entra di nuovo con Autentika». Il registro (`login_ok`) annota `secondo_fattore`, `amr` e
+`acr`. Chi non amministra entra come sempre. Requisito per YouCo: Autentika deve mettere `amr` (o un
+`acr` concordato) nel token. Prova: `qa/access-compliance-e2e.sh` (il mock OIDC accetta `amr`/`acr`).
 
 **Perché la password resta per gli allarmi.** Un Autentika irraggiungibile o configurato male non
 deve mai lasciare l'azienda senza nessuno che prenda in carico un SOS o un uomo a terra: gli

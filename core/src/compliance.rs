@@ -165,7 +165,7 @@ pub fn evaluate_platform(f: &PlatformFacts) -> Vec<Check> {
     });
     let mut chiaro = vec![];
     if f.mqtt_plain { chiaro.push("porta MQTT in chiaro dei sensori accesa"); }
-    if f.teltonika_plain { chiaro.push("ricezione Teltonika in chiaro (TCP senza cifratura) accesa"); }
+    if f.teltonika_plain { chiaro.push("ricezione Teltonika in chiaro (TCP senza cifratura) accesa: passa i badge alla porta cifrata e spegnila (Parametri della piattaforma › Dispositivi)"); }
     v.push(if chiaro.is_empty() { ck("canali", true, "dispositivi solo su collegamenti cifrati") }
         else { ck("canali", false, chiaro.join("; ")) });
     v.push(gate_check(&f.build_commit, &f.gate));
@@ -198,7 +198,7 @@ pub fn evaluate_tenant(f: &TenantFacts) -> Vec<Check> {
         else if f.retention_days > f.retention_max_days {
             ck("conservazione", false, format!("i dati si cancellano dopo {} giorni: il massimo ammesso per il sigillo è {} giorni", f.retention_days, f.retention_max_days)) }
         else { ck("conservazione", true, format!("i dati si cancellano dopo {} giorni", f.retention_days)) });
-    v.push(if f.autentika_enabled { ck("mfa", true, "gli amministratori entrano con Autentika (secondo fattore del fornitore d'identità)") }
+    v.push(if f.autentika_enabled { ck("mfa", true, "gli amministratori entrano con Autentika e amministrano solo se il token conferma la verifica in due passaggi") }
         else { ck("mfa", false, "gli amministratori entrano solo con la password: attiva l'accesso con Autentika") });
     let (ai_s, ai_c) = match &f.ai {
         AiFacts::None => (ck("ai_sanitari", true, "nessun collegamento all'AI"), ck("canali", true, "nessun collegamento all'AI")),
@@ -278,7 +278,6 @@ pub async fn gather_platform(st: &AppState) -> PlatformFacts {
         .fetch_one(&st.owner_pool).await.ok().flatten();
     let last_failed: bool = sqlx::query_scalar("SELECT NOT ok FROM app.backup_runs ORDER BY at DESC, id DESC LIMIT 1")
         .fetch_optional(&st.owner_pool).await.ok().flatten().unwrap_or(false);
-    let tel = std::env::var("YW_TELTONIKA_PORT").unwrap_or_else(|_| "5027".into());
     PlatformFacts {
         audit: audit_chain(st, "platform").await,
         superadmin_mfa_required: crate::api::superadmin_mfa_required(),
@@ -293,7 +292,7 @@ pub async fn gather_platform(st: &AppState) -> PlatformFacts {
         backup_last_failed: last_failed,
         backup_max_h: crate::settings::platform_int("backup.ore_massime"),
         mqtt_plain: crate::mqtt::plain_wanted(),
-        teltonika_plain: !(tel == "off" || tel == "0"),
+        teltonika_plain: crate::teltonika::plain_wanted(),
         build_commit: GIT_COMMIT.to_string(),
         gate: read_gate(),
     }
@@ -381,7 +380,7 @@ pub async fn recompute_tenants(st: &AppState) {
 /// Parametri della piattaforma che cambiano un controllo: dopo il salvataggio si ricalcola subito,
 /// così il superadmin vede l'effetto senza aspettare l'ora.
 pub fn affects_seal(key: &str) -> bool {
-    key.starts_with("sigillo.") || ["backup.ore_massime", "platform.public_base", "rete.cookie_sicuri", "mqtt.chiaro_attivo"].contains(&key)
+    key.starts_with("sigillo.") || ["backup.ore_massime", "platform.public_base", "rete.cookie_sicuri", "mqtt.chiaro_attivo", "teltonika.chiaro_attivo"].contains(&key)
 }
 
 /// Ricalcolo completo: all'avvio e ogni ora (task dedicato in main.rs).
@@ -609,13 +608,15 @@ pub async fn doc_register(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     let not_required: Vec<String> = if sealed { checks.iter().filter(|c| !c.ok && !c.required).map(|c| c.key.to_string()).collect() } else { vec![] };
     let not_required_labels: Vec<&str> = not_required.iter().map(|k| label(k)).collect();
     let tname: String = sqlx::query_scalar("SELECT name FROM app.tenants WHERE id=$1").bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
+    // SG-4 (decisione PO 04/12/2026): piè di pagina e timbro nella lingua scelta dall'azienda
+    let lang = crate::settings::tenant_text(&st, tid, "documenti.lingua").await;
     for _ in 0..5 {
         let code = new_code();
         let r = sqlx::query("INSERT INTO app.issued_documents(code,tenant_id,title,format,issued_by,sealed,not_required) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING issued_at")
             .bind(&code).bind(tid).bind(&title).bind(&b.format).bind(if s.via_key.is_some() { None } else { Some(s.user_id) }).bind(sealed).bind(&not_required)
             .fetch_one(&st.owner_pool).await;
         match r {
-            Ok(row) => return Ok(Json(json!({"code": code, "sealed": sealed, "not_required": not_required_labels, "tenant": tname,
+            Ok(row) => return Ok(Json(json!({"code": code, "sealed": sealed, "not_required": not_required_labels, "tenant": tname, "lang": lang,
                 "issued_at": row.get::<chrono::DateTime<chrono::Utc>,_>("issued_at").to_rfc3339(), "checked_at": at.map(|a| a.to_rfc3339())}))),
             Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("23505") => continue,
             Err(e) => return Err(ise(e)),

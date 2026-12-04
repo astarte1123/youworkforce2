@@ -37,6 +37,9 @@ pub enum Kind {
     /// UI-06: indirizzo https di un servizio esterno con i segnaposto `need` (es. {z}/{x}/{y});
     /// server senza segnaposto né credenziali (diventa una fonte ammessa nella CSP della console)
     Template { need: &'static [&'static str], example: &'static str },
+    /// SG-4 (04/12/2026): una voce da un elenco chiuso; la pagina mostra solo i nomi leggibili
+    /// (valore salvato, nome a schermo)
+    Choice { options: &'static [(&'static str, &'static str)] },
 }
 
 pub struct Param {
@@ -100,6 +103,11 @@ pub const PARAMS: &[Param] = &[
         label: "Conservazione dei dati",
         help: "Dopo quanti giorni si cancellano automaticamente allarmi chiusi, segnalazioni dei dispositivi non collegate ad allarmi, misure dei sensori IoT, alert IoT chiusi, comandi ai dispositivi già conclusi e report generati con l'AI. 0 = non cancellare mai. Il registro attività si conserva comunque almeno 365 giorni.",
         unit: "giorni", kind: Kind::Int { min: 30, max: 3650, zero_off: true }, default_int: 0, default_text: "", env_fallback: None },
+    // SG-4 (decisione PO 04/12/2026): lingua dei documenti scelta per l'azienda, non da chi li genera
+    Param { key: "documenti.lingua", scope: Scope::Tenant, module: None, section: "Documenti",
+        label: "Lingua del piè di pagina e del timbro dei documenti",
+        help: "Lingua del piè di pagina (data, pagina, codice di verifica), del timbro «Privacy e sicurezza verificate» e del foglio «Verifica» di PDF, stampe, Excel e Markdown. Vale per tutti i documenti dell'azienda, qualunque sia la lingua della console di chi li genera, così chi li riceve li trova sempre uguali. Il contenuto del documento resta nella lingua di chi lo genera.",
+        unit: "", kind: Kind::Choice { options: &[("it", "Italiano"), ("en", "English")] }, default_int: 0, default_text: "it", env_fallback: None },
     Param { key: "ronde.abbandono_margine_min", scope: Scope::Tenant, module: Some("giri"), section: "Ronde",
         label: "Ronda abbandonata: attesa oltre la durata massima",
         help: "Una ronda avviata e mai chiusa viene chiusa d'ufficio e apre l'allarme «Ronda abbandonata» in Centrale quando supera la durata massima del percorso più questi minuti. La guardia potrebbe essere in difficoltà: un valore basso avvisa prima.",
@@ -450,6 +458,20 @@ pub const PARAMS: &[Param] = &[
         label: "Collegamenti contemporanei dei badge GPS Teltonika",
         help: "Quanti badge o localizzatori Teltonika possono restare collegati insieme. Oltre questo numero i nuovi collegamenti vengono rifiutati, così chi apre collegamenti a vuoto non esaurisce il server. Vale per i nuovi collegamenti.",
         unit: "collegamenti", kind: Kind::Int { min: 10, max: 100000, zero_off: false }, default_int: 5000, default_text: "", env_fallback: Some("YW_TELTONIKA_MAX_CONN") },
+    // SG-1 (decisione PO 04/12/2026): ricevitore Teltonika anche cifrato; la porta in chiaro si spegne da qui
+    Param { key: "teltonika.chiaro_attivo", scope: Scope::Platform, module: None, section: "Dispositivi",
+        label: "Badge GPS Teltonika: porta in chiaro (senza cifratura)",
+        help: "1 = i badge Teltonika possono collegarsi anche sulla porta NON cifrata (5027): posizioni, SOS e uomo a terra viaggiano leggibili in rete. 0 = solo la porta cifrata (TLS, 5028), come chiedono le misure ACN e il sigillo «Privacy e sicurezza». PRIMA di spegnerla configura tutti i badge sulla porta cifrata (Teltonika Configurator › GPRS › TLS): spegnendola, i badge collegati in chiaro vengono scollegati entro pochi secondi e quelli non riconfigurati non riescono più a mandare allarmi. Se la porta cifrata non è attiva (manca il certificato del server) non spegnerla.",
+        unit: "0 = spenta, 1 = accesa", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    // SG-2 (decisione PO 04/12/2026): verifica in due passaggi confermata dal token di Autentika
+    Param { key: "autentika.secondo_fattore", scope: Scope::Platform, module: None, section: "Autentika",
+        label: "Valori del token che confermano la verifica in due passaggi",
+        help: "Con Autentika attivo, chi amministra un'azienda amministra solo se il token di Autentika conferma la verifica in due passaggi: il campo «amr» contiene uno di questi metodi (RFC 8176: mfa, otp, hwk…) oppure il campo «acr» è uno di questi valori. Senza conferma entra lo stesso ma solo per la gestione degli allarmi, con l'avviso di attivare la verifica sul suo account Autentika. Separati da virgole.",
+        unit: "", kind: Kind::Text { max: 300 }, default_int: 0, default_text: "mfa,otp,hwk,swk,sms,tel,fpt,face,iris,retina,sc,vbm", env_fallback: None },
+    Param { key: "autentika.acr_richiesto", scope: Scope::Platform, module: None, section: "Autentika",
+        label: "Livello di accesso chiesto ad Autentika (acr_values)",
+        help: "Se impostato, all'avvio dell'accesso YouWorkforce chiede ad Autentika questo livello (parametro OIDC «acr_values»), per esempio quello con la verifica in due passaggi obbligatoria. Vuoto = nessuna richiesta: decide la configurazione di Autentika. Se il valore che Autentika rimanda nel campo «acr» conferma la verifica, aggiungilo anche ai valori qui sopra.",
+        unit: "", kind: Kind::Text { max: 200 }, default_int: 0, default_text: "", env_fallback: None },
     // ---------------- piattaforma: broker MQTT (IO-24 / IO-35, audit 30/11/2026) ----------------
     Param { key: "mqtt.connessioni_max", scope: Scope::Platform, module: None, section: "Broker MQTT dei sensori",
         label: "Collegamenti MQTT contemporanei, in totale",
@@ -543,6 +565,21 @@ pub async fn tenant_int(st: &AppState, tid: Uuid, key: &str) -> i64 {
     v.and_then(|v| v.as_i64()).unwrap_or(def)
 }
 
+/// Testo di un parametro dell'azienda (valore salvato o predefinito del registro). Per le scelte, un
+/// valore salvato che non è più nell'elenco vale il predefinito.
+pub async fn tenant_text(st: &AppState, tid: Uuid, key: &str) -> String {
+    let p = match param(key) { Some(p) => p, None => return String::new() };
+    let v: Option<Value> = sqlx::query_scalar("SELECT value FROM app.tenant_settings WHERE tenant_id=$1 AND key=$2")
+        .bind(tid).bind(key).fetch_optional(&st.owner_pool).await.ok().flatten();
+    let v = v.and_then(|v| v.as_str().map(String::from)).filter(|v| !v.trim().is_empty());
+    match (p.kind, v) {
+        (Kind::Choice { options }, Some(v)) if options.iter().any(|(k, _)| *k == v) => v,
+        (Kind::Choice { .. }, _) => p.default_text.to_string(),
+        (_, Some(v)) => v,
+        (_, None) => p.default_text.to_string(),
+    }
+}
+
 /// Aziende che hanno un valore diverso da zero per un parametro (es. conservazione dei dati).
 pub async fn tenants_with_int(st: &AppState, key: &str) -> Vec<(Uuid, i64)> {
     let rows = sqlx::query("SELECT tenant_id, value FROM app.tenant_settings WHERE key=$1")
@@ -606,6 +643,14 @@ fn validate(p: &Param, v: &Value) -> Result<Value, String> {
             if !ok { return Err(format!("«{}»: dominio non valido, es. avvisi.azienda.it", p.label)); }
             Ok(json!(s))
         }
+        Kind::Choice { options } => {
+            let s = v.as_str().ok_or_else(|| format!("«{}»: scegli una voce dall'elenco", p.label))?.trim();
+            if !options.iter().any(|(k, _)| *k == s) {
+                let names: Vec<&str> = options.iter().map(|(_, l)| *l).collect();
+                return Err(format!("«{}»: scegli una di queste voci: {}", p.label, names.join(", ")));
+            }
+            Ok(json!(s))
+        }
     }
 }
 
@@ -617,6 +662,7 @@ fn kind_json(k: &Kind) -> Value {
         Kind::Domain => json!({"type":"domain"}),
         Kind::IpList => json!({"type":"iplist"}),
         Kind::Template { example, .. } => json!({"type":"template","example":example,"empty":"nessun servizio esterno"}),
+        Kind::Choice { options } => json!({"type":"choice","options": options.iter().map(|(v, l)| json!({"value":v,"label":l})).collect::<Vec<_>>()}),
     }
 }
 fn default_json(p: &Param) -> Value {
@@ -791,6 +837,9 @@ mod tests {
                 assert!(min <= max);
                 assert!((p.default_int >= min && p.default_int <= max) || (zero_off && p.default_int == 0), "predefinito fuori limiti {}", p.key);
             }
+            if let Kind::Choice { options } = p.kind {
+                assert!(options.iter().any(|(k, _)| *k == p.default_text), "predefinito non tra le voci {}", p.key);
+            }
             assert!(p.env_fallback.is_none() || p.scope == Scope::Platform, "fallback env solo per la piattaforma: {}", p.key);
         }
     }
@@ -820,6 +869,11 @@ mod tests {
         assert!(validate(pl, &json!(2)).is_err());
         assert_eq!(env_int("on"), Some(1)); assert_eq!(env_int("OFF"), Some(0)); assert_eq!(env_int("1"), Some(1)); assert_eq!(env_int("boh"), None);
         assert_eq!(param("iot.rientro_campioni").unwrap().default_int, 3);
+        // SG-4: lingua dei documenti, solo voci dell'elenco
+        let dl = param("documenti.lingua").unwrap();
+        assert_eq!(validate(dl, &json!("en")).unwrap(), json!("en"));
+        assert!(validate(dl, &json!("fr")).unwrap_err().contains("Italiano, English"));
+        assert!(validate(dl, &json!(1)).is_err());
         // superadmin: mai sotto 12
         assert!(validate(param("sicurezza.password_superadmin_min").unwrap(), &json!(8)).is_err());
         // UI-06: servizi di mappe e indirizzi, predefinito nessuno, solo https con server semplice

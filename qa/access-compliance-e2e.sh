@@ -192,6 +192,24 @@ rm -f "$J/AU"; L1=$(loc -c "$J/AU" "$BASE/api/auth/oidc/start?tenant=$SLUG&retur
 C=$(code AU GET /api/users); [ "$C" = "200" ] && call AU GET /api/me | py "d['password_limited']==False and 'admin' in d['caps']" | grep -q True \
   && ok "con Autentika l'amministratore amministra" || no "admin autentika" "$C"
 [ "$(sql "SELECT count(*) FROM app.sessions WHERE tenant_id='$TID' AND login_method='autentika'")" -ge 1 ] && ok "sessione registrata come nata da Autentika" || no "login_method" "-"
+# SG-2 (decisione PO 04/12/2026): il token deve confermare la verifica in due passaggi (amr/acr)
+curl -s -o /dev/null -X POST "$M/_mock/user" -H 'content-type: application/json' -d "{\"sub\":\"user_acc$R-0000-0000-0000-000000000001\",\"email\":\"a@$SLUG.test\",\"email_verified\":true,\"roles\":[\"admin\"],\"amr\":[\"pwd\"]}"
+rm -f "$J/AU1"; L1=$(loc -c "$J/AU1" "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html"); L2=$(loc "$L1"); L3=$(loc -b "$J/AU1" -c "$J/AU1" "$L2")
+[ "$L3" = "/app.html" ] && ok "SG-2: Autentika con la sola password (amr=pwd): l'accesso riesce" || no "flusso 1 fattore" "$L3"
+B=$(call AU1 GET /api/users); C=$(code AU1 GET /api/users)
+[ "$C" = "403" ] && echo "$B" | py "d.get('mfa_required')==True and 'verifica in due passaggi' in d['error']" | grep -q True \
+  && ok "SG-2: senza verifica in due passaggi confermata l'amministratore NON amministra (messaggio chiaro)" || no "1 fattore amministra" "$C $B"
+call AU1 GET /api/me | py "d['password_limited'] and 'verifica in due passaggi' in d['password_limited_msg'] and 'admin' not in d['caps'] and 'incidents.handle' in d['caps']" | grep -q True \
+  && ok "SG-2: /me limitato alla gestione degli allarmi, con l'avviso di attivare la verifica" || no "me 1 fattore" "$(call AU1 GET /api/me)"
+C=$(code AU1 GET /api/incidents); [ "$C" = "200" ] && ok "SG-2: la Centrale resta disponibile (allarmi mai fuori)" || no "centrale 1 fattore" "$C"
+[ "$(sql "SELECT count(*) FROM app.sessions WHERE tenant_id='$TID' AND login_method='autentika_1f'")" -ge 1 ] && ok "SG-2: sessione registrata come Autentika senza secondo fattore" || no "login_method 1f" "-"
+[ "$(sql "SELECT detail->>'secondo_fattore' FROM app.audit_log WHERE tenant_id='$TID' AND action='login_autentika' ORDER BY at DESC LIMIT 1")" = "false" ] && ok "SG-2: registro: accesso senza secondo fattore annotato" || no "audit 1 fattore" "-"
+# livello di accesso chiesto ad Autentika (acr_values), dai Parametri della piattaforma
+SA POST /api/superadmin/params '{"key":"autentika.acr_richiesto","value":"urn:autentika:mfa"}' >/dev/null
+L1=$(loc "$BASE/api/auth/oidc/start?tenant=$SLUG&return_to=/app.html")
+echo "$L1" | grep -q "acr_values=urn%3Aautentika%3Amfa" && ok "SG-2: livello di accesso chiesto ad Autentika (acr_values)" || no "acr_values" "$L1"
+SA POST /api/superadmin/params '{"key":"autentika.acr_richiesto","value":null}' >/dev/null
+curl -s -o /dev/null -X POST "$M/_mock/user" -H 'content-type: application/json' -d "{\"sub\":\"user_acc$R-0000-0000-0000-000000000001\",\"email\":\"a@$SLUG.test\",\"email_verified\":true,\"roles\":[\"admin\"]}"
 # via d'emergenza 1: impersonazione del superadmin (IdP mal configurato)
 curl -s -o /dev/null -b "$J/sa" -c "$J/IMP" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants/$TID/impersonate" -d '{}'
 C=$(code IMP GET /api/users); [ "$C" = "200" ] && ok "emergenza: il superadmin impersona l'azienda e amministra (Autentika non serve)" || no "impersonazione" "$C"

@@ -678,6 +678,8 @@ function paramInput(p){
   const id='prm_'+p.key.replace(/\W/g,'_'); const k=p.kind||{};
   const v=p.value==null?'':p.value;
   if(k.type==='int') return `<input id="${id}" type="number" inputmode="numeric" step="1" min="${k.zero_off?0:k.min}" max="${k.max}" value="${esc(v)}" style="width:9em" aria-describedby="${id}_h"> <span class="small mut">${esc(p.unit||'')}</span>`;
+  // SG-4: scelta da un elenco chiuso; a schermo solo i nomi leggibili
+  if(k.type==='choice') return `<select id="${id}" aria-describedby="${id}_h" style="width:auto">${(k.options||[]).map(o=>`<option value="${esc(o.value)}"${String(o.value)===String(v)?' selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
   const ph=k.type==='template'?(k.example||''):k.type==='url'?'https://…':(k.type==='domain'?'esempio.it':'');
   return `<input id="${id}" type="${k.type==='url'?'url':'text'}" value="${esc(v)}" placeholder="${ph}" style="width:min(28em,100%)" aria-describedby="${id}_h">`;
 }
@@ -694,7 +696,8 @@ function paramsHtml(list, endpoint, reload){
   const secs=[...new Set(list.map(p=>p.section))];
   return secs.map(sec=>`<div class="card pad" style="margin-top:var(--s-12)"><h2>${esc(sec)}</h2>
     ${list.filter(p=>p.section===sec).map(p=>{ const id='prm_'+p.key.replace(/\W/g,'_');
-      const def=(p.default===''||p.default==null)?`<span>${esc((p.kind&&p.kind.empty)||'nessuno')}</span>`:(esc(p.default)+(p.unit?` <span>${esc(p.unit)}</span>`:''));
+      const opt=(p.kind&&p.kind.type==='choice')?(p.kind.options||[]).find(o=>String(o.value)===String(p.default)):null;
+      const def=opt?esc(opt.label):(p.default===''||p.default==null)?`<span>${esc((p.kind&&p.kind.empty)||'nessuno')}</span>`:(esc(p.default)+(p.unit?` <span>${esc(p.unit)}</span>`:''));
       const src=p.source?` · <b>${esc(PARAM_SRC[p.source]||p.source)}</b>`:(p.custom?' · <b>personalizzato</b>':' · <b>in uso il predefinito</b>');
       const who=p.updated_by?` · <span>${p.updated_at?'modificato da '+esc(p.updated_by)+' il '+esc(new Date(p.updated_at).toLocaleString(UI_LOCALE())):'modificato da '+esc(p.updated_by)}</span>`:'';
       return `<div style="border-top:1px solid var(--line-soft);padding:var(--s-10) 0">

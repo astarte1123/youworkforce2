@@ -46,6 +46,17 @@ Configurazione: `YW_TELTONIKA_PORT` (default **5027**; `off`/`0` disabilita). Il
 core e logga `teltonika edge TCP in ascolto su 0.0.0.0:<porta>`. Sul tracker (Teltonika
 Configurator o SMS) si imposta come server l'indirizzo di YouWorkforce e la porta TCP.
 
+**Porta cifrata (TLS, decisione PO SG-1, 04/12/2026).** Con un certificato (`YW_TELTONIKA_TLS_CERT` e
+`YW_TELTONIKA_TLS_KEY`, file PEM; senza, si usa quello MQTT `YW_MQTT_TLS_CERT/KEY`) il core apre anche la
+porta cifrata `YW_TELTONIKA_TLS_PORT` (predefinita **5028**): stesso protocollo, dentro TLS (handshake entro
+10 s). Sul badge: Teltonika Configurator › GPRS › server con **TLS/DTLS** attivo e porta 5028 (il certificato
+della CA va caricato sul badge se non è pubblico). La porta in chiaro si spegne senza riavvio dal superadmin
+(Parametri della piattaforma › Dispositivi › «Badge GPS Teltonika: porta in chiaro», `teltonika.chiaro_attivo`
+= 0): entro 5 secondi smette di accettare e chiude i collegamenti in chiaro già aperti; la porta cifrata
+continua. Prima di spegnerla vanno passati tutti i badge alla porta cifrata, altrimenti non mandano più
+allarmi. Con la porta in chiaro accesa il sigillo resta rosso su «Nessun canale in chiaro». Prova:
+`qa/teltonika-tls-e2e.sh`.
+
 ### Badge rifiutati e verifica del collegamento (mig `0136`)
 
 Un badge rifiutato riprova da solo all'infinito e prima nessuno lo sapeva. Ora ogni rifiuto
@@ -328,7 +339,8 @@ l'onboarding sul campo.
 Dopo l'onboarding (Dispositivi & App → *Aggiungi guidato*) la console mostra una **guida di
 collegamento specifica per protocollo**:
 
-- **Teltonika**: passi numerati con **server = indirizzo di YouWorkforce, porta TCP 5027**. Nessuna
+- **Teltonika**: passi numerati con **server = indirizzo di YouWorkforce, porta TCP 5028 con TLS** se la
+  porta cifrata è attiva (altrimenti 5027 in chiaro). Nessuna
   chiave da copiare: il device si identifica con l'IMEI, già registrato.
 - **Smartphone (OsmAnd)**: indirizzo pronto da incollare nell'app (contiene già la chiave).
 - Chiave di collegamento e invio JSON HTTP restano disponibili sotto **«Altre opzioni»**.
@@ -337,7 +349,8 @@ collegamento specifica per protocollo**:
 
 Autenticazione = IMEI censito (Teltonika) o chiave di collegamento legata al dispositivo (HTTP): un
 payload non può spacciarsi per un altro dispositivo e il tenant non deriva mai dal contenuto. Per
-deployment pubblici usare rete/VPN o un reverse-proxy TCP con allowlist per la porta 5027.
+deployment pubblici usare la porta cifrata 5028 (TLS) e spegnere quella in chiaro; in più rete/VPN o
+allowlist.
 
 ## Prove
 

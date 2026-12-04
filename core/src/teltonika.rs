@@ -6,8 +6,10 @@
 // IMEI censiti. Rispondiamo con il numero di record accettati come da specifica.
 
 use crate::state::AppState;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use tokio::sync::watch;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{mpsc, oneshot};
@@ -102,36 +104,112 @@ fn parse_cmd_response(data: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(&data[7..7+size]).to_string())
 }
 
-/// Avvia il listener TCP se configurato. `YW_TELTONIKA_PORT` = "off" disabilita; default 5027.
+// ---- Collegamenti: cifrato (TLS) e in chiaro (SG-1, decisione PO 04/12/2026) ----
+// - cifrato: porta `YW_TELTONIKA_TLS_PORT` (predefinita 5028) se c'è un certificato
+//   (`YW_TELTONIKA_TLS_CERT`/`YW_TELTONIKA_TLS_KEY`, altrimenti quello del broker MQTT). Stesso protocollo
+//   Codec 8/8E dentro TLS: i Teltonika lo supportano (Configurator › GPRS › TLS).
+// - in chiaro: porta `YW_TELTONIKA_PORT` (5027) accesa o spenta a caldo dal parametro della piattaforma
+//   «teltonika.chiaro_attivo» (predefinito acceso: i badge già installati non perdono gli allarmi).
+//   Spegnendola, i badge collegati in chiaro vengono scollegati: prima vanno passati alla porta cifrata.
+//   `YW_TELTONIKA_PORT=off` la vieta sempre. Il sigillo è rosso finché la porta in chiaro è accesa.
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+struct Open;
+impl Drop for Open { fn drop(&mut self) { OPEN.fetch_sub(1, Ordering::Relaxed); } }
+static TLS_PORT: OnceLock<u16> = OnceLock::new();
+static PLAIN_PORT: AtomicU16 = AtomicU16::new(0);
+fn plain_tx() -> &'static watch::Sender<bool> {
+    static T: OnceLock<watch::Sender<bool>> = OnceLock::new();
+    T.get_or_init(|| watch::channel(false).0)
+}
+
+/// La porta in chiaro deve essere aperta? (parametro della piattaforma; `YW_TELTONIKA_PORT=off` la vieta)
+pub fn plain_wanted() -> bool {
+    let port = std::env::var("YW_TELTONIKA_PORT").unwrap_or_default();
+    if port == "off" || port == "0" { return false; }
+    crate::settings::platform_int("teltonika.chiaro_attivo") == 1
+}
+/// (porta cifrata, porta in chiaro) su cui il ricevitore è davvero in ascolto; None = non attiva.
+pub fn ports() -> (Option<u16>, Option<u16>) {
+    let p = PLAIN_PORT.load(Ordering::Relaxed);
+    (TLS_PORT.get().copied(), (p != 0).then_some(p))
+}
+
+/// Avvia i ricevitori: cifrato (se c'è il certificato) e in chiaro sorvegliato dal parametro.
 pub async fn serve(st: AppState) {
-    let port = std::env::var("YW_TELTONIKA_PORT").unwrap_or_else(|_| "5027".into());
-    if port == "off" || port == "0" { tracing::info!("teltonika edge disabilitato"); return; }
-    let addr = format!("0.0.0.0:{port}");
-    let listener = match TcpListener::bind(&addr).await {
-        Ok(l) => l,
-        Err(e) => { tracing::warn!("teltonika: bind {addr} fallito: {e}"); return; }
-    };
-    tracing::info!("teltonika edge TCP in ascolto su {addr}");
-    // GP-06: massimo collegamenti insieme (prima nessun limite: esauribile da chiunque).
-    // Predefinito 5000. IO-35: in Parametri (teltonika.connessioni_max); YW_TELTONIKA_MAX_CONN resta
-    // come valore d'installazione se il parametro non è impostato. Riletto a ogni collegamento.
-    static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    struct Open;
-    impl Drop for Open { fn drop(&mut self) { OPEN.fetch_sub(1, std::sync::atomic::Ordering::Relaxed); } }
+    let tls = crate::mqtt::load_tls("YW_TELTONIKA_TLS_CERT", "YW_TELTONIKA_TLS_KEY", "teltonika")
+        .or_else(|| crate::mqtt::load_tls("YW_MQTT_TLS_CERT", "YW_MQTT_TLS_KEY", "teltonika"));
+    let tport = std::env::var("YW_TELTONIKA_TLS_PORT").unwrap_or_else(|_| "5028".into());
+    match tls {
+        Some(acc) if tport != "off" && tport != "0" => {
+            let addr = format!("0.0.0.0:{tport}");
+            match TcpListener::bind(&addr).await {
+                Ok(l) => {
+                    if let Ok(a) = l.local_addr() { let _ = TLS_PORT.set(a.port()); }
+                    tracing::info!("teltonika edge CIFRATO (TLS) in ascolto su {addr}");
+                    let st2 = st.clone();
+                    tokio::spawn(async move { accept_loop(st2, l, Some(acc)).await; });
+                }
+                Err(e) => tracing::warn!("teltonika tls: bind {addr} fallito: {e}"),
+            }
+        }
+        Some(_) => tracing::info!("teltonika: collegamento cifrato disattivato (YW_TELTONIKA_TLS_PORT=off)"),
+        None => tracing::info!("teltonika: nessun certificato, solo collegamento in chiaro (YW_TELTONIKA_TLS_CERT/KEY)"),
+    }
+    let port = std::env::var("YW_TELTONIKA_PORT").ok().filter(|p| p != "off" && p != "0").unwrap_or_else(|| "5027".into());
+    let mut task: Option<tokio::task::JoinHandle<()>> = None;
+    let mut warned = false;
+    loop {
+        let want = plain_wanted();
+        plain_tx().send_replace(want);   // spenta: i collegamenti in chiaro aperti si chiudono
+        if want && task.is_none() {
+            let addr = format!("0.0.0.0:{port}");
+            match TcpListener::bind(&addr).await {
+                Ok(l) => {
+                    if let Ok(a) = l.local_addr() { PLAIN_PORT.store(a.port(), Ordering::Relaxed); }
+                    tracing::warn!("teltonika edge IN CHIARO in ascolto su {addr} (parametro «teltonika.chiaro_attivo»): posizioni e allarmi viaggiano leggibili");
+                    let st2 = st.clone();
+                    task = Some(tokio::spawn(async move { accept_loop(st2, l, None).await; }));
+                    warned = false;
+                }
+                Err(e) => { if !warned { tracing::warn!("teltonika: bind {addr} fallito: {e}"); warned = true; } }
+            }
+        } else if !want {
+            if let Some(t) = task.take() {
+                t.abort();
+                PLAIN_PORT.store(0, Ordering::Relaxed);
+                tracing::info!("teltonika in chiaro spento (parametro «teltonika.chiaro_attivo»)");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    }
+}
+
+async fn accept_loop(st: AppState, listener: TcpListener, tls: Option<tokio_rustls::TlsAcceptor>) {
+    // GP-06: massimo collegamenti insieme (cifrati + in chiaro). Predefinito 5000. IO-35: in Parametri
+    // (teltonika.connessioni_max); YW_TELTONIKA_MAX_CONN resta come valore d'installazione. Riletto a
+    // ogni collegamento.
     loop {
         match listener.accept().await {
             Ok((sock, peer)) => {
                 let st = st.clone();
                 let max_conn = crate::settings::platform_int("teltonika.connessioni_max").max(1) as usize;
-                if OPEN.load(std::sync::atomic::Ordering::Relaxed) >= max_conn {
+                if OPEN.load(Ordering::Relaxed) >= max_conn {
                     tracing::warn!("teltonika: troppi collegamenti aperti, rifiutato {peer}"); drop(sock); continue; }
-                OPEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                OPEN.fetch_add(1, Ordering::Relaxed);
                 let permit = Open;
+                let tls = tls.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
-                    if let Err(e) = handle(st, sock, peer.to_string()).await {
-                        tracing::debug!("teltonika[{peer}]: chiusa ({e})");
-                    }
+                    let r = match tls {
+                        // la cifratura deve completarsi entro il tempo dell'identificazione (10 s)
+                        Some(acc) => match tokio::time::timeout(std::time::Duration::from_secs(10), acc.accept(sock)).await {
+                            Ok(Ok(s)) => handle(st, s, peer.to_string(), None).await,
+                            Ok(Err(e)) => { tracing::debug!("teltonika tls[{peer}]: cifratura non riuscita ({e})"); Ok(()) }
+                            Err(_) => Ok(()),
+                        },
+                        None => handle(st, sock, peer.to_string(), Some(plain_tx().subscribe())).await,
+                    };
+                    if let Err(e) = r { tracing::debug!("teltonika[{peer}]: chiusa ({e})"); }
                 });
             }
             Err(e) => { tracing::warn!("teltonika accept: {e}"); tokio::time::sleep(std::time::Duration::from_millis(200)).await; }
@@ -139,7 +217,18 @@ pub async fn serve(st: AppState) {
     }
 }
 
-async fn handle(st: AppState, mut sock: TcpStream, peer: String) -> std::io::Result<()> {
+/// Si risolve quando la porta in chiaro viene spenta (valore false).
+async fn plain_switched_off(w: &mut watch::Receiver<bool>) {
+    loop {
+        if !*w.borrow_and_update() { return; }
+        if w.changed().await.is_err() { std::future::pending::<()>().await; }
+    }
+}
+
+/// Un collegamento (cifrato o in chiaro). `plain` = Some per quelli in chiaro: si chiudono quando la
+/// porta in chiaro viene spenta.
+async fn handle<S>(st: AppState, mut sock: S, peer: String, plain: Option<watch::Receiver<bool>>) -> std::io::Result<()>
+where S: AsyncRead + AsyncWrite + Unpin + Send + 'static {
     // 1) handshake IMEI: [u16 len][ascii imei]
     let mut lenb = [0u8; 2];
     // GP-06: l'identificazione deve arrivare entro 10 secondi
@@ -182,7 +271,7 @@ async fn handle(st: AppState, mut sock: TcpStream, peer: String) -> std::io::Res
     tracing::info!("teltonika: IMEI {imei} accettato (tenant {tid})");
 
     // registra la connessione per i comandi GPRS (codec12) e separa read/write
-    let (mut rd, mut wr) = sock.into_split();
+    let (mut rd, mut wr) = tokio::io::split(sock);
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let pending: Arc<Mutex<Option<oneshot::Sender<String>>>> = Arc::new(Mutex::new(None));
     let conn_id = next_conn_id();
@@ -198,7 +287,7 @@ async fn handle(st: AppState, mut sock: TcpStream, peer: String) -> std::io::Res
     });
 
     // reader loop: AVL (ingest) + risposte comando (codec12 type 0x06 -> fulfill pending)
-    let res = read_loop(&st, tid, did, &imei, &source, io_alarm_map, &pending, &cmd_tx, &mut rd).await;
+    let res = read_loop(&st, tid, did, &imei, &source, io_alarm_map, &pending, &cmd_tx, &mut rd, plain).await;
     {
         // rimuove SOLO la propria voce: una riconnessione più recente resta registrata
         let mut reg = registry().lock().unwrap();
@@ -213,7 +302,7 @@ async fn read_loop(st: &AppState, tid: uuid::Uuid, did: uuid::Uuid, imei: &str, 
     mut io_alarm_map: HashMap<i64,String>,
     pending: &Arc<Mutex<Option<oneshot::Sender<String>>>>,
     ack_tx: &mpsc::UnboundedSender<Vec<u8>>,
-    rd: &mut tokio::net::tcp::OwnedReadHalf) -> std::io::Result<()> {
+    rd: &mut (impl AsyncRead + Unpin), mut plain: Option<watch::Receiver<bool>>) -> std::io::Result<()> {
     // SL-16: la mappa IO -> allarme si rilegge ogni minuto (prima una volta per connessione: una
     // modifica della configurazione valeva solo dopo che il badge si ricollegava)
     let mut map_loaded = std::time::Instant::now();
@@ -225,8 +314,16 @@ async fn read_loop(st: &AppState, tid: uuid::Uuid, did: uuid::Uuid, imei: &str, 
         let mut head = [0u8; 8];
         // GP-06 (audit 30/11): un collegamento muto per 20 minuti si chiude (prima restava «collegato
         // adesso» per sempre). Il badge, se vivo, si ricollega da solo.
-        match tokio::time::timeout(std::time::Duration::from_secs(20 * 60), rd.read_exact(&mut head)).await {
-            Ok(Ok(_)) => {}, _ => return Ok(()) }
+        let read = tokio::time::timeout(std::time::Duration::from_secs(20 * 60), rd.read_exact(&mut head));
+        let got = match plain.as_mut() {
+            // SG-1: porta in chiaro spenta dal superadmin -> il collegamento in chiaro si chiude
+            Some(w) => tokio::select! {
+                r = read => r,
+                _ = plain_switched_off(w) => { tracing::info!("teltonika: IMEI {imei} scollegato: porta in chiaro spenta"); return Ok(()); }
+            },
+            None => read.await,
+        };
+        match got { Ok(Ok(_)) => {}, _ => return Ok(()) }
         let data_len = u32::from_be_bytes([head[4],head[5],head[6],head[7]]) as usize;
         if data_len == 0 || data_len > 1_000_000 { return Ok(()); }
         let mut buf = vec![0u8; data_len + 4]; // data + CRC16(4)

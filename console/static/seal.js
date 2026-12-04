@@ -93,22 +93,34 @@ async function sealDocFinish(info, data){
   if(!info||!info.code) return;
   try{ const h=await sealSha256(data); if(h) await api('/documents/'+encodeURIComponent(info.code)+'/hash',{method:'PUT',body:JSON.stringify({sha256:h})}); }catch(e){}
 }
+// SG-4 (decisione PO 04/12/2026): piè di pagina, timbro, foglio «Verifica» e riga Markdown nella lingua
+// scelta dall’azienda (Parametri › Documenti, il core la manda in info.lang), non in quella della console
+// di chi genera. L’inglese viene dal dizionario /i18n-en.js (frasi e modelli), qualunque sia la lingua
+// dell’interfaccia. Il contenuto del documento resta com’è.
+function sealDocLang(info){ return info&&info.lang==='en'?'en':'it'; }
+function sealDocLoc(info){ return sealDocLang(info)==='en'?'en-GB':'it-IT'; }
+function sealT(info, s){ return (sealDocLang(info)==='en'&&window.ywI18n)?ywI18n.tr(s):s; }
+function sealDay(info, d){ return d.toLocaleDateString(sealDocLoc(info),{day:'2-digit',month:'2-digit',year:'numeric'}); }
+function sealHm(info, d){ return d.toLocaleTimeString(sealDocLoc(info),{hour:'2-digit',minute:'2-digit'}); }
 // Controlli non superati ma non richiesti dal superadmin quando il documento è nato (il timbro c'è per quella regola).
-function sealNotReq(info){ const n=info&&info.sealed&&info.not_required||[]; return n.length?'Sigillo con controlli non superati ma non richiesti da chi gestisce la piattaforma: '+n.join(', ')+'.':''; }
+function sealNotReq(info){ const n=info&&info.sealed&&info.not_required||[]; if(!n.length) return '';
+  const names=n.map(x=>sealT(info,x)).join(', ');
+  return sealT(info,`Sigillo con controlli non superati ma non richiesti da chi gestisce la piattaforma: ${names}.`); }
 function sealFootLines(info, page, pages){
   const d=new Date(info&&info.issued_at||Date.now());
-  const l1='Generato da YouWorkforce il '+d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+(pages?` · Pagina ${page} di ${pages}`:'');
-  const l2=info&&info.code?`Codice di verifica ${info.code} — per controllare che il documento sia autentico e non modificato: Console › Verifica documento.`:'';
+  const l1=sealT(info,`Generato da YouWorkforce il ${sealDay(info,d)} alle ${sealHm(info,d)}`)+(pages?' · '+sealT(info,`Pagina ${page} di ${pages}`):'');
+  const l2=info&&info.code?sealT(info,`Codice di verifica ${info.code} — per controllare che il documento sia autentico e non modificato: Console › Verifica documento.`):'';
   return [l1,l2,sealNotReq(info)].filter(Boolean);
 }
 // Timbro circolare (variante B del bozzetto): solo se il documento nasce con il sigillo.
 function sealStampSvg(info, size, color){
-  const c=color||'#0F7B4F', id='ring'+Math.random().toString(36).slice(2,8), dt=sealDate(info&&info.issued_at);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 118 118" role="img" aria-label="Sigillo: privacy e sicurezza verificate il ${dt}, GDPR e NIS2">
+  const c=color||'#0F7B4F', id='ring'+Math.random().toString(36).slice(2,8), dt=sealDay(info,new Date(info&&info.issued_at||Date.now()));
+  const ring=sealT(info,`VERIFICATO ${dt}`), aria=sealT(info,`Sigillo «Privacy e sicurezza verificate» del ${dt}, GDPR e NIS2`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 118 118" role="img" aria-label="${sealEsc(aria)}" data-noi18n>
     <defs><path id="${id}" d="M59,59 m-44,0 a44,44 0 1,1 88,0 a44,44 0 1,1 -88,0"/></defs>
     <circle cx="59" cy="59" r="56" fill="none" stroke="${c}" stroke-opacity=".7" stroke-width="2"/>
     <circle cx="59" cy="59" r="34" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width="1"/>
-    <text font-family="Inter,Arial,sans-serif" font-size="9.6" font-weight="700" letter-spacing="1.6" fill="${c}" fill-opacity=".85"><textPath href="#${id}">VERIFICATO ${dt} · GDPR · NIS2 ·</textPath></text>
+    <text font-family="Inter,Arial,sans-serif" font-size="9.6" font-weight="700" letter-spacing="1.6" fill="${c}" fill-opacity=".85"><textPath href="#${id}">${sealEsc(ring)} · GDPR · NIS2 ·</textPath></text>
     <path d="M59 40 l14 5 v11 c0 9 -6 15 -14 19 c-8 -4 -14 -10 -14 -19 v-11 z" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>
     <path d="M52 57 l5 5 l9 -10" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
@@ -135,24 +147,25 @@ async function sealPdfFooter(doc, info){
   doc.setTextColor(0,0,0);
 }
 // Piè di pagina HTML per le stampe dal browser (rapporti, commesse): la stampa non è un file che
-// YouWorkforce vede, quindi qui c'è il codice ma non l'impronta.
+// YouWorkforce vede, quindi qui c'è il codice ma non l'impronta. data-noi18n: è già nella lingua dei
+// documenti, il traduttore della console non deve cambiarla.
 function sealPrintFoot(info){
-  return `<div class="seal-foot"><div style="flex:1">${sealFootLines(info).map(sealEsc).join('<br>').replace(/(YW-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/,'<span class="seal-code">$1</span>')}</div>${info&&info.sealed?sealStampSvg(info,84):''}</div>`;
+  return `<div class="seal-foot" data-noi18n lang="${sealDocLang(info)}"><div style="flex:1">${sealFootLines(info).map(sealEsc).join('<br>').replace(/(YW-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/,'<span class="seal-code">$1</span>')}</div>${info&&info.sealed?sealStampSvg(info,84):''}</div>`;
 }
 // Foglio «Verifica» per Excel.
 function sealXlsxSheet(info, title){
-  const d=new Date(info&&info.issued_at||Date.now());
-  return [['Documento',title],['Generato da','YouWorkforce'],['Azienda',info&&info.tenant||''],['Generato il',d.toLocaleString('it-IT')],
-    ['Codice di verifica',info&&info.code||'non disponibile'],
-    ['Sigillo',info&&info.sealed?'Privacy e sicurezza verificate · GDPR · NIS2 (tutti i controlli automatici richiesti superati alla generazione)'+(sealNotReq(info)?' — '+sealNotReq(info):''):'non presente (controlli automatici richiesti non tutti superati alla generazione)'],
-    ['Come verificare','Console › Verifica documento: inserisci il codice e, se vuoi, carica questo file per controllare che non sia stato modificato.'],
-    ['Nota',SEAL_NOTE]];
+  const d=new Date(info&&info.issued_at||Date.now()), t=x=>sealT(info,x);
+  return [[t('Documento'),title],[t('Generato da'),'YouWorkforce'],[t('Azienda'),info&&info.tenant||''],[t('Generato il'),d.toLocaleString(sealDocLoc(info))],
+    [t('Codice di verifica'),info&&info.code||t('non disponibile')],
+    [t('Sigillo'),info&&info.sealed?t('Privacy e sicurezza verificate · GDPR · NIS2 (tutti i controlli automatici richiesti superati alla generazione)')+(sealNotReq(info)?' — '+sealNotReq(info):''):t('non presente (controlli automatici richiesti non tutti superati alla generazione)')],
+    [t('Come verificare'),t('Console › Verifica documento: inserisci il codice e, se vuoi, carica questo file per controllare che non sia stato modificato.')],
+    [t('Nota'),t(SEAL_NOTE)]];
 }
 function sealMdLine(info){
   const d=new Date(info&&info.issued_at||Date.now());
-  return '\n---\n_Generato da YouWorkforce il '+d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})
-    +(info&&info.code?' · codice di verifica '+info.code+' (Console › Verifica documento)':'')
-    +(info&&info.sealed?' · Privacy e sicurezza verificate · GDPR · NIS2':'')+(sealNotReq(info)?' · '+sealNotReq(info):'')+'_\n';
+  return '\n---\n_'+sealT(info,`Generato da YouWorkforce il ${sealDay(info,d)} alle ${sealHm(info,d)}`)
+    +(info&&info.code?' · '+sealT(info,`codice di verifica ${info.code} (Console › Verifica documento)`):'')
+    +(info&&info.sealed?' · '+sealT(info,'Privacy e sicurezza verificate')+' · GDPR · NIS2':'')+(sealNotReq(info)?' · '+sealNotReq(info):'')+'_\n';
 }
 
 // ---------------------------------------------------------------- Verifica documento
