@@ -27,6 +27,15 @@ for (const f of ['console/static/app.html', 'console/static/superadmin.html', 'c
   for (const k of names) c[k] = (c[k] || 0) + 1;
   for (const [k, v] of Object.entries(c)) if (v > 1) { bad++; console.log(`FAIL  ${f}: «${k}» dichiarata ${v} volte a livello di pagina (anche con app.js)`); }
 }
+// funzione di app.js ridefinita da una pagina con un significato diverso (04/12/2026: stateLabel(o)
+// dell'app operaio sovrascriveva stateLabel(s) di chip(): ogni intervento appariva «da fare»).
+// Ammesse solo le ridefinizioni volute, elencate qui con il motivo.
+const OVERRIDE_OK = { 'console/static/worker/index.html': ['sessionExpired'] };  // l'app chiude anche SOS e battito
+const appfn = new Set([...fs.readFileSync('console/static/app.js', 'utf8').matchAll(/^(?:async )?function ([A-Za-z0-9_$]+)\(/gm)].map(x => x[1]));
+for (const f of ['console/static/app.html', 'console/static/superadmin.html', 'console/static/worker/index.html']) {
+  for (const mm of fs.readFileSync(f, 'utf8').matchAll(/^(?:async )?function ([A-Za-z0-9_$]+)\(/gm))
+    if (appfn.has(mm[1]) && !(OVERRIDE_OK[f] || []).includes(mm[1])) { bad++; console.log(`FAIL  ${f}: ridefinisce ${mm[1]}() di app.js (rinominarla o, se voluto, elencarla in OVERRIDE_OK)`); }
+}
 for (const f of ['app.js', 'i18n.js', 'i18n-en.js']) {
   try { new vm.Script(fs.readFileSync('console/static/' + f, 'utf8'), { filename: f }); n++; }
   catch (e) { bad++; console.log(`FAIL  ${f}: ` + e.message); } }

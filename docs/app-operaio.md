@@ -81,6 +81,12 @@ giornata e quella delle proprie squadre.
   note di accesso.
 - L'app mostra il problema del piano attuale: l'intervento 3 inizia prima che finisca il 2.
 
+**Stato nella scheda dell'intervento (04/12/2026).** La scheda mostra lo stato vero dell'intervento
+(«Assegnato», «In corso», «Completato»). Prima diceva sempre «da fare»: l'app ridefiniva la funzione
+comune delle etichette di stato con una sua versione per la riga della giornata. Ora quella si chiama
+`dayStepLabel` e `qa/console-syntax.sh` segnala ogni funzione di `app.js` ridefinita da una pagina,
+salvo quelle volute elencate nel controllo (`sessionExpired` dell'app, che chiude anche SOS e battito).
+
 ## AI sul campo (lotto 5, 02/12/2026)
 
 Tre aiuti dell'AI nell'app, ognuno acceso dall'amministratore dell'azienda in «Processi AI». L'AI propone e basta:

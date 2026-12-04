@@ -955,7 +955,9 @@ function renderWx(D){ const box=$('#wxCard'); if(!box) return; if(DAY_AUTO&&WX_T
     ${pick.length?`<div class="hrs">${pick.map(x=>`<div><span>${new Date(x.from).getHours()}</span><b>${x.temp!=null?Math.round(x.temp)+'°':'—'}</b><span>${(x.rain_mm||0)>=0.5?wn(x.rain_mm)+' mm':wxIcon(x.condition,16)}</span></div>`).join('')}</div>`:''}
   </section>`; }
 function curOrder(D){ const L=(D.orders||[]); return L.find(o=>o.state==='in_corso')||L.find(o=>o.state!=='completato')||null; }
-function stateLabel(o){ return o.state==='completato'?'fatto':o.state==='in_corso'?'in corso':o.arrived_at?'sul posto':'da fare'; }
+// nome proprio: «stateLabel» è la funzione comune di app.js usata da chip(); con lo stesso nome la
+// sovrascriveva e nella scheda ogni intervento risultava «da fare» (04/12/2026)
+function dayStepLabel(o){ return o.state==='completato'?'fatto':o.state==='in_corso'?'in corso':o.arrived_at?'sul posto':'da fare'; }
 function renderNow(D){ const box=$('#nowCard'); if(!box) return; const L=D.orders||[]; const o=curOrder(D);
   if(!L.length){ box.innerHTML=`<section class="tcard"><div class="kicker">Nessun intervento</div><div class="mt-6">Non hai interventi in programma${D.is_today?' oggi':''}.</div></section>`; return; }
   if(!o){ box.innerHTML=`<section class="tcard"><div class="kicker done">Giornata completata</div><div class="mt-6">Tutti i ${L.length} interventi sono fatti. Buon rientro.</div></section>`; return; }
@@ -988,7 +990,7 @@ function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders|
       <button type="button" class="row1${i>0?' sep':''}" onclick="${D.is_today?`openDayOrder('${o.id}')`:`showTab('mappa');mapFocus(${i})`}">
         <span class="num ${cls}">${o.seq}</span>
         <span class="grow minw-0"><span class="ti blk">${esc(o.activity||o.title)} · ${esc(o.site||'')}</span>
-        <span class="su blk${tight?' w':''}">${hm(o.start)} – ${hm(o.end)} · ${tight||stateLabel(o)}</span></span></button>`; }).join('');
+        <span class="su blk${tight?' w':''}">${hm(o.start)} – ${hm(o.end)} · ${tight||dayStepLabel(o)}</span></span></button>`; }).join('');
   box.innerHTML=`<section class="tcard seq" aria-label="La giornata">
     <div class="spread" style="padding-top:8px"><b>${T.orders} interventi · ${dmin(T.work_minutes||0)}</b><span class="small mut">viaggio ${dmin(T.travel_minutes||0)} · ${wn(T.travel_km)} km</span></div>
     ${(D.vehicles||[]).length?`<div class="small mt-4">Mezzi da ritirare${D.depot?' ('+esc(D.depot.name)+')':''}: <b>${D.vehicles.map(v=>esc(v.name)).join(', ')}</b></div>`:''}
