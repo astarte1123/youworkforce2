@@ -1331,11 +1331,22 @@ Da «Oggi», dalla mappa o da **Tutti gli interventi aperti**:
    impostato.
 3. **Registra arrivo**, poi **Avvia lavoro**.
 4. Spunta la **checklist**, scrivi note e report, i minuti lavorati e i **materiali**.
-5. Carica le **foto** (serve la rete: le foto non si salvano offline).
+5. **Foto del lavoro**: due riquadri, **PRIMA** e **DOPO**, poi **Durante e altre foto**. Scatta
+   la foto prima anche prima di avviare il lavoro; la foto dopo prima di inviare il rapporto (finché
+   manca, il riquadro DOPO lo ricorda). Serve la rete: le foto non si salvano offline. A intervento
+   chiuso le foto si vedono ma non si cambiano.
 6. Scegli l'**esito**: completato, parziale, cliente assente, accesso impedito, ritorno da
    programmare.
 7. **Salva bozza** o **Invia rapporto**. Con il modulo consuntivi c'è anche **Genera consuntivo
    dall'intervento** (solo a lavoro completato).
+
+**Segnala problema / lavoro extra** (in fondo alla scheda, non sugli interventi annullati): scegli
+*Problema* (qualcosa impedisce o complica il lavoro) oppure *Lavoro extra* (il cliente chiede altro
+o serve un lavoro in più), descrivi (anche a voce), indica se è urgente e aggiungi le foto. **Invia al
+pianificatore** crea una richiesta: il lavoro extra non si fa finché il pianificatore non lo
+programma. Senza rete il testo resta nel foglio come bozza. Sotto il pulsante vedi le segnalazioni
+dell'intervento, anche dei colleghi, con lo stato: *Inviata*, *Presa in carico*, *Diventata un
+intervento*, *Chiusa*. Finché è «Inviata» puoi togliere una tua foto.
 
 Se l'azienda ha acceso il processo AI «Brief dell'intervento», nella scheda c'è **✦ Brief dell'intervento (AI)**:
 obiettivo, passi suggeriti e punti di attenzione scritti dall'AI dai dati dell'intervento (cliente, tipo di attività,
@@ -1571,7 +1582,17 @@ Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro 
   termini di pagamento, referenti), con gli interventi collegati.
 - **Richieste**: il canale d'ingresso prima dell'intervento (es. «perdita acqua bagno», da chi,
   contatti). Una richiesta si **converte in intervento** (bozza) una sola volta; una richiesta
-  chiusa non si converte.
+  chiusa non si converte. La pagina la vedono chi pianifica e chi vede tutti gli interventi, solo
+  per le sedi che gli sono assegnate; il numero accanto alla voce di menu conta le richieste nuove.
+- **Richieste dal campo**: le segnalazioni degli operai dall'app (problema o lavoro extra) arrivano
+  qui con l'etichetta «DAL CAMPO»; il filtro **Dal campo** / **Dal cliente** le separa. Il dettaglio
+  dice chi ha segnalato, durante quale intervento e quando, con le foto. **Crea intervento** porta nel
+  nuovo intervento sede, cliente, la frase «Segnalato da … durante … del …» nelle istruzioni e le
+  foto della segnalazione come foto «prima». **Prendi in carico**: nell'app l'operaio vede «Presa in carico»; **Archivia senza intervento** chiude la richiesta (si può **Riaprire**).
+- **Foto e segnalazioni nella scheda dell'intervento**: la scheda mostra le foto divise in Prima,
+  Dopo e Durante e altre foto, e le **Segnalazioni dal campo** fatte sull'intervento con il loro
+  stato («Intervento creato» quando sono diventate un intervento). Caricando una foto dalla console
+  si sceglie la fase.
 - **Contratti**: contratti con i clienti (SLA di risposta in ore, monte ore, inizio e fine, stato)
   e **piani di manutenzione ricorrente** (ogni N giorni). Un piano **crea da solo l'intervento**
   (in bozza, all'**ora dell'appuntamento** del piano, nell'ora dell'azienda; se il piano non ha un'ora,

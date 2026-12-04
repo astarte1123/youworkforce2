@@ -605,6 +605,7 @@ function roleHome(){ const r=ME&&ME.role;
   return {operatore:'centrale/tutti',reperibile:'centrale/assegnati',responsabile:'ore-spese/consuntivi',
     pianificatore:'pianificazione/agenda',auditor:'report'}[r]||null; }
 function route(){
+  reqCountRefresh();
   const raw=location.hash.replace('#/','');
   // UX fase 2: senza indirizzo si parte dalla pagina del lavoro del ruolo (roleHome)
   if(!raw){ const h=roleHome(); if(h){ location.replace('#/'+h); return; } }
@@ -4495,18 +4496,40 @@ async function dispCSV(){ const O=await api('/orders').catch(()=>[]);
   toast('CSV agenda tecnici scaricato','ok'); }
 // ===== Interventi A5: Richieste / ticket =====
 const REQ_STATI={nuova:'Nuova',presa:'Presa in carico',convertita:'Convertita',chiusa:'Chiusa'};
+// M2 (04/12/2026): segnalazioni dall'app dell'operaio (bozza approvata «Console · Richieste dal campo»)
+const REQ_KIND={problema:'Problema',extra:'Lavoro extra'};
+const REQ_KIND_TONE={problema:'warn',extra:'info'};
+function reqKindChip(k){ return k?`<span class="chip ${REQ_KIND_TONE[k]||'info'}">${esc(REQ_KIND[k]||humanizeCode(k))}</span>`:''; }
+function reqWhen(t){ return t?new Date(t).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''; }
+// numero delle richieste «nuove» sulla voce di menu (al più una lettura al minuto, e a ogni apertura della pagina)
+let _reqCountAt=0;
+function reqCountShow(n){ const a=document.querySelector('#nav a[data-k="richieste"]'); if(!a) return; let b=a.querySelector('.nav-badge');
+  if(!n){ if(b) b.remove(); return; }
+  if(!b){ b=document.createElement('span'); b.className='nav-badge'; a.appendChild(b); }
+  b.textContent=n>99?'99+':String(n); b.setAttribute('aria-label',n+' richieste nuove'); b.title=n+' richieste nuove'; }
+async function reqCountRefresh(force){ if(!document.querySelector('#nav a[data-k="richieste"]')) return;
+  if(!force&&Date.now()-_reqCountAt<60000) return; _reqCountAt=Date.now();
+  try{ const R=await api('/requests'); reqCountShow((R||[]).filter(r=>r.status==='nuova').length); }catch(e){} }
 async function vRichieste(v){
   const [R,clients]=await Promise.all([api('/requests').catch(()=>[]),api('/clients').catch(()=>[])]);
   v._clients=clients; v._reqs=R; const canEdit=can(['pianificatore','tenant_admin'],'plan');
-  const row=r=>`<tr class="${canEdit?'clk':''}" ${canEdit?`onclick="reqOpen('${r.id}')"`:''}><td><b class="small">${esc(r.title)}</b>${r.requester?`<div class="small mut">da ${esc(r.requester)}</div>`:''}</td>
-    <td class="small">${esc(r.client_name||'—')}</td><td>${priBadge(r.priority)}</td><td><span class="chip">${esc(REQ_STATI[r.status]||humanizeCode(r.status))}</span></td>
-    <td style="text-align:right">${canEdit&&r.status!=='convertita'?`<button class="btn ghost small" onclick="event.stopPropagation();reqConvert('${r.id}')">→ intervento</button> `:''}${canEdit?`<button class="btn-ico btn ghost" onclick="event.stopPropagation();reqDel('${r.id}')">${ICON.x}</button>`:''}</td></tr>`;
-  v.innerHTML=`<div class="page-h"><div><h1>Richieste</h1><div class="mut">${R.length} richieste · canale d'ingresso prima dell'intervento</div></div>
+  _reqCountAt=Date.now(); reqCountShow(R.filter(r=>r.status==='nuova').length);
+  const f=v._reqFilter||'tutte', field=R.filter(r=>r.kind), cli=R.filter(r=>!r.kind);
+  const L=f==='campo'?field:f==='cliente'?cli:R;
+  const pill=(k,lab,n)=>`<button type="button" class="btn ${f===k?'':'ghost'} sm" aria-pressed="${f===k}" onclick="reqFilter('${k}')">${lab} · ${n}</button>`;
+  const row=r=>`<tr class="clk${r.status==='nuova'?' req-new':''}" onclick="reqOpen('${r.id}')">
+    <td>${r.kind?reqKindChip(r.kind):'<span class="small mut">Richiesta</span>'}${r.priority>=3?' <b class="small t-bad">Urgente</b>':''}</td>
+    <td><b class="small">${esc(r.kind?(r.description||r.title):r.title)}</b>${r.kind&&r.source_order_title?`<div class="small mut">da «${esc(r.source_order_title)}»${r.photos?' · '+r.photos+' foto':''}</div>`:(r.client_name?`<div class="small mut">${esc(r.client_name)}</div>`:'')}</td>
+    <td class="small">${esc(r.site_name||'—')}</td>
+    <td class="small">${r.kind?`<span class="chip">DAL CAMPO</span><div class="mut">${esc(r.created_by_name||r.requester||'')} · ${reqWhen(r.reported_at||r.created_at)}</div>`:esc(r.requester||'—')}</td>
+    <td><span class="chip">${esc(REQ_STATI[r.status]||humanizeCode(r.status))}</span></td></tr>`;
+  v.innerHTML=`<div class="page-h"><div><h1>Richieste</h1><div class="mut">Lavori chiesti dai clienti o segnalati dagli operai sul campo. Da una richiesta crei un intervento.</div></div>
     ${canEdit?`<button class="btn" onclick="reqNew()">+ Nuova richiesta</button>`:''}</div>
-  <div class="card card-note">Le richieste sono le segnalazioni in arrivo (da cliente o dal campo). Aprile per modificarle o cambiarne lo stato; convertile in intervento quando decidi di procedere.</div>
-  <div class="card"><table class="table" data-export="richieste"><thead><tr><th>Richiesta</th><th>Cliente</th><th>Priorità</th><th>Stato</th><th></th></tr></thead>
-    <tbody>${R.map(row).join('')||emptyRow(5, ICON.clipboard, 'Nessuna richiesta', 'Le richieste raccolgono le segnalazioni da evadere (es. da cliente o campo). Aprine una per tracciarla.', canEdit?{fn:'reqNew()',label:'+ Nuova richiesta'}:null)}</tbody></table></div>`;
+  <div class="row req-filters" role="group" aria-label="Filtri">${pill('tutte','Tutte',R.length)}${pill('campo','Dal campo',field.length)}${pill('cliente','Dal cliente',cli.length)}</div>
+  <div class="card"><table class="table" data-export="richieste"><thead><tr><th>Tipo</th><th>Descrizione</th><th>Sede</th><th>Da</th><th>Stato</th></tr></thead>
+    <tbody>${L.map(row).join('')||emptyRow(5, ICON.clipboard, 'Nessuna richiesta', 'Qui arrivano i lavori chiesti dai clienti e le segnalazioni degli operai dall\'app (problemi e lavori extra, con le foto).', canEdit?{fn:'reqNew()',label:'+ Nuova richiesta'}:null)}</tbody></table></div>`;
 }
+function reqFilter(k){ const v=$('#view'); v._reqFilter=k; vRichieste(v); }
 // Campi comuni del form richiesta (nuova + modifica).
 function reqFields(r,clients){ r=r||{}; const pri=r.priority||2;
   return `<label class="small mut">Titolo<input id="rqTitle" placeholder="Perdita acqua bagno" value="${esc(r.title||'')}"></label>
@@ -4522,22 +4545,39 @@ function reqNew(){ const v=$('#view'); const clients=v._clients||[];
 async function reqSave(){ const m=$('.cfg-msg'); const b=reqBody(); if(!b.title){m.textContent='titolo richiesto';m.style.color='var(--bad)';return;}
   try{await api('/requests',{method:'POST',body:JSON.stringify(b)}); toast('Richiesta creata','ok'); closeDrawer(); route();}catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }
 function reqOpen(id){ const v=$('#view'); const r=(v._reqs||[]).find(x=>x.id===id); if(!r)return; const clients=v._clients||[];
-  const st=r.status; const conv=st==='convertita';
-  // Pulsanti di stato disponibili in base allo stato corrente.
+  const st=r.status; const conv=st==='convertita'; const canEdit=can(['pianificatore','tenant_admin'],'plan');
+  // Pulsanti di stato disponibili in base allo stato corrente (solo chi pianifica).
   const stBtns=[];
-  if(!conv){
-    if(st!=='presa'&&st!=='chiusa') stBtns.push(`<button class="btn ghost small" onclick="reqSetStatus('${id}','presa')">Prendi in carico</button>`);
+  if(canEdit&&!conv){
+    if(st!=='chiusa') stBtns.push(`<button class="btn" onclick="reqConvert('${id}')">Crea intervento</button>`);
+    if(st==='nuova') stBtns.push(`<button class="btn ghost small" onclick="reqSetStatus('${id}','presa')">Prendi in carico</button>`);
     if(st==='chiusa') stBtns.push(`<button class="btn ghost small" onclick="reqSetStatus('${id}','nuova')">Riapri</button>`);
-    else stBtns.push(`<button class="btn ghost small" onclick="reqSetStatus('${id}','chiusa')">Chiudi</button>`);
-    stBtns.push(`<button class="btn ghost small" onclick="reqConvert('${id}')">→ intervento</button>`);
+    else stBtns.push(`<button class="btn ghost small" onclick="reqSetStatus('${id}','chiusa')">Archivia senza intervento</button>`);
   }
-  drawer('Richiesta',`<div class="col" style="gap:var(--s-10)">
-    <div class="row" style="gap:var(--s-8);align-items:center"><span class="chip">${esc(REQ_STATI[st]||humanizeCode(st))}</span>${conv&&r.order_id?`<button type="button" class="btn ghost sm" onclick="openOrder('${r.order_id}')">Apri l’intervento ${icon('chevR')}</button>`:''}</div>
-    ${reqFields(r,clients)}
-    ${conv?`<div class="mut small">Richiesta già convertita in intervento: non modificabile.</div>`:`<button class="btn" onclick="reqUpdate('${id}')">Salva modifiche</button>`}
+  const kv=(k,val)=>val?`<div class="small mut">${k}</div><div class="small">${val}</div>`:'';
+  // segnalazione dal campo: chi, durante quale intervento, sede, cliente, foto (bozza approvata)
+  const field=r.kind?`<div class="req-kv">
+      ${kv('Segnalata da',esc(r.created_by_name||r.requester||'')+' · '+reqWhen(r.reported_at||r.created_at))}
+      ${kv('Durante',r.source_order_id?`<a href="javascript:void 0" onclick="openOrder('${r.source_order_id}')">${esc(r.source_order_title||'intervento')}</a>`:'<span class="mut">intervento non più presente</span>')}
+      ${kv('Sede',esc(r.site_name||''))}${kv('Cliente',esc(r.client_name||''))}</div>
+    <div class="small req-quote">«${esc(r.description||'')}»</div>
+    <div><div class="small mut req-sub">Foto</div><div id="reqPhotos" class="row req-phs"><span class="small mut">carico…</span></div></div>
+    ${canEdit&&!conv&&st!=='chiusa'?`<div class="card card-note small">Creando l'intervento passano sede, cliente e foto (come «prima»). La richiesta resta collegata.</div>`:''}`:'';
+  drawer(r.kind?esc(REQ_KIND[r.kind]||'Richiesta'):'Richiesta',`<div class="col" style="gap:var(--s-10)">
+    <div class="row" style="gap:var(--s-8);align-items:center">${reqKindChip(r.kind)}<span class="chip">${esc(REQ_STATI[st]||humanizeCode(st))}</span>${r.priority>=3?'<b class="small t-bad">Urgente</b>':''}${conv&&r.order_id?`<button type="button" class="btn ghost sm" onclick="openOrder('${r.order_id}')">Apri l’intervento ${icon('chevR')}</button>`:''}</div>
+    ${field}
     ${stBtns.length?`<div class="row" style="gap:var(--s-8);flex-wrap:wrap">${stBtns.join('')}</div>`:''}
-    <button class="btn ghost small" style="color:var(--bad-ink)" onclick="reqDel('${id}')">Elimina richiesta</button>
-    <div class="cfg-msg small"></div></div>`); }
+    ${canEdit&&!conv?(r.kind?`<details><summary class="small">Modifica testo, cliente e priorità</summary><div class="col req-edit">${reqFields(r,clients)}<button class="btn ghost" onclick="reqUpdate('${id}')">Salva modifiche</button></div></details>`
+      :`${reqFields(r,clients)}<button class="btn ghost" onclick="reqUpdate('${id}')">Salva modifiche</button>`)
+      :(r.kind?'':`<div class="small"><b>${esc(r.title)}</b></div><div class="small mut">${esc(r.description||'')}</div>`)}
+    ${conv&&canEdit?`<div class="mut small">Richiesta già convertita in intervento: non modificabile.</div>`:''}
+    ${canEdit?`<button class="btn ghost small" style="color:var(--bad-ink)" onclick="reqDel('${id}')">Elimina richiesta</button>`:''}
+    <div class="cfg-msg small"></div></div>`);
+  if(r.kind) reqPhotos(id); }
+async function reqPhotos(id){ const box=$('#reqPhotos'); if(!box) return;
+  try{ const A=await api('/requests/'+id+'/attachments');
+    box.innerHTML=(A||[]).map(a=>`<a href="/api/requests/attachments/${a.id}" target="_blank" rel="noopener"><img class="req-ph" src="/api/requests/attachments/${a.id}" alt="Foto della segnalazione"></a>`).join('')||'<span class="small mut">Nessuna foto</span>';
+  }catch(e){ box.innerHTML='<span class="small t-bad">'+esc(friendlyError(e))+'</span>'; } }
 async function reqUpdate(id){ const m=$('.cfg-msg'); const b=reqBody(); if(!b.title){m.textContent='titolo richiesto';m.style.color='var(--bad)';return;}
   try{await api('/requests/'+id,{method:'POST',body:JSON.stringify(b)}); toast('Richiesta aggiornata','ok'); closeDrawer(); route();}catch(e){m.textContent=friendlyError(e);m.style.color='var(--bad)';} }
 async function reqSetStatus(id,status){ const b=reqBody(status); if(!b.title){toast('titolo richiesto','bad');return;}
@@ -4768,6 +4808,11 @@ async function openOrder(id){
         ${(o.materials&&o.materials.length)?`<div class="small mut" style="margin-top:var(--s-6)">Materiali: ${o.materials.map(mm=>esc((mm.descr||'')+' '+(mm.qta||'')+(mm.unita||''))).join(', ')}</div>`:''}</div>`:''}
     <div class="col">${acts||'<div class="chip">nessuna azione disponibile</div>'}${editBtn}</div>
     ${AI_FEAT.interventi_assist?`<div class="row" style="gap:var(--s-6);margin-top:var(--s-12)"><button class="btn ghost small" onclick="aiOrderBrief('${id}',this)">${icon('sparkles')}Brief AI</button></div><div id="aiOrdOut"></div>`:''}
+    ${o.state!=='annullato'?`<div class="divider ord-div"></div>
+      <h3 class="ord-h3">Foto e segnalazioni</h3>
+      <div id="ordPhotos" class="small mut">carico…</div>
+      <h4 class="ord-h4" id="ordIssH">Segnalazioni dal campo</h4>
+      <div id="ordIssues" class="small mut">carico…</div>`:''}
     ${(mine||planner)?`<div class="divider" style="margin:var(--s-16) 0"></div>
       <h3 style="margin:0 0 var(--s-8)">Valorizzazione (listino)</h3>
       <div id="oLines" class="small mut">carico…</div>`:''}
@@ -4779,11 +4824,12 @@ async function openOrder(id){
       <button class="btn ghost small" onclick="ordReportSave('${id}')">Salva report</button>
       <div class="small mut" style="margin-top:var(--s-14)">Allegati (foto / documenti)</div>
       <div id="ordAtt" class="small mut" style="margin-top:var(--s-4)">carico…</div>
-      <div class="row" style="gap:var(--s-6);margin-top:var(--s-6)"><input type="file" id="ordFile" accept="image/*,application/pdf" style="font-size:12px"><button class="btn ghost small" onclick="ordAttUpload('${id}')">${icon('upload')}Carica</button></div>
+      <div class="row" style="gap:var(--s-6);margin-top:var(--s-6)"><input type="file" id="ordFile" accept="image/*,application/pdf" style="font-size:12px"><select id="ordPhase" class="w-auto" aria-label="Fase della foto"><option value="">Foto: fase non indicata</option><option value="prima">Foto prima</option><option value="durante">Foto durante</option><option value="dopo">Foto dopo</option></select><button class="btn ghost small" onclick="ordAttUpload('${id}')">${icon('upload')}Carica</button></div>
       <div class="small mut" style="margin-top:var(--s-14)">Firma cliente</div>
       <canvas id="ordSig" width="300" height="120" style="border:1px solid var(--line);border-radius:8px;touch-action:none;background:var(--surface);max-width:100%"></canvas>
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><button class="btn ghost small" onclick="ordSigClear()">pulisci</button><button class="btn ghost small" onclick="ordSigSave('${id}')">${icon('edit')}Salva firma</button></div>`:''}`);
   if((mine||planner)&&(o.state==='in_corso'||o.state==='completato')){ ordAttLoad(id); ordSigInit(); }
+  if(o.state!=='annullato'){ ordPhotoGroups(id); ordIssues(id); }
   if(mine||planner){ orderLines(id); }
   if(planner&&$('#ordChk')){ api('/orders/check',{method:'POST',body:JSON.stringify({order_id:id,site_id:o.site_id,activity_type_id:o.activity_type_id,
       scheduled_start:o.scheduled_start,scheduled_end:o.scheduled_end,assigned_user:o.assigned_user,assigned_group:o.assigned_group})})
@@ -4802,12 +4848,36 @@ async function ordAttLoad(id){ const el=$('#ordAtt'); if(!el)return;
 async function ordAttUpload(id){ const f=$('#ordFile'); const file=f&&f.files&&f.files[0]; if(!file){ toast('Scegli un file','bad'); return; }
   if(file.size>10e6){ toast('File troppo grande (max 10MB)','bad'); return; }
   const kind=file.type.startsWith('image/')?'photo':'doc';
-  const q=new URLSearchParams({kind,filename:file.name});
+  const q=new URLSearchParams({kind,filename:file.name}); const ph=($('#ordPhase')||{}).value; if(kind==='photo'&&ph) q.set('phase',ph);
   try{ const res=await fetch('/api/orders/'+id+'/attachments?'+q.toString(),{method:'POST',credentials:'include',
       headers:{'x-tenant-slug':store.slug,'x-csrf-token':csrfToken(),'content-type':file.type||'application/octet-stream'},body:file});
-    if(!res.ok) throw new Error('HTTP '+res.status); f.value=''; toast('Allegato caricato','ok'); ordAttLoad(id);
+    if(!res.ok) throw new Error('HTTP '+res.status); f.value=''; toast('Allegato caricato','ok'); ordAttLoad(id); ordPhotoGroups(id);
   }catch(e){ toast(e,'bad'); } }
-async function ordAttDel(aid,id){ if(!await askConfirm('Eliminare l\'allegato?'))return; try{ await api('/orders/attachments/'+aid,{method:'DELETE'}); ordAttLoad(id); }catch(e){ toast(e,'bad'); } }
+async function ordAttDel(aid,id){ if(!await askConfirm('Eliminare l\'allegato?'))return; try{ await api('/orders/attachments/'+aid,{method:'DELETE'}); ordAttLoad(id); ordPhotoGroups(id); }catch(e){ toast(e,'bad'); } }
+// M2 (bozza approvata «Console · Scheda intervento»): foto Prima e Dopo affiancate, poi «Durante e altre
+// foto» (durante + foto senza fase di prima di M2); visibili a chi vede l'intervento, anche in sola lettura
+async function ordPhotoGroups(id){ const el=$('#ordPhotos'); if(!el) return;
+  try{ const A=(await api('/orders/'+id+'/attachments')||[]).filter(a=>a.kind!=='signature'&&(a.content_type||'').startsWith('image/'));
+    const url=a=>'/api/orders/attachments/'+a.id;
+    const who=a=>`<div class="small mut">${esc((a.created_by||'').split('@')[0])} · ${reqWhen(a.created_at)}</div>`;
+    const col=(lab,L,empty)=>`<div class="ord-ph-col"><div class="ord-ph-k">${lab} · ${L.length}</div>${L.length?`<a href="${url(L[0])}" target="_blank" rel="noopener"><img class="ord-ph-big" src="${url(L[0])}" alt="${lab}"></a>
+        ${L.length>1?`<div class="row ord-ph-row">${L.slice(1).map(a=>`<a href="${url(a)}" target="_blank" rel="noopener"><img class="ord-ph-mini" src="${url(a)}" alt="${lab}"></a>`).join('')}</div>`:''}${who(L[0])}`
+        :`<div class="ord-ph-empty">${empty}</div>`}</div>`;
+    const pre=A.filter(a=>a.phase==='prima'), post=A.filter(a=>a.phase==='dopo'), rest=A.filter(a=>a.phase!=='prima'&&a.phase!=='dopo');
+    el.className=''; el.innerHTML=`<div class="ord-ph2">${col('PRIMA',pre,'Ancora nessuna foto prima.')}${col('DOPO',post,'Ancora nessuna foto dopo. Arriva con il rapporto dell\'operaio.')}</div>
+      <div class="ord-ph-k ord-ph-k2">Durante e altre foto · ${rest.length}</div>
+      <div class="row ord-ph-row">${rest.map(a=>`<a href="${url(a)}" target="_blank" rel="noopener"><img class="ord-ph-mini" src="${url(a)}" alt="Foto durante il lavoro"></a>`).join('')||'<span class="small mut">Nessuna</span>'}</div>`;
+  }catch(e){ el.innerHTML='<span class="t-bad">'+esc(friendlyError(e))+'</span>'; } }
+async function ordIssues(id){ const el=$('#ordIssues'), h=$('#ordIssH'); if(!el) return;
+  try{ const L=await api('/orders/'+id+'/issues')||[]; if(h) h.textContent='Segnalazioni dal campo · '+L.length;
+    el.className=''; el.innerHTML=L.map(i=>`<div class="row b-box ord-iss">
+      ${(i.photos||[]).slice(0,1).map(p=>`<a href="/api/requests/attachments/${p.id}" target="_blank" rel="noopener"><img class="ord-ph-mini" src="/api/requests/attachments/${p.id}" alt="Foto della segnalazione"></a>`).join('')}
+      <div class="grow ord-iss-b"><div class="row ord-iss-h">${reqKindChip(i.kind)}<span class="small mut">${esc(i.created_by_name||'')} · ${reqWhen(i.reported_at)}</span></div>
+        <div class="small mt-4">${esc(i.description||'')}</div>
+        ${i.status==='convertita'&&i.order_id?`<div class="small mt-4"><b>Intervento creato</b> · <a href="javascript:void 0" onclick="openOrder('${i.order_id}')">apri</a></div>`
+          :hasNavKey('richieste')?`<a class="small" href="#/richieste" onclick="closeDrawer()">Apri la richiesta ${icon('chevR')}</a>`:`<div class="small mut">${esc(REQ_STATI[i.status]||'')}</div>`}</div></div>`).join('')||'<span class="small mut">Nessuna segnalazione da questo intervento.</span>';
+  }catch(e){ el.innerHTML='<span class="t-bad">'+esc(friendlyError(e))+'</span>'; } }
+function hasNavKey(k){ return visibleNav().some(n=>n.k===k); }
 // firma su canvas (mouse + touch)
 let _sigDraw=false;
 function ordSigInit(){ const c=$('#ordSig'); if(!c)return; const ctx=c.getContext('2d'); ctx.lineWidth=2; ctx.lineCap='round'; ctx.strokeStyle='#111';
