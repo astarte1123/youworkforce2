@@ -36,8 +36,13 @@ docker exec ywdb pg_dump -U postgres youworkforce > backup.sql     # backup
   YouWorkforce è self-contained: non ci sono motori esterni da avviare.
 
 CI (`.github/workflows/ci.yml`): un solo job `core` (Postgres service, `YW_SEED_DEMO=1 TEST_CLOCK=1`):
-unit test (`cargo test`) + tutte le suite e2e (`MODE=core`). `YW_SEED_DEMO=1` è necessario: i tenant
-demo acme/globex si creano solo con quel flag, come il superadmin dei test.
+unit test (`cargo test`) + console avviata su :8081 + tutte le suite e2e (`MODE=core`). `YW_SEED_DEMO=1`
+è necessario: i tenant demo si creano solo con quel flag, come il superadmin dei test. Seed demo:
+acme, globex (con il gruppo di allarme «Centrale Operativa» e il suo admin) e iot (solo modulo IoT),
+creati se assenti anche su DB esistenti. Una suite non deve dipendere da dati lasciati da altre: se le
+serve una voce di listino, un gruppo o un parametro, lo crea e lo toglie (04/12/2026: config-consumers
+passava solo grazie alle voci «Manodopera-…» lasciate da listino-e2e; le suite iot-* e escalation-*
+solo grazie a un tenant e un gruppo creati a mano nei DB locali).
 
 Diagnosi senza log: per ogni suite fallita run-all stampa anche i primi 3 controlli falliti (righe
 `   · …`). In CI finiscono, con le righe `FAIL`, nell'annotazione «suite core» del job, leggibile anche

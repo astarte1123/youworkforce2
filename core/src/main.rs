@@ -841,6 +841,25 @@ async fn bootstrap(pool: &sqlx::PgPool) -> anyhow::Result<()> {
             .bind(t2).execute(pool).await?;
         tracing::info!("seeded demo tenants acme + globex");
     }
+    // Terzo tenant demo «iot» (SOLO modulo IoT, 04/12/2026): lo usano le suite iot-* e non era nel seed
+    // (c'era solo nei DB locali, creato a mano): con un DB pulito, come in CI, quelle suite fallivano.
+    // Creato se assente, quindi anche su DB già esistenti.
+    let iot: Option<Uuid> = sqlx::query_scalar("SELECT id FROM app.tenants WHERE slug='iot'").fetch_optional(pool).await?;
+    if iot.is_none() {
+        let t3: Uuid = sqlx::query_scalar("INSERT INTO app.tenants(slug,name) VALUES('iot','IoT Demo Srl') RETURNING id")
+            .fetch_one(pool).await?;
+        sqlx::query("INSERT INTO app.users(tenant_id,email,pass_hash,role) VALUES($1,'admin@iot.loneworker.eu',$2,'tenant_admin')")
+            .bind(t3).bind(auth::hash_password("demo")).execute(pool).await?;
+        tracing::info!("seeded demo tenant iot");
+    }
+    // globex: un gruppo di allarme con l'admin, come nei DB locali (creato a mano il 12/11/2026). Le suite
+    // escalation-*, osmand-ingest, device-onboarding-kit cercano il gruppo di globex con i suoi membri.
+    sqlx::query("WITH t AS (SELECT id FROM app.tenants WHERE slug='globex'),
+                      g AS (INSERT INTO app.alarm_groups(tenant_id,name) SELECT id,'Centrale Operativa' FROM t
+                            WHERE NOT EXISTS (SELECT 1 FROM app.alarm_groups a WHERE a.tenant_id=(SELECT id FROM t)) RETURNING id, tenant_id)
+                 INSERT INTO app.alarm_group_members(tenant_id,group_id,user_id)
+                 SELECT g.tenant_id, g.id, u.id FROM g JOIN app.users u ON u.tenant_id=g.tenant_id AND u.email='admin@globex.loneworker.eu'")
+        .execute(pool).await?;
     // Idempotente a OGNI boot: riallinea gli stati dei moduli dei tenant demo
     // all'insieme atteso. Serve perche' YW_SEED_DEMO crea i tenant solo se assenti,
     // ma un ywdb persistente puo' avere stati moduli vecchi (deriva seed). In dev i
@@ -848,6 +867,7 @@ async fn bootstrap(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     for (slug, active) in [
         ("acme",   "loneworker,iot,consuntivi,interventi,workforce,assistant,giri,cantieri,gps"),
         ("globex", "loneworker,interventi,giri"),
+        ("iot",    "iot"),
     ] {
         let codes: Vec<String> = active.split(',').map(|s| s.to_string()).collect();
         sqlx::query(

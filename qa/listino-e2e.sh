@@ -55,5 +55,8 @@ c=$(curl -s -o /dev/null -w '%{http_code}' -b "$J/pl" -H 'x-tenant-slug: acme' $
 [ "$c" = "200" ] && ok || no "got $c"  # il listino serve anche alle tariffe dei consuntivi
 curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST $BASE/api/superadmin/tenants/$AID/modules -d '{"module_code":"interventi","state":"attivo"}' -o /dev/null
 
+# la voce di prova non resta nel listino di acme (le tariffe dei consuntivi la userebbero)
+[ -n "${PI:-}" ] && { c=$(curl -s -o /dev/null -w '%{http_code}' $H -X DELETE $BASE/api/price-items/$PI)
+  [ "$c" = "200" ] || curl -s -o /dev/null $H -X POST $BASE/api/price-items/$PI -d "{\"name\":\"$NM\",\"active\":false}"; }
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" = 0 ]

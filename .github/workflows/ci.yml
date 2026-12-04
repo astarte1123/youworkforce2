@@ -91,6 +91,14 @@ jobs:
         run: |
           ./core/target/release/yw-core &
           for i in $(seq 1 30); do curl -sf http://localhost:8080/health && break; sleep 1; done
+      # La console (pagine, CSP, file statici, proxy /api) la controllano console-po, ai-documenti e i
+      # controlli a 390 px: senza, quelle verifiche fallivano o venivano saltate. Serve dalla sua cartella.
+      - name: start console
+        if: ${{ !cancelled() }}
+        run: |
+          (cd console && nohup /tmp/console > /tmp/console.log 2>&1 &)
+          for i in $(seq 1 20); do curl -sf -o /dev/null http://localhost:8081/app.html && break; sleep 1; done
+          curl -sf -o /dev/null http://localhost:8081/app.html || { echo "::error title=console::non risponde su :8081"; cat /tmp/console.log; exit 1; }
       - name: "test dependencies (finto Autentika: firme ES256)"
         if: ${{ !cancelled() }}
         run: python3 -m pip install --quiet cryptography

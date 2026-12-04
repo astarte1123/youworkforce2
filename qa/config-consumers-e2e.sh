@@ -32,6 +32,10 @@ I2=$(sos); P2=$(prio_of "$I2")
 
 # --- consuntivi/rates: round 30min, currency USD ---
 setcfg consuntivi rates '{"config":{"round_minutes":30,"currency":"USD"}}'
+# la tariffa della riga viene dal listino (CA-6, per qualifica o voce per tutti), non da chi la scrive:
+# la voce da 60/ora la crea il test (prima c'era per caso, lasciata da listino-e2e; nel DB pulito della CI no)
+PIT=$(curl -s -b "$JA" -H 'x-tenant-slug: acme' -H "x-csrf-token: $CA" -H 'content-type: application/json' -X POST "$BASE/api/price-items"   -d "{\"name\":\"Manodopera config-e2e $RANDOM\",\"category\":\"manodopera\",\"unit\":\"ora\",\"unit_price\":60}" | python -c 'import sys,json;print(json.load(sys.stdin).get("id",""))')
+trap '[ -n "${PIT:-}" ] && curl -s -o /dev/null -b "$JA" -H "x-tenant-slug: acme" -H "x-csrf-token: $CA" -X DELETE "$BASE/api/price-items/$PIT"' EXIT
 TS=$(curl -s -b "$JM" -H 'x-tenant-slug: acme' -H "x-csrf-token: $CM" -H 'content-type: application/json' \
   -X POST "$BASE/api/timesheets" -d '{}' | python -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 # 10 real minutes @ 6000 cent/h ; rounded up to 30 -> labor = 30*6000/60 = 3000
