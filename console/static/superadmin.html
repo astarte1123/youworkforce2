@@ -354,10 +354,10 @@ async function shell(){
         <div id="sysAttempts"><div class="small mut">—</div></div></div></div>
       <div class="card mb-16"><div class="card-h"><h2>Sigillo privacy e sicurezza</h2>
         <button class="btn ghost small" onclick="loadSeal()">Ricontrolla</button></div>
-        <div class="card-b"><div class="small mut mb-8">Il sigillo «Privacy e sicurezza verificate · GDPR · NIS2» compare nella pagina di accesso, nell’intestazione della console e nei documenti generati solo quando tutti i controlli automatici sono verdi. Qui i controlli dell’installazione; quelli di ogni azienda (registro, conservazione dei dati, accesso degli amministratori, AI) li vede il suo amministratore. Non è una certificazione.</div>
+        <div class="card-b"><div class="small mut mb-8">Il sigillo «Privacy e sicurezza verificate · GDPR · NIS2» compare nella pagina di accesso, nell’intestazione della console e nei documenti generati solo quando tutti i controlli automatici richiesti sono verdi. Qui i controlli dell’installazione; quelli di ogni azienda (registro, conservazione dei dati, accesso degli amministratori, AI) li vede il suo amministratore. Non è una certificazione.</div>
         <div id="sealBox"><div class="small mut">—</div></div>
         <h3 class="mt-16">Backup notturno</h3>
-        <div class="small mut mb-8">Lo script di backup (scripts/yw-backup.sh) manda l’esito di ogni backup con una chiave dedicata. Senza un backup riuscito nelle ultime ore (Parametri › Backup) il sigillo sparisce.</div>
+        <div class="small mut mb-8">Lo script di backup (scripts/yw-backup.sh) manda l’esito di ogni backup con una chiave dedicata. Senza un backup riuscito nelle ultime ore (Parametri › Sigillo privacy e sicurezza) il sigillo sparisce, se il controllo è richiesto.</div>
         <div id="backupBox"><div class="small mut">—</div></div>
         <div class="row gap-8 mt-6"><button class="btn ghost small" id="backupKeyBtn" onclick="backupKeyNew()">Crea una nuova chiave per lo script di backup</button></div>
         <div id="backupKeyOut"></div></div></div>
@@ -578,9 +578,15 @@ async function loadSeal(){ const box=$('#sealBox'), bb=$('#backupBox'); if(!box)
   let d; try{ d=await api('/superadmin/seal'); }catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(friendlyError(e))}</div>`; return; }
   const fmt=t=>t?new Date(t).toLocaleString(ywI18n.locale()):'—';
   const nOk=(d.tenants||[]).filter(t=>t.sealed).length;
-  box.innerHTML=`<div class="small ${d.sealed?'s-attivo':'t-bad'} mb-8" role="status" id="sealResult">${d.sealed?'✓ Tutti i controlli dell’installazione sono verdi: il sigillo compare nella pagina di accesso':'✗ Il sigillo non compare: '+(d.checks||[]).filter(c=>!c.ok).length+' controlli dell’installazione non superati'}</div>
-    <div class="tbl-wrap"><table class="table"><thead><tr><th>Controllo</th><th>Esito</th><th>Dettaglio</th></tr></thead><tbody>${(d.checks||[]).map(c=>`<tr>
-      <td>${esc(c.label)}</td><td>${c.ok?'<span class="dot ok"></span>superato':'<span class="dot bad"></span>non superato'}</td><td class="small">${esc(c.detail||'')}</td></tr>`).join('')}</tbody></table></div>
+  const cs=d.checks||[], waived=cs.filter(c=>!c.ok&&c.required===false).length, red=cs.filter(c=>!c.ok&&c.required!==false).length;
+  box.innerHTML=`<div class="small ${d.sealed?'s-attivo':'t-bad'} mb-8" role="status" id="sealResult">${d.sealed?'✓ Il sigillo compare nella pagina di accesso: tutti i controlli richiesti dell’installazione sono superati'+(waived?` (${waived} non superati ma non richiesti, scritti come tali)`:''):'✗ Il sigillo non compare: '+red+' controlli richiesti dell’installazione non superati'}</div>
+    <div class="tbl-wrap"><table class="table"><thead><tr><th>Controllo</th><th>Esito</th><th>Dettaglio</th></tr></thead><tbody>${cs.map(c=>`<tr>
+      <td>${esc(c.label)}</td><td>${c.ok?'<span class="dot ok"></span>superato':(c.required===false?'<span class="dot warn"></span>non superato · non richiesto':'<span class="dot bad"></span>non superato')}</td><td class="small">${esc(c.detail||'')}</td></tr>`).join('')}</tbody></table></div>
+    <h3 class="mt-16">Regole del sigillo</h3>
+    <div class="small mut mb-8">Scegli quali controlli servono per il sigillo. Un controllo non richiesto non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo» di ogni azienda e nei documenti generati. Ogni cambio finisce nel registro attività. Conservazione massima ammessa: <b>${esc(d.retention_max_days)} giorni</b> (si cambia in Parametri › Sigillo privacy e sicurezza).</div>
+    <div class="tbl-wrap"><table class="table" id="sealRules"><thead><tr><th>Controllo</th><th>Vale per</th><th>Richiesto per il sigillo</th></tr></thead><tbody>${(d.rules||[]).map(r=>`<tr>
+      <td>${esc(r.label)}</td><td class="small">${esc(r.scope==='azienda'?'ogni azienda':r.scope==='installazione'?'installazione':'installazione e aziende')}</td>
+      <td><label class="row gap-6"><input type="checkbox" data-param="${esc(r.param)}" ${r.required?'checked':''} onchange="sealRuleSet(this)"><span>${r.required?'richiesto':'non richiesto'}</span></label></td></tr>`).join('')}</tbody></table></div>
     <div class="small mut mt-6">Aziende con il sigillo: ${nOk} su ${(d.tenants||[]).length}${(d.tenants||[]).length?' · '+(d.tenants||[]).map(t=>esc(t.name)+(t.sealed?' ✓':'')).join(', '):''} · versione installata ${esc(String(d.commit||'').slice(0,10))}</div>`;
   const b=d.backup||{};
   bb.innerHTML=`<div class="small mb-6">Chiave dello script: ${b.key_created_at?'creata il '+esc(fmt(b.key_created_at)):'<b>non ancora creata</b>'}</div>`
@@ -588,6 +594,13 @@ async function loadSeal(){ const box=$('#sealBox'), bb=$('#backupBox'); if(!box)
       <td>${r.ok?'<span class="dot ok"></span>riuscito':'<span class="dot bad"></span>fallito'}</td><td class="small">${r.size_bytes!=null?(r.size_bytes/1048576).toFixed(1)+' MB':'—'}</td><td class="small">${esc(r.detail||'')}</td></tr>`).join('')}</tbody></table></div>`
       :'<div class="small mut">Nessun esito ricevuto dallo script di backup.</div>');
 }
+async function sealRuleSet(el){
+  const on=el.checked, key=el.dataset.param;
+  if(!on && !await askConfirm('Il controllo non sarà più richiesto: anche se non è superato il sigillo potrà comparire. Il suo esito vero resterà scritto come «non richiesto» nei controlli e nei documenti, e il cambio finirà nel registro attività. Procedere?')){ el.checked=true; return; }
+  el.disabled=true;
+  try{ await api('/superadmin/params',{method:'POST',body:JSON.stringify({key,value:on?1:0})}); toast(on?'Controllo richiesto per il sigillo':'Controllo non più richiesto per il sigillo','ok'); }
+  catch(e){ el.checked=!on; toast(friendlyError(e),'bad'); }
+  loadSeal(); }
 async function backupKeyNew(){
   if(!await askConfirm('Creare una nuova chiave per lo script di backup? La chiave attuale smette subito di funzionare: dovrai mettere la nuova nello script del server.')) return;
   let r; try{ r=await api('/superadmin/seal/backup-key',{method:'POST'}); }catch(e){ toast(friendlyError(e),'bad'); return; }

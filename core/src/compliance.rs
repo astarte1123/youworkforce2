@@ -38,6 +38,9 @@ pub const CHECKS: &[(&str, &str, &str)] = &[
     ("canali", "Nessun canale in chiaro (dispositivi, AI)", "Chi gestisce il server (dispositivi) · Parametri › Intelligenza artificiale (AI)"),
     ("prove", "Prove di privacy e sicurezza della versione superate", "Chi gestisce il server: collaudo della versione installata"),
 ];
+/// Controlli solo dell'azienda / solo dell'installazione (gli altri valgono per entrambe).
+const TENANT_ONLY: &[&str] = &["conservazione", "ai_sanitari"];
+const PLATFORM_ONLY: &[&str] = &["https", "prova", "backup", "prove"];
 /// Controlli che l'amministratore dell'azienda può sistemare da solo (gli altri: «avvisa chi gestisce il server»).
 pub const TENANT_FIXABLE: &[&str] = &["registro", "conservazione", "mfa", "ai_sanitari", "canali"];
 
@@ -54,9 +57,34 @@ pub const REQUIRED_SUITES: &[&str] = &[
 
 pub const GIT_COMMIT: &str = env!("YW_GIT_COMMIT");
 
+/// `ok` è sempre l'esito vero del controllo. `required` è la regola del superadmin (Parametri della
+/// piattaforma › Sigillo privacy e sicurezza): un controllo non richiesto non toglie il sigillo, ma il
+/// suo esito vero resta scritto ovunque (finestra «Cosa verifichiamo», superadmin, documenti).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Check { pub key: &'static str, pub ok: bool, pub detail: String }
-fn ck(key: &'static str, ok: bool, detail: impl Into<String>) -> Check { Check { key, ok, detail: detail.into() } }
+pub struct Check { pub key: &'static str, pub ok: bool, pub detail: String, pub required: bool }
+fn ck(key: &'static str, ok: bool, detail: impl Into<String>) -> Check { Check { key, ok, detail: detail.into(), required: true } }
+impl Check {
+    /// conta per il sigillo: superato, oppure non richiesto dal superadmin
+    pub fn passes(&self) -> bool { self.ok || !self.required }
+}
+/// Sigillo presente: ci sono tutti i controlli attesi e ognuno è superato o non richiesto.
+pub fn sealed_by(v: &[Check], n: usize) -> bool { v.len() == n && v.iter().all(|c| c.passes()) }
+
+// ------------------------------------------------------------------ regole del superadmin
+
+/// Chiave del parametro «richiesto» di un controllo.
+pub fn rule_key(check: &str) -> String { format!("sigillo.richiesto_{check}") }
+/// Il controllo è richiesto per il sigillo? Senza parametro registrato (o senza valori caricati) sì:
+/// in dubbio il controllo conta.
+pub fn required(check: &str) -> bool {
+    let k = rule_key(check);
+    crate::settings::param(&k).map(|_| crate::settings::platform_int(&k) != 0).unwrap_or(true)
+}
+/// Applica le regole correnti (lette al momento: un cambio vale subito, su tutte le istanze entro un minuto).
+pub fn apply_rules(v: Vec<Check>, req: impl Fn(&str) -> bool) -> Vec<Check> {
+    v.into_iter().map(|mut c| { c.required = req(c.key); c }).collect()
+}
+fn with_rules(v: Vec<Check>) -> Vec<Check> { apply_rules(v, required) }
 
 // ------------------------------------------------------------------ fatti
 
@@ -100,6 +128,8 @@ pub enum AiFacts {
 pub struct TenantFacts {
     pub audit: (bool, String),
     pub retention_days: i64,
+    /// massimo ammesso dal superadmin (Parametri della piattaforma › Sigillo privacy e sicurezza)
+    pub retention_max_days: i64,
     pub autentika_enabled: bool,
     pub ai: AiFacts,
 }
@@ -164,8 +194,10 @@ fn short(c: &str) -> &str { &c[..c.len().min(10)] }
 pub fn evaluate_tenant(f: &TenantFacts) -> Vec<Check> {
     let mut v = vec![];
     v.push(ck("registro", f.audit.0, f.audit.1.clone()));
-    v.push(if f.retention_days > 0 { ck("conservazione", true, format!("i dati si cancellano dopo {} giorni", f.retention_days)) }
-        else { ck("conservazione", false, "oggi i dati restano per sempre: scegli per quanti giorni tenerli") });
+    v.push(if f.retention_days <= 0 { ck("conservazione", false, "oggi i dati restano per sempre: scegli per quanti giorni tenerli") }
+        else if f.retention_days > f.retention_max_days {
+            ck("conservazione", false, format!("i dati si cancellano dopo {} giorni: il massimo ammesso per il sigillo è {} giorni", f.retention_days, f.retention_max_days)) }
+        else { ck("conservazione", true, format!("i dati si cancellano dopo {} giorni", f.retention_days)) });
     v.push(if f.autentika_enabled { ck("mfa", true, "gli amministratori entrano con Autentika (secondo fattore del fornitore d'identità)") }
         else { ck("mfa", false, "gli amministratori entrano solo con la password: attiva l'accesso con Autentika") });
     let (ai_s, ai_c) = match &f.ai {
@@ -192,7 +224,7 @@ pub fn merge(platform: &[Check], tenant: &[Check]) -> Vec<Check> {
         let t = tenant.iter().find(|c| c.key == *k);
         match (p, t) {
             (Some(p), Some(t)) => Some(if !p.ok { p.clone() } else if !t.ok { t.clone() }
-                else { ck(p.key, true, format!("{} · {}", t.detail, p.detail)) }),
+                else { Check { required: p.required && t.required, ..ck(p.key, true, format!("{} · {}", t.detail, p.detail)) } }),
             (Some(c), None) | (None, Some(c)) => Some(c.clone()),
             (None, None) => None,
         }
@@ -296,12 +328,13 @@ pub async fn gather_tenant(st: &AppState, tid: Uuid) -> TenantFacts {
     TenantFacts {
         audit: audit_chain(st, &tid.to_string()).await,
         retention_days: crate::settings::tenant_int(st, tid, "privacy.retention_days").await,
+        retention_max_days: crate::settings::platform_int("sigillo.conservazione_max_giorni"),
         autentika_enabled,
         ai,
     }
 }
 
-fn checks_json(v: &[Check]) -> Value { json!(v.iter().map(|c| json!({"key": c.key, "ok": c.ok, "detail": c.detail})).collect::<Vec<_>>()) }
+fn checks_json(v: &[Check]) -> Value { json!(v.iter().map(|c| json!({"key": c.key, "ok": c.ok, "detail": c.detail, "required": c.required})).collect::<Vec<_>>()) }
 
 /// Identità di questa istanza del core. Più istanze sullo stesso DB (stessa installazione) salvano
 /// ognuna il proprio esito: env, file del collaudo e versione sono dell'istanza, non del DB.
@@ -318,7 +351,7 @@ fn platform_scope() -> String { format!("platform:{}", instance_id()) }
 /// Salva l'esito. Se non si riesce a salvarlo si cancella quello vecchio: un esito verde rimasto
 /// nel DB non deve sopravvivere a un ricalcolo rosso che non è stato scritto.
 async fn store(st: &AppState, scope: &str, tid: Option<Uuid>, checks: &[Check]) {
-    let all_ok = !checks.is_empty() && checks.iter().all(|c| c.ok);
+    let all_ok = !checks.is_empty() && checks.iter().all(|c| c.passes());
     let r = sqlx::query("INSERT INTO app.compliance_status(scope,tenant_id,all_ok,checks,computed_at) VALUES($1,$2,$3,$4,now())
                          ON CONFLICT (scope) DO UPDATE SET all_ok=EXCLUDED.all_ok, checks=EXCLUDED.checks, computed_at=now()")
         .bind(scope).bind(tid).bind(all_ok).bind(checks_json(checks)).execute(&st.owner_pool).await;
@@ -329,14 +362,26 @@ async fn store(st: &AppState, scope: &str, tid: Option<Uuid>, checks: &[Check]) 
 }
 
 pub async fn recompute_platform(st: &AppState) -> Vec<Check> {
-    let c = evaluate_platform(&gather_platform(st).await);
+    let c = with_rules(evaluate_platform(&gather_platform(st).await));
     store(st, &platform_scope(), None, &c).await;
     c
 }
 pub async fn recompute_tenant(st: &AppState, tid: Uuid) -> Vec<Check> {
-    let c = evaluate_tenant(&gather_tenant(st, tid).await);
+    let c = with_rules(evaluate_tenant(&gather_tenant(st, tid).await));
     store(st, &tid.to_string(), Some(tid), &c).await;
     c
+}
+
+/// Ricalcola tutte le aziende (ciclo orario, e subito dopo un cambio delle regole che le riguarda).
+pub async fn recompute_tenants(st: &AppState) {
+    let tids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM app.tenants").fetch_all(&st.owner_pool).await.unwrap_or_default();
+    for t in tids { Box::pin(recompute_tenant(st, t)).await; }
+}
+
+/// Parametri della piattaforma che cambiano un controllo: dopo il salvataggio si ricalcola subito,
+/// così il superadmin vede l'effetto senza aspettare l'ora.
+pub fn affects_seal(key: &str) -> bool {
+    key.starts_with("sigillo.") || ["backup.ore_massime", "platform.public_base", "rete.cookie_sicuri", "mqtt.chiaro_attivo"].contains(&key)
 }
 
 /// Ricalcolo completo: all'avvio e ogni ora (task dedicato in main.rs).
@@ -345,8 +390,7 @@ pub async fn compliance_loop(st: AppState) {
     let _ = sqlx::query("DELETE FROM app.compliance_status WHERE scope='platform'").execute(&st.owner_pool).await;
     loop {
         Box::pin(recompute_platform(&st)).await;
-        let tids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM app.tenants").fetch_all(&st.owner_pool).await.unwrap_or_default();
-        for t in tids { Box::pin(recompute_tenant(&st, t)).await; }
+        Box::pin(recompute_tenants(&st)).await;
         tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
     }
 }
@@ -354,7 +398,8 @@ pub async fn compliance_loop(st: AppState) {
 fn parse_checks(v: &Value) -> Vec<Check> {
     v.as_array().map(|a| a.iter().filter_map(|c| {
         let key = CHECKS.iter().find(|k| Some(k.0) == c.get("key").and_then(|x| x.as_str()))?.0;
-        Some(ck(key, c.get("ok")?.as_bool()?, c.get("detail").and_then(|x| x.as_str()).unwrap_or("")))
+        Some(Check { required: c.get("required").and_then(|x| x.as_bool()).unwrap_or(true),
+            ..ck(key, c.get("ok")?.as_bool()?, c.get("detail").and_then(|x| x.as_str()).unwrap_or("")) })
     }).collect()).unwrap_or_default()
 }
 async fn stored(st: &AppState, scope: &str) -> Option<(Vec<Check>, chrono::DateTime<chrono::Utc>)> {
@@ -386,7 +431,7 @@ async fn platform_status(st: &AppState) -> Option<(Vec<Check>, chrono::DateTime<
     if !rows.iter().any(|r| r.get::<String, _>("scope") == me) { return None; }
     let lists: Vec<Vec<Check>> = rows.iter().map(|r| parse_checks(&r.get("checks"))).collect();
     let at = rows.iter().map(|r| r.get::<chrono::DateTime<chrono::Utc>, _>("computed_at")).min()?;
-    Some((combine_instances(&lists), at))
+    Some((with_rules(combine_instances(&lists)), at))
 }
 
 /// I controlli dell'installazione che l'azienda non può sistemare non mostrano agli amministratori
@@ -407,9 +452,9 @@ pub async fn tenant_seal(st: &AppState, tid: Uuid) -> (bool, Vec<Check>, Option<
     let t = stored(st, &tid.to_string()).await;
     match (p, t) {
         (Some((pc, pat)), Some((tc, tat))) => {
-            let m = merge(&for_tenant(pc), &tc);
+            let m = with_rules(merge(&for_tenant(pc), &tc));
             let at = pat.min(tat);
-            (fresh(&at) && m.len() == CHECKS.len() && m.iter().all(|c| c.ok), m, Some(at))
+            (fresh(&at) && sealed_by(&m, CHECKS.len()), m, Some(at))
         }
         _ => (false, vec![], None),
     }
@@ -417,7 +462,7 @@ pub async fn tenant_seal(st: &AppState, tid: Uuid) -> (bool, Vec<Check>, Option<
 
 fn checks_out(v: &[Check], details: bool) -> Value {
     json!(v.iter().map(|c| {
-        let mut o = json!({"key": c.key, "label": label(c.key), "ok": c.ok});
+        let mut o = json!({"key": c.key, "label": label(c.key), "ok": c.ok, "required": c.required});
         if details { o["detail"] = json!(c.detail); o["where"] = json!(where_(c.key)); o["tenant_fixable"] = json!(TENANT_FIXABLE.contains(&c.key)); }
         o
     }).collect::<Vec<_>>())
@@ -429,7 +474,7 @@ fn checks_out(v: &[Check], details: bool) -> Value {
 /// solo quando sono tutti verdi; se no la risposta dice soltanto «niente sigillo».
 pub async fn seal_public(State(st): State<AppState>) -> R {
     match platform_status(&st).await {
-        Some((c, at)) if fresh(&at) && c.len() == 7 && c.iter().all(|x| x.ok) =>
+        Some((c, at)) if fresh(&at) && sealed_by(&c, 7) =>
             Ok(Json(json!({"sealed": true, "checked_at": at.to_rfc3339(), "checks": checks_out(&c, false)}))),
         _ => Ok(Json(json!({"sealed": false}))),
     }
@@ -445,7 +490,8 @@ pub async fn seal_status(State(st): State<AppState>, h: HeaderMap) -> R {
     let admin = is_admin(&s);
     if !sealed && !admin { return Ok(Json(json!({"sealed": false}))); }
     Ok(Json(json!({"sealed": sealed, "checked_at": at.map(|a| a.to_rfc3339()), "admin": admin,
-        "missing": checks.iter().filter(|c| !c.ok).count() + CHECKS.len().saturating_sub(checks.len()),
+        "missing": checks.iter().filter(|c| !c.passes()).count() + CHECKS.len().saturating_sub(checks.len()),
+        "not_required": checks.iter().filter(|c| !c.required).count(),
         "checks": checks_out(&checks, admin)})))
 }
 
@@ -471,8 +517,8 @@ pub async fn super_seal(State(st): State<AppState>, h: HeaderMap) -> R {
     let tenants: Vec<(String, String, bool)> = rows.iter().map(|r| {
         let ok = match (&plat, r.try_get::<Option<Value>, _>("checks").ok().flatten(), r.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("computed_at").ok().flatten()) {
             (Some((pc, pat)), Some(tc), Some(tat)) => {
-                let m = merge(pc, &parse_checks(&tc));
-                fresh(&(*pat).min(tat)) && m.len() == CHECKS.len() && m.iter().all(|c| c.ok)
+                let m = with_rules(merge(pc, &parse_checks(&tc)));
+                fresh(&(*pat).min(tat)) && sealed_by(&m, CHECKS.len())
             }
             _ => false,
         };
@@ -484,7 +530,11 @@ pub async fn super_seal(State(st): State<AppState>, h: HeaderMap) -> R {
             "size_bytes": r.try_get::<Option<i64>,_>("size_bytes").ok().flatten(), "detail": r.try_get::<Option<String>,_>("detail").ok().flatten()})).collect();
     let key_at: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT created_at FROM app.backup_report_key")
         .fetch_optional(&st.owner_pool).await.map_err(ise)?;
-    Ok(Json(json!({"sealed": c.iter().all(|x| x.ok), "checks": checks_out(&c, true), "commit": GIT_COMMIT,
+    // regole del sigillo (Parametri della piattaforma › Sigillo privacy e sicurezza), tutte e nove
+    let rules: Vec<Value> = CHECKS.iter().map(|(k, l, _)| json!({"key": k, "label": l, "param": rule_key(k), "required": required(k),
+        "scope": if TENANT_ONLY.contains(k) { "azienda" } else if PLATFORM_ONLY.contains(k) { "installazione" } else { "entrambe" }})).collect();
+    Ok(Json(json!({"sealed": sealed_by(&c, 7), "checks": checks_out(&c, true), "commit": GIT_COMMIT, "rules": rules,
+        "retention_max_days": crate::settings::platform_int("sigillo.conservazione_max_giorni"),
         "tenants": tenants.iter().map(|(s, n, ok)| json!({"slug": s, "name": n, "sealed": ok})).collect::<Vec<_>>(),
         "backup": {"runs": last, "key_created_at": key_at.map(|a| a.to_rfc3339())}})))
 }
@@ -554,15 +604,18 @@ pub async fn doc_register(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     if !["pdf", "xlsx", "md", "stampa"].contains(&b.format.as_str()) { return Err(err(StatusCode::BAD_REQUEST, "formato del documento non previsto")); }
     let title: String = b.title.trim().chars().take(200).collect();
     if title.is_empty() { return Err(err(StatusCode::BAD_REQUEST, "titolo del documento mancante")); }
-    let (sealed, _, at) = tenant_seal(&st, tid).await;
+    let (sealed, checks, at) = tenant_seal(&st, tid).await;
+    // il timbro c'è grazie a controlli non superati ma non richiesti dal superadmin: si dice
+    let not_required: Vec<String> = if sealed { checks.iter().filter(|c| !c.ok && !c.required).map(|c| c.key.to_string()).collect() } else { vec![] };
+    let not_required_labels: Vec<&str> = not_required.iter().map(|k| label(k)).collect();
     let tname: String = sqlx::query_scalar("SELECT name FROM app.tenants WHERE id=$1").bind(tid).fetch_one(&st.owner_pool).await.map_err(ise)?;
     for _ in 0..5 {
         let code = new_code();
-        let r = sqlx::query("INSERT INTO app.issued_documents(code,tenant_id,title,format,issued_by,sealed) VALUES($1,$2,$3,$4,$5,$6) RETURNING issued_at")
-            .bind(&code).bind(tid).bind(&title).bind(&b.format).bind(if s.via_key.is_some() { None } else { Some(s.user_id) }).bind(sealed)
+        let r = sqlx::query("INSERT INTO app.issued_documents(code,tenant_id,title,format,issued_by,sealed,not_required) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING issued_at")
+            .bind(&code).bind(tid).bind(&title).bind(&b.format).bind(if s.via_key.is_some() { None } else { Some(s.user_id) }).bind(sealed).bind(&not_required)
             .fetch_one(&st.owner_pool).await;
         match r {
-            Ok(row) => return Ok(Json(json!({"code": code, "sealed": sealed, "tenant": tname,
+            Ok(row) => return Ok(Json(json!({"code": code, "sealed": sealed, "not_required": not_required_labels, "tenant": tname,
                 "issued_at": row.get::<chrono::DateTime<chrono::Utc>,_>("issued_at").to_rfc3339(), "checked_at": at.map(|a| a.to_rfc3339())}))),
             Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("23505") => continue,
             Err(e) => return Err(ise(e)),
@@ -594,7 +647,7 @@ pub async fn doc_verify(State(st): State<AppState>, h: HeaderMap, Json(b): Json<
     let tid = s.tenant_id.unwrap();
     let code = norm_code(&b.code);
     let row = if code.is_empty() { None } else {
-        sqlx::query("SELECT d.title, d.format, d.issued_at, d.sealed, d.sha256, t.name FROM app.issued_documents d JOIN app.tenants t ON t.id=d.tenant_id
+        sqlx::query("SELECT d.title, d.format, d.issued_at, d.sealed, d.not_required, d.sha256, t.name FROM app.issued_documents d JOIN app.tenants t ON t.id=d.tenant_id
                       WHERE d.code=$1 AND d.tenant_id=$2").bind(&code).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)? };
     let given = b.sha256.as_deref().map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty());
     let out = match &row {
@@ -608,7 +661,8 @@ pub async fn doc_verify(State(st): State<AppState>, h: HeaderMap, Json(b): Json<
             };
             json!({"found": true, "code": code, "title": r.get::<String,_>("title"), "format": r.get::<String,_>("format"),
                 "tenant": r.get::<String,_>("name"), "issued_at": r.get::<chrono::DateTime<chrono::Utc>,_>("issued_at").to_rfc3339(),
-                "sealed": r.get::<bool,_>("sealed"), "has_hash": stored.is_some(), "file": file})
+                "sealed": r.get::<bool,_>("sealed"),
+                "not_required": r.get::<Vec<String>,_>("not_required").iter().map(|k| label(k)).collect::<Vec<_>>(), "has_hash": stored.is_some(), "file": file})
         }
     };
     audit(&st, tid, &s.email, "documento_verifica", json!({"code": code, "trovato": row.is_some(),
@@ -632,11 +686,11 @@ mod tests {
         }
     }
     fn green_tenant() -> TenantFacts {
-        TenantFacts { audit: (true, "ok".into()), retention_days: 365, autentika_enabled: true, ai: AiFacts::External { channel_ok: Ok(()) } }
+        TenantFacts { audit: (true, "ok".into()), retention_days: 365, retention_max_days: 3650, autentika_enabled: true, ai: AiFacts::External { channel_ok: Ok(()) } }
     }
     fn sealed(p: &PlatformFacts, t: &TenantFacts) -> bool {
         let m = merge(&evaluate_platform(p), &evaluate_tenant(t));
-        m.len() == CHECKS.len() && m.iter().all(|c| c.ok)
+        sealed_by(&m, CHECKS.len())
     }
 
     #[test]
@@ -683,6 +737,7 @@ mod tests {
         let tenant: Vec<(&str, TM)> = vec![
             ("registro azienda", |f| f.audit = (false, "x".into())),
             ("conservazione per sempre", |f| f.retention_days = 0),
+            ("conservazione oltre il massimo", |f| f.retention_max_days = 100),
             ("admin senza autentika", |f| f.autentika_enabled = false),
             ("AI esterna in chiaro", |f| f.ai = AiFacts::External { channel_ok: Err("http".into()) }),
             ("AI interna con indirizzo pubblico", |f| f.ai = AiFacts::OnPrem { internal: Err("pubblico".into()), https: true }),
@@ -718,6 +773,36 @@ mod tests {
         assert!(combine_instances(&[]).is_empty());
         assert!(for_tenant(red_mfa()).iter().all(|c| !c.detail.contains("superadmin")));
     }
+    /// Regole del superadmin: un controllo rosso non richiesto non toglie il sigillo, ma resta rosso
+    /// (esito vero) e segnato come non richiesto; uno richiesto rosso lo toglie sempre.
+    #[test]
+    fn rules_waive_but_keep_truth() {
+        let mut p = green_platform(); p.backup_ok_age_h = None; p.test_clock = true;
+        let raw = merge(&evaluate_platform(&p), &evaluate_tenant(&green_tenant()));
+        assert!(!sealed_by(&raw, CHECKS.len()));
+        let only_backup = apply_rules(raw.clone(), |k| k != "backup");
+        assert!(!sealed_by(&only_backup, CHECKS.len()), "«prova» è ancora richiesto");
+        let both = apply_rules(raw.clone(), |k| k != "backup" && k != "prova");
+        assert!(sealed_by(&both, CHECKS.len()));
+        let b = both.iter().find(|c| c.key == "backup").unwrap();
+        assert!(!b.ok && !b.required, "esito vero conservato");
+        assert!(both.iter().filter(|c| c.key != "backup" && c.key != "prova").all(|c| c.required));
+        // una regola non registrata conta come richiesta (in dubbio il controllo conta)
+        assert!(required("inesistente"));
+        // la regola letta dal JSON salvato: mancante = richiesto
+        let parsed = parse_checks(&json!([{"key":"backup","ok":false,"detail":"x"},{"key":"prova","ok":false,"detail":"y","required":false}]));
+        assert!(parsed[0].required && !parsed[1].required);
+    }
+
+    #[test]
+    fn every_check_has_a_rule_param() {
+        for (k, _, _) in CHECKS {
+            let p = crate::settings::param(&rule_key(k)).unwrap_or_else(|| panic!("manca la regola per {k}"));
+            assert_eq!(p.default_int, 1, "{k}: predefinito richiesto");
+        }
+        assert!(crate::settings::param("sigillo.conservazione_max_giorni").is_some());
+    }
+
     fn red_mfa() -> Vec<Check> { let mut p = green_platform(); p.superadmins_without_mfa = 2; evaluate_platform(&p) }
 
     /// Ogni prova richiesta dal collaudo esiste davvero in qa/ (un nome sbagliato renderebbe il controllo

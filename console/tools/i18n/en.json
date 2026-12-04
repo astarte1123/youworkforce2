@@ -6674,7 +6674,33 @@
   "eseguibile compilato con modifiche non registrate in git: non è la versione collaudata": "executable built with changes not committed to git: it is not the tested version",
   "registro della piattaforma vuoto: nessuna riga né catena da verificare": "platform log empty: no rows or chain to verify",
   "verifica del registro non riuscita": "log verification failed",
-  "registro vuoto: nessuna attività registrata finora (si riempie dal primo accesso)": "empty log: no activity recorded yet (it fills from the first sign-in)"
+  "registro vuoto: nessuna attività registrata finora (si riempie dal primo accesso)": "empty log: no activity recorded yet (it fills from the first sign-in)",
+  "1 non richiesto": "1 not required",
+  "Conservazione dei dati proposta alle aziende nuove": "Data retention proposed to new companies",
+  "Conservazione dei dati: massimo ammesso per il sigillo": "Data retention: maximum allowed for the seal",
+  "Controllo non più richiesto per il sigillo": "Check no longer required for the seal",
+  "Controllo richiesto per il sigillo": "Check required for the seal",
+  "Il controllo non sarà più richiesto: anche se non è superato il sigillo potrà comparire. Il suo esito vero resterà scritto come «non richiesto» nei controlli e nei documenti, e il cambio finirà nel registro attività. Procedere?": "The check will no longer be required: even if it does not pass, the seal may appear. Its real result will still be shown as “not required” in the checks and in documents, and the change will be recorded in the activity log. Continue?",
+  "Il sigillo «Privacy e sicurezza verificate» compare per tutti quando ogni controllo richiesto è verde. Lo vedi solo tu perché amministri l’azienda.": "The “Privacy and security verified” seal appears for everyone when every required check is green. Only you see this because you administer the company.",
+  "Non superato, non richiesto": "Not passed, not required",
+  "Regole del sigillo": "Seal rules",
+  "Richiesto per il sigillo": "Required for the seal",
+  "Richiesto per il sigillo: Backup della notte riuscito": "Required for the seal: nightly backup succeeded",
+  "Richiesto per il sigillo: Collegamento cifrato e cookie sicuri": "Required for the seal: encrypted connection and secure cookies",
+  "Richiesto per il sigillo: Conservazione dei dati impostata": "Required for the seal: data retention set",
+  "Richiesto per il sigillo: Dati sanitari all'AI solo su server interno": "Required for the seal: health data to AI only on an internal server",
+  "Richiesto per il sigillo: Nessuna modalità di prova attiva": "Required for the seal: no test mode active",
+  "Richiesto per il sigillo: Prove di privacy e sicurezza della versione superate": "Required for the seal: privacy and security tests of the version passed",
+  "Richiesto per il sigillo: Secondo fattore per chi amministra": "Required for the seal: second factor for administrators",
+  "Scegli quali controlli servono per il sigillo. Un controllo non richiesto non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo» di ogni azienda e nei documenti generati. Ogni cambio finisce nel registro attività. Conservazione massima ammessa:": "Choose which checks the seal needs. A check that is not required does not remove the seal, but its real result stays shown as “not required” in each company’s “What we check” window and in generated documents. Every change is recorded in the activity log. Maximum retention allowed:",
+  "Sigillo con controlli non superati ma non richiesti da chi gestisce la piattaforma:": "Seal with checks not passed but not required by the platform operator:",
+  "da chi gestisce la piattaforma": "by the platform operator",
+  "da chi gestisce la piattaforma: non toglie il sigillo.": "by the platform operator: it does not remove the seal.",
+  "non richiesti": "not required",
+  "non richiesto": "not required",
+  "non superato · non richiesto": "not passed · not required",
+  "ogni azienda": "each company",
+  "✓ Il sigillo compare nella pagina di accesso: tutti i controlli richiesti dell’installazione sono superati": "✓ The seal appears on the login page: all required checks of the installation have passed"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",
@@ -7451,6 +7477,9 @@
   "GDPR · NIS2 · controllato {0}": "GDPR · NIS2 · checked {0}",
   "{0} prove superate sulla versione {1} ({2})": "{0} tests passed on version {1} ({2})",
   "il collaudo registrato è di un'altra versione ({0} invece di {1})": "the recorded test run is for another version ({0} instead of {1})",
-  "AI: {0}": "AI: {0}"
+  "AI: {0}": "AI: {0}",
+  "i dati si cancellano dopo {0} giorni: il massimo ammesso per il sigillo è {1} giorni": "data is deleted after {0} days: the maximum allowed for the seal is {1} days",
+  "{0} controlli su {1} superati{2}{3}": "{0} of {1} checks passed{2}{3}",
+  "· {0} da chi gestisce la piattaforma": "· {0} by the platform operator"
  }
 }

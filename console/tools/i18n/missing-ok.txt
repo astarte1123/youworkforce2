@@ -278,3 +278,8 @@ versione con modifiche
 sigillo: collegamento AI di {0} non leggibile: {1}
 sigillo: esito {0} non salvato: {1}
 sigillo: verifica del registro {0} non riuscita: {1}
+non superato · non richiesto':'
+conservazione oltre il massimo
+esito vero conservato
+«prova» è ancora richiesto
+manca la regola per {0}

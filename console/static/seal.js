@@ -1,6 +1,8 @@
 // Sigillo «Privacy e sicurezza verificate · GDPR · NIS2» (03/12/2026, docs/sigillo-privacy-sicurezza.md).
-// Il sigillo compare SOLO se tutti i controlli automatici sono verdi (lo decide il core: /api/seal per la
-// pagina di accesso, /api/compliance dentro la console). Basta un rosso perché sparisca: mai scritte false.
+// Il sigillo compare SOLO se tutti i controlli automatici RICHIESTI sono verdi (lo decide il core: /api/seal
+// per la pagina di accesso, /api/compliance dentro la console). Basta un rosso richiesto perché sparisca.
+// Le regole («richiesto sì/no») le sceglie il superadmin: un controllo non richiesto e non superato resta
+// scritto come tale qui e nei documenti (c.required===false), mai mostrato come superato.
 // - accesso: pillola di vetro sotto il riquadro (solo controlli dell'installazione)
 // - intestazione: pillola «GDPR · NIS2»; chi amministra, se manca qualcosa, vede l'avviso ambra
 // - documenti: codice di verifica nel piè di pagina di PDF, stampe, Excel (foglio «Verifica») e
@@ -12,6 +14,7 @@ const SEAL_SVG = {
   shield: s => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l7.5 2.7v6c0 4.7-3.2 8-7.5 9.9C7.7 19.5 4.5 16.2 4.5 11.5v-6z" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.6 12.2l2.4 2.4 4.6-5" fill="none" stroke="var(--ok)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   warn: s => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l7.5 2.7v6c0 4.7-3.2 8-7.5 9.9C7.7 19.5 4.5 16.2 4.5 11.5v-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v4.5M12 15.6v.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
   ok: `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="var(--ok-soft)"/><path d="M7.5 12.3l3 3 6-6.3" fill="none" stroke="var(--ok)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  na: `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--mut)" stroke-width="1.6"/><path d="M8 12h8" stroke="var(--mut)" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   ko: `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="var(--warn-soft)"/><path d="M12 7.5v5.5M12 16.4v.2" stroke="var(--warn)" stroke-width="2.2" stroke-linecap="round"/></svg>`,
 };
 const SEAL_NOTE = 'Sono controlli tecnici automatici di YouWorkforce, non una certificazione. DPIA, informative, registro dei trattamenti e contratti restano a carico dell’azienda.';
@@ -56,11 +59,13 @@ async function sealHeader(){
 
 function sealDrawer(j, where){
   const cs=j.checks||[], okN=cs.filter(c=>c.ok).length;
+  const nr=c=>c.required===false, waived=cs.filter(c=>!c.ok&&nr(c)).length, todo=cs.filter(c=>!c.ok&&!nr(c)).length;
+  const wtxt=waived?` · ${waived===1?'1 non richiesto':waived+' non richiesti'} da chi gestisce la piattaforma`:'';
   const head=j.sealed
-    ? `<div class="row" style="gap:var(--s-10);align-items:baseline"><b style="font-size:var(--fs-2xl)">${okN} controlli su ${cs.length} superati</b><span class="mut">${sealEsc(sealWhen(j.checked_at))}</span></div>`
-    : `<div class="row" style="gap:var(--s-10);align-items:baseline"><b style="font-size:var(--fs-xl)">${cs.length-okN} punti da completare</b><span class="mut">${okN} controlli su ${cs.length} superati${j.checked_at?' · '+sealEsc(sealWhen(j.checked_at)):''}</span></div>
-       <p class="small mut">Il sigillo «Privacy e sicurezza verificate» compare per tutti quando ogni controllo è verde. Lo vedi solo tu perché amministri l’azienda.</p>`;
-  const items=cs.map(c=>`<li>${c.ok?SEAL_SVG.ok:SEAL_SVG.ko}<span>${sealEsc(c.label)}${(!c.ok&&c.detail)?`<span class="seal-det">${sealEsc(c.detail)}</span>`:''}${(!c.ok&&c.where)?`<span class="seal-det">${c.tenant_fixable?'Dove si corregge: ':'Avvisa chi gestisce il server · '}${sealEsc(c.where)}</span>`:''}</span></li>`).join('');
+    ? `<div class="row" style="gap:var(--s-10);align-items:baseline"><b style="font-size:var(--fs-2xl)">${okN} controlli su ${cs.length} superati</b><span class="mut">${sealEsc(sealWhen(j.checked_at))}${wtxt}</span></div>`
+    : `<div class="row" style="gap:var(--s-10);align-items:baseline"><b style="font-size:var(--fs-xl)">${todo===1?'1 punto da completare':todo+' punti da completare'}</b><span class="mut">${okN} controlli su ${cs.length} superati${wtxt}${j.checked_at?' · '+sealEsc(sealWhen(j.checked_at)):''}</span></div>
+       <p class="small mut">Il sigillo «Privacy e sicurezza verificate» compare per tutti quando ogni controllo richiesto è verde. Lo vedi solo tu perché amministri l’azienda.</p>`;
+  const items=cs.map(c=>`<li>${c.ok?SEAL_SVG.ok:(nr(c)?SEAL_SVG.na:SEAL_SVG.ko)}<span>${sealEsc(c.label)}${(!c.ok&&nr(c))?`<span class="seal-det"><b>Non superato, non richiesto</b> da chi gestisce la piattaforma: non toglie il sigillo.</span>`:''}${(!c.ok&&c.detail)?`<span class="seal-det">${sealEsc(c.detail)}</span>`:''}${(!c.ok&&!nr(c)&&c.where)?`<span class="seal-det">${c.tenant_fixable?'Dove si corregge: ':'Avvisa chi gestisce il server · '}${sealEsc(c.where)}</span>`:''}</span></li>`).join('');
   const scope=where==='login'?`<p class="small mut">Controlli dell’installazione di YouWorkforce. Dentro la console si aggiungono quelli della tua azienda (registro attività, conservazione dei dati, accesso degli amministratori, AI).</p>`:'';
   const again=(where==='console'&&j.admin)?`<button type="button" class="btn ghost" id="sealAgain">Ricontrolla adesso</button>`:'';
   const verify=where==='console'?`<button type="button" class="btn ghost" onclick="closeDrawer();location.hash='#/verifica-documento'">Verifica un documento</button>`:'';
@@ -88,11 +93,13 @@ async function sealDocFinish(info, data){
   if(!info||!info.code) return;
   try{ const h=await sealSha256(data); if(h) await api('/documents/'+encodeURIComponent(info.code)+'/hash',{method:'PUT',body:JSON.stringify({sha256:h})}); }catch(e){}
 }
+// Controlli non superati ma non richiesti dal superadmin quando il documento è nato (il timbro c'è per quella regola).
+function sealNotReq(info){ const n=info&&info.sealed&&info.not_required||[]; return n.length?'Sigillo con controlli non superati ma non richiesti da chi gestisce la piattaforma: '+n.join(', ')+'.':''; }
 function sealFootLines(info, page, pages){
   const d=new Date(info&&info.issued_at||Date.now());
   const l1='Generato da YouWorkforce il '+d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+(pages?` · Pagina ${page} di ${pages}`:'');
   const l2=info&&info.code?`Codice di verifica ${info.code} — per controllare che il documento sia autentico e non modificato: Console › Verifica documento.`:'';
-  return l2?[l1,l2]:[l1];
+  return [l1,l2,sealNotReq(info)].filter(Boolean);
 }
 // Timbro circolare (variante B del bozzetto): solo se il documento nasce con il sigillo.
 function sealStampSvg(info, size, color){
@@ -137,7 +144,7 @@ function sealXlsxSheet(info, title){
   const d=new Date(info&&info.issued_at||Date.now());
   return [['Documento',title],['Generato da','YouWorkforce'],['Azienda',info&&info.tenant||''],['Generato il',d.toLocaleString('it-IT')],
     ['Codice di verifica',info&&info.code||'non disponibile'],
-    ['Sigillo',info&&info.sealed?'Privacy e sicurezza verificate · GDPR · NIS2 (tutti i controlli automatici superati alla generazione)':'non presente (controlli automatici non tutti superati alla generazione)'],
+    ['Sigillo',info&&info.sealed?'Privacy e sicurezza verificate · GDPR · NIS2 (tutti i controlli automatici richiesti superati alla generazione)'+(sealNotReq(info)?' — '+sealNotReq(info):''):'non presente (controlli automatici richiesti non tutti superati alla generazione)'],
     ['Come verificare','Console › Verifica documento: inserisci il codice e, se vuoi, carica questo file per controllare che non sia stato modificato.'],
     ['Nota',SEAL_NOTE]];
 }
@@ -145,7 +152,7 @@ function sealMdLine(info){
   const d=new Date(info&&info.issued_at||Date.now());
   return '\n---\n_Generato da YouWorkforce il '+d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})
     +(info&&info.code?' · codice di verifica '+info.code+' (Console › Verifica documento)':'')
-    +(info&&info.sealed?' · Privacy e sicurezza verificate · GDPR · NIS2':'')+'_\n';
+    +(info&&info.sealed?' · Privacy e sicurezza verificate · GDPR · NIS2':'')+(sealNotReq(info)?' · '+sealNotReq(info):'')+'_\n';
 }
 
 // ---------------------------------------------------------------- Verifica documento
@@ -163,7 +170,7 @@ async function vVerificaDocumento(v){
     let sha=null; if(f){ sha=await sealSha256(await f.arrayBuffer()); if(!sha){ out.innerHTML='<div class="seal-res warn">Questo browser non può calcolare l’impronta del file su questa pagina (serve https): verifico solo il codice.</div>'; } }
     let r; try{ r=await api('/documents/verify',{method:'POST',body:JSON.stringify({code,sha256:sha})}); }catch(e){ out.innerHTML=`<div class="seal-res bad">${sealEsc(friendlyError?friendlyError(e):e)}</div>`; return; }
     if(!r.found){ out.innerHTML=`<div class="seal-res bad"><b>Codice non trovato.</b> Nessun documento della tua azienda ha il codice ${sealEsc(r.code||code)}: il documento non viene da YouWorkforce, è di un’altra azienda o il codice è scritto male.</div>`; return; }
-    const what=`«${sealEsc(r.title)}», generato da YouWorkforce per ${sealEsc(r.tenant)} il ${sealEsc(new Date(r.issued_at).toLocaleString('it-IT'))}${r.sealed?', con il sigillo «Privacy e sicurezza verificate»':''}.`;
+    const what=`«${sealEsc(r.title)}», generato da YouWorkforce per ${sealEsc(r.tenant)} il ${sealEsc(new Date(r.issued_at).toLocaleString('it-IT'))}${r.sealed?', con il sigillo «Privacy e sicurezza verificate»':''}.${(r.sealed&&(r.not_required||[]).length)?' '+sealEsc(sealNotReq(r)):''}`;
     if(r.file==='identico') out.innerHTML=`<div class="seal-res ok"><b>Autentico e non modificato.</b> ${what}</div>`;
     else if(r.file==='modificato') out.innerHTML=`<div class="seal-res bad"><b>Il file è stato modificato.</b> Il codice è valido (${what}) ma il file caricato non è identico a quello generato.</div>`;
     else if(r.file==='senza_impronta') out.innerHTML=`<div class="seal-res warn"><b>Codice autentico.</b> ${what} Per questo documento non c’è l’impronta del file (stampa dal browser): non si può controllare se è stato modificato.</div>`;

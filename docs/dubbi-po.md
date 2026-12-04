@@ -269,6 +269,18 @@ Dettagli e prove di ogni voce in [audit-2026-11-30](audit-2026-11-30.md). «Appl
   - **Applicato nel frattempo**: A (prova in `qa/compliance-seal-e2e.sh`).
   - **Decisione PO**: —
 
+- **SG-7** · core/compliance + superadmin · Controlli del sigillo «non richiesti» — Dal 04/12/2026 il superadmin decide quali dei 9 controlli servono per il sigillo (`sigillo.richiesto_*`, predefinito tutti richiesti, nel DB). Un controllo non richiesto e rosso non toglie il sigillo; resta scritto «non superato, non richiesto» in console, accesso, superadmin e documenti.
+  - **Contesto**: Richiesta PO «il superadmin può modificarle quando vuole e con i parametri che vuole». Il rischio è che la pillola «Privacy e sicurezza verificate · GDPR · NIS2» compaia su un'installazione che non rispetta punti importanti (es. nessun backup, modalità di prova): chi guarda solo la pillola non lo vede, lo vede solo aprendo «Cosa verifichiamo» o leggendo il piè di pagina del documento.
+  - **Opzioni**: A) com'è ora: pillola uguale, dettagli dichiarati nell'elenco e nei documenti; B) con controlli non richiesti la pillola dice «GDPR · NIS2 · con eccezioni» (o colore diverso); C) alcuni controlli (registro integro, prove della versione) non spegnibili.
+  - **Applicato nel frattempo**: A, con conferma esplicita per spegnere una regola e ogni cambio nel registro della piattaforma.
+  - **Decisione PO**: —
+
+- **SG-8** · core/superadmin · Conservazione proposta alle aziende nuove — Un'azienda nuova nasce con la conservazione dei dati a 1825 giorni (5 anni, `privacy.conservazione_predefinita_giorni`): dopo, allarmi chiusi, segnalazioni, misure dei sensori e report più vecchi si cancellano da soli. Le aziende già create non cambiano.
+  - **Contesto**: Il titolare del trattamento è l'azienda: il valore è una proposta che l'azienda vede e cambia in Parametri › Privacy. 5 anni per non perdere prove di allarmi e incidenti in caso di contenzioso; un valore più basso riduce i dati conservati.
+  - **Opzioni**: A) 1825 giorni (applicato); B) 730 giorni; C) 0 = nessuna proposta, l'azienda deve scegliere (il controllo resta rosso finché non lo fa).
+  - **Applicato nel frattempo**: A.
+  - **Decisione PO**: —
+
 ### Assistente AI
 
 - **AI-07** · Assistente AI · Conferma privacy e cambio provider — La conferma privacy resta valida anche quando il superadmin cambia provider, e l'admin conferma senza sapere a chi vanno i dati

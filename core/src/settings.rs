@@ -381,10 +381,54 @@ pub const PARAMS: &[Param] = &[
         label: "Cookie di accesso solo su connessione cifrata (HTTPS)",
         help: "Acceso (1, consigliato): il browser manda il cookie di accesso solo su HTTPS, così nessuno lo legge in rete. Fanno eccezione le prove in HTTP su localhost o su un indirizzo IP. Spegnilo (0) solo per provare la console in HTTP con un nome di dominio: in produzione deve restare acceso.",
         unit: "", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
-    Param { key: "backup.ore_massime", scope: Scope::Platform, module: None, section: "Backup",
+    Param { key: "backup.ore_massime", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
         label: "Backup: ore massime dall'ultimo riuscito",
         help: "Lo script di backup notturno manda l'esito a YouWorkforce con la chiave creata in Sistema › Sigillo privacy e sicurezza. Se l'ultimo backup riuscito è più vecchio di queste ore (o l'ultimo è fallito), il controllo «Backup della notte riuscito» diventa rosso e il sigillo sparisce. 26 = un backup ogni notte con due ore di margine.",
         unit: "ore", kind: Kind::Int { min: 1, max: 168, zero_off: false }, default_int: 26, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_registro", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Registro attività integro (catena di impronte)",
+        help: "Controllo: il registro attività della piattaforma e di ogni azienda non ha righe modificate o mancanti. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_conservazione", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Conservazione dei dati impostata",
+        help: "Controllo: ogni azienda ha scelto dopo quanti giorni cancellare i dati (Parametri › Privacy), entro il massimo qui sotto. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_mfa", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Secondo fattore per chi amministra",
+        help: "Controllo: i superadmin entrano con password e codice dell'app; gli amministratori delle aziende con Autentika. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_https", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Collegamento cifrato e cookie sicuri",
+        help: "Controllo: l'indirizzo pubblico dell'installazione è in https e i cookie di accesso viaggiano solo cifrati. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_prova", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Nessuna modalità di prova attiva",
+        help: "Controllo: niente orologio di prova, dati dimostrativi o ricevitore di prova degli allarmi. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_backup", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Backup della notte riuscito",
+        help: "Controllo: lo script di backup ha inviato un esito riuscito entro le ore indicate sotto. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_ai_sanitari", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Dati sanitari all'AI solo su server interno",
+        help: "Controllo: se un'azienda usa un server AI dichiarato interno, il suo indirizzo è davvero nella rete interna. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_canali", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Nessun canale in chiaro (dispositivi, AI)",
+        help: "Controllo: nessuna porta in chiaro per sensori e badge, AI solo su https. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.richiesto_prove", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Richiesto per il sigillo: Prove di privacy e sicurezza della versione superate",
+        help: "Controllo: la versione installata ha superato tutte le prove automatiche di privacy e sicurezza. Acceso (1, consigliato): se il controllo non è superato il sigillo «Privacy e sicurezza verificate» sparisce. Spento (0): il controllo non toglie il sigillo, ma il suo esito vero resta scritto come «non richiesto» nella finestra «Cosa verifichiamo», qui e nei documenti. Ogni cambio finisce nel registro attività della piattaforma.",
+        unit: "1 = richiesto, 0 = non richiesto", kind: Kind::Int { min: 0, max: 1, zero_off: true }, default_int: 1, default_text: "", env_fallback: None },
+    Param { key: "sigillo.conservazione_max_giorni", scope: Scope::Platform, module: None, section: "Sigillo privacy e sicurezza",
+        label: "Conservazione dei dati: massimo ammesso per il sigillo",
+        help: "Il controllo «Conservazione dei dati impostata» è superato solo se l'azienda cancella i dati entro questi giorni. Abbassalo se la tua politica di conservazione è più stretta (es. 730 = due anni).",
+        unit: "giorni", kind: Kind::Int { min: 30, max: 3650, zero_off: false }, default_int: 3650, default_text: "", env_fallback: None },
+    Param { key: "privacy.conservazione_predefinita_giorni", scope: Scope::Platform, module: None, section: "Privacy",
+        label: "Conservazione dei dati proposta alle aziende nuove",
+        help: "Quando crei un'azienda, la sua «Conservazione dei dati» (Parametri › Privacy) parte da questo valore: allarmi chiusi, segnalazioni, misure dei sensori e report più vecchi si cancellano da soli. L'azienda può cambiarlo quando vuole. Non tocca le aziende già create. 0 = nessuna proposta (i dati restano finché l'azienda non sceglie).",
+        unit: "giorni", kind: Kind::Int { min: 30, max: 3650, zero_off: true }, default_int: 1825, default_text: "", env_fallback: None },
     Param { key: "rete.proxy_fidati", scope: Scope::Platform, module: None, section: "Rete",
         label: "Proxy fidati davanti a YouWorkforce",
         help: "Indirizzi IP dei proxy o bilanciatori dell'installazione, separati da virgole. Solo da questi YouWorkforce accetta l'indirizzo del client che il proxy indica: serve al limite dei tentativi di accesso. Lascia vuoto se non c'è un proxy. Non mettere indirizzi che non controlli: potrebbero fingere qualsiasi indirizzo.",
@@ -620,6 +664,8 @@ pub async fn tenant_settings_set(State(st): State<AppState>, h: HeaderMap, Json(
             audit(&st, tid, &s.email, "setting_set", json!({"key":p.key,"value":val})).await;
         }
     }
+    // la conservazione è un controllo del sigillo: l'esito si aggiorna subito
+    if p.key == "privacy.retention_days" { Box::pin(crate::compliance::recompute_tenant(&st, tid)).await; }
     tenant_settings_get(State(st), h).await
 }
 
@@ -653,9 +699,20 @@ pub async fn platform_settings_set(State(st): State<AppState>, h: HeaderMap, Jso
                 ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_by=EXCLUDED.updated_by, updated_at=now()")
             .bind(p.key).bind(&val).bind(&actor).execute(&st.owner_pool).await.map_err(ise)?;
     }
+    // i numeri si scrivono nel registro (regole del sigillo, limiti); i testi no: un indirizzo di
+    // servizio può contenere una chiave d'accesso
+    let mut det = json!({"key":p.key,"set":!empty});
+    if let (Kind::Int { .. }, false) = (p.kind, empty) { det["value"] = validate(p, b.value.as_ref().unwrap()).unwrap_or(Value::Null); }
     let _ = sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$1,'platform_setting_set',$2)")
-        .bind(&actor).bind(json!({"key":p.key,"set":!empty})).execute(&st.owner_pool).await;
+        .bind(&actor).bind(det).execute(&st.owner_pool).await;
     load_platform(&st).await;
+    if crate::compliance::affects_seal(p.key) {
+        Box::pin(crate::compliance::recompute_platform(&st)).await;
+        if p.key == "sigillo.conservazione_max_giorni" {
+            let st2 = st.clone();
+            tokio::spawn(async move { Box::pin(crate::compliance::recompute_tenants(&st2)).await; });
+        }
+    }
     platform_settings_get(State(st), h).await
 }
 
@@ -727,7 +784,8 @@ mod tests {
         for p in PARAMS {
             assert!(seen.insert(p.key), "chiave duplicata {}", p.key);
             let ok = p.key.split_once('.').map(|(a, b)| !a.is_empty() && !b.is_empty()
-                && p.key.chars().all(|c| c.is_ascii_lowercase() || c == '_' || c == '.')).unwrap_or(false);
+                && p.key.chars().all(|c| c.is_ascii_lowercase() || c == '_' || c == '.')
+                && !b.contains('.')).unwrap_or(false);  // un solo punto: vincolo del DB su platform_settings
             assert!(ok, "chiave non valida {}", p.key);
             if let Kind::Int { min, max, zero_off } = p.kind {
                 assert!(min <= max);

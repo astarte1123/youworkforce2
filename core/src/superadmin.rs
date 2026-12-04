@@ -198,6 +198,14 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(mut b)
         let codes: Vec<String> = mods.into_iter().collect();
         activate_modules(&mut *tx, tid, &codes).await?; // AR-3: stesso percorso, con le dipendenze
     }
+    // Conservazione dei dati proposta dalla piattaforma (Parametri della piattaforma › Privacy): l'azienda
+    // nasce con un valore scelto, che può cambiare quando vuole. 0 = nessuna proposta.
+    let retention = crate::settings::platform_int("privacy.conservazione_predefinita_giorni");
+    if retention > 0 {
+        sqlx::query("INSERT INTO app.tenant_settings(tenant_id,key,value,updated_by) VALUES($1,'privacy.retention_days',$2,$3)
+                     ON CONFLICT (tenant_id,key) DO NOTHING")
+            .bind(tid).bind(json!(retention)).bind(format!("superadmin:{}", sa.email)).execute(&mut *tx).await.map_err(ise)?;
+    }
     // Invito monouso (se non è stata data una password diretta): token in chiaro una volta sola.
     let mut invite_token: Option<String> = None;
     if direct_pw.is_none() {
@@ -211,7 +219,7 @@ pub async fn create_tenant(State(st): State<AppState>, h: HeaderMap, Json(mut b)
     // AC-20: autore = il superadmin che ha agito (prima la sola parola «superadmin»)
     sqlx::query("INSERT INTO app.audit_log(tenant_id,actor,action,detail) VALUES(NULL,$2,'create_tenant',$1)")
         .bind(json!({"slug":slug,"onboarding": if invite_token.is_some() {"invite"} else {"password"},
-            "plan":b.plan,"scenario":b.scenario})).bind(format!("superadmin:{}", sa.email)).execute(&mut *tx).await.map_err(ise)?;
+            "plan":b.plan,"scenario":b.scenario,"conservazione_giorni":retention})).bind(format!("superadmin:{}", sa.email)).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     // Scenario opzionale (attiva i suoi moduli + eventuale demo): riusa il motore scenari, post-commit.
     let mut scenario_applied: Option<String> = None;

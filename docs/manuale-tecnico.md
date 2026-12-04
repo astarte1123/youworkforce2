@@ -192,6 +192,11 @@ Da fare una volta per server, prima di creare aziende.
 - [ ] **Collaudo della versione:** installa accanto all'eseguibile il `compliance-gate.json` prodotto
   dalla CI per lo stesso commit (o eseguire `bash qa/compliance-gate.sh`). Senza, il controllo «Prove
   della versione superate» resta rosso. Dettagli in [sigillo-privacy-sicurezza.md](sigillo-privacy-sicurezza.md).
+- [ ] **Regole del sigillo:** in Superadmin › Sistema › «Sigillo privacy e sicurezza» › «Regole del sigillo»
+  verifica che tutti i controlli siano «richiesto» (predefinito). Un controllo non richiesto non toglie il
+  sigillo ma resta scritto come «non superato, non richiesto» ovunque; ogni cambio va nel registro della
+  piattaforma. Conservazione massima ammessa e conservazione proposta alle aziende nuove (1825 giorni) sono
+  in Superadmin › Parametri.
 
 L'elenco completo delle variabili è nell'[appendice tecnica del manuale utente](manuale-utente.md#appendice).
 
