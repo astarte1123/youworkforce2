@@ -43,7 +43,11 @@ S2=$(call A POST /api/sites '{"name":"Villa Monza","lat":45.58,"lon":9.27}' | py
 sqlq "INSERT INTO app.planning_settings(tenant_id,depot_site_id) VALUES('$TID','$DEP')"
 AT=$(call A POST /api/activity-types '{"name":"Taglio erba","unit":"m2","base_minutes":90,"weather":{"rain_max_mm":2}}' | py "d['id']")
 FG=$(call A POST /api/assets '{"name":"Furgone FV 105","kind":"furgone","identifier":"FV105XX"}' | py "d['id']")
-read TD TM <<<"$(python -c "import datetime as t;d=t.date.today();print(d, d+t.timedelta(days=1))")"
+# «oggi» è quello del server (ora dell'azienda e orologio di prova, che le suite precedenti possono
+# spostare avanti): la data del computer che lancia la prova può essere un altro giorno vicino a mezzanotte
+TD=$(call L GET /api/my/day | py "d['date']")
+[ -n "$TD" ] || { echo "FAIL  data del server"; exit 1; }
+TM=$(python -c "import datetime as t;print(t.date.fromisoformat('$TD')+t.timedelta(days=1))")
 # assenza di sara oggi
 sqlq "INSERT INTO app.worker_absences(tenant_id,user_id,starts_at,ends_at,kind) VALUES('$TID','$W2','${TD}T00:00:00+01:00','${TD}T23:59:00+01:00','ferie')" 2>/dev/null || \
   sqlq "INSERT INTO app.worker_absences(tenant_id,user_id,starts_at,ends_at) VALUES('$TID','$W2','${TD}T00:00:00+01:00','${TD}T23:59:00+01:00')"
