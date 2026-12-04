@@ -18,7 +18,8 @@ R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="fi$R"
 mkt(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \
   -d "{\"slug\":\"$1\",\"name\":\"Fi $1\",\"admin_email\":\"a@$1.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"interventi\"]}" | py "d.get('id','')"; }
 TID=$(mkt $SLUG); TID2=$(mkt $SLUG2)
-trap 'for t in $TID $TID2; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$t"; done; rm -rf "$J"' EXIT
+# la cancellazione del tenant chiede lo slug come conferma
+trap 'for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
 [ -n "$TID" ] && [ -n "$TID2" ] || { echo "FAIL crea tenant"; exit 1; }
 # login <cookie> <email> <password> [slug]
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: ${4:-$SLUG}" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; echo "${4:-$SLUG}" > "$J/$1.slug"; }
