@@ -78,7 +78,8 @@ Regole di comportamento:
   la conservazione proposta.
 - Una regola sconosciuta o non leggibile conta come richiesta (in dubbio il controllo conta).
 - Rischio: spegnendo le regole il sigillo può comparire su un'installazione che non rispetta quei punti. È una
-  scelta del superadmin, dichiarata ovunque; vedi `docs/dubbi-po.md` SG-7.
+  scelta del superadmin, dichiarata ovunque (decisione PO 04/12/2026, `docs/dubbi-po.md` SG-7: la pillola
+  resta uguale). Conservazione proposta di 5 anni confermata dal PO (SG-8).
 
 ## Dove compare
 
