@@ -1,0 +1,11 @@
+# cargo audit (CI, job supply-chain). Avvisi ignorati SOLO per crate presenti in Cargo.lock ma mai
+# compilati: sono i driver MySQL e SQLite di sqlx (dipendenze opzionali di sqlx-macros-core), che
+# yw-core non abilita (sqlx con default-features = false, solo "postgres"). Verifica:
+#   cargo tree -i rsa -e normal,build      -> «nothing to print»
+#   cargo tree -i libsqlite3-sys -e normal,build -> «nothing to print»
+# Se un giorno uno dei due compare nell'albero, l'eccezione va tolta. (04/12/2026)
+[advisories]
+ignore = [
+    "RUSTSEC-2023-0071", # rsa: Marvin Attack (sqlx-mysql, non compilato)
+    "RUSTSEC-2026-0459", # libsqlite3-sys: CVE SQLite (sqlx-sqlite, non compilato)
+]

@@ -53,13 +53,23 @@ jobs:
       - name: build core
         run: cargo build --release
         working-directory: core
+      # Il log dei passi richiede un token GitHub; le annotazioni no: test falliti, panic ed errori di
+      # compilazione finiscono in un'annotazione (leggibile anche via API), così la diagnosi non dipende
+      # dall'accesso ai log. I passi dopo girano comunque (!cancelled), per vedere anche le suite.
       - name: unit test core
-        run: cargo test --release
+        run: |
+          set -o pipefail
+          cargo test --release 2>&1 | tee /tmp/unit.log && exit 0
+          msg=$(grep -E "panicked at|^test .* FAILED|^error(\[E[0-9]+\])?:|^---- " /tmp/unit.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}') || true
+          echo "::error title=unit test core::${msg:-nessun dettaglio, vedi log}"
+          exit 1
         working-directory: core
       - name: build console
+        if: ${{ !cancelled() }}
         run: go build -o /tmp/console .
         working-directory: console
       - name: start escalation sink receiver (YWAlert delivery proof)
+        if: ${{ !cancelled() }}
         run: |
           nohup python3 - "$YW_ESC_SINK_LOG" > /tmp/yw_recv.log 2>&1 <<'PY' &
           import http.server,sys
@@ -74,18 +84,27 @@ jobs:
           PY
           for i in $(seq 1 10); do curl -sf -X POST http://127.0.0.1:18099/ -d ping && break; sleep 1; done
       - name: start core
+        if: ${{ !cancelled() }}
         run: |
           ./core/target/release/yw-core &
           for i in $(seq 1 30); do curl -sf http://localhost:8080/health && break; sleep 1; done
       - name: "test dependencies (finto Autentika: firme ES256)"
+        if: ${{ !cancelled() }}
         run: python3 -m pip install --quiet cryptography
 
       - name: run core suites
-        run: MODE=core bash qa/run-all.sh
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          MODE=core bash qa/run-all.sh 2>&1 | tee /tmp/suites.log && exit 0
+          msg=$(grep -E "^(FAIL|MISS)|RUN-ALL" /tmp/suites.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}') || true
+          echo "::error title=suite core::${msg:-nessun dettaglio, vedi log}"
+          exit 1
       # Sigillo «Privacy e sicurezza verificate» (03/12/2026): le prove di privacy e sicurezza richieste
       # dal core devono passare su QUESTO commit (gate obbligatorio). Il file compliance-gate.json va
       # accanto all'eseguibile installato: senza, il controllo «Prove della versione superate» resta rosso.
       - name: collaudo della versione (sigillo privacy e sicurezza)
+        if: ${{ !cancelled() }}
         run: bash qa/compliance-gate.sh core/target/release/compliance-gate.json
       - uses: actions/upload-artifact@v4
         if: always()
@@ -104,7 +123,13 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.25" }
       - name: cargo audit (vulnerabilità note, RustSec)
-        run: cargo install --locked cargo-audit && cargo audit
+        run: |
+          set -o pipefail
+          cargo install --locked cargo-audit
+          cargo audit 2>&1 | tee /tmp/audit.log && exit 0
+          msg=$(grep -E "^(ID|Crate|Version|Title|Solution):" /tmp/audit.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}') || true
+          echo "::error title=cargo audit::${msg:-nessun dettaglio, vedi log}"
+          exit 1
         working-directory: core
       - name: govulncheck (console Go)
         run: go install golang.org/x/vuln/cmd/govulncheck@latest && "$(go env GOPATH)/bin/govulncheck" ./...
