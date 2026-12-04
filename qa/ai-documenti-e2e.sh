@@ -256,10 +256,11 @@ SAVE3=$(echo "$F3" | python -c "import sys,json;d=json.load(sys.stdin);print(jso
 SV3=$(call A POST "/api/incidents/$I1/reports" "$SAVE3")
 echo "$SV3" | py "(lambda s: d['version']==3 and s['accaduto']['ai']=={'provider':'OpenAI','edited':False} and s['esito']['ai']=={'provider':'OpenAI','edited':True} and s['fattori']['ai'] is None and s['accaduto']['lines'][0]['sources'][0]['kind']=='timeline')({x['key']:x for x in d['report']['sections']})" | grep -q True \
   && ok "v3 senza nuova bozza: marchio dell'AI portato avanti dalla v2; fonti salvate con tipo e id veri" || no "marchio portato" "$(echo "$SV3" | head -c 400)"
-# gara: due firme sulla stessa versione nello stesso momento, una sola passa
+# gara: due firme sulla stessa versione nello stesso momento, una sola passa (i due codici vanno su
+# righe separate prima di ordinarli: «409200» su una riga sola falliva quando vinceva la seconda)
 F4=$(call A GET "/api/incidents/$I1/report" | py "d['facts_sha']"); BODY="{\"expected_version\":3,\"facts_sha\":\"$F4\",\"sections\":[{\"key\":\"accaduto\",\"text\":\"Gara\"}]}"
 code A POST "/api/incidents/$I1/reports" "$BODY" > "$J/r1" & P1=$!; code A POST "/api/incidents/$I1/reports" "$BODY" > "$J/r2" & P2=$!; wait $P1 $P2
-[ "$(cat "$J/r1" "$J/r2" | sort | tr -d '\n')" = "200409" ] && [ "$(sql "SELECT count(*) FROM app.incident_reports WHERE tenant_id='$TID' AND incident_id='$I1' AND version=4")" = "1" ] \
+[ "$(printf '%s\n%s\n' "$(cat "$J/r1")" "$(cat "$J/r2")" | sort | tr -d '\n')" = "200409" ] && [ "$(sql "SELECT count(*) FROM app.incident_reports WHERE tenant_id='$TID' AND incident_id='$I1' AND version=4")" = "1" ] \
   && ok "due firme contemporanee sulla stessa versione: una salvata (v4), l'altra 409" || no "gara" "$(cat "$J/r1") $(cat "$J/r2")"
 
 echo "== Art. 9: fornitore esterno =="
