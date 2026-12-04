@@ -10,8 +10,20 @@ MODE=${MODE:-all}
 PASS=0; FAIL=0; SKIP=0; FAILED_LIST=""
 
 up(){ curl -s -o /dev/null -m 3 -w "%{http_code}" "$1" 2>/dev/null; }
+# Orologio di prova (TEST_CLOCK) riportato all'ora reale prima di ogni suite: alcune suite lo spostano
+# avanti di ore o giorni e lo spostamento restava per le successive, che vicino a mezzanotte vedevano
+# un altro giorno rispetto all'ora reale del database (myday, ui-guards, ai-strumenti in CI il 04/12).
+# Ogni suite parte così come se girasse da sola. Con TEST_CLOCK spento il punto risponde 403: nulla da fare.
+clock_reset(){
+  local now; now=$(curl -s -m 5 -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' 2>/dev/null     | python -c "import sys,json,datetime as t;print(int(t.datetime.fromisoformat(json.load(sys.stdin)['now'].replace('Z','+00:00')).timestamp()))" 2>/dev/null) || return 0
+  [ -n "$now" ] || return 0
+  local off=$(( now - $(date -u +%s) ))
+  [ "$off" -gt 5 ] || [ "$off" -lt -5 ] || return 0
+  curl -s -o /dev/null -m 5 -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d "{\"seconds\":$(( -off ))}"
+}
 run(){ local s=$1
   [ -f "qa/$s" ] || { echo "MISS  $s"; return; }
+  clock_reset
   if bash "qa/$s" >/tmp/ra_$s.log 2>&1; then
     # la suite si è dichiarata saltata (ambiente non adatto, es. core senza TEST_CLOCK): non è un PASS
     if grep -q "^SKIP:" /tmp/ra_$s.log; then skip "$s" "$(grep -m1 "^SKIP:" /tmp/ra_$s.log | cut -c7- | tr -d '\r' | cut -c1-80)";

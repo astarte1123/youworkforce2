@@ -88,6 +88,9 @@ versione per il sigillo (`qa/compliance-gate.sh`, artefatto `compliance-gate`). 
 con `docker exec ywdb …` come in locale: in CI un involucro di `docker` sostituisce `ywdb` con il
 container del servizio Postgres. Controlla che il file resti YAML valido (un `: ` in un nome non tra
 virgolette invalida tutto il workflow e la CI non parte più, com'è successo dal 26/11 al 04/12/2026).
+Prima di ogni suite `run-all.sh` riporta l'orologio di prova all'ora reale: alcune suite lo spostano
+avanti e, senza, le successive vedevano un altro giorno vicino a mezzanotte. Una suite che legge «oggi»
+lo prende dal server (`/api/my/day`), non dal computer che la lancia.
 
 ## Credenziali demo
 | Ruolo | Tenant | Utente | Password |
