@@ -550,23 +550,46 @@ pub async fn maintenance_autogen(st: &AppState) {
 #[derive(Deserialize)]
 pub struct RequestReq { pub title: String, #[serde(default)] pub description: Option<String>, #[serde(default)] pub client_id: Option<Uuid>,
     #[serde(default)] pub priority: Option<i32>, #[serde(default)] pub requester: Option<String>, #[serde(default)] pub status: Option<String> }
+/// M2 (04/12/2026): chi legge le richieste. Prima chiunque nel tenant (operai compresi) leggeva
+/// tutte le richieste via API. Ora serve il permesso di pianificare o di vedere tutti gli interventi
+/// (capability, non nomi di ruolo); entrambi limitati alle proprie sedi (le richieste senza sede le
+/// vedono tutti i lettori). Restituisce l'insieme delle sedi ammesse (None = tutte).
+pub(crate) async fn requests_reader(st: &AppState, s: &Session) -> Result<Option<std::collections::HashSet<Uuid>>,(StatusCode,String)> {
+    require_any_cap(s, &["plan","orders.view_all"])?;
+    Ok(allowed_sites(st, s).await)
+}
 pub async fn list_requests(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
+    let sites = requests_reader(&st, &s).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let rows = sqlx::query("SELECT r.id,r.title,r.description,r.priority,r.status,r.requester,r.created_at,r.client_id,cl.name AS client_name,r.order_id FROM app.service_requests r LEFT JOIN app.clients cl ON cl.id=r.client_id ORDER BY (r.status IN ('convertita','chiusa')), r.created_at DESC").fetch_all(&mut *tx).await.map_err(ise)?;
+    let rows = sqlx::query("SELECT r.id,r.title,r.description,r.priority,r.status,r.requester,r.created_at,r.client_id,cl.name AS client_name,r.order_id,
+            r.kind,r.source_order_id,o.title AS source_order_title,r.site_id,si.name AS site_name,r.reported_at,
+            COALESCE(u.full_name,u.email) AS created_by_name,
+            (SELECT count(*) FROM app.service_request_attachments a WHERE a.request_id=r.id) AS photos
+         FROM app.service_requests r LEFT JOIN app.clients cl ON cl.id=r.client_id
+         LEFT JOIN app.work_orders o ON o.id=r.source_order_id LEFT JOIN app.sites si ON si.id=r.site_id
+         LEFT JOIN app.users u ON u.id=r.created_by
+         ORDER BY (r.status IN ('convertita','chiusa')), r.created_at DESC").fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    let out: Vec<Value> = rows.iter().map(|r| json!({
+    let out: Vec<Value> = rows.iter().filter(|r| site_allowed(&sites, r.try_get::<Option<Uuid>,_>("site_id").ok().flatten())).map(|r| json!({
         "id":r.get::<Uuid,_>("id"),"title":r.get::<String,_>("title"),"description":r.try_get::<String,_>("description").ok(),
         "priority":r.get::<i32,_>("priority"),"status":r.get::<String,_>("status"),"requester":r.try_get::<String,_>("requester").ok(),
         "created_at":r.get::<chrono::DateTime<chrono::Utc>,_>("created_at"),
         "client_id":r.try_get::<Uuid,_>("client_id").ok(),"client_name":r.try_get::<String,_>("client_name").ok(),
-        "order_id":r.try_get::<Uuid,_>("order_id").ok() })).collect();
+        "order_id":r.try_get::<Uuid,_>("order_id").ok(),
+        "kind":r.try_get::<String,_>("kind").ok(),"source_order_id":r.try_get::<Uuid,_>("source_order_id").ok(),
+        "source_order_title":r.try_get::<String,_>("source_order_title").ok(),
+        "site_id":r.try_get::<Uuid,_>("site_id").ok(),"site_name":r.try_get::<String,_>("site_name").ok(),
+        "reported_at":r.try_get::<chrono::DateTime<chrono::Utc>,_>("reported_at").ok(),
+        "created_by_name":r.try_get::<String,_>("created_by_name").ok(),
+        "photos":r.get::<i64,_>("photos") })).collect();
     Ok(Json(json!(out)))
 }
 pub async fn create_request(State(st): State<AppState>, h: HeaderMap, Json(b): Json<RequestReq>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
+    require_cap(&s, "plan")?; // M2: in console le crea solo chi pianifica (l'operaio usa /orders/:id/issues)
     if b.title.trim().is_empty() { return Err(err(StatusCode::BAD_REQUEST, "titolo richiesto")); }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let id: Uuid = sqlx::query_scalar("INSERT INTO app.service_requests(tenant_id,client_id,title,description,priority,requester,created_by) VALUES($1,$2,$3,$4,COALESCE($5,2),$6,$7) RETURNING id")

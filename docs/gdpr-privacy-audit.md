@@ -122,6 +122,17 @@ codice confermato nell'app); l'amministratore può solo chiedere la riverifica (
   arrivano solo a chi ha fatto l'accesso (`/api/map-services/config`); la rotta pubblica letta dal
   server della console dà solo le origini dei server per la CSP.
 
+## Richieste e segnalazioni dal campo (M2, 04/12/2026)
+
+Le richieste (Lavoro sul campo → Richieste) contengono nomi, descrizioni scritte a mano e, per le
+segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sede.
+
+- **Chi le legge**: solo chi ha il permesso di pianificare (`plan`) o di vedere tutti gli interventi
+  (`orders.view_all`), limitato alle proprie sedi; le richieste senza sede le vedono tutti questi
+  lettori. Prima del 04/12/2026 qualunque utente dell'azienda, operai compresi, le leggeva via API.
+- **Chi le crea in console**: solo chi ha `plan`. L'operaio segnala dall'intervento (sezione
+  successiva) e vede solo le segnalazioni degli interventi su cui lavora e le proprie.
+
 ## Ritenzione dati
 
 `GET /api/gdpr/retention` → `{enabled, days, audit_min_days, note}`. Dal 29/11/2026 la

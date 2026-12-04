@@ -119,7 +119,7 @@ const NAV = [
   {hidden:true, k:'piantine-campo',  t:'Piantine Indoor', ico:'floorplan', roles:['operatore','tenant_admin','auditor'], mod:FIELD_MODS, feat:'map_indoor', grp:'op'},
 
   // ---------------- Lavoro sul campo (nell'ordine del flusso: richiesta → intervento → pianificazione → ore) ----------------
-  {k:'richieste', t:'Richieste', ico:'inbox', roles:['pianificatore','tenant_admin','operatore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
+  {k:'richieste', t:'Richieste', ico:'inbox', roles:[], cap:['plan','orders.view_all'], mod:['interventi'], grp:'work'},
   {k:'ordini',    t:'Interventi', ico:'wrench', roles:['pianificatore','tenant_admin','lavoratore','auditor'], cap:'plan', mod:['interventi'], grp:'work'},
   // FE-9: pianificazione in un posto solo, con viste (il meteo serve a pianificare)
   {k:'pianificazione', t:'Pianificazione', ico:'calendar', grp:'work', hub:[['calendario','Calendario','calendario'],['agenda','Agenda tecnici','dispatch'],['turni','Turni','turni'],['automatica','Automatica','autoplan'],['meteo','Meteo','meteo']]},
