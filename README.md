@@ -83,7 +83,11 @@ cd core && cargo test                 # unit test (dominio: escalation, report, 
 TEST_CLOCK=1 YW_SEED_DEMO=1 …         # core in modalità test, poi:
 bash qa/run-all.sh                    # tutte le suite e2e (servono solo core + Postgres)
 ```
-La CI (`.github/workflows/ci.yml`) esegue unit test e suite e2e a ogni push.
+La CI (`.github/workflows/ci.yml`) esegue unit test e suite e2e a ogni push, poi il collaudo della
+versione per il sigillo (`qa/compliance-gate.sh`, artefatto `compliance-gate`). Le suite leggono il DB
+con `docker exec ywdb …` come in locale: in CI un involucro di `docker` sostituisce `ywdb` con il
+container del servizio Postgres. Controlla che il file resti YAML valido (un `: ` in un nome non tra
+virgolette invalida tutto il workflow e la CI non parte più, com'è successo dal 26/11 al 04/12/2026).
 
 ## Credenziali demo
 | Ruolo | Tenant | Utente | Password |

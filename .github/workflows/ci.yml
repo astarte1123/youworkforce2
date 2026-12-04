@@ -30,6 +30,23 @@ jobs:
       YW_METNO_URL: http://127.0.0.1:18098   # finto api.met.no avviato da qa/metno-e2e.sh
     steps:
       - uses: actions/checkout@v4
+      # Le suite in qa/ (e scripts/yw-backup.sh) leggono il DB con `docker exec [-i] ywdb …`, il nome del
+      # container dell'ambiente locale. Qui Postgres è il container del servizio «db», con un nome
+      # generato da GitHub: un involucro di docker, primo nel PATH, sostituisce «ywdb» con il suo id.
+      # Stesso Postgres 18 dentro il container (psql/pg_dump della stessa versione del server).
+      - name: accesso al DB per le suite (ywdb -> container del servizio db)
+        run: |
+          mkdir -p "$HOME/bin"
+          real=$(command -v docker)
+          cat > "$HOME/bin/docker" <<EOF
+          #!/usr/bin/env bash
+          a=(); for x in "\$@"; do [ "\$x" = ywdb ] && x="${{ job.services.db.id }}"; a+=("\$x"); done
+          exec "$real" "\${a[@]}"
+          EOF
+          chmod +x "$HOME/bin/docker"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: verifica dell'accesso al DB come ywdb
+        run: docker exec -i ywdb psql -U postgres -d youworkforce -tAc "select 1" | grep -qx 1
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-go@v5
         with: { go-version: "1.25" }
@@ -60,7 +77,7 @@ jobs:
         run: |
           ./core/target/release/yw-core &
           for i in $(seq 1 30); do curl -sf http://localhost:8080/health && break; sleep 1; done
-      - name: test dependencies (finto Autentika: firme ES256)
+      - name: "test dependencies (finto Autentika: firme ES256)"
         run: python3 -m pip install --quiet cryptography
 
       - name: run core suites
