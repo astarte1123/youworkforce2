@@ -111,5 +111,16 @@ R=$(upload w1 "/api/requests/$ISS/attachments?filename=x.jpg" "$J/f.jpg"); [ "${
 [ "$(code w1 DELETE "/api/requests/attachments/$PH1")" = 409 ] && ok "presa in carico: l'operaio non toglie più foto (409)" || no "w1 toglie dopo presa" "$(code w1 DELETE "/api/requests/attachments/$PH1")"
 call w1 GET /api/my/issues | py "[i['status'] for i in d if i['id']=='$ISS']" | grep -q "presa" && ok "l'operaio vede «presa in carico»" || no "stato presa" "-"
 
+echo "== foto prima, durante, dopo dell'intervento =="
+R=$(upload w1 "/api/orders/$O1/attachments?kind=photo&phase=prima&filename=p.jpg" "$J/f.jpg"); OP1=$(echo "$R" | cut -d' ' -f1 | py "d.get('id','')")
+upload w1 "/api/orders/$O1/attachments?kind=photo&phase=dopo&filename=d.jpg" "$J/f.jpg" >/dev/null
+upload w1 "/api/orders/$O1/attachments?kind=photo&filename=n.jpg" "$J/f.jpg" >/dev/null
+call w1 GET "/api/orders/$O1/attachments" | py "[a['phase'] for a in d]" | grep -q "\['prima', 'dopo', None\]" && ok "le foto portano la fase (senza fase: nessuna)" || no "fasi" "$(call w1 GET "/api/orders/$O1/attachments" | head -c 300)"
+R=$(upload w1 "/api/orders/$O1/attachments?kind=photo&phase=boh&filename=b.jpg" "$J/f.jpg"); [ "${R##* }" = 400 ] && ok "fase sconosciuta: 400" || no "fase boh" "$R"
+R=$(upload w1 "/api/orders/$O1/attachments?kind=doc&phase=prima&filename=x.pdf" "$J/f.pdf"); [ "${R##* }" = 400 ] && ok "la fase vale solo per le foto: 400" || no "fase doc" "$R"
+[ "$(code au GET "/api/orders/attachments/$OP1")" = 200 ] && ok "chi vede l'intervento in sola lettura apre la foto" || no "au foto" "$(code au GET "/api/orders/attachments/$OP1")"
+[ "$(code au DELETE "/api/orders/attachments/$OP1")" = 403 ] && ok "ma non la cancella" || no "au cancella" "$(code au DELETE "/api/orders/attachments/$OP1")"
+[ "$(code w3 GET "/api/orders/attachments/$OP1")" = 403 ] && ok "un operaio estraneo non apre la foto" || no "w3 foto" "-"
+
 echo "== risultato: $PASS passati, $FAIL falliti =="
 [ "$FAIL" -eq 0 ]

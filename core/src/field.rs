@@ -859,26 +859,34 @@ pub async fn order_attachment_add(State(st): State<AppState>, h: HeaderMap, Path
     if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
     if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
     let kind = match q.get("kind").map(|s| s.as_str()) { Some("doc") => "doc", Some("signature") => "signature", _ => "photo" };
+    // M2: fase della foto (prima / durante / dopo). Assente = nessuna; valore sconosciuto = errore,
+    // non una foto senza fase in silenzio.
+    let phase = match q.get("phase").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(p @ ("prima" | "durante" | "dopo")) if kind == "photo" => Some(p.to_string()),
+        Some("prima" | "durante" | "dopo") => return Err(err(StatusCode::BAD_REQUEST, "la fase (prima, durante, dopo) vale solo per le foto")),
+        Some(_) => return Err(err(StatusCode::BAD_REQUEST, "fase della foto sconosciuta: prima, durante o dopo")),
+    };
     // CA-01: tipo riconosciuto dai byte, non quello dichiarato
     let ct = crate::api::file_kind(&body).unwrap_or("application/octet-stream").to_string();
     let filename = q.get("filename").map(|x| x.trim().to_string());
     let caption = q.get("caption").map(|x| x.trim().to_string());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let row = sqlx::query("INSERT INTO app.work_order_attachments(tenant_id,work_order_id,kind,filename,content_type,caption,data,created_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id")
-        .bind(tid).bind(id).bind(kind).bind(&filename).bind(&ct).bind(&caption).bind(body.as_ref()).bind(&s.email)
+    let row = sqlx::query("INSERT INTO app.work_order_attachments(tenant_id,work_order_id,kind,filename,content_type,caption,data,created_by,phase)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id")
+        .bind(tid).bind(id).bind(kind).bind(&filename).bind(&ct).bind(&caption).bind(body.as_ref()).bind(&s.email).bind(&phase)
         .fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "order_attachment_add", json!({"order":id,"kind":kind,"bytes":body.len()})).await;
+    audit(&st, tid, &s.email, "order_attachment_add", json!({"order":id,"kind":kind,"phase":phase,"bytes":body.len()})).await;
     Ok(Json(json!({"id": row.get::<Uuid,_>("id"), "kind": kind})))
 }
 pub async fn order_attachments_list(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = order_view_allowed(&st, &s, id).await?;
-    let rows = sqlx::query("SELECT id,kind,filename,content_type,caption,created_by,created_at FROM app.work_order_attachments WHERE tenant_id=$1 AND work_order_id=$2 ORDER BY created_at")
+    let rows = sqlx::query("SELECT id,kind,filename,content_type,caption,created_by,created_at,phase FROM app.work_order_attachments WHERE tenant_id=$1 AND work_order_id=$2 ORDER BY created_at")
         .bind(tid).bind(id).fetch_all(&st.owner_pool).await.map_err(ise)?;
     let out: Vec<Value> = rows.iter().map(|r| json!({
-        "id": r.get::<Uuid,_>("id"), "kind": r.get::<String,_>("kind"),
+        "id": r.get::<Uuid,_>("id"), "kind": r.get::<String,_>("kind"), "phase": r.try_get::<Option<String>,_>("phase").ok().flatten(),
         "filename": r.try_get::<String,_>("filename").ok(), "content_type": r.get::<String,_>("content_type"),
         "caption": r.try_get::<String,_>("caption").ok(), "created_by": r.try_get::<String,_>("created_by").ok(),
         "created_at": r.get::<chrono::DateTime<chrono::Utc>,_>("created_at").to_rfc3339() })).collect();
@@ -891,8 +899,10 @@ pub async fn order_attachment_get(State(st): State<AppState>, h: HeaderMap, Path
     let row = sqlx::query("SELECT data,filename,work_order_id FROM app.work_order_attachments WHERE id=$1 AND tenant_id=$2")
         .bind(aid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "allegato inesistente"))?;
-    // CA-1: foto, documenti e firme solo a chi può operare sull'ordine (come l'elenco allegati)
-    order_edit_allowed(&st, &s, row.get::<Uuid,_>("work_order_id")).await?;
+    // CA-1 + M2 (04/12/2026): foto, documenti e firme a chi può VEDERE l'ordine, come l'elenco degli
+    // allegati (prima serviva il permesso di modifica: chi ha orders.view_all vedeva l'elenco ma ogni
+    // immagine era rifiutata). Aggiunta e cancellazione restano a chi lo modifica.
+    order_view_allowed(&st, &s, row.get::<Uuid,_>("work_order_id")).await?;
     let data: Vec<u8> = row.get("data");
     Ok(crate::api::serve_user_file(data, row.try_get::<Option<String>,_>("filename").ok().flatten().as_deref()))
 }
