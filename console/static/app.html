@@ -5025,7 +5025,7 @@ async function vDispositivi(v){
   const [D,sites,users]=await Promise.all([api('/devices').catch(loadFail),api('/sites').catch(()=>[]),api('/users').catch(()=>[])]);
   if(isLoadFail(D)) return pageLoadError(v, t('dev_title','Dispositivi'), D);
   v._sites=sites; v._users=users;
-  const seen=d=>d.last_seen?`<span title="${esc(d.last_etype||'')}">${new Date(d.last_seen).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>`:'<span class="mut">mai</span>';
+  const seen=d=>d.last_seen?`<span title="${d.last_etype?esc(t('dev_last_event','Ultimo evento')+': '+etypeLabel(d.last_etype)):''}">${new Date(d.last_seen).toLocaleString(UI_LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>`:'<span class="mut">mai</span>';
   const prov=p=>{ if(!p)return''; const m={attivo:'s-attivo',in_attesa_primo_fix:'',configurato:''}; const lab={in_attesa_primo_fix:'attesa 1° fix',configurato:'configurato',attivo:'attivo'}; return `<span class="chip ${m[p]||''}">${lab[p]||p}</span>`; };
   const who=d=> d.asset_name?('<i class=ic-truck></i>'+esc(d.asset_name)) : d.user_email?('<i class=ic-user></i>'+esc(d.user_email)) : '—';
   const model=d=> d.model_code?esc((d.manufacturer||'')+' '+(d.model_name||'')):'<span class="mut">generico</span>';

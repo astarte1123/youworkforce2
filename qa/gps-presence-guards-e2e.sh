@@ -101,6 +101,9 @@ C=$(code A GET "/api/reports/route?device=$D&from=2020-01-01T00:00:00Z&to=$TO");
 # --- GP-12 readiness ---
 RD=$(call A GET "/api/devices/$D/readiness")
 echo "$RD" | py "d['states']['connessione']" | grep -q online && ok "GP-12 badge che manda solo posizioni: «in linea» (prima «mai visto»)" || no "readiness" "$RD"
+# anche l'elenco Dispositivi (04/12/2026): «Ultimo contatto» non più dai soli eventi
+LS=$(call A GET /api/devices | py "(lambda x: bool(x['last_seen']) and x['last_seen'][:19]>=(x['last_pos_at'] or '')[:19])([x for x in d if x['id']=='$D'][0])")
+[ "$LS" = "True" ] && ok "GP-12 elenco Dispositivi: ultimo contatto = posizione più recente (non «mai»)" || no "elenco last_seen" "$LS"
 
 echo
 echo "RISULTATO: $PASS PASS, $FAIL FAIL"

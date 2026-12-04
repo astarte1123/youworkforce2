@@ -99,7 +99,10 @@ Ogni record, da qualsiasi canale, entra nella stessa pipeline:
 
 - **Ultimo contatto** → `devices.last_seen_at`, aggiornato a **ogni pacchetto autenticato**, anche
   senza fix GPS (al chiuso il device resta "vivo"): Teltonika (handshake e ogni pacchetto), OsmAnd
-  (anche solo batteria o allarme, senza `lat/lon`), JSON HTTP.
+  (anche solo batteria o allarme, senza `lat/lon`), JSON HTTP. Elenco **Dispositivi** e scheda usano la
+  stessa regola: il più recente tra pacchetto, posizione ed evento (fino al 04/12/2026 l'elenco guardava
+  solo gli eventi e un tracker che manda solo posizioni risultava «mai»). Passando sopra la data si vede
+  il nome dell'ultimo evento, in parole.
 - **Moduli**: i canali di ingest (Teltonika, OsmAnd, JSON `/api/ingress/gps` e `/gps/position`)
   accettano dati se il tenant ha **almeno un modulo dispositivi** attivo (`loneworker`, `gps` o
   `iot`): un tenant con Lavoratore isolato + GPS e senza IoT riceve posizioni e SOS.

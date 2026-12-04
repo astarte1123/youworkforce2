@@ -32,19 +32,26 @@ curl -s -o /dev/null -c "$J/a" -X POST "$BASE/api/login" -H 'content-type: appli
 call(){ local c; c=$(awk '$6=="yw_csrf"{print $7}' "$J/a" | tail -1); curl -s -b "$J/a" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $c" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
 UIDA=$(q "SELECT id FROM app.users WHERE tenant_id='$TID' LIMIT 1")
 
+# «adesso» è l'ora del core (orologio di test), non quella di questo pc: in run-all le suite prima la fanno
+# avanzare e lo spostamento si somma (04/12/2026: +2h32, ronde delle 03:00 e 04:00 già «mancate»)
+SKEW=$(curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' | python -I -c "
+import sys,json,datetime as d
+try: n=d.datetime.fromisoformat(json.load(sys.stdin)['now'].replace('Z','+00:00')); print(int((n-d.datetime.now(d.timezone.utc)).total_seconds()))
+except Exception: print(0)")
+NOWPY="(d.datetime.now(d.timezone.utc)+d.timedelta(seconds=$SKEW))"
 # fuso in cui adesso sono le 03:xx
-TZN=$(python -I -c "import datetime as d;h=d.datetime.now(d.timezone.utc).hour;o=(3-h)%24;o=o-24 if o>14 else o;print('Etc/GMT'+('-' if o>0 else '+')+str(abs(o)) if o else 'Etc/GMT')")
+TZN=$(python -I -c "import datetime as d;h=$NOWPY.hour;o=(3-h)%24;o=o-24 if o>14 else o;print('Etc/GMT'+('-' if o>0 else '+')+str(abs(o)) if o else 'Etc/GMT')")
 call PUT /api/settings/timezone "{\"timezone\":\"$TZN\"}" >/dev/null
 OFF=$(python -I -c "import sys;z=sys.argv[1];print(0 if z=='Etc/GMT' else -int(z[7:]))" "$TZN")
 # istante UTC (SQL) di un'ora locale di IERI sera o di OGGI notte: L <ora> <minuti> [ieri]
 L(){ python -I -c "
 import sys,datetime as d
 off=int(sys.argv[1]);h,m=int(sys.argv[2]),int(sys.argv[3]);ieri=len(sys.argv)>4
-now=d.datetime.now(d.timezone.utc)+d.timedelta(hours=off)
+now=$NOWPY+d.timedelta(hours=off)
 day=now.date()-d.timedelta(days=1) if ieri else now.date()
 t=d.datetime(day.year,day.month,day.day,h,m)-d.timedelta(hours=off)
 print(t.strftime('%Y-%m-%d %H:%M:00+00'))" "$OFF" "$@"; }
-echo "fuso di prova $TZN: ora locale $(python -I -c "import datetime as d;print((d.datetime.now(d.timezone.utc)+d.timedelta(hours=$OFF)).strftime('%H:%M'))")"
+echo "fuso di prova $TZN: ora locale $(python -I -c "import datetime as d;print(($NOWPY+d.timedelta(hours=$OFF)).strftime('%H:%M'))")"
 
 # percorso A, piano 22:00-06:00 ogni 60 min, creato «ieri alle 21:00»
 RA=$(call POST /api/patrol-routes "{\"name\":\"Notte A\"}" | py "d['id']")

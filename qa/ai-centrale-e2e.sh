@@ -77,14 +77,23 @@ lastj(){ last | python -c "import sys,json;u=json.load(sys.stdin)['messages'][-1
 curl -s -o /dev/null -c "$J/sa" -X POST "$BASE/api/superadmin/login" -H 'content-type: application/json' -d "$SA_LOGIN_JSON"
 SC=$(awk '$6=="yw_csrf"{print $7}' "$J/sa" | tail -1)
 SA(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X "$1" "$BASE$2" ${3:+-d "$3"}; }
+# attesa dei pulsanti AI: il caso «fornitore lento» (risposta in 14 s) la vuole sopra i 14 s; la si fissa
+# qui e si ripristina il valore di prima, invece di dipendere da cosa hanno lasciato altre suite
+PKEYS="ai.attesa_pulsante_s"
+SA GET /api/superadmin/params | python -c "
+import sys,json
+d={p['key']:p for p in json.load(sys.stdin)['params']}
+for k in '$PKEYS'.split(): p=d.get(k); print(k, json.dumps(p['value'] if p and p.get('custom') else None))" > "$J/params.before"
+pset(){ SA POST /api/superadmin/params "{\"key\":\"$1\",\"value\":$2}" >/dev/null; }
 R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="aic$R"; SLUG2="aicb$R"
 TID=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG\",\"name\":\"Ai centrale $R\",\"admin_email\":\"a@$SLUG.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"loneworker\",\"gps\",\"assistant\"]}" | py "d.get('id','')")
 TID2=$(SA POST /api/superadmin/tenants "{\"slug\":\"$SLUG2\",\"name\":\"Ai centrale B $R\",\"admin_email\":\"a@$SLUG2.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"loneworker\",\"assistant\"]}" | py "d.get('id','')")
 cleanup(){ kill $MOCK 2>/dev/null
+  while read -r k v; do [ -n "$k" ] && pset "$k" "$v"; done < "$J/params.before"
   [ -n "${OPT:-}" ] && docker exec -i ywdb psql -U postgres -d youworkforce -tAc "DELETE FROM app.contact_optout WHERE value='$OPT'" >/dev/null 2>&1
   for x in "$TID:$SLUG" "$TID2:$SLUG2"; do t=${x%%:*}; s=${x#*:}; [ -n "$t" ] && curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$t" -d "{\"slug\":\"$s\"}"; done
   rm -rf "$J"; }
-trap cleanup EXIT
+trap cleanup EXIT; trap 'exit 1' INT TERM
 [ -n "$TID" ] && [ -n "$TID2" ] || { echo "FAIL crea tenant"; exit 1; }
 SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"api_key\":\"sk-mock\",\"chat_path\":\"/v1/chat/completions\"}" >/dev/null
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: ${4:-$SLUG}" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; }
@@ -266,7 +275,7 @@ mode empty; X=$(call A POST /api/centrale/handover/ai '{"hours":8}'); echo "$X" 
 mode normal
 
 echo "== Fornitore lento: la Centrale non aspetta l'AI =="
-mode slow
+pset ai.attesa_pulsante_s 60; mode slow
 ( curl -s -o "$J/slow.json" -w "%{http_code}" -b "$J/O" -H "x-tenant-slug: $SLUG" -H "x-csrf-token: $(csrf O)" -H 'content-type: application/json' -X POST "$BASE/api/incidents/$I1/ai-triage" > "$J/slow.code" ) &
 SLOW=$!; sleep 2
 L1=$(timed O GET /api/incidents); L2=$(timed O GET "/api/incidents/$I1/timeline"); L3=$(timed O POST "/api/incidents/$I3/ack")
@@ -274,7 +283,7 @@ echo "  elenco $L1 · cronologia $L2 · presa in carico $L3"
 fast(){ python -c "import sys;c,t=sys.argv[1].split();print(c=='200' and float(t)<3)" "$1"; }
 [ "$(fast "$L1")" = True ] && [ "$(fast "$L2")" = True ] && [ "$(fast "$L3")" = True ] && kill -0 $SLOW 2>/dev/null \
   && ok "durante la chiamata all'AI elenco, cronologia e presa in carico rispondono subito (<3 s)" || no "lento" "$L1 / $L2 / $L3"
-wait $SLOW; [ "$(cat "$J/slow.code")" = "200" ] && ok "poi il suggerimento arriva (fornitore lento, entro il tempo dei pulsanti)" || no "lento esito" "$(cat "$J/slow.code")"
+wait $SLOW; [ "$(cat "$J/slow.code")" = "200" ] && ok "poi il suggerimento arriva (fornitore lento, entro il tempo dei pulsanti)" || no "lento esito" "$(cat "$J/slow.code") $(head -c 300 "$J/slow.json")"
 [ "$(sql "SELECT state FROM app.incidents WHERE id='$I3'")" = "preso_in_carico" ] && ok "presa in carico registrata mentre l'AI lavorava" || no "ack" "-"
 mode normal
 

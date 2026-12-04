@@ -84,7 +84,7 @@ cleanup(){ kill $MOCK 2>/dev/null
   while read -r k v; do [ -n "$k" ] && pset "$k" "$v"; done < "$J/params.before"
   curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/$TID" -d "{\"slug\":\"$SLUG\"}"
   rm -rf "$J"; }
-trap cleanup EXIT
+trap cleanup EXIT; trap 'exit 1' INT TERM   # anche se il giro viene interrotto, i parametri tornano come prima
 [ -n "$TID" ] || { echo "FAIL crea tenant"; exit 1; }
 SA POST "/api/superadmin/tenants/$TID/ai" "{\"provider\":\"openai\",\"base_url\":\"http://127.0.0.1:$MPORT\",\"api_key\":\"sk-mock\",\"chat_path\":\"/v1/chat/completions\"}" >/dev/null
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: $SLUG" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; }

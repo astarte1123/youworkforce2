@@ -2071,7 +2071,9 @@ pub async fn list_devices(State(st): State<AppState>, h: HeaderMap) -> R {
                 s.name AS site_name, u.email AS user_email, a.name AS asset_name,
                 m.manufacturer, m.model_name, m.category, m.capabilities,
                 pr.step AS prov_step,
-                (SELECT max(received_ts) FROM app.events e WHERE e.device_id=d.id) AS last_seen,
+                -- GP-12: ultimo contatto = il più recente tra pacchetto, posizione ed evento (come la scheda):
+                -- con i soli eventi un tracker che manda solo posizioni risultava «mai» nell'elenco
+                GREATEST(d.last_seen_at, d.last_pos_at, (SELECT max(received_ts) FROM app.events e WHERE e.device_id=d.id)) AS last_seen,
                 (SELECT e.etype FROM app.events e WHERE e.device_id=d.id ORDER BY e.received_ts DESC LIMIT 1) AS last_etype
          FROM app.devices d LEFT JOIN app.sites s ON s.id=d.site_id LEFT JOIN app.users u ON u.id=d.assigned_user
               LEFT JOIN app.assets a ON a.id=d.assigned_asset
