@@ -19,6 +19,7 @@ mod dashboard; // servizio core: dashboard unica configurabile (widget + layout 
 mod privacy; // servizio core: GDPR, elenco utenti, ritenzione, registro attività (audit)
 mod groups; // servizio core: gruppi di persone condivisi (CRUD + membri)
 mod metno; // Fase 4b: previsioni da MET Norway (fonte scelta per tenant, unica connessione esterna oltre all'AI)
+mod field_issues; // app dell'operaio M2: segnalazioni dal campo (problema / lavoro extra) e foto delle richieste
 mod myday; // app dell'operaio: «la mia giornata» (interventi in ordine, squadra, mezzi, meteo, giro)
 mod autentika; // login con Autentika (IdP OIDC di YouCo), affiancato al login con password
 mod pilot; // Fase 6: pilota della pianificazione automatica (squadre, settimane, misure, decisione)
@@ -378,6 +379,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/login", post(api::tenant_login))
         .route("/api/auth/providers", get(api::auth_providers))
         .route("/api/my/day", get(api::my_day))
+        .route("/api/my/issues", get(api::my_issues))
         .route("/api/my/contact-reactivate", get(api::my_contact_status).post(api::my_contact_reactivate)) // ES-11
         .route("/api/my/contact-reactivate/confirm", post(api::my_contact_reactivate_confirm))
         .route("/api/push/vapid", get(api::push_vapid_key)) // SL-13
@@ -677,6 +679,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/orders/:id/report", post(api::order_report_set))
         .route("/api/orders/:id/timesheet", post(api::generate_timesheet_from_order))
         .route("/api/orders/:id/attachments", get(api::order_attachments_list).post(api::order_attachment_add))
+        .route("/api/orders/:id/issues", get(api::order_issues_list).post(api::order_issue_create))
         .route("/api/orders/attachments/:aid", get(api::order_attachment_get).delete(api::order_attachment_del))
         // Prompt 9: consuntivi
         .route("/api/timesheets", post(api::create_timesheet).get(api::list_timesheets))

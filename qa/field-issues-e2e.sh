@@ -8,7 +8,7 @@ BASE="${BASE:-http://localhost:8080}"
 PASS=0; FAIL=0
 ok(){ echo "PASS  $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL  $1  ($2)"; FAIL=$((FAIL+1)); }
-py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
+py(){ python -c "import sys,json;d=json.load(sys.stdin);print($1)" 2>/dev/null; }
 sqlq(){ docker exec -i ywdb psql -U postgres -d youworkforce -qc "$1" >/dev/null; }
 sqlv(){ docker exec -i ywdb psql -U postgres -d youworkforce -tAc "$1" | tr -d '[:space:]'; }
 J=$(mktemp -d)
@@ -59,6 +59,32 @@ call pr GET /api/requests | py "('$RN' in [r['id'] for r in d], '$RS2' in [r['id
   && ok "pianificatore ristretto: richieste senza sede sì, di altre sedi no" || no "ristretto" "$(call pr GET /api/requests | head -c 300)"
 call pl GET /api/requests | py "('$RN' in [r['id'] for r in d], '$RS2' in [r['id'] for r in d])" | grep -q "(True, True)" \
   && ok "pianificatore senza restrizioni: tutte" || no "pl tutte" "-"
+
+echo "== segnalazioni dal campo =="
+ISS=$(call w1 POST "/api/orders/$O1/issues" '{"kind":"extra","description":"Il cliente chiede la potatura del gelso nel cortile"}' | py "d.get('id','')")
+[ -n "$ISS" ] && ok "l'operaio della squadra assegnata segnala un lavoro extra" || no "w1 segnala" "-"
+call pl GET /api/requests | py "next(((r['kind'],r['site_id']=='$S1',r['client_id']=='$CL',r['source_order_id']=='$O1',r['requester'],r['title'],r['created_by_name']) for r in d if r['id']=='$ISS'),None)" \
+  | grep -q "('extra', True, True, True, 'Marco Bianchi', 'Lavoro extra · Potatura siepi · Condominio Le Querce', 'Marco Bianchi')" \
+  && ok "la richiesta ha tipo, sede, cliente, intervento di origine, chi e titolo generato" || no "richiesta" "$(call pl GET /api/requests | py "[r for r in d if r['id']=='$ISS']")"
+[ "$(sqlv "SELECT reported_at IS NOT NULL AND status='nuova' FROM app.service_requests WHERE id='$ISS'")" = t ] && ok "ora della segnalazione e stato «nuova»" || no "reported_at" "-"
+[ "$(code w2 POST "/api/orders/$O1/issues" '{"kind":"problema","description":"Irrigatore rotto","priority":3}')" = 200 ] && ok "anche il collega della squadra segnala (urgente)" || no "w2" "-"
+[ "$(code w3 POST "/api/orders/$O1/issues" '{"kind":"problema","description":"x"}')" = 403 ] && ok "un operaio non assegnato non segnala" || no "w3" "$(code w3 POST "/api/orders/$O1/issues" '{"kind":"problema","description":"x"}')"
+C=$(code X POST "/api/orders/$O1/issues" '{"kind":"problema","description":"x"}'); [ "$C" = 403 ] || [ "$C" = 404 ] && ok "un altro tenant non segnala ($C)" || no "altro tenant" "$C"
+[ "$(code w1 POST "/api/orders/$O1/issues" '{"kind":"extra","description":"   "}')" = 400 ] && ok "descrizione vuota: 400" || no "vuota" "-"
+[ "$(code w1 POST "/api/orders/$O1/issues" '{"kind":"altro","description":"x"}')" = 400 ] && ok "tipo sconosciuto: 400" || no "kind" "-"
+[ "$(code w1 POST "/api/orders/$O1/issues" '{"kind":"extra","description":"x","priority":7}')" = 400 ] && ok "urgenza non valida: 400" || no "priority" "-"
+OC=$(O "Annullato" $S1 "\"assigned_group\":\"$G1\""); sqlq "UPDATE app.work_orders SET state='annullato' WHERE id='$OC'"
+[ "$(code w1 POST "/api/orders/$OC/issues" '{"kind":"extra","description":"x"}')" = 409 ] && ok "intervento annullato: non si segnala (409)" || no "annullato" "$(code w1 POST "/api/orders/$OC/issues" '{"kind":"extra","description":"x"}')"
+OD=$(O "Fatto ieri" $S1 "\"assigned_group\":\"$G1\""); sqlq "UPDATE app.work_orders SET state='completato' WHERE id='$OD'"
+[ "$(code w1 POST "/api/orders/$OD/issues" '{"kind":"problema","description":"Visto dopo"}')" = 200 ] && ok "intervento completato: si segnala lo stesso" || no "completato" "-"
+call w2 GET "/api/orders/$O1/issues" | py "[(i['kind'],i['mine'],i['status']) for i in d]" | grep -q "('problema', True, 'nuova'), ('extra', False, 'nuova')" \
+  && ok "il collega vede le segnalazioni dell'intervento (le sue e quelle degli altri)" || no "elenco w2" "$(call w2 GET "/api/orders/$O1/issues" | head -c 300)"
+[ "$(code w3 GET "/api/orders/$O1/issues")" = 403 ] && ok "chi non vede l'intervento non vede le segnalazioni" || no "w3 elenco" "-"
+[ "$(code au GET "/api/orders/$O1/issues")" = 200 ] && ok "l'auditor (sola lettura) le vede" || no "au elenco" "-"
+call w1 GET /api/my/issues | py "sorted((i['source_order_title'],i['status']) for i in d)" | grep -q "\[('Fatto ieri', 'nuova'), ('Potatura siepi', 'nuova')\]" \
+  && ok "«le mie segnalazioni» dell'operaio con lo stato" || no "my/issues" "$(call w1 GET /api/my/issues | head -c 300)"
+[ "$(sqlv "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='request_from_field' AND detail->>'request_id'='$ISS' AND detail->>'order_id'='$O1'")" = 1 ] \
+  && ok "registro attività: request_from_field" || no "audit" "-"
 
 echo "== risultato: $PASS passati, $FAIL falliti =="
 [ "$FAIL" -eq 0 ]
