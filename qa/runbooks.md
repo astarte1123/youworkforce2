@@ -44,6 +44,14 @@ serve una voce di listino, un gruppo o un parametro, lo crea e lo toglie (04/12/
 passava solo grazie alle voci «Manodopera-…» lasciate da listino-e2e; le suite iot-* e escalation-*
 solo grazie a un tenant e un gruppo creati a mano nei DB locali).
 
+Orologio di test: con `TEST_CLOCK=1` lo spostamento fatto da `/api/_test/advance` si SOMMA da una suite
+all'altra e torna a zero solo col riavvio del core: durante una run-all l'ora del core può essere avanti
+di ore rispetto a `now()` di Postgres. Una suite che prepara orari nel DB per i controlli del core
+(ultimo giro, pianificazioni, scadenze) legge prima «adesso» dal core (`POST /api/_test/advance
+{"seconds":0}` → `now`) e scrive gli orari rispetto a quello, come patrol-rules-e2e e field-po-e2e
+(04/12/2026: con l'orologio avanti di un'ora il fermo di field-po durava 21 ore invece di 20 e il
+conteggio del riepilogo dava 19, FAIL solo in CI).
+
 Diagnosi senza log: per ogni suite fallita run-all stampa anche i primi 3 controlli falliti (righe
 `   · …`). In CI finiscono, con le righe `FAIL`, nell'annotazione «suite core» del job, leggibile anche
 dall'API pubblica (`/check-runs/<id>/annotations`) senza il token che serve per i log.

@@ -63,9 +63,16 @@ SITE2=$(call A POST /api/sites "{\"name\":\"Uffici $R\",\"timezone\":\"Europe/Ro
 RT2=$(call A POST /api/patrol-routes "{\"name\":\"Giro uffici $R\",\"site_id\":\"$SITE2\"}" | jget "d['id']")
 call A POST "/api/patrol-routes/$RT2/checkpoints" '{"name":"Ingresso","kind":"qr"}' >/dev/null
 call A POST /api/patrol-schedules "{\"route_id\":\"$RT2\",\"days_mask\":\"1111111\",\"from_time\":\"00:00\",\"to_time\":\"23:00\",\"every_minutes\":60}" >/dev/null
+# «adesso» è l'ora del core (orologio di test cumulativo: in run-all altre suite l'hanno fatta avanzare),
+# non now() di Postgres: con l'orologio avanti di un'ora il fermo durava 21 ore e il conteggio dava 19
+SKEW=$(curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' | python -I -c "
+import sys,json,datetime as d
+try: n=d.datetime.fromisoformat(json.load(sys.stdin)['now'].replace('Z','+00:00')); print(int((n-d.datetime.now(d.timezone.utc)).total_seconds()))
+except Exception: print(0)")
+CNOW="(now()+interval '$SKEW seconds')"
 # pianificazione attiva da 2 giorni; il controllo ronde di QUESTO tenant si era fermato 20 ore fa
-sqlx "UPDATE app.patrol_schedules SET created_at=now()-interval '2 days', active_since=now()-interval '2 days' WHERE tenant_id='$TID'"
-sqlx "INSERT INTO app.patrol_watchdog_state(tenant_id,last_run_at) VALUES('$TID', now()-interval '20 hours') ON CONFLICT (tenant_id) DO UPDATE SET last_run_at=EXCLUDED.last_run_at"
+sqlx "UPDATE app.patrol_schedules SET created_at=$CNOW-interval '2 days', active_since=$CNOW-interval '2 days' WHERE tenant_id='$TID'"
+sqlx "INSERT INTO app.patrol_watchdog_state(tenant_id,last_run_at) VALUES('$TID', $CNOW-interval '20 hours') ON CONFLICT (tenant_id) DO UPDATE SET last_run_at=EXCLUDED.last_run_at"
 nsum(){ q "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND etype='ronde_non_verificate'"; }
 nmiss(){ q "SELECT count(*) FROM app.incidents WHERE tenant_id='$TID' AND etype='ronda_mancata'"; }
 for i in $(seq 1 45); do [ "$(nsum)" != "0" ] && break; sleep 1; done
@@ -80,13 +87,13 @@ OTHER=$(q "SELECT count(*) FROM app.events e JOIN app.incidents i ON i.correlati
 MSG=$(docker exec -i ywdb psql -U postgres -d youworkforce -tAc "SELECT e.payload_ref->>'messaggio' FROM app.events e JOIN app.incidents i ON i.correlation=e.correlation AND i.tenant_id=e.tenant_id WHERE i.tenant_id='$TID' AND i.etype='ronde_non_verificate' LIMIT 1")
 echo "$MSG" | grep -q "ronde non verificate durante il fermo del sistema" && ok "testo dell'allarme: «$MSG»" || no "testo" "$MSG"
 M=$(nmiss); [ "$M" -ge 2 ] && [ "$M" -le 6 ] && ok "dentro la finestra di 2 ore: $M «Ronda mancata» singole (nessuna raffica di allarmi vecchi)" || no "ronde mancate nella finestra" "$M"
-[ "$(q "SELECT count(*) FROM app.patrol_watchdog_state WHERE tenant_id='$TID' AND last_run_at > now()-interval '2 minutes'")" = "1" ] && ok "giro del controllo registrato (il prossimo fermo si misura da qui)" || no "stato del controllo" "-"
+[ "$(q "SELECT count(*) FROM app.patrol_watchdog_state WHERE tenant_id='$TID' AND last_run_at > $CNOW-interval '2 minutes'")" = "1" ] && ok "giro del controllo registrato (il prossimo fermo si misura da qui)" || no "stato del controllo" "-"
 [ "$(q "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='ronde_non_verificate'")" = "2" ] && ok "registro attività: riepilogo del fermo (uno per sede)" || no "audit fermo" "-"
 call A GET /api/incidents | python -c "import sys,json;d=json.load(sys.stdin);L=d if isinstance(d,list) else d.get('incidents',[]);print(any(i.get('etype')=='ronde_non_verificate' for i in L))" | grep -q True && ok "il riepilogo compare in Centrale" || no "centrale" "-"
 sleep 32
 [ "$(nsum)" = "2" ] && [ "$(nmiss)" = "$M" ] && ok "al giro successivo nessun doppione" || no "doppioni" "sum=$(nsum) miss=$(nmiss)"
 # fermo più breve della finestra: nessun riepilogo nuovo
-sqlx "UPDATE app.patrol_watchdog_state SET last_run_at=now()-interval '90 minutes' WHERE tenant_id='$TID'"
+sqlx "UPDATE app.patrol_watchdog_state SET last_run_at=$CNOW-interval '90 minutes' WHERE tenant_id='$TID'"
 sleep 32
 [ "$(nsum)" = "2" ] && ok "fermo di 90 minuti (sotto la finestra di 2 ore): nessun riepilogo, controllate una per una" || no "fermo breve" "$(nsum)"
 
