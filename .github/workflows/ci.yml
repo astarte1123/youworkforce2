@@ -100,7 +100,7 @@ jobs:
         run: |
           set -o pipefail
           MODE=core bash qa/run-all.sh 2>&1 | tee /tmp/suites.log && exit 0
-          msg=$(grep -E "^(FAIL|MISS)|RUN-ALL" /tmp/suites.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}') || true
+          msg=$(grep -E "^(FAIL|MISS)|^   · |RUN-ALL" /tmp/suites.log | head -90 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}') || true
           echo "::error title=suite core::${msg:-nessun dettaglio, vedi log}"
           exit 1
       # Sigillo «Privacy e sicurezza verificate» (03/12/2026): le prove di privacy e sicurezza richieste

@@ -16,7 +16,9 @@ run(){ local s=$1
     # la suite si è dichiarata saltata (ambiente non adatto, es. core senza TEST_CLOCK): non è un PASS
     if grep -q "^SKIP:" /tmp/ra_$s.log; then skip "$s" "$(grep -m1 "^SKIP:" /tmp/ra_$s.log | cut -c7- | tr -d '\r' | cut -c1-80)";
     else echo "PASS  $s"; PASS=$((PASS+1)); fi
-  else echo "FAIL  $s   (tail: $(tail -1 /tmp/ra_$s.log | tr -d '\r' | cut -c1-80))"; FAIL=$((FAIL+1)); FAILED_LIST="$FAILED_LIST $s"; fi
+  else echo "FAIL  $s   (tail: $(tail -1 /tmp/ra_$s.log | tr -d '\r' | cut -c1-80))"; FAIL=$((FAIL+1)); FAILED_LIST="$FAILED_LIST $s"
+    # i primi controlli falliti, per la diagnosi senza il log completo (in CI finiscono nell'annotazione)
+    grep -E "^ *(FAIL|ERRORE)|rror" /tmp/ra_$s.log | grep -v "^FAIL  *$s" | head -3 | tr -d '\r' | cut -c1-200 | sed 's/^ */   · /'; fi
 }
 skip(){ echo "SKIP  $1   ($2)"; SKIP=$((SKIP+1)); }
 

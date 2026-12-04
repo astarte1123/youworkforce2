@@ -39,6 +39,10 @@ CI (`.github/workflows/ci.yml`): un solo job `core` (Postgres service, `YW_SEED_
 unit test (`cargo test`) + tutte le suite e2e (`MODE=core`). `YW_SEED_DEMO=1` è necessario: i tenant
 demo acme/globex si creano solo con quel flag, come il superadmin dei test.
 
+Diagnosi senza log: per ogni suite fallita run-all stampa anche i primi 3 controlli falliti (righe
+`   · …`). In CI finiscono, con le righe `FAIL`, nell'annotazione «suite core» del job, leggibile anche
+dall'API pubblica (`/check-runs/<id>/annotations`) senza il token che serve per i log.
+
 Superadmin dei test: le suite entrano SOLO con `qa-superadmin@loneworker.local` (`qa/lib/sa.sh`,
 variabili `SA_EMAIL`/`SA_PASS`/`SA_LOGIN_JSON`), che il core crea solo con `YW_SEED_DEMO=1`; mai con
 l'account superadmin usato dalle persone. Il controllo statico `qa/real-superadmin-check.sh` lo
