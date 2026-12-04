@@ -20,8 +20,11 @@ MISSING_OK = os.path.join(HERE, 'missing-ok.txt')
 def real_phrase(k):
     """Una frase mostrabile: almeno due parole, senza segni di codice e senza iniziare con punteggiatura."""
     k2 = re.sub(r'\{\d+\}', '', k)
-    if re.search(r"[(){}\[\];=<>|\\`+$&]|\.\w+\(|=>|\b(Some|None|bind|replace)\b", k2): return False
-    if not re.match(r"^[A-Za-zÀ-ÖØ-öø-ÿ«“0-9⚠✓✦•·🔎📞]", k2.strip()): return False
+    # 04/12/2026: le parentesi tonde sono testo normale («Allarmi (DVR)»): prima ogni frase che ne aveva
+    # una era scartata e ~100 frasi mostrate restavano senza inglese. Codice = parentesi attaccata a
+    # una parola («fn(x)», «COALESCE(…)»).
+    if re.search(r"[{}\[\];=<>|\\`+$&]|\w\(|=>|\b(Some|None|bind|replace)\b", k2): return False
+    if not re.match(r"^[A-Za-zÀ-ÖØ-öø-ÿ«“(0-9⚠✓✦•·🔎📞]", k2.strip()): return False
     return bool(re.search(r"[A-Za-zÀ-ÿ]{3,}\s+\S*[A-Za-zÀ-ÿ]{2,}", k2))
 
 

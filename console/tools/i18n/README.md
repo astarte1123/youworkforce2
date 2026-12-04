@@ -32,7 +32,12 @@ python -I -X utf8 console/tools/i18n/build.py              # rigenera console/st
 Controllo in `qa/run-all.sh` (`qa/i18n-gate.sh` → `build.py --gate`): fallisce se una frase vera
 mostrata all'utente non ha traduzione. I frammenti che l'estrazione trova ma che non sono frasi
 intere (pezzi spezzati dagli apostrofi, dati di prova, messaggi dei test) stanno in
-`missing-ok.txt`, una riga per testo: una frase nuova si traduce, non si aggiunge lì.
+`missing-ok.txt`, una riga per testo: una frase nuova si traduce, non si aggiunge lì. Le parentesi
+tonde contano come testo normale («Allarmi (DVR)»); è codice solo la parentesi attaccata a una parola
+(`fn(x)`). Fino al 04/12/2026 il controllo saltava ogni frase con una parentesi e circa 100 frasi
+mostrate erano rimaste senza inglese. Quando l'estrazione trova solo un pezzo di una frase con parti
+variabili (spezzata da un apostrofo dentro `${…}`), si traduce il **modello** intero in `templates`
+(`"Chiavi di integrazione ({0})"`) e il pezzo va in `missing-ok.txt`.
 
 `en.json` è la fonte (si committa); `i18n-en.js` è generato (si committa anche lui: la console lo
 serve così com'è). Nei modelli i segnaposto `{0}`, `{1}` devono essere gli stessi nelle due lingue

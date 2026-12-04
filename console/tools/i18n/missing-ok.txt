@@ -287,3 +287,103 @@ teltonika: IMEI {0} scollegato: porta in chiaro spenta
 amr deve essere un elenco
 senza valori ammessi nessuna conferma
 predefinito non tra le voci {0}
+# 04/12/2026: frasi con parentesi che il controllo prima saltava. Qui solo quelle mai mostrate così:
+# pezzi spezzati dagli apostrofi (la frase intera è un modello tradotto), commenti, descrizioni degli
+# strumenti e testi per il modello AI, righe di log, SMS/email del core, SQL e dati dei test.
+(bloccato ogni tentativo da questo indirizzo) o
+(il segreto non va nell
+(risposta precedente non riportata: l'agente ricorda solo le richieste)
+(risposta precedente non riportata: l'assistente ricorda solo le domande)
+(soglie che aprono un allarme di sicurezza o un allarme IoT) sono in
+(tipo «squadra»), uguali per turni, cantieri, interventi, ronde e permessi. Si gestiscono in
+ALLARMI IoT di processo non chiusi (soglia superata, sensore che non comunica, ripristino) con dispositivo per etichetta, grandezza e valore.
+Agente AI (prima dall
+Al fornitore AI (
+Assistente dispatch YouWorkforce. In UNA frase consiglia il tecnico migliore usando SOLO i fatti (carico, assenze). Conciso.
+BUCHI DELLA CATENA DI REPERIBILITÀ: periodi dei prossimi giorni in cui un gruppo di escalation non ha nessun reperibile, e persone dei gruppi con il numero in STOP (non ricevono SMS).
+BUCHI DI COPERTURA dei turni: giorni e fasce in cui le persone in turno sono meno del minimo richiesto (requisiti di copertura delle sedi).
+Bozza scritta dall’AI (
+CHECK-IN dei lavoratori isolati attivi adesso e quanti sono scaduti (persona per nome, sede, scadenza).
+COALESCE(NULLIF(btrim(d.label),''), 'dispositivo senza etichetta') AS k, count(*) AS n
+Candidati idonei (già filtrati dal motore regole):
+Chiavi di integrazione (
+Con un fornitore AI esterno (
+Dettaglio di UN consuntivo (ore, spese, totali) dato il suo id.
+Esterno, posizione GPS (precisione circa
+La dettatura con l’AI manda l’audio registrato al fornitore così com’è, prima che il sistema tolga email, numeri di telefono e parole sulla salute: qui si usa solo con un server AI interno all’azienda. Il fornitore AI attuale (
+METEO: previsioni per giorno (pioggia, probabilità, vento, temperature, condizione) della zona meteo di una sede, dalle previsioni già salvate nel sistema.
+MEZZI E ATTREZZATURE: stato (disponibile, fermo, dismesso), prossima scadenza e scadenze (revisione, tagliando, assicurazione, verifica) scadute o entro N giorni.
+Mai collegato, nessun dato ricevuto dall'attivazione (limite
+Minuti (da 1 a
+Nuova password (almeno
+ORE E SPESE (consuntivi): consuntivi da approvare e ore registrate nel periodo per persona, con i consuntivi per stato.
+PIANIFICAZIONE AUTOMATICA: l'ultima proposta del piano automatico (periodo, interventi pianificati e non pianificati con il motivo, vincoli non rispettati, spostamenti e straordinario rispetto al piano attuale).
+REPERIBILITÀ: chi è reperibile adesso per ogni gruppo di escalation e chi lo sarà al prossimo cambio (prossime 48 ore). Solo lettura: la reperibilità si cambia solo a mano.
+RONDE di oggi: ronde in corso, ronde pianificate svolte, mancanti (in ritardo oltre la scadenza) e in attesa, anomalie di oggi (punti di controllo saltati o in ritardo, ronde non completate).
+SCRITTURA SENSIBILE: crea una regola sensori (la conferma una persona).
+SCRITTURA SENSIBILE: genera il kit di attivazione di un dispositivo a catalogo (device, credenziale, instradamento degli allarmi, profilo di protezione). RICHIEDE CONFERMA dell'operatore. Fornisci model_code (da suggest_device_model), external_id/IMEI, e opz. il lavoratore (worker_name: nome e cognome come nei dati, oppure worker_email), group_name, make_profile.
+SCRITTURA: aggiunge una nota alla cronologia di un allarme (non cambia lo stato dell'allarme).
+SCRITTURA: aggiunge una riga di ore a un proprio consuntivo (minuti e attività).
+SEGNALAZIONI dei dispositivi (badge, sensori, app) delle ultime ore: tipo, dispositivo per etichetta, orario.
+Scade dopo (giorni, obbligatorio, al massimo
+Sintesi AI non disponibile per questo allarme: può rivelare dati sulla salute (art. 9 GDPR) e il fornitore AI configurato (
+Ultimi VALORI di un sensore IoT (una riga per grandezza). Indica l'identificativo del dispositivo scritto dalla persona.
+agente ricorda le ultime richieste della sessione (si cancellano con «Nuova conversazione» e all
+al chiuso (zona non indicata)
+al server AI interno dell’azienda (
+all'aperto, posizione GPS (visibile sulla mappa della scheda)
+apertura (mm:ss sotto l
+azienda (slug) in alto: il nome dell
+campioni) — da valutare e creare manualmente
+dati dall’apertura dell’allarme (
+giorni (Parametri → Integrazioni). Con «IP ammessi» la chiave vale solo dagli indirizzi indicati.
+giorni) e sceglie lei la propria password. Se l’invio email non è configurato, il link compare qui da copiare e consegnare.
+giorno di inizio: AAAA-MM-GG, oppure «oggi», «domani», «ieri» (predefinito oggi)
+gli orari restano (diventano ora locale dopo)
+indoor senza posizione (beacon non mappato) — registra la zona in “Zone indoor”:
+interfaccia (IT/EN) per le risposte dell
+le regole valgono per tutti i dispositivi dell'azienda, anche per i dispositivi reali qui sotto (
+mqtt in chiaro spento (parametro «mqtt.chiaro_attivo»)
+nell'80% dei casi)
+non superati ma non richiesti, scritti come tali)
+orizzonte delle scadenze in giorni (1-365, predefinito quello dei Parametri)
+orizzonte in giorni (1-365, predefinito quello dei Parametri)
+preso da Mario Bianchi (AI)
+preso da Mario.Bianchi@acme.test (AI)
+push: chiave VAPID non decifrabile (chiave dei segreti bloccata?)
+quanti al massimo (1-100, predefinito 20)
+quanti giorni (1-14, predefinito 7)
+quanti giorni (1-7, predefinito 3)
+quanti giorni da adesso (1-14, predefinito 7)
+quanti giorni da «dal» (1-14, predefinito 1)
+richieste negli ultimi 30 giorni (
+richieste nelle ultime 24 ore (
+scadenza (deadline) venerdì
+serve il permesso di pianificare o di gestire sedi e persone (come lo scadenziario)
+serve il permesso di pianificare o di supervisionare (come la copertura dei turni)
+teltonika in chiaro spento (parametro «teltonika.chiaro_attivo»)
+teltonika: nessun certificato, solo collegamento in chiaro (YW_TELTONIKA_TLS_CERT/KEY)
+tipo senza limiti meteo (lavoro al chiuso): niente
+ultimi N giorni per le ore (1-365, predefinito 30)
+verniciatura (paint) della ringhiera
+(nota del sistema, non dell'AI) Azioni già eseguite per questa richiesta: {0}.
+Dati dell'allarme (ogni dato citabile ha il suo «rif»): {0}
+Dati dell'allarme calcolati dal sistema (ogni dato citabile ha il suo «rif»): {0}{1}
+Nessun buco di copertura ({0}, {1} requisiti).
+Proposte lasciate alla conferma della persona (non eseguite dall'AI): {0}.
+Sei stato invitato a YouWorkforce. Per scegliere la tua password e accedere apri questo link (vale {0} giorni, una sola volta): {1}
+YouWorkforce/{0} (meteo operativo)
+YouWorkforce: codice per riattivare le chiamate d'allarme {0} (10 minuti).
+YouWorkforce: la tua azienda ti chiede di riattivare gli avvisi d'allarme sul numero {0}, che hai disattivato. Se vuoi riattivarli: invia START da quel telefono in risposta a un nostro SMS, oppure apri l'app YouWorkforce e usa «Riattiva i miei avvisi» (ricevi un codice da confermare). Se non vuoi, ignora questo messaggio: nulla cambia senza la tua conferma.
+all'aperto, posizione GPS con precisione di circa {0} metri (visibile sulla mappa della scheda)
+conservazione: registro attività dell'azienda eliminata {0} cancellato ({1} righe, oltre {2} giorni)
+la sede «{0}» non ha una zona meteo (né una posizione per trovare la più vicina)
+mqtt broker nativo IN CHIARO in ascolto su {0} (parametro «mqtt.chiaro_attivo»): la credenziale viaggia leggibile
+mqtt: chiaro spento, collegamento chiuso (tenant {0})
+mqtt: credenziale cambiata di azienda o dispositivo: connessione chiusa (tenant {0})
+push: chiave VAPID non decifrabile con la chiave {0} (non caricata su questo server?)
+push: chiave VAPID persa (cifrata con la chiave dei segreti {0}, che non esiste più): coppia rigenerata, {1} iscrizioni dei telefoni rimosse
+teltonika edge CIFRATO (TLS) in ascolto su {0}
+teltonika edge IN CHIARO in ascolto su {0} (parametro «teltonika.chiaro_attivo»): posizioni e allarmi viaggiano leggibili
+{0} buchi di copertura ({1}, {2} requisiti).
+{0} segnalazioni che possono rivelare dati sulla salute (uomo a terra, cadute, immobilità, misure sanitarie) non mostrate: con un fornitore AI esterno non si trattano (art. 9 GDPR)
