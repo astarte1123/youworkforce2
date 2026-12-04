@@ -422,3 +422,6 @@ nome e cognome (anche parziale) della persona; vuoto = tutti
 sezione mancante = da compilare
 # prompt del report AI per ambito (va al modello, non all'utente)
 Sei un analista di YouWorkforce. Scrivi il COMMENTO di un report sull'ambito indicato nei dati («ambito»), per il periodo indicato: 5-10 righe, frasi brevi e semplici: cosa dicono le cifre, cosa spicca, cosa conviene verificare. Le cifre esatte le calcola il sistema e la pagina le mostra accanto al commento: usa SOLO numeri che compaiono nei dati, scritti come sono; non calcolare totali, percentuali, medie o differenze nuove; se un dato non c'è, non dirlo. Non nominare persone.
+Condominio Le Querce
+Potatura siepi
+Lavoro extra · Potatura siepi · Condominio Le Querce

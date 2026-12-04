@@ -10,7 +10,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | Fase | Contenuto | Stato |
 |---|---|---|
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
-| M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | in corso (app fatta 04/12/2026, console da fare) |
+| M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: avviso in app (badge «cambiato») e poi notifiche push dal nostro server | da fare |
 | M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | da fare |
 
@@ -111,6 +111,14 @@ Progetto: `docs/superpowers/specs/2026-12-04-app-operaio-m2-design.md`; bozza gr
   dell'intervento, anche dei colleghi (`GET /api/orders/:id/issues`), con chi e quando, lo stato in
   parole (Inviata, Presa in carico, Diventata un intervento, Chiusa) e le foto; chi ha segnalato
   toglie una sua foto finché la richiesta è «Inviata».
+- **Console:** la pagina «Richieste» la vedono chi pianifica (`plan`) e chi vede tutti gli interventi
+  (`orders.view_all`), solo per le proprie sedi. Filtro Dal campo / Dal cliente, etichetta «DAL
+  CAMPO», tipo, chi, intervento d'origine, foto; numero delle nuove accanto alla voce di menu.
+  «Crea intervento» porta sede, cliente, «Segnalato da … durante … del …» nelle istruzioni e le foto
+  come «prima»; «Archivia senza intervento» è lo stato «chiusa» di sempre. La scheda dell'intervento
+  mostra le foto in Prima / Dopo / Durante e altre e le «Segnalazioni dal campo».
+- **Fuori da M2:** prima e dopo nel PDF per il cliente (oggi non esiste un PDF del rapporto
+  d'intervento: funzione nuova, da decidere).
 
 ## AI sul campo (lotto 5, 02/12/2026)
 
