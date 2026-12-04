@@ -971,3 +971,36 @@ i.fab-i{width:22px;height:22px;margin:0}
 .ai-pan-acts{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-6)}
 #ai .ai-pan-acts{flex-wrap:nowrap;flex:none}
 .ai-meta{margin-top:var(--s-6)}
+
+/* Sigillo «Privacy e sicurezza verificate · GDPR · NIS2» (03/12/2026, docs/sigillo-privacy-sicurezza.md).
+   Compare solo se tutti i controlli automatici sono verdi. Vetro sull'accesso, pillola nell'intestazione,
+   avviso ambra solo per chi amministra. Un solo riflesso all'arrivo, niente animazioni continue. */
+.seal-pill{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:var(--s-10);padding:var(--s-10) var(--s-16) var(--s-10) var(--s-12);
+  border-radius:var(--r-pill);background:color-mix(in srgb,var(--surface) 55%,transparent);border:1px solid color-mix(in srgb,var(--surface) 90%,transparent);
+  box-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.08);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  color:var(--fg);font:inherit;font-size:var(--fs-sm);cursor:pointer;text-align:left}
+.seal-pill b{font-weight:600}
+.seal-pill .seal-sub{color:var(--mut)}
+.seal-pill .seal-sheen{position:absolute;top:0;bottom:0;width:38%;pointer-events:none;transform:translateX(-140%);
+  background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.85) 50%,rgba(255,255,255,0) 100%);animation:sealSweep 1.6s .6s ease-out 1 forwards}
+@keyframes sealSweep{to{transform:translateX(330%)}}
+.seal-login{display:flex;justify-content:center;margin-top:var(--s-20)}
+.seal-chip{display:inline-flex;align-items:center;gap:var(--s-6);height:30px;padding:0 var(--s-12) 0 var(--s-8);border-radius:var(--r-pill);
+  border:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 90%,transparent),color-mix(in srgb,var(--surface2) 70%,transparent));
+  font:inherit;font-size:var(--fs-xs);font-weight:600;color:var(--fg);cursor:pointer;white-space:nowrap}
+.seal-chip.warn{border-color:color-mix(in srgb,var(--warn) 30%,var(--warn-soft));background:var(--warn-soft);color:var(--warn)}
+.seal-list{display:grid;grid-template-columns:1fr;gap:var(--s-8);margin:var(--s-12) 0;padding:0;list-style:none}
+.seal-list li{display:flex;gap:var(--s-8);align-items:flex-start;font-size:var(--fs-sm)}
+.seal-list li svg{flex:none;margin-top:var(--s-2)}
+.seal-list .seal-det{display:block;color:var(--mut);font-size:var(--fs-xs)}
+.seal-note{font-size:var(--fs-xs);color:var(--mut)}
+.seal-foot{display:flex;align-items:flex-end;gap:var(--s-16);margin-top:var(--s-20);border-top:1px solid var(--line);padding-top:var(--s-10);font-size:10px;color:var(--mut);line-height:1.5}
+.seal-foot .seal-code{font-family:ui-monospace,Consolas,monospace;font-weight:600;color:var(--fg)}
+.seal-foot svg{flex:none;transform:rotate(-8deg)}
+.seal-verify{max-width:560px}
+.seal-verify .seal-res{margin-top:var(--s-16);padding:var(--s-14) var(--s-16);border-radius:var(--r-sm);font-size:var(--fs-sm)}
+.seal-verify .seal-res.ok{background:var(--ok-soft);color:var(--ok)}
+.seal-verify .seal-res.bad{background:var(--bad-soft);color:var(--bad-ink)}
+.seal-verify .seal-res.warn{background:var(--warn-soft);color:var(--warn)}
+@media (prefers-reduced-motion:reduce){.seal-pill .seal-sheen{animation:none;display:none}}
+@media (max-width:720px){.seal-chip .seal-chip-t{display:none}}

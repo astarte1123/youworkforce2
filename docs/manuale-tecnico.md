@@ -183,10 +183,15 @@ Da fare una volta per server, prima di creare aziende.
   sulle connessioni inattive (lo stream in tempo reale non ha limite). Se un proxy davanti aggiunge
   le proprie intestazioni, non deve permettere l'incorniciamento.
 - [ ] **Assenti:** `YW_SEED_DEMO` e `TEST_CLOCK` non devono esserci.
-- [ ] **Backup** (YW non lo fa da solo):
-  - `pg_dump` giornaliero del database, conservato fuori dal server, con almeno un ripristino di
-    prova;
+- [ ] **Backup notturno** con `scripts/yw-backup.sh` (cron o Utilità di pianificazione):
+  - crea la chiave in Superadmin › Sistema › «Sigillo privacy e sicurezza» e mettila nello script
+    (`YW_BACKUP_REPORT_KEY`): lo script manda l'esito al core e senza un backup riuscito nelle ultime
+    `backup.ore_massime` ore (26) il sigillo si spegne;
+  - copia del backup fuori dal server, cifrata, con almeno un ripristino di prova;
   - la passphrase di recupero, insieme al backup ma in un posto diverso.
+- [ ] **Collaudo della versione:** installa accanto all'eseguibile il `compliance-gate.json` prodotto
+  dalla CI per lo stesso commit (o eseguire `bash qa/compliance-gate.sh`). Senza, il controllo «Prove
+  della versione superate» resta rosso. Dettagli in [sigillo-privacy-sicurezza.md](sigillo-privacy-sicurezza.md).
 
 L'elenco completo delle variabili è nell'[appendice tecnica del manuale utente](manuale-utente.md#appendice).
 

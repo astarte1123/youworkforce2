@@ -246,3 +246,35 @@ trauma cranico
 tubo rotto in cantina, sostituire la valvola
 non riconosciuto: {0}
 Proposta di
+# sigillo (03/12/2026): nomi dei casi dei test unitari di core/src/compliance.rs e pezzi di commento
+AI esterna in chiaro
+AI interna con indirizzo pubblico
+AI interna in http
+admin senza autentika
+collaudo assente
+collaudo di altra versione
+collaudo illeggibile
+conservazione per sempre
+cookie insicuri
+dati demo
+indirizzo vuoto
+mfa non obbligatoria
+mqtt in chiaro
+orologio di prova
+prova fallita
+prova mancante
+prova vuota
+registro azienda
+registro piattaforma
+ricevitore di prova
+superadmin senza mfa
+teltonika in chiaro
+versione sconosciuta
+è il codice ma non l
+il sigillo resta con «{0}»
+manca qa/{0}.sh
+AI non leggibile
+versione con modifiche
+sigillo: collegamento AI di {0} non leggibile: {1}
+sigillo: esito {0} non salvato: {1}
+sigillo: verifica del registro {0} non riuscita: {1}

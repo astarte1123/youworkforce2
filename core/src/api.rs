@@ -374,6 +374,10 @@ pub(crate) fn cookie_secure() -> &'static str {
 pub(crate) fn request_wants_secure_cookie(h: &HeaderMap) -> bool {
     if !cookie_secure().is_empty() { return true; }
     if crate::settings::platform_int("rete.cookie_sicuri") == 0 { return false; }
+    // Sigillo privacy e sicurezza (04/12/2026): con l'indirizzo pubblico in https l'installazione è
+    // dichiarata cifrata, e il controllo «Collegamento cifrato e cookie sicuri» lo afferma: niente
+    // eccezione per gli accessi in chiaro da indirizzo IP o localhost (il cookie non viaggia in chiaro).
+    if crate::settings::platform_text("platform.public_base").trim().to_lowercase().starts_with("https://") { return true; }
     let https = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok())
         .map(|v| v.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https")).unwrap_or(false);
     if https { return true; }

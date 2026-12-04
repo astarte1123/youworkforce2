@@ -11,7 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(HERE, 'strings.json')
 PAGES = ['console/static/app.html', 'console/static/app.js', 'console/static/superadmin.html',
-         'console/static/worker/index.html', 'console/static/invite.html']
+         'console/static/worker/index.html', 'console/static/invite.html',
+         'console/static/seal.js']
 IT = re.compile(r"[àèéìòù]|\b(il|lo|la|le|gli|di|del|della|dei|delle|un|una|per|con|non|nessun[oa]?|che|sono|al|alla|dal|dalla|nel|nella|sul|sulla|da|in|su|tra|o|e|ed|se|quando|dove|come|tutti|tutte|ogni|nuov[oa]|salva|elimina|aggiungi|modifica|crea|annulla|chiudi|conferma|cerca|attiv[oa]|scegli|mostra|invia|apri|ore|giorni|minuti|utente|utenti|sede|sedi|dispositiv[oi]|allarm[ei]|gruppo|ronda|ronde|lavoratore|turno|stato|nome|tipo|data|ultimo|ultima|oggi|ieri|creat[oa]|eliminat[oa]|salvat[oa]|impostat[oa]|aggiunt[oi]|rimoss[oi]|assegnat[oa]|registrat[oa]|chius[oa]|aperto|mancat[oa]|errore|richiesta|obbligatori[oa]|valid[oa]|trovat[oa])\b", re.I)
 
 

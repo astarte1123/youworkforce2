@@ -58,7 +58,7 @@ Riferimento: misure dell'art. 21.2 NIS2 (D.Lgs. 138/2024) e requisiti per i serv
 |---|---|---|---|
 | a) Analisi dei rischi e politiche di sicurezza | 🏢 | Audit tecnico a 9 aree del 30/11 con verifica scettica | Analisi dei rischi formale e politica di sicurezza dell'azienda |
 | b) Gestione degli incidenti informatici | ⚠️ | Accessi riusciti, falliti e bloccati registrati (AC-05); impersonazione tracciata col superadmin reale (AC-03); stato del sistema con semaforo e storico alert | Procedura di risposta e notifica al CSIRT Italia (preallarme 24 h, notifica 72 h, relazione a 1 mese); allarmi di sicurezza IT verso un SIEM o un reperibile IT |
-| c) Continuità operativa, backup, ripristino | ⚠️ | Il manuale tecnico chiede un `pg_dump` giornaliero fuori dal server con un ripristino di prova; i salva-vita continuano anche con l'azienda sospesa (SL-11, ES-12) | **Il backup non è automatico** né monitorato; nessun piano di ripristino con RPO/RTO; nessuna prova periodica documentata |
+| c) Continuità operativa, backup, ripristino | ⚠️ | Il manuale tecnico chiede un `pg_dump` giornaliero fuori dal server con un ripristino di prova; i salva-vita continuano anche con l'azienda sospesa (SL-11, ES-12) | Dal 04/12: `scripts/yw-backup.sh` (dump, rilettura dell'archivio, pulizia) manda l'esito al core e il sigillo si spegne se manca un backup riuscito nelle ultime 26 ore (vedi `docs/sigillo-privacy-sicurezza.md`). Restano: cifratura e copia del backup fuori dal server, piano di ripristino con RPO/RTO, prova di ripristino periodica documentata |
 | d) Sicurezza della catena di fornitura | ✅ | SBOM CycloneDX in CI; `cargo audit` e `govulncheck`; librerie in `vendor/` con sha384 (SOURCES.txt) e controllo SRI in CI; nessun CDN | Valutazione dei fornitori (hosting, SMS/voce, AI) 🏢 |
 | e) Sviluppo e manutenzione sicuri | ⚠️ | Audit completo, review indipendente per ogni lotto, suite e2e sui confini (accesso, isolamento, salva-vita), CI a 2 job; XSS memorizzati corretti (GP-04, CA-01, UI-04); CSV senza formule (CA-09, UI-14); errori interni non mostrati (AC-18) | **Pentest esterno** mai fatto; processo di gestione delle vulnerabilità con tempi di correzione |
 | f) Valutazione dell'efficacia delle misure | ⚠️ | `qa/run-all.sh` (gate core) e `qa/audit-chain-check.sh` | Riesame periodico documentato 🏢 |
@@ -76,8 +76,12 @@ Riferimento: misure dell'art. 21.2 NIS2 (D.Lgs. 138/2024) e requisiti per i serv
    non può usare legittimamente localizzazione e uomo a terra.
 2. **🏢 Procedure di violazione dei dati e di incidente** (Garante entro 72 h, CSIRT entro 24/72 h)
    e accordo col responsabile (DPA) con l'elenco dei sub-responsabili.
-3. **⚠️ Backup automatico, cifrato e monitorato** con ripristino provato (RPO/RTO) e cifratura a
-   riposo del DB. Si può aggiungere un controllo nel semaforo di Sistema («ultimo backup»).
+3. **⚠️ Backup cifrato e fuori dal server** con ripristino provato (RPO/RTO) e cifratura a
+   riposo del DB. Il backup notturno e il suo controllo ci sono dal 04/12 (sigillo, controllo «Backup della notte riuscito»).
 4. **⚠️ Decisione PO sulla conservazione predefinita** (oggi 0 = per sempre) e **Autentika
    obbligatorio** per i clienti PA/NIS2.
 5. **⚠️ Dubbi AI aperti** sull'art. 9 (lotti 1–5) e **pentest esterno** prima della produzione.
+
+## Sigillo «Privacy e sicurezza verificate» (04/12/2026)
+
+I controlli tecnici automatici di questo report che il software può verificare da solo sono raccolti nel sigillo (pagina di accesso, intestazione della console, piè di pagina dei documenti con codice di verifica). Il sigillo compare solo se tutti i controlli sono verdi e non sostituisce le misure organizzative 🏢. Dettagli in `docs/sigillo-privacy-sicurezza.md`.

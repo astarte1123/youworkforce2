@@ -33,6 +33,7 @@ mod iam; // servizio core: permessi (capability) e ruoli personalizzati
 mod users; // servizio core: identità/utenti (CRUD anagrafica + ACL sedi); login/sessione restano in api.rs
 mod settings; // Fase P collaudo: parametri di funzionamento da UI (azienda + piattaforma), registro unico
 mod webpush; // SL-13: notifica push del «Stai bene?» (eccezione approvata alla regola self-contained)
+mod compliance; // sigillo «Privacy e sicurezza verificate»: controlli automatici, codici di verifica dei documenti, esito dei backup
 mod scheduling; // motore regole/validazione pianificazione (puro, riusabile): turni oggi, poi reperibilità/ordini/giri
 
 use std::sync::Arc;
@@ -131,6 +132,9 @@ fn superadmin_routes() -> Router<AppState> {
         .route("/api/superadmin/event-types", get(api::super_event_types))
         .route("/api/superadmin/event-types/:code", axum::routing::put(api::super_event_type_set))
         .route("/api/superadmin/system", get(api::super_system))
+        .route("/api/superadmin/seal", get(compliance::super_seal))
+        .route("/api/superadmin/seal/backup-key", post(compliance::super_backup_key))
+        .route("/api/superadmin/version", get(compliance::super_version))
         .route("/api/superadmin/system/alerts", get(api::super_system_alerts))
         .route("/api/superadmin/secrets", get(api::super_secrets_get))
         .route("/api/superadmin/secrets/recovery", post(api::super_secrets_recovery))
@@ -309,6 +313,8 @@ async fn run() -> anyhow::Result<()> {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     }); }
+    // sigillo privacy e sicurezza: ricalcolo all'avvio e ogni ora
+    tokio::spawn(compliance::compliance_loop(st.clone()));
     tokio::spawn(worker::system_watchdog_loop(st.clone()));
     tokio::spawn(metno::weather_loop(st.clone())); // meteo MET Norway: ciclo separato (rete lenta non ferma il worker)
     tokio::spawn(teltonika::serve(st.clone())); // edge nativo Teltonika (TCP Codec8/8E)
@@ -350,6 +356,13 @@ async fn run() -> anyhow::Result<()> {
         // control plane
         .merge(superadmin_routes())
         .route("/api/login-info", get(api::login_info))
+        .route("/api/seal", get(compliance::seal_public))
+        .route("/api/compliance", get(compliance::seal_status))
+        .route("/api/compliance/recompute", post(compliance::seal_recompute))
+        .route("/api/documents", post(compliance::doc_register))
+        .route("/api/documents/verify", post(compliance::doc_verify))
+        .route("/api/documents/:code/hash", axum::routing::put(compliance::doc_hash))
+        .route("/api/system/backup-report", post(compliance::backup_report))
         .route("/api/branding", get(api::branding))
         .route("/api/branding/logo", get(api::branding_logo))
         .route("/api/impersonate/stop", post(api::impersonate_stop))

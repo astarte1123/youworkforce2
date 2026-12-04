@@ -65,6 +65,16 @@ jobs:
 
       - name: run core suites
         run: MODE=core bash qa/run-all.sh
+      # Sigillo «Privacy e sicurezza verificate» (03/12/2026): le prove di privacy e sicurezza richieste
+      # dal core devono passare su QUESTO commit (gate obbligatorio). Il file compliance-gate.json va
+      # accanto all'eseguibile installato: senza, il controllo «Prove della versione superate» resta rosso.
+      - name: collaudo della versione (sigillo privacy e sicurezza)
+        run: bash qa/compliance-gate.sh core/target/release/compliance-gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compliance-gate
+          path: core/target/release/compliance-gate.json
 
   # AC-10 (audit 30/11/2026): catena di fornitura. Vulnerabilità note nelle dipendenze Rust e Go,
   # inventario dei componenti (SBOM CycloneDX) come artefatto della build, controllo che ogni

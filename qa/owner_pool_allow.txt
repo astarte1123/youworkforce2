@@ -48,3 +48,8 @@ ai_housekeeping:ai_agent_pending # AI-11: pulizia di sistema delle proposte dell
 ai_housekeeping:ai_usage # AI-11: pulizia di sistema del registro consumi AI oltre 400 giorni, tutte le aziende
 ai_housekeeping:ai_drafts # lotto 2 AI: pulizia di sistema delle impronte dei testi dell'AI oltre 2 giorni, tutte le aziende
 vapid_keys:push_subscriptions # bug 01/12/2026: coppia VAPID della piattaforma persa e rigenerata, le iscrizioni di tutte le aziende erano legate alla vecchia chiave pubblica
+store:compliance_status # sigillo 04/12/2026: esito salvato per scope (= tenant_id dell'azienda, o «platform:<istanza>» con tenant_id NULL); cancellato se il salvataggio fallisce
+compliance_loop:compliance_status # sigillo: rimozione della vecchia riga «platform» (tenant_id NULL, nessun dato di azienda)
+stored:compliance_status # sigillo: lettura per scope = tenant_id dell'azienda della sessione (lo scope È il tenant_id)
+platform_status:compliance_status # sigillo: solo righe dell'installazione «platform:%» (tenant_id NULL), nessun dato di azienda
+super_seal:compliance_status # superadmin: sigillo sì/no di ogni azienda (solo slug e nome), stessa regola della console

@@ -31,6 +31,7 @@
 <div id="scrim" class="scrim"></div>
 <aside id="drawer" class="drawer"></aside>
 <script src="/app.js"></script>
+<script src="/seal.js"></script>
 <script src="/i18n-en.js"></script><script src="/i18n.js"></script>
 <script>
 let ME=null, SSE=null, CACHE={}, ACTIVE_MODS=new Set(), UI_FEAT={map_outdoor:true,map_indoor:false}, AI_FEAT={}, AI_INFO={};
@@ -161,6 +162,8 @@ const NAV = [
   // ---------------- Analisi ----------------
   {k:'report',    t:'Report sicurezza', ico:'fileChart', roles:['operatore','tenant_admin','auditor','responsabile'], mod:['loneworker','gps'], grp:'an'},
   {k:'analisi',   t:'Analisi campo', ico:'chart', roles:['pianificatore','tenant_admin','responsabile','auditor'], cap:['plan','orders.view_all','costs.view'], mod:['analisi'], grp:'an'},
+  // sigillo: chiunque riceve un documento generato da YouWorkforce può controllarne il codice
+  {k:'verifica-documento', t:'Verifica documento', ico:'shield', grp:'an'},
   {k:'agente',    t:'Agente AI', ico:'sparkles', roles:['operatore','tenant_admin','pianificatore','responsabile','lavoratore'], mod:['assistant'], aiFeat:'agent', grp:'an'},
 
   // ---------------- Impostazioni: area a parte in fondo al menu (non operatività) ----------------
@@ -199,7 +202,7 @@ const I18N={ en:{
   "nav_regole-allarme":"Alarm rules","nav_apparati":"Devices","nav_ronde-vigilanza":"Patrols and security","nav_ore-spese":"Hours and expenses",
   "nav_clienti-contratti":"Customers and contracts","nav_impostazioni":"Settings","nav_analisi":"Field analysis",
   "nav_dashboard":"Overview","nav_centrale":"Alarm center","nav_miei-allarmi":"My alarms",
-  "nav_mappa":"Alarm map","nav_mappa-dispositivi":"Device map","nav_piantine":"Floor plans","nav_cruscotti":"IoT dashboards","nav_report":"Safety reports","nav_iot-alerts":"IoT alarms","nav_iot-monitor":"IoT monitoring",
+  "nav_mappa":"Alarm map","nav_mappa-dispositivi":"Device map","nav_piantine":"Floor plans","nav_cruscotti":"IoT dashboards","nav_report":"Safety reports","nav_verifica-documento":"Verify document","nav_iot-alerts":"IoT alarms","nav_iot-monitor":"IoT monitoring",
   "nav_centrale":"Alarm center","nav_mappa":"Map","nav_piantine":"Indoor floor plans","nav_pianificazione":"Planning",
   "nav_regole-sicurezza":"Safety rules","nav_regole-sensori":"Sensor rules","nav_moduli":"Modules and AI","nav_setup":"Guided setup",
   "nav_utenti-ruoli":"People and permissions","nav_anagrafiche":"Sites and assets","nav_privacy-audit":"Privacy and audit",
@@ -444,6 +447,7 @@ function renderLogin(){
     const tg=$('#demoTag'), q=$('#demoQuick'), pw=$('#pw'), em=$('#email');
     if(tg) tg.style.display=''; if(q) q.style.display='';
     if(pw&&!pw.value) pw.value='demo'; if(em) em.placeholder='operatore@acme.loneworker.eu'; });
+  sealLogin(); // sigillo dell'installazione, solo se tutti i controlli sono verdi (seal.js)
 }
 // Login con Autentika (IdP OIDC di YouCo): affiancato al login con password, visibile se attivo per l'azienda
 async function autentikaCheck(){ const b=$('#goAut'); if(!b) return; const slug=($('#slug').value||'').trim().toLowerCase();
@@ -503,6 +507,7 @@ function renderShell(){
         <strong id="pageTitle">Panoramica</strong>
         <!-- UX fase 2: niente codice dell'azienda (slug) in alto: il nome dell'azienda è già nel menu -->
         <div class="grow"></div>
+        <span id="sealWrap"></span>
         <span id="liveWrap"></span>
         ${langSelect()}
         <button id="themeBtn" class="btn-ico btn ghost" title="Tema" onclick="toggleTheme()">${themeIconHtml()}</button>
@@ -544,6 +549,7 @@ function renderShell(){
   if(can(['operatore','tenant_admin','auditor','reperibile','responsabile'],'incidents.handle')) connectSSE();
   route();
   startI18n();
+  sealHeader(); // sigillo privacy e sicurezza (seal.js)
   startExports();
   maybeSetupFirstRun();
 }
@@ -626,7 +632,7 @@ function renderPage(k, v){
   // voci dinamiche cruscotto: k = 'scn_<code>' -> dashboard del singolo ambiente
   if(k.startsWith('scn_')){ vScenarioOne(v, k.slice(4)); return; }
   ({dashboard:vDashboard,'centrale-tutti':vCentrale,'iot-monitor':vIotMonitor,'iot-alerts':vIotAlerts,'miei-allarmi':vMieiAllarmi,ordini:vOrdini,'mancati-infortuni':vMancatiInfortuni,consuntivi:vConsuntivi,
-    setup:vSetup,dispositivi:vDispositivi,trigger:vTrigger,profili:vProfili,gruppi:vGruppi,anagrafiche:vAnagrafiche,'utenti-ruoli':vUtentiRuoli,'privacy-audit':vPrivacyAudit,parametri:vParametri,turni:vTurni,ronde:vRonde,ore:vOre,vigilanza:vVigilanza,cantieri:vCantieri,'mappa-cantieri':vMappaCantieri,'regole-sensori':vRegoleSensori,'moduli-base':vModuli,'piantine-campo':vPiantine,clienti:vClienti,listino:vListino,attivita:vAttivita,analisi:vAnalisi,autoplan:vAutoplan,meteo:vMeteo,integrazioni:vIntegrazioni,dispatch:vDispatch,richieste:vRichieste,contratti:vContratti,calendario:vCalendario,connettori:vConnettori,'mappa-allarmi':vMappa,'mappa-dispositivi':vMappaDispositivi,piantine:vPiantine,'piantine-safety':vPiantine,report:vReport,ai:vAI,agente:vAgente}[k]||vDashboard)(v);
+    setup:vSetup,dispositivi:vDispositivi,trigger:vTrigger,profili:vProfili,gruppi:vGruppi,anagrafiche:vAnagrafiche,'utenti-ruoli':vUtentiRuoli,'privacy-audit':vPrivacyAudit,parametri:vParametri,turni:vTurni,ronde:vRonde,ore:vOre,vigilanza:vVigilanza,cantieri:vCantieri,'mappa-cantieri':vMappaCantieri,'regole-sensori':vRegoleSensori,'moduli-base':vModuli,'piantine-campo':vPiantine,clienti:vClienti,listino:vListino,attivita:vAttivita,analisi:vAnalisi,autoplan:vAutoplan,meteo:vMeteo,integrazioni:vIntegrazioni,dispatch:vDispatch,richieste:vRichieste,contratti:vContratti,calendario:vCalendario,connettori:vConnettori,'mappa-allarmi':vMappa,'mappa-dispositivi':vMappaDispositivi,piantine:vPiantine,'piantine-safety':vPiantine,report:vReport,ai:vAI,agente:vAgente,'verifica-documento':vVerificaDocumento}[k]||vDashboard)(v);
 }
 
 // ---------------- Export unificato (CSV / Excel / PDF / Markdown) ----------------
@@ -665,16 +671,26 @@ function exportTable(sel, base, fmt){
     if(fmt==='csv'){ _expSave(name+'.csv', new Blob(['﻿'+toCSV(H.length?[H,...R]:R)],{type:'text/csv;charset=utf-8'})); }
     else if(fmt==='md'){ const esc=c=>String(c).replace(/\|/g,'\\|');
       const head = H.length ? ['| '+H.map(esc).join(' | ')+' |','| '+H.map(()=>'---').join(' | ')+' |'] : [];
-      _expSave(name+'.md', new Blob([[ '# '+base, '', ...head, ...R.map(r=>'| '+r.map(esc).join(' | ')+' |') ].join('\n')+'\n'],{type:'text/markdown;charset=utf-8'})); }
+      // sigillo: riga finale con il codice di verifica; impronta del file registrata prima del salvataggio
+      sealDocStart(base,'md').then(async info=>{
+        const blob=new Blob([[ '# '+base, '', ...head, ...R.map(r=>'| '+r.map(esc).join(' | ')+' |') ].join('\n')+'\n'+sealMdLine(info)],{type:'text/markdown;charset=utf-8'});
+        await sealDocFinish(info, await blob.arrayBuffer()); _expSave(name+'.md', blob); }); }
     else if(fmt==='xlsx'){ if(!window.XLSX){ toast('Libreria Excel non caricata','bad'); return; }
       const ws=XLSX.utils.aoa_to_sheet(H.length?[H,...R]:R);
       ws['!cols']=(H.length?H:R[0]||[]).map((_,i)=>({wch:Math.min(60,Math.max(10,...[H[i]||'',...R.map(r=>r[i]||'')].map(s=>String(s).length)))}));
-      const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Dati'); XLSX.writeFile(wb,name+'.xlsx'); }
+      const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Dati');
+      // sigillo: foglio «Verifica» con codice e sigillo; il file salvato è quello di cui si registra l'impronta
+      sealDocStart(base,'xlsx').then(async info=>{
+        const vs=XLSX.utils.aoa_to_sheet(sealXlsxSheet(info,base)); vs['!cols']=[{wch:20},{wch:110}]; XLSX.utils.book_append_sheet(wb,vs,'Verifica');
+        const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}); await sealDocFinish(info,out);
+        _expSave(name+'.xlsx', new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); }); }
     else if(fmt==='pdf'){ const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:(H.length||8)>5?'landscape':'portrait'});
       doc.setFontSize(13); doc.text(base,14,14);
-      doc.autoTable({head:H.length?[H]:undefined, body:R, startY:20, styles:{fontSize:8,cellPadding:3},
+      doc.autoTable({head:H.length?[H]:undefined, body:R, startY:20, styles:{fontSize:8,cellPadding:3}, margin:{bottom:38},
         headStyles:{fillColor:[226,0,26],textColor:255}, alternateRowStyles:{fillColor:[247,249,252]}});
-      doc.save(name+'.pdf'); }
+      // sigillo: piè di pagina con codice di verifica (+ timbro se tutti i controlli sono verdi) su ogni pagina
+      sealDocStart(base,'pdf').then(async info=>{ await sealPdfFooter(doc,info); const out=doc.output('arraybuffer');
+        await sealDocFinish(info,out); _expSave(name+'.pdf', new Blob([out],{type:'application/pdf'})); }); }
     toast('Export '+fmt.toUpperCase()+' pronto ('+R.length+' righe)','ok');
   }catch(e){ toast('Export non riuscito: '+friendlyError(e),'bad'); }
 }
@@ -1956,9 +1972,11 @@ async function repCopy(r){ const txt=repText(r||repDraftDoc());
     b.innerHTML=`<textarea class="ho-copy" rows="10" readonly aria-label="Testo del rapporto da copiare"></textarea><div class="small mut">Seleziona e copia il testo qui sopra.</div>`;
     const ta=b.querySelector('textarea'); ta.value=txt; ta.focus(); ta.select(); } }
 // stampa (o PDF dal browser): solo il rapporto, con gli stili di stampa di app.css (body.printing)
-function repPrint(r){ const doc=r||repDraftDoc(); let p=document.getElementById('printDoc');
+async function repPrint(r){ const doc=r||repDraftDoc(); let p=document.getElementById('printDoc');
   if(!p){ p=document.createElement('div'); p.id='printDoc'; p.className='print-doc'; document.body.appendChild(p); }
-  p.innerHTML=`<h1>Rapporto sull’allarme</h1>${repDocHtml(doc,'p')}<div class="small mut">Generato da YouWorkforce · ${esc(fmtDT(new Date()))}</div>`;
+  // sigillo: codice di verifica (+ timbro se tutti i controlli sono verdi); la stampa non ha impronta del file
+  const info=await sealDocStart('Rapporto sull’allarme'+(doc&&doc.version?' · versione '+doc.version:' · bozza'),'stampa');
+  p.innerHTML=`<h1>Rapporto sull’allarme</h1>${repDocHtml(doc,'p')}${sealPrintFoot(info)}`;
   document.body.classList.add('printing');
   const done=()=>{ document.body.classList.remove('printing'); window.removeEventListener('afterprint',done); };
   window.addEventListener('afterprint',done); window.print(); }
@@ -2093,9 +2111,10 @@ async function pdfAlarms(){
     doc.text(`Totale: ${sm.totale}    Critici: ${sm.critici}    Aperti: ${sm.aperti}    Presi in carico: ${sm.presi_in_carico}/${sm.totale}    Tempo medio risposta: ${fmtResp(sm.ack_medio_s)}`, 14, 42);
     const body=(d.rows||[]).map(r=>[fmtD(r.opened_at),r.label,r.state,r.ack_at?fmtD(r.ack_at):'non preso',fmtResp(r.response_s),r.closed_at?fmtD(r.closed_at):'aperto',r.site||'—',r.assignee||'—',r.outcome||'']);
     doc.autoTable({startY:47, head:[['Aperto il','Tipo','Stato','Preso in carico','Risposta','Chiuso il','Sede','Assegnato a','Esito']], body,
-      styles:{fontSize:7,cellPadding:1.5}, headStyles:{fillColor:[30,41,59]}, alternateRowStyles:{fillColor:[245,247,250]},
+      styles:{fontSize:7,cellPadding:1.5}, headStyles:{fillColor:[30,41,59]}, alternateRowStyles:{fillColor:[245,247,250]}, margin:{bottom:38},
       didDrawPage:(data)=>{ doc.setFontSize(8); doc.setTextColor(150); doc.text('YouWorkforce · documento per DVR / primo soccorso', 14, doc.internal.pageSize.getHeight()-6); }});
-    doc.save('allarmi-'+(d.tenant||'tenant').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.pdf');
+    // sigillo: codice di verifica e timbro nel piè di pagina, impronta del file registrata
+    await sealPdfSave(doc, 'Report allarmi · '+fmtD(d.from)+' — '+fmtD(d.to), 'allarmi-'+(d.tenant||'tenant').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.pdf');
   }catch(e){ toast(e,'bad'); }
 }
 async function runMoveReport(){
@@ -2221,7 +2240,8 @@ function calExport(fmt){
     a.href=URL.createObjectURL(bl); a.download='turni.csv'; a.click(); toast(rows.length+' righe (CSV, apribile in Excel)','ok');
   } else {
     try{ const {jsPDF}=window.jspdf; const doc=new jsPDF(); doc.text('Turni — '+(_CAL?_CAL.view.title:''),14,16);
-      doc.autoTable({head:[head],body:rows,startY:22,styles:{fontSize:8}}); doc.save('turni.pdf'); toast('PDF esportato','ok');
+      doc.autoTable({head:[head],body:rows,startY:22,styles:{fontSize:8},margin:{bottom:38}});
+      sealPdfSave(doc,'Turni — '+(_CAL?_CAL.view.title:''),'turni.pdf').then(()=>toast('PDF esportato','ok'));
     }catch(e){ toast('PDF non disponibile','bad'); }
   }
 }
@@ -4124,10 +4144,12 @@ async function comPrint(id){
   const sal=(c.sal||[]).map(s=>`<tr><td>${esc2(s.sal_date)}</td><td>${s.pct}%</td><td>${s.amount!=null?'€ '+s.amount:''}</td><td>${esc2(s.note||'')}</td></tr>`).join('');
   const costi=(c.costi||[]).map(k=>`<tr><td>${esc2(k.description)}</td><td>${esc2(COSTO_CAT[k.category]||humanizeCode(k.category))}</td><td>€ ${k.amount}</td><td>${esc2(k.cost_date)}</td></tr>`).join('');
   const fatt=(c.fatture||[]).map(f=>`<tr><td>${esc2(f.number)}</td><td>€ ${f.amount}</td><td>${esc2(FATT_STATI[f.status]||humanizeCode(f.status))}</td><td>${esc2(f.issue_date)}</td></tr>`).join('');
+  // sigillo: codice di verifica (+ timbro se tutti i controlli sono verdi) nel piè di pagina della stampa
+  const info=await sealDocStart('Commessa '+(c.code||'')+' · '+(c.name||''),'stampa');
   const html=`<!doctype html><html><head><meta charset="utf-8"><title>Commessa ${esc2(c.code)}</title>
     <style>body{font:13px/1.4 system-ui,Arial;margin:28px;color:#111}h1{font-size:20px;margin:0 0 2px}h2{font-size:14px;margin:18px 0 6px;border-bottom:1px solid #ccc;padding-bottom:3px}
     table{border-collapse:collapse;width:100%;margin-top:4px}th,td{border:1px solid #ddd;padding:4px 6px;text-align:left;font-size:12px}th{background:#f3f3f3}
-    .meta{color:#555;font-size:12px}.tot{margin-top:6px;font-size:13px}</style></head><body>
+    .meta{color:#555;font-size:12px}.tot{margin-top:6px;font-size:13px}${SEAL_PRINT_CSS}</style></head><body>
     <h1>${esc2(c.name)}</h1><div class="meta">Commessa ${esc2(c.code)} · ${esc2(c.client_name||'')}${c.site?' · '+esc2(c.site):''}${c.cig?' · CIG '+esc2(c.cig):''}${c.cup?' · CUP '+esc2(c.cup):''}</div>
     <div class="meta">Stato: ${esc2(COMM_STATI[c.status]||humanizeCode(c.status))} · Avanzamento: ${c.progress}%${c.budget!=null?' · Budget € '+c.budget:''}${c.start_date?' · dal '+esc2(c.start_date):''}${c.end_date?' al '+esc2(c.end_date):''}</div>
     <h2>Lavorazioni (WBS)</h2>${tbl(['Lavorazione','Peso','Avanz.','Stato','Periodo'],lav)}
@@ -4135,7 +4157,7 @@ async function comPrint(id){
     <h2>Costi</h2>${tbl(['Voce','Categoria','Importo','Data'],costi)}
     <div class="tot">Manodopera: € ${cs.labor_cost||0} (${cs.labor_hours||0} h${cs.labor_hours_unverified?' + '+cs.labor_hours_unverified+' h da verificare':''}) · Materiali: € ${cs.materials_cost||0} · <b>Totale costi: € ${cs.total_cost||0}</b>${cs.variance!=null?' · Scostamento budget: € '+cs.variance:''}</div>
     <h2>Fatture</h2>${tbl(['Numero','Importo','Stato','Data'],fatt)}
-    <div class="meta" style="margin-top:var(--s-20)">Generato da YouWorkforce · ${new Date().toLocaleString(UI_LOCALE())}</div>
+    ${sealPrintFoot(info)}
     <script>window.onload=function(){window.print();}<\/script></body></html>`;
   const w=window.open('','_blank'); if(!w){ toast('Abilita i popup per stampare','warn'); return; }
   w.document.open(); w.document.write(html); w.document.close();

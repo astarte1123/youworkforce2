@@ -35,7 +35,7 @@ CORE="console-syntax.sh handler-guards.sh glossary-check.sh i18n-gate.sh state-t
  vigilanza-e2e.sh vigilanza-piani-e2e.sh vigilanza-autopunch-e2e.sh \
  escalation-decouple-e2e.sh escalation-fallback-e2e.sh escalation-delivery-guards-e2e.sh escalation-isolation-e2e.sh life-safety-guards-e2e.sh miei-allarmi-e2e.sh live-stream-acl-e2e.sh sms-ack-e2e.sh escalation-setactive-e2e.sh escalation-rest-e2e.sh escalation-schedules-e2e.sh \
  escalation-policy-e2e.sh escalation-policy-targets-e2e.sh escalation-profile-e2e.sh escalation-services-e2e.sh escalation-schedule-minors-e2e.sh ywalert-delivery-e2e.sh \
- iot-telemetry-e2e.sh iot-attr-cmd-e2e.sh iot-threshold-e2e.sh iot-normalize-e2e.sh iot-blueprint-e2e.sh iot-mqtt-e2e.sh iot-alerts-e2e.sh iot-monitor-e2e.sh iot-catalog-e2e.sh audit-chain-check.sh"
+ iot-telemetry-e2e.sh iot-attr-cmd-e2e.sh iot-threshold-e2e.sh iot-normalize-e2e.sh iot-blueprint-e2e.sh iot-mqtt-e2e.sh iot-alerts-e2e.sh iot-monitor-e2e.sh iot-catalog-e2e.sh compliance-seal-e2e.sh audit-chain-check.sh"
 # NB: motore di escalation YWAlert = NATIVO (nessun connettore esterno). Le suite 'escalation-*' +
 # 'ywalert-delivery' coprono la parità; le vecchie suite 'goalert-*' (prodotto esterno) sono rimosse.
 [ "$(up "$BASE/health")" = "200" ] || { echo "core down ($BASE) — abort"; exit 2; }
