@@ -124,7 +124,7 @@ pub(crate) async fn request_view_allowed(st: &AppState, s: &Session, rid: Uuid) 
 }
 /// Chi modifica le foto: chi pianifica (sede ammessa) sempre; chi ha segnalato solo finché la
 /// richiesta è «nuova» (poi è in mano al pianificatore).
-async fn request_photo_edit(st: &AppState, s: &Session, m: &RequestMeta, owner: Option<Uuid>) -> Result<(),(StatusCode,String)> {
+async fn guard_request_photo_edit(st: &AppState, s: &Session, m: &RequestMeta, owner: Option<Uuid>) -> Result<(),(StatusCode,String)> {
     if is_planner(s) && site_allowed(&allowed_sites(st, s).await, m.site_id) { return Ok(()); }
     if owner == Some(s.user_id) {
         if m.status != "nuova" { return Err(err(StatusCode::CONFLICT, "La richiesta è già in mano al pianificatore: le foto non si cambiano più")); }
@@ -138,7 +138,7 @@ pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Pa
     let s = require_tenant(&st, &h).await?;
     let (tid, m) = request_view_allowed(&st, &s, id).await?;
     let creator = m.created_by;
-    request_photo_edit(&st, &s, &m, creator).await?;
+    guard_request_photo_edit(&st, &s, &m, creator).await?;
     if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
     if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
     // CA-01: tipo dai byte; qui solo foto
@@ -183,7 +183,7 @@ pub async fn request_attachment_del(State(st): State<AppState>, h: HeaderMap, Pa
     let s = require_tenant(&st, &h).await?;
     let (_, rid, owner) = attachment_row(&st, &s, aid).await?;
     let (tid, m) = request_view_allowed(&st, &s, rid).await?;
-    request_photo_edit(&st, &s, &m, owner).await?;
+    guard_request_photo_edit(&st, &s, &m, owner).await?;
     sqlx::query("DELETE FROM app.service_request_attachments WHERE id=$1 AND tenant_id=$2").bind(aid).bind(tid).execute(&st.owner_pool).await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_attachment_del", json!({"id":aid,"request_id":rid})).await;
     Ok(Json(json!({"ok":true})))
