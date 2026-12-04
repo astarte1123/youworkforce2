@@ -679,7 +679,7 @@ function paramInput(p){
   const v=p.value==null?'':p.value;
   if(k.type==='int') return `<input id="${id}" type="number" inputmode="numeric" step="1" min="${k.zero_off?0:k.min}" max="${k.max}" value="${esc(v)}" style="width:9em" aria-describedby="${id}_h"> <span class="small mut">${esc(p.unit||'')}</span>`;
   // SG-4: scelta da un elenco chiuso; a schermo solo i nomi leggibili
-  if(k.type==='choice') return `<select id="${id}" aria-describedby="${id}_h" style="width:auto">${(k.options||[]).map(o=>`<option value="${esc(o.value)}"${String(o.value)===String(v)?' selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
+  if(k.type==='choice') return `<select id="${id}" aria-describedby="${id}_h" class="w-auto">${(k.options||[]).map(o=>`<option value="${esc(o.value)}"${String(o.value)===String(v)?' selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
   const ph=k.type==='template'?(k.example||''):k.type==='url'?'https://…':(k.type==='domain'?'esempio.it':'');
   return `<input id="${id}" type="${k.type==='url'?'url':'text'}" value="${esc(v)}" placeholder="${ph}" style="width:min(28em,100%)" aria-describedby="${id}_h">`;
 }

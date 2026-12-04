@@ -80,7 +80,10 @@ NB=$(call OP GET /api/iot/alerts | py "sum(1 for a in d if a['device_id']=='$DB_
 [ "$NB" = "0" ] && ok "IO-26 operatore della Sede A: non vede l'alert del sensore della Sede B" || no "acl alert" "$NB"
 NM=$(call OP GET /api/iot/monitor | py "sorted(x['external_id'] for x in d['devices'])")
 [ "$NM" = "['aria-$R']" ] && ok "IO-26 operatore della Sede A: monitoraggio solo con i sensori della sua sede" || no "acl monitor" "$NM"
-[ "$(call OP GET /api/iot/alerts/summary | py "d['open']")" = "0" ] && ok "IO-26 operatore: il riepilogo non conta gli alert della Sede B" || no "acl summary" "-"
+# il riepilogo conta esattamente gli alert aperti che l'operatore vede (nessuno della Sede B, riga sopra);
+# non «0»: con l'orologio di test avanti il sensore della Sede A, mai collegato, ha già il suo alert offline
+NV=$(call OP GET /api/iot/alerts | py "sum(1 for a in d if a['state']!='chiuso')"); NS=$(call OP GET /api/iot/alerts/summary | py "d['open']")
+[ -n "$NS" ] && [ "$NS" = "$NV" ] && ok "IO-26 operatore: il riepilogo non conta gli alert della Sede B ($NS = alert visibili)" || no "acl summary" "riepilogo=$NS visibili=$NV"
 C=$(code OP GET "/api/iot/devices/$DB_/commands"); [ "$C" = "403" ] && ok "IO-26 operatore: comandi di un sensore di un'altra sede -> 403" || no "acl comandi" "$C"
 AL=$(call A GET /api/iot/alerts | py "[a for a in d if a['device_id']=='$DB_'][0]")
 echo "$AL" | grep -q "'metric_label'" && echo "$AL" | grep -q "'label': 'Temperatura cella troppo alta'" && ok "IO-36 alert con dati strutturati (nome metrica, unità, etichetta della regola)" || no "alert strutturato" "$AL"
@@ -165,7 +168,7 @@ FE=$(call A GET /api/ai/features | py "('scenario_analysis' in d['features'], d[
 
 # ---------------- IO-35 parametri nel registro ----------------
 PK=$(sa GET /api/superadmin/params | py "sorted(p['key'] for p in d['params'] if p['key'].startswith(('mqtt.','teltonika.','dispositivi.orologio')))")
-[ "$PK" = "['dispositivi.orologio_anticipo_s', 'mqtt.attesa_credenziale_s', 'mqtt.attesa_max', 'mqtt.attesa_per_indirizzo', 'mqtt.chiaro_attivo', 'mqtt.connessioni_max', 'mqtt.connessioni_per_azienda', 'mqtt.inattivita_s', 'mqtt.ricontrollo_credenziale_s', 'teltonika.connessioni_max']" ] && ok "IO-35 limiti MQTT/Teltonika e tolleranza dell'orologio in Parametri della piattaforma" || no "parametri piattaforma" "$PK"
+[ "$PK" = "['dispositivi.orologio_anticipo_s', 'mqtt.attesa_credenziale_s', 'mqtt.attesa_max', 'mqtt.attesa_per_indirizzo', 'mqtt.chiaro_attivo', 'mqtt.connessioni_max', 'mqtt.connessioni_per_azienda', 'mqtt.inattivita_s', 'mqtt.ricontrollo_credenziale_s', 'teltonika.chiaro_attivo', 'teltonika.connessioni_max']" ] && ok "IO-35 limiti MQTT/Teltonika, porta Teltonika in chiaro e tolleranza dell'orologio in Parametri della piattaforma" || no "parametri piattaforma" "$PK"
 TK=$(call A GET /api/settings/params | py "sorted(p['key'] for p in d['params'] if p['key'].startswith('iot.'))")
 [ "$TK" = "['iot.comandi_scadenza_min', 'iot.rientro_campioni', 'iot.silenzio_predefinito_min']" ] && ok "IO-35 parametri IoT dell'azienda in Parametri" || no "parametri azienda" "$TK"
 
