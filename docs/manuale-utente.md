@@ -1184,7 +1184,8 @@ Ronde: gli stessi moduli che portano la Centrale allarmi.
   solo appena torna il segnale. Quando c'è rete l'app si aggiorna sempre all'ultima versione.
   Se la rete cade **mentre usi l'app**, in alto compare «Senza rete»: l'SOS resta disponibile, ma
   finché manca la rete la centrale non riceve check-in e posizione. L'avviso sparisce da solo quando
-  la rete torna.
+  la rete torna. (Se l'azienda non ha l'SOS questo avviso non compare: lo dice la fascia arancione
+  «Senza rete» degli interventi.)
 - Gli avvisi di sicurezza («SOS non consegnato», «Chiama 112», «Stai bene?») stanno sempre sopra
   la barra in basso e sopra le schede aperte; le conferme brevi (es. «SOS annullato») compaiono in
   alto, sotto la testata.
@@ -1305,7 +1306,34 @@ copie di ieri, oggi e domani.
 
 **Esci** cancella dal telefono la giornata, le bozze di rapporto e le note in attesa (resta solo un
 SOS ancora da consegnare). Prima prova a inviare quello che è in attesa; se manca la rete chiede
-conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / Annulla».
+conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / Annulla». Se hai **azioni
+da inviare** (vedi sotto) lo dice prima, in chiaro: «Hai 1 azione non ancora inviata…: manca la rete. Se
+esci si perde e non parte più: andrà rifatta.» con **Esci e perdi le azioni** / **Annulla**.
+
+### Senza rete: le azioni partono dopo
+In campo la rete manca spesso. **Sono arrivato / Siamo arrivati**, **Inizia il lavoro**, **Completa**
+e **Invia rapporto**, le presenze (**Sono arrivato** / **Vado via**, **Chi c'era**, **Segna per lui**),
+le **foto** dell'intervento e **Segnala problema / lavoro extra** (con le foto) funzionano anche senza
+rete: l'azione resta salvata sul telefono con l'**ora in cui l'hai fatta** e parte da sola appena torna
+il segnale, nell'ordine in cui le hai fatte (anche se chiudi l'app: partono alla prossima apertura).
+- In cima compare la fascia arancione **Senza rete · 3 azioni da inviare** (con la rete, finché non
+  sono partite: «3 azioni in invio»); in «Oggi» il riquadro **Da inviare** elenca le azioni, ognuna
+  **IN ATTESA** (es. «Siamo arrivati · Potatura siepi · alle 9:02», «2 foto dopo · 3,1 MB»).
+- La giornata mostra subito quello che hai fatto (es. «Lavoro avviato · da inviare»); nella scheda le
+  foto in attesa si vedono già nei riquadri PRIMA e DOPO («2 foto · 2 da inviare») e le segnalazioni
+  in attesa sono segnate **In attesa di rete**. Senza rete la scheda e l'elenco **Chi c'era** si aprono
+  dall'ultima giornata scaricata (squadra e assenti di oggi).
+- Se nel frattempo un'azione non è più possibile (es. il pianificatore ha annullato l'intervento),
+  compare il riquadro rosso **Non applicata** con il motivo in parole («Siamo arrivati» su Sfalcio
+  prato: l'intervento è stato annullato dal pianificatore…). **Ho capito** lo toglie.
+- Un'azione non parte mai due volte, anche se la risposta del server si perde e il telefono riprova;
+  un doppio tocco sullo stesso pulsante conta una volta sola.
+- Le azioni sono legate a chi le ha fatte: se sullo stesso telefono entra un collega, le tue non partono
+  a nome suo; partono quando rientri tu.
+- In coda stanno al più **30 foto o 60 MB**: oltre, l'app chiede di aspettare la rete prima di farne
+  altre.
+- L'SOS, la conferma del «Stai bene?», il check-in e le note hanno le loro code, come prima: l'SOS non
+  aspetta mai dietro le altre azioni.
 
 ### Squadre: caposquadra e presenze
 Vale per gli interventi **della squadra** (non per quelli assegnati solo a te) e dipende da come
@@ -1390,8 +1418,9 @@ Da «Oggi», dalla mappa o da **Tutti gli interventi aperti**:
 4. Spunta la **checklist**, scrivi note e report, i minuti lavorati e i **materiali**.
 5. **Foto del lavoro**: due riquadri, **PRIMA** e **DOPO**, poi **Durante e altre foto**. Scatta
    la foto prima anche prima di avviare il lavoro; la foto dopo prima di inviare il rapporto (finché
-   manca, il riquadro DOPO lo ricorda). Serve la rete: le foto non si salvano offline. A intervento
-   chiuso le foto si vedono ma non si cambiano.
+   manca, il riquadro DOPO lo ricorda). Senza rete la foto resta sul telefono e parte da sola al
+   ritorno della rete (vedi «Senza rete: le azioni partono dopo»). A intervento chiuso le foto si vedono
+   ma non si cambiano.
 6. Scegli l'**esito**: completato, parziale, cliente assente, accesso impedito, ritorno da
    programmare.
 7. **Salva bozza** o **Invia rapporto**. Con il modulo consuntivi c'è anche **Genera consuntivo
@@ -1401,7 +1430,8 @@ Da «Oggi», dalla mappa o da **Tutti gli interventi aperti**:
 *Problema* (qualcosa impedisce o complica il lavoro) oppure *Lavoro extra* (il cliente chiede altro
 o serve un lavoro in più), descrivi (anche a voce), indica se è urgente e aggiungi le foto. **Invia al
 pianificatore** crea una richiesta: il lavoro extra non si fa finché il pianificatore non lo
-programma. Senza rete il testo resta nel foglio come bozza. Sotto il pulsante vedi le segnalazioni
+programma. Senza rete la segnalazione, con le foto, resta sul telefono e parte da sola al ritorno della
+rete (se esci dal foglio senza inviare, il testo resta come bozza). Sotto il pulsante vedi le segnalazioni
 dell'intervento, anche dei colleghi, con lo stato: *Inviata*, *Presa in carico*, *Diventata un
 intervento*, *Chiusa*. Finché è «Inviata» puoi togliere una tua foto.
 

@@ -12,7 +12,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra fatti (05/12/2026) |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra, coda delle azioni senza rete nell'app fatti (05/12/2026) |
 
 Restano da decidere con il PO:
 
@@ -101,12 +101,13 @@ Progetto: `docs/superpowers/specs/2026-12-04-app-operaio-m2-design.md`; bozza gr
   riga «Durante e altre foto» con «+ Altra foto». Si possono scattare anche prima di «Avvia lavoro».
   Ogni foto porta la fase (`phase=prima|durante|dopo` su `POST /api/orders/:id/attachments`); le foto
   caricate prima di M2 finiscono tra le «altre». A intervento chiuso le foto si vedono ma non cambiano.
-  Servono la rete (la coda delle azioni senza rete è M4).
+  Senza rete le foto vanno nella coda delle azioni del telefono (M4, tappa 5).
 - **Segnala problema / lavoro extra:** pulsante sempre visibile (non sugli annullati). Foglio con
   tipo (Problema / Lavoro extra, con una riga di spiegazione), descrizione obbligatoria con dettatura,
   urgenza normale o urgente, foto. «Invia al pianificatore» crea una **richiesta** (`POST
   /api/orders/:id/issues`, poi le foto su `/api/requests/:id/attachments`): l'operaio non fa il lavoro
-  extra finché il pianificatore non lo programma. Senza rete il testo resta nel foglio come bozza
+  extra finché il pianificatore non lo programma. Senza rete la segnalazione con le foto va nella coda
+  delle azioni (M4, tappa 5); il testo di un foglio chiuso senza inviare resta come bozza
   (`yw_issue_draft_<intervento>`, cancellata all'uscita). Sotto il pulsante le segnalazioni
   dell'intervento, anche dei colleghi (`GET /api/orders/:id/issues`), con chi e quando, lo stato in
   parole (Inviata, Presa in carico, Diventata un intervento, Chiusa) e le foto; chi ha segnalato
@@ -299,8 +300,8 @@ altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze
   scheda «Adesso», «Chi c'è oggi» e «Invia rapporto» nella scheda dell'intervento (che prima salva il rapporto)
   aprono tutti «Chi c'era», con l'**esito** scelto nel rapporto (altrimenti quello della bozza, altrimenti
   «completato»), mostrato come «Esito alla chiusura». «Conferma e chiudi l'intervento» (intervento in corso) =
-  `PUT /presences` con l'uscita **vuota** per chi è ancora lì, poi `POST /complete` con l'esito e la versione
-  appena letta: le uscite le scrive il server all'ora della chiusura (nessun orario del telefono nel futuro).
+  `PUT /presences` con l'uscita **vuota** per chi è ancora lì, poi `POST /complete` con l'esito (dalla tappa 5
+  con la chiave d'azione invece della versione): le uscite le scrive il server all'ora della chiusura (nessun orario del telefono nel futuro).
   Se la chiusura non riesce la finestra resta aperta con il motivo del server («Presenze salvate, ma
   l'intervento non è chiuso: …») e le presenze restano aperte. «Salva senza chiudere» (o «Salva le
   presenze» prima dell'avvio) = solo il `PUT`.
@@ -326,6 +327,70 @@ altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze
 - Prove: `qa/myday-e2e.sh` (campi nuovi, 29 controlli) e giro cliccato a 390 px delle tre modalità
   (scratchpad `m4giro/worker-giro.cjs`, 55 controlli: anche chiusura non riuscita, esito del rapporto, correzioni
   dopo la chiusura e il giorno dopo, testata a 390 px, inglese e comandi ≥ 44 px).
+
+### L'app senza rete: coda delle azioni (tappa 5)
+
+Mockup scelto dal PO: «Senza rete · Opzione 1» (fascia arancione, riquadro «Da inviare», riquadro rosso «Non
+applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
+
+- **Cosa passa dalla coda** (`qSend(kind, req)`): arrivo (`arrivo`), avvio (`avvio`), chiusura (`chiusura`),
+  rapporto inviato con «Invia rapporto» (`rapporto`), propria presenza (`presenza`), presenze di «Chi c'era»,
+  «Segna per lui» e correzioni (`presenze`), foto dell'intervento (`foto`) e segnalazioni con le loro foto
+  (`segnalazione`). Le funzioni `actArrive`, `actStart`, `actComplete`, `actPresence`, `actPresences` ne cambiano
+  solo il trasporto. **Non** passano dalla coda: SOS (SL-10), conferma del «Stai bene?» e del check-in, note
+  (code proprie, invariate) e «Salva bozza» del rapporto (bozza `yw_draft_<intervento>` come prima).
+- **Ogni voce** ha una chiave d'azione nuova (`client_key`, UUID) e l'ora del telefono in cui è stata fatta
+  (`at`, ISO): nel corpo JSON (arrivo, avvio, chiusura, rapporto, presenza, presenze, segnalazione) o nella
+  query (foto dell'intervento e foto della segnalazione). Avvio e chiusura non mandano più la versione
+  dell'intervento (con la chiave il server non la chiede). Una segnalazione crea prima la richiesta, poi le
+  foto con chiavi derivate `<chiave>-f<n>`; la richiesta creata e le foto già inviate restano segnate sulla
+  voce, così un'interruzione a metà riprende da lì.
+- **IndexedDB `yw-outbox`**, archivio `actions` (chiave `key`, indice `uid`): una voce per azione con la persona
+  collegata (`uid`), l'ordine (`seq`), metodo, indirizzo, corpo, foto come blob, etichetta, intervento, `at` e
+  stato (`wait` in attesa, `fail` non applicata). Si leggono solo le voci della persona collegata: un collega che
+  entra sullo stesso telefono non invia mai quelle di un altro (partono quando rientra chi le ha fatte).
+- **Invio** (`qFlush`): una voce alla volta, in ordine, mai in parallelo; subito dopo ogni azione se c'è rete,
+  poi all'evento `online`, all'avvio dell'app, al ritorno in primo piano (`visibilitychange`) e ogni 30 s ad app
+  aperta. Esiti: rete assente, 5xx, 408, 429, 401 (sessione scaduta) e 409 «già in invio» = la voce resta e
+  l'invio si ferma lì (l'ordine conta: la chiusura non parte prima dell'avvio); `already:true` e
+  `time_corrected:true` = inviata; un altro 4xx = **non applicata** con il messaggio del server in parole.
+  L'azione appena toccata, se rifiutata subito con la rete, si mostra dove la si è fatta (es. «Chi c'era»
+  resta aperta con il motivo, come prima); quelle partite dopo finiscono nel riquadro «Non applicata».
+- **Interfaccia** (`qRender`): fascia in cima «**Senza rete** · N azioni da inviare» (con la rete, finché la coda
+  non è vuota: «N azioni in invio»; senza rete e coda vuota: «Senza rete»); in «Oggi», sopra «Adesso», il
+  riquadro «Da inviare» (una riga per azione, le foto in fila dello stesso intervento e fase in una riga «2 foto
+  dopo · 3,1 MB», ognuna «IN ATTESA») e il riquadro «Non applicata» («Siamo arrivati» su Sfalcio prato: <motivo>)
+  con «Ho capito», che toglie le voci dal telefono.
+- **La giornata riflette subito** le azioni in coda (`qOverlay`, applicata a ogni disegno sulla giornata scaricata
+  o sulla copia senza rete): arrivato, in corso con l'ora d'avvio, completato, propria presenza, quante persone in
+  «Chi c'era»; «Adesso» mostra «Lavoro avviato · da inviare», la sequenza «fatto · da inviare». Nella scheda le
+  foto in coda compaiono nei riquadri («2 foto · 2 da inviare») e le segnalazioni in coda «In attesa di rete».
+  Inviata o rifiutata una voce, giornata e interventi si rileggono dal server.
+- **Senza rete** la scheda si apre dalla giornata salvata (e dall'ultimo elenco degli interventi) e «Chi c'era» si
+  apre dai membri della squadra della giornata (assenti di oggi tolti, orario dall'arrivo, anche se l'arrivo è
+  ancora in coda); «Conferma e chiudi» mette in coda `PUT /presences` (uscita vuota per chi è ancora lì) e poi
+  `POST /complete`, in quest'ordine. Con «Invia rapporto» del caposquadra il rapporto va in coda e si apre «Chi
+  c'era». Prima di M4 in questo caso restava solo un avviso, senza elenco.
+- **Doppio tocco**: la stessa azione ancora in corso, o un'altra azione sullo stesso intervento entro 0,7 s (il
+  secondo tocco cadrebbe sul pulsante successivo, es. «Inizia il lavoro» al posto di «Siamo arrivati»), non entra
+  in coda; «Conferma e chiudi» e «Invia rapporto» hanno anche un blocco proprio finché la prima pressione non è
+  finita.
+- **Limiti**: foto in coda (dell'intervento e delle segnalazioni) al più 30 o 60 MB: oltre, «Ci sono già 30 foto
+  o 60 MB in attesa di invio: aspetta la rete prima di farne altre.». Una foto oltre 10 MB è rifiutata subito.
+- **Uscita** con azioni in coda: prima si prova a inviarle; se restano, avviso esplicito («Hai 1 azione non
+  ancora inviata…: manca la rete. Se esci si perde e non parte più: andrà rifatta.», **Esci e perdi le azioni** /
+  Annulla, con `askConfirmW`, mai `window.confirm`); confermando si tolgono dal telefono solo le voci di chi esce.
+- L'avviso «Senza rete» dell'SOS (in basso o, a metà giornata, in alto) compare solo se l'azienda ha l'SOS: per
+  le altre parlava di un SOS che non c'è; lì lo dice la fascia della coda.
+- Testi IT + EN; cache del service worker `yw-worker-rt-v6`.
+- Prove: giro cliccato a 390 px con `context.setOffline` (scratchpad `m4giro/offline-giro.cjs`, 50 controlli):
+  senza rete «Siamo arrivati» (doppio tocco = una voce), «Inizia il lavoro», 2 foto dopo, «Chi c'era» dalla
+  giornata salvata, «Conferma e chiudi» → fascia «Senza rete · 5 azioni da inviare» e 5 righe «IN ATTESA»; con la
+  rete coda vuota e sul server intervento completato con `arrived_at`, `work_started_at` e `completed_at` uguali
+  all'ora del telefono, 2 foto, presenze di 3 persone, una sola chiusura; arrivo su un intervento annullato nel
+  frattempo → «Non applicata» (anche in inglese) e «Ho capito»; uscita con una voce in coda (avviso), sessione
+  scaduta e un collega entra → la voce resta a nome di chi l'ha fatta e non parte, poi parte al suo rientro;
+  31ª foto → «aspetta la rete». Ripetuti il giro delle modalità (`worker-giro.cjs`, 55) e quello di M3.
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

@@ -430,3 +430,13 @@ Marco Bianchi
 Luca Ferri
 vice caposquadra, Luca Ferri
 chi guida la squadra non letto: {0}
+# App operaio M4, coda senza rete: pezzi tra le parti variabili (le frasi intere sono modelli in en.json)
+Presenze di
+Segnalazione inviata, ma
+azioni da inviare
+azioni in invio
+azioni non ancora inviate (arrivo, avvio, chiusura, presenze, foto o segnalazioni): manca la rete. Se esci si perdono e non partono più: andranno rifatte.
+foto dopo
+foto durante il lavoro
+foto non sono state accettate
+foto prima
