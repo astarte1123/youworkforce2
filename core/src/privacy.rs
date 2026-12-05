@@ -120,6 +120,8 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     ("conversazioni_ai", "ai_conversations", "user_id"),
     // M3 (05/12/2026): quando la persona ha visto i cambi di programma
     ("cambi_visti", "work_order_change_seen", "user_id"),
+    // M4 (05/12/2026): presenze a tratti sugli interventi di squadra (entrata, uscita, se corrette)
+    ("presenze", "work_order_presence", "user_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).
@@ -136,6 +138,9 @@ const PII_REMOVE: &[(&str, &str)] = &[
     ("ai_drafts", "user_id"),
     // lotto 4: memoria breve delle sue conversazioni con l'assistente e l'agente
     ("ai_conversations", "user_id"),
+    // M4: esiti delle sue azioni dal telefono (coda senza rete). Le presenze invece restano, con lo
+    // pseudonimo, come le ore (si cancellano con l'intervento)
+    ("client_actions", "user_id"),
 ];
 
 /// Anonimizza un utente (diritto all'oblio). Non elimina la riga utente per non rompere l'integrità

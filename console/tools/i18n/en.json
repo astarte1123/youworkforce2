@@ -7024,7 +7024,30 @@
   "avvio dopo la chiusura di un collega: già fatto": "start after a colleague's completion: already done",
   "nessuna ora: ora del server, non corretta": "no time: server time, not corrected",
   "un'ora fa: vale l'ora del telefono": "an hour ago: the phone time applies",
-  "Questa azione è già in invio: riprova tra poco": "This action is already being sent: try again shortly"
+  "Questa azione è già in invio: riprova tra poco": "This action is already being sent: try again shortly",
+  "Dopo il giorno di chiusura le presenze le corregge l'ufficio": "After the closing day, attendance is corrected by the office",
+  "Due presenze della stessa persona si sovrappongono": "Two attendance periods of the same person overlap",
+  "In questa azienda le presenze della squadra le segna chi guida: la propria presenza non si segna": "In this company the team's attendance is recorded by whoever leads the team: you do not record your own",
+  "L'entrata si sovrappone a una tua presenza già segnata su questo intervento": "The arrival overlaps attendance you already recorded on this work order",
+  "L'intervento è chiuso: ogni presenza ha anche l'uscita": "The work order is closed: every attendance period needs a leaving time too",
+  "L'uscita non può essere prima dell'entrata": "Leaving cannot be before arriving",
+  "La stessa persona compare due volte": "The same person appears twice",
+  "Le presenze si segnano solo sugli interventi di una squadra": "Attendance is recorded only on team work orders",
+  "Non risulti presente su questo intervento: non c'è un'uscita da segnare": "You are not marked as present on this work order: there is no leaving to record",
+  "Orari nel futuro: entrata e uscita non possono essere dopo adesso": "Times in the future: arriving and leaving cannot be later than now",
+  "Presenza non riconosciuta: «in» per l'arrivo, «out» per l'uscita": "Attendance not recognised: «in» for arriving, «out» for leaving",
+  "Puoi segnare la tua presenza solo sugli interventi della tua squadra": "You can record your attendance only on your team's work orders",
+  "Puoi segnare le presenze solo delle persone della squadra": "You can record attendance only for people in the team",
+  "Sei già segnato come presente su questo intervento: prima segna l'uscita": "You are already marked as present on this work order: record your leaving first",
+  "Troppe persone in una volta": "Too many people at once",
+  "Troppe presenze per una persona su un intervento": "Too many attendance periods for one person on a work order",
+  "aperto non ultimo": "open but not last",
+  "intervento chiuso: serve l'uscita": "closed work order: leaving time required",
+  "lista vuota = non c'era": "empty list = was not there",
+  "ordinati per entrata": "sorted by arrival",
+  "tratti che si toccano, l'ultimo aperto": "touching periods, the last one open",
+  "uscita nel futuro": "leaving in the future",
+  "uscita prima dell'entrata": "leaving before arriving"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",
@@ -7859,6 +7882,7 @@
   "Avvio e chiusura di questo intervento li registra il caposquadra, {0}": "Start and completion of this work order are recorded by the team leader, {0}",
   "Avvio e chiusura di questo intervento li registra oggi il vice caposquadra, {0}": "Start and completion of this work order are recorded today by the deputy team leader, {0}",
   "esito dell'azione dal telefono non salvato: {0}": "phone action outcome not saved: {0}",
-  "pulizia delle azioni dal telefono non riuscita: {0}": "cleanup of phone actions failed: {0}"
+  "pulizia delle azioni dal telefono non riuscita: {0}": "cleanup of phone actions failed: {0}",
+  "Le presenze della squadra le segna chi guida, {0}": "The team's attendance is recorded by whoever leads it, {0}"
  }
 }

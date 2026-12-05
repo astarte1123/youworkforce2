@@ -698,15 +698,18 @@ pub(crate) enum SetVal { Txt(String), Id(Uuid),
 /// Transizione del pianificatore o della console (versione obbligatoria, nessuna chiave d'azione).
 pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &OrderAction, when: chrono::DateTime<chrono::Utc>,
     to: &str, set_col: Option<&str>, set_val: Option<SetVal>, from_states: &[&str]) -> R {
-    let (out, _) = order_transition_idem(st, s, iid, b, when, &crate::teams::Idem::none(), to, set_col, set_val, from_states).await?;
+    let (out, _) = order_transition_idem(st, s, iid, b, when, &crate::teams::Idem::none(), None, to, set_col, set_val, from_states).await?;
     Ok(Json(out))
 }
 /// `when` = ora dell'azione (ora di completamento nel passaggio a «completato»); `idem` = chiave d'azione
 /// dalla coda del telefono (M4). Restituisce la risposta e se l'intervento è cambiato adesso (false =
 /// già fatto, o stessa azione già applicata da un altro invio con la stessa chiave).
+/// M4 presenze: `open_for` = persona a cui aprire un tratto di presenza da `when` (avvio di chi guida in
+/// «Ognuno il suo telefono» senza arrivo segnato); il passaggio a «completato» chiude i tratti aperti
+/// all'ora di chiusura in ogni modalità. Tutto nella stessa transazione del cambio di stato.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn order_transition_idem(st: &AppState, s: &Session, iid: Uuid, b: &OrderAction, when: chrono::DateTime<chrono::Utc>,
-    idem: &crate::teams::Idem<'_>, to: &str, set_col: Option<&str>, set_val: Option<SetVal>, from_states: &[&str]) -> Result<(Value, bool), (StatusCode, String)> {
+    idem: &crate::teams::Idem<'_>, open_for: Option<Uuid>, to: &str, set_col: Option<&str>, set_val: Option<SetVal>, from_states: &[&str]) -> Result<(Value, bool), (StatusCode, String)> {
     let tid = s.tenant_id.unwrap();
     // CA-21: nessuna transizione d'ordine con il modulo spento (anche assegna/annulla)
     if !module_active(st, tid, "interventi").await { return Err(err(StatusCode::FORBIDDEN, "modulo interventi non abilitato")); }
@@ -755,6 +758,8 @@ pub(crate) async fn order_transition_idem(st: &AppState, s: &Session, iid: Uuid,
         }
         let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova"));
     }
+    if done { crate::teams::close_presences(&mut tx, iid, when).await?; }
+    if let Some(u) = open_for { crate::teams::open_presence(&mut tx, tid, iid, u, when, u).await?; }
     let out = idem.store(&mut tx, tid, s.user_id, json!({"ok":true,"state":to})).await?;
     tx.commit().await.map_err(ise)?;
     Ok((out, true))
@@ -813,13 +818,20 @@ pub async fn order_start(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
     // App operaio M4: negli interventi di squadra, con «Un telefono per squadra» o «Ognuno il suo
     // telefono», avvia solo chi guida all'ora dell'azione (o il pianificatore; nessuno guida = chiunque)
-    crate::teams::may_lead(&st, &s, id, when).await?;
+    let mode = crate::teams::team_mode(&st, tid).await;
+    crate::teams::may_lead_in(&st, &s, id, when, mode).await?;
+    // M4 presenze: in «Ognuno il suo telefono» chi avvia (della squadra) senza essere già presente è presente
+    // dall'ora di avvio; nelle altre modalità l'avvio non apre presenze
+    let open_for = match (mode, crate::teams::team_order(&st, tid, id).await) {
+        (crate::teams::TeamMode::Ognuno, Some(g)) if user_in_group(&st, s.user_id, g).await => Some(s.user_id),
+        _ => None,
+    };
     // avvio lavoro = timestamp dedicato (distinto dall'arrivo). CA-14: tempo di dominio dallo stesso
     // orologio dell'arrivo (st.clock), non dal now() SQL; M4: l'ora dell'azione (telefono, se plausibile).
     // PL-13 (audit 30/11/2026): scritto nella STESSA modifica del passaggio a «in corso» (prima in una
     // seconda scrittura senza updated_at: l'ERP poteva ricevere «in corso» senza ora di inizio e non riceverla più).
     let idem = crate::teams::Idem::new(key, corrected);
-    let (out, changed) = order_transition_idem(&st, &s, id, &b, when, &idem, "in_corso", Some("work_started_at"), Some(SetVal::TsKeep(when)), &["assegnato"]).await?;
+    let (out, changed) = order_transition_idem(&st, &s, id, &b, when, &idem, open_for, "in_corso", Some("work_started_at"), Some(SetVal::TsKeep(when)), &["assegnato"]).await?;
     if changed {
         audit(&st, tid, &s.email, "order_start", json!({"order":id,"at":when.to_rfc3339(),"time_corrected":corrected})).await;
     }
@@ -836,7 +848,7 @@ pub async fn order_complete(State(st): State<AppState>, h: HeaderMap, Path(id): 
     crate::teams::may_lead(&st, &s, id, when).await?; // M4: chiude solo chi guida all'ora dell'azione (come l'avvio)
     let outcome = b.outcome.clone().unwrap_or_default();
     let idem = crate::teams::Idem::new(key, corrected);
-    let (out, changed) = order_transition_idem(&st, &s, id, &b, when, &idem, "completato", Some("outcome"), Some(SetVal::Txt(outcome)), &["in_corso"]).await?;
+    let (out, changed) = order_transition_idem(&st, &s, id, &b, when, &idem, None, "completato", Some("outcome"), Some(SetVal::Txt(outcome)), &["in_corso"]).await?;
     if changed {
         audit(&st, tid, &s.email, "order_complete", json!({"order":id,"at":when.to_rfc3339(),"time_corrected":corrected})).await;
     }
@@ -970,6 +982,11 @@ pub async fn order_arrive(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     if mode == crate::teams::TeamMode::TelefonoSquadra {
         crate::teams::may_lead_in(&st, &s, id, when, mode).await?;
     }
+    // M4 presenze: con «Ognuno il suo telefono» l'arrivo di chi è della squadra è anche la sua presenza
+    let presence_for = match (mode, crate::teams::team_order(&st, tid, id).await) {
+        (crate::teams::TeamMode::Ognuno, Some(g)) if user_in_group(&st, s.user_id, g).await => Some(s.user_id),
+        _ => None,
+    };
     let idem = crate::teams::Idem::new(key, corrected);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     if !idem.claim(&mut tx, tid, s.user_id).await? { let _ = tx.rollback().await; return Ok(Json(idem.stored(&st, tid, s.user_id).await?)); }
@@ -993,6 +1010,8 @@ pub async fn order_arrive(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
         }
     };
     let changed = arrived.is_some();
+    // tratto aperto dall'ora dell'arrivo, se la persona non è già presente (un secondo arrivo non ne apre altri)
+    if let (true, Some(u)) = (changed, presence_for) { crate::teams::open_presence(&mut tx, tid, id, u, when, u).await?; }
     let out = idem.store(&mut tx, tid, s.user_id, out).await?;
     tx.commit().await.map_err(ise)?;
     if changed {

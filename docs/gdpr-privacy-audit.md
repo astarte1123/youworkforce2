@@ -181,6 +181,26 @@ segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sed
 - **Ora del telefono**: arrivo, avvio, chiusura, firma, segnalazioni e foto possono portare l'ora del telefono
   (se plausibile: al più 2 minuti nel futuro e 24 ore indietro); il registro attività segna l'ora usata e se
   il server l'ha corretta (`time_corrected`).
+- **Anonimizzazione**: le azioni dal telefono della persona si cancellano (`client_actions` in `PII_REMOVE`).
+
+## Presenze sugli interventi di squadra (M4, 05/12/2026)
+
+- **Cosa si registra** (`app.work_order_presence`, mig 0206): per intervento e persona, i tratti di presenza
+  (entrata, uscita), chi li ha scritti l'ultima volta (`set_by`) e se sono stati corretti da chi guida o dal
+  pianificatore (`corrected`). Sono dati personali (orari di lavoro) e diventano le ore della persona nel
+  registro `app.work_hours`.
+- **Chi le vede e le cambia**: la propria presenza solo sugli interventi della propria squadra; le presenze
+  degli altri le vedono la squadra e chi vede l'intervento in console (pianificatore, sedi permesse); le cambiano
+  solo chi guida la squadra (fino alla fine del giorno di chiusura) e il pianificatore. Ogni correzione per un altro
+  va nel registro attività (`presence_correct`) con prima e dopo; segnare la propria presenza lascia
+  `presence_in` / `presence_out`.
+- **Isolamento**: RLS per azienda e riferimenti solo alla propria azienda (trigger `yw_same_tenant`); le query
+  sul pool privilegiato filtrano `tenant_id`.
+- **Export della persona (art. 15)**: `presenze` in `altri_dati` (`PII_EXPORT`), oltre alle `ore_lavorate`.
+- **Anonimizzazione**: le presenze **restano**, legate allo pseudonimo, come le ore (servono a ore e fatture
+  dell'azienda); nessuna cancellazione. La persona esce dalle squadre (`user_group_members` in `PII_REMOVE`).
+- **Conservazione**: quella degli interventi (si cancellano con l'intervento, FK CASCADE), con la persona o
+  con l'azienda.
 
 ## Ritenzione dati
 

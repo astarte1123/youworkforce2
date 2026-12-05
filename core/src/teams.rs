@@ -11,12 +11,14 @@
 //!   leggono all'ora dell'azione; il ruolo com'è adesso. Chi è disattivato o anonimizzato non guida.
 //! - Il pianificatore (sedi permesse) può sempre tutto, come prima.
 
-use axum::http::StatusCode;
+use axum::{extract::{State, Path}, http::{HeaderMap, StatusCode}, Json};
 use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 use crate::state::{AppState, Session};
-use crate::api::err;
+use crate::api::{err, R, require_tenant, require_module};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum TeamMode { ComeOggi, TelefonoSquadra, Ognuno }
@@ -209,6 +211,279 @@ pub(crate) async fn purge(st: &AppState) {
     }
 }
 
+// ---- Presenze a tratti sugli interventi di squadra (M4) ----
+// Una riga di `app.work_order_presence` per tratto (entrata → uscita; chi esce e rientra ne ha più d'uno,
+// le pause non contano). In «Ognuno il suo telefono» ognuno segna la sua («Sono arrivato» / «Vado via»);
+// in «Un telefono per squadra» le segna chi guida per tutti («Chi c'è oggi»); il pianificatore le corregge
+// sempre. Alla chiusura dell'intervento i tratti aperti si chiudono all'ora di chiusura (ogni modalità).
+// I tratti chiusi di un intervento di squadra completato sono le ore di ognuno in `app.work_hours`.
+
+/// Apre un tratto di `uid` dall'istante `at` se la persona non ne ha uno aperto né uno che finisce dopo
+/// `at` (nessuna sovrapposizione). `true` = aperto. Usato da arrivo (Ognuno) e avvio di chi guida.
+pub(crate) async fn open_presence(tx: &mut Tx<'_>, tid: Uuid, oid: Uuid, uid: Uuid, at: DateTime<Utc>, by: Uuid) -> Result<bool, (StatusCode, String)> {
+    let r = sqlx::query("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,set_by)
+             SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (SELECT 1 FROM app.work_order_presence
+                 WHERE work_order_id=$2 AND user_id=$3 AND (out_at IS NULL OR out_at > $4))")
+        .bind(tid).bind(oid).bind(uid).bind(at).bind(by).execute(&mut **tx).await.map_err(crate::api::ise)?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// Chiusura dell'intervento: chi è ancora presente esce all'ora di chiusura (mai prima della sua entrata).
+pub(crate) async fn close_presences(tx: &mut Tx<'_>, oid: Uuid, at: DateTime<Utc>) -> Result<(), (StatusCode, String)> {
+    sqlx::query("UPDATE app.work_order_presence SET out_at=GREATEST(in_at,$2), updated_at=now() WHERE work_order_id=$1 AND out_at IS NULL")
+        .bind(oid).bind(at).execute(&mut **tx).await.map_err(crate::api::ise)?;
+    Ok(())
+}
+
+/// La squadra dell'intervento per le presenze: 404 se non esiste nell'azienda, 409 se non è di squadra.
+async fn presence_team(st: &AppState, tid: Uuid, oid: Uuid) -> Result<Uuid, (StatusCode, String)> {
+    let r = sqlx::query("SELECT assigned_user, assigned_group FROM app.work_orders WHERE id=$1 AND tenant_id=$2")
+        .bind(oid).bind(tid).fetch_optional(&st.owner_pool).await.map_err(crate::api::ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "intervento inesistente"))?;
+    match (r.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten(), r.try_get::<Option<Uuid>,_>("assigned_group").ok().flatten()) {
+        (None, Some(g)) => Ok(g),
+        _ => Err(err(StatusCode::CONFLICT, "Le presenze si segnano solo sugli interventi di una squadra")),
+    }
+}
+
+fn hm(t: DateTime<Utc>, tz: chrono_tz::Tz) -> String { t.with_timezone(&tz).format("%H:%M").to_string() }
+
+/// Corpo di `POST /api/orders/:id/presence`: la propria entrata («in») o uscita («out»).
+#[derive(Deserialize)]
+pub struct PresenceReq { pub action: String, #[serde(default)] pub at: Option<DateTime<Utc>>, #[serde(default)] pub client_key: Option<String> }
+
+/// La propria presenza. «in»: solo membri attuali della squadra e solo con «Ognuno il suo telefono»; un
+/// tratto alla volta, mai sovrapposto ai precedenti; il primo arrivo della squadra vale come arrivo
+/// dell'intervento. «out»: chiude il tratto aperto (anche a chi nel frattempo è stato tolto dalla squadra).
+pub async fn presence_post(State(st): State<AppState>, h: HeaderMap, Path(oid): Path<Uuid>, Json(b): Json<PresenceReq>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let key = action_key(b.client_key.as_deref())?;
+    if let Some(v) = replay(&st, &s, key).await? { return Ok(Json(v)); } // azione già applicata = stesso esito
+    let tid = s.tenant_id.unwrap();
+    require_module(&st, tid, "interventi").await?;
+    let inn = match b.action.as_str() { "in" => true, "out" => false,
+        _ => return Err(err(StatusCode::BAD_REQUEST, "Presenza non riconosciuta: «in» per l'arrivo, «out» per l'uscita")) };
+    let gid = presence_team(&st, tid, oid).await?;
+    let member = crate::api::user_in_group(&st, s.user_id, gid).await;
+    if inn {
+        if !member { return Err(err(StatusCode::FORBIDDEN, "Puoi segnare la tua presenza solo sugli interventi della tua squadra")); }
+        if team_mode(&st, tid).await != TeamMode::Ognuno {
+            return Err(err(StatusCode::CONFLICT, "In questa azienda le presenze della squadra le segna chi guida: la propria presenza non si segna"));
+        }
+    }
+    let (when, corrected) = action_time(st.clock.now(), b.at);
+    let tz = crate::field::tenant_tz(&st, tid).await;
+    let idem = Idem::new(key, corrected);
+    let mut tx = crate::db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(crate::api::ise)?;
+    if !idem.claim(&mut tx, tid, s.user_id).await? { let _ = tx.rollback().await; return Ok(Json(idem.stored(&st, tid, s.user_id).await?)); }
+    // una scrittura di presenze alla volta per intervento (e con lo stato che non cambia sotto)
+    let state: String = sqlx::query_scalar("SELECT state FROM app.work_orders WHERE id=$1 FOR UPDATE")
+        .bind(oid).fetch_optional(&mut *tx).await.map_err(crate::api::ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "intervento inesistente"))?;
+    let out = if inn {
+        if !matches!(state.as_str(), "assegnato" | "in_corso") { let _ = tx.rollback().await; return Err(state_refusal(&state)); }
+        let open: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 AND out_at IS NULL)")
+            .bind(oid).bind(s.user_id).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+        if open { let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "Sei già segnato come presente su questo intervento: prima segna l'uscita")); }
+        // un tratto aperto da `when` si sovrappone a ogni tratto che finisce dopo `when`
+        let overlap: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 AND out_at > $3)")
+            .bind(oid).bind(s.user_id).bind(when).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+        if overlap { let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'entrata si sovrappone a una tua presenza già segnata su questo intervento")); }
+        let id: Uuid = sqlx::query_scalar("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,set_by) VALUES($1,$2,$3,$4,$3) RETURNING id")
+            .bind(tid).bind(oid).bind(s.user_id).bind(when).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+        let arrived: Option<DateTime<Utc>> = sqlx::query_scalar("UPDATE app.work_orders SET arrived_at=COALESCE(arrived_at,$2), updated_at=now() WHERE id=$1 RETURNING arrived_at")
+            .bind(oid).bind(when).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+        json!({"ok":true,"presence":{"id":id,"in_at":when.to_rfc3339(),"out_at":null},"arrived_at":arrived.map(|t| t.to_rfc3339())})
+    } else {
+        let open = sqlx::query("SELECT id, in_at FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 AND out_at IS NULL FOR UPDATE")
+            .bind(oid).bind(s.user_id).fetch_optional(&mut *tx).await.map_err(crate::api::ise)?;
+        match open {
+            Some(r) => {
+                let (id, in_at): (Uuid, DateTime<Utc>) = (r.get("id"), r.get("in_at"));
+                if when < in_at {
+                    let _ = tx.rollback().await;
+                    return Err(err(StatusCode::BAD_REQUEST, &format!("L'uscita non può essere prima dell'entrata ({})", hm(in_at, tz))));
+                }
+                sqlx::query("UPDATE app.work_order_presence SET out_at=$2, set_by=$3, updated_at=now() WHERE id=$1")
+                    .bind(id).bind(when).bind(s.user_id).execute(&mut *tx).await.map_err(crate::api::ise)?;
+                json!({"ok":true,"presence":{"id":id,"in_at":in_at.to_rfc3339(),"out_at":when.to_rfc3339()}})
+            }
+            None if !member => { let _ = tx.rollback().await; return Err(err(StatusCode::FORBIDDEN, "Puoi segnare la tua presenza solo sugli interventi della tua squadra")); }
+            None if state == "completato" => {
+                // uscita fatta senza rete prima della chiusura e arrivata dopo: il tratto chiuso dalla chiusura
+                // finisce invece all'ora dell'uscita; altrimenti è già fatto
+                let fixed: Option<Uuid> = sqlx::query_scalar("UPDATE app.work_order_presence p SET out_at=$3, set_by=$2, updated_at=now()
+                         FROM app.work_orders o WHERE o.id=p.work_order_id AND p.work_order_id=$1 AND p.user_id=$2
+                           AND p.out_at=o.completed_at AND p.in_at <= $3 AND $3 < p.out_at RETURNING p.id")
+                    .bind(oid).bind(s.user_id).bind(when).fetch_optional(&mut *tx).await.map_err(crate::api::ise)?;
+                match fixed { Some(id) => json!({"ok":true,"presence":{"id":id,"out_at":when.to_rfc3339()}}), None => json!({"ok":true,"already":true}) }
+            }
+            None => { let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "Non risulti presente su questo intervento: non c'è un'uscita da segnare")); }
+        }
+    };
+    let out = idem.store(&mut tx, tid, s.user_id, out).await?;
+    tx.commit().await.map_err(crate::api::ise)?;
+    crate::api::audit(&st, tid, &s.email, if inn { "presence_in" } else { "presence_out" },
+        json!({"order":oid,"at":when.to_rfc3339(),"time_corrected":corrected})).await;
+    Ok(Json(out))
+}
+
+/// Può chi chiama cambiare le presenze degli altri su questo intervento all'istante `at`? Il pianificatore
+/// (sedi permesse) sempre, tranne sugli interventi annullati; chi guida la squadra (o chiunque della squadra se
+/// nessuno guida) finché l'intervento è aperto e, dopo la chiusura, fino alla fine del giorno di chiusura
+/// (fuso dell'azienda, orologio di dominio).
+async fn presence_editor(st: &AppState, s: &Session, oid: Uuid, gid: Uuid, at: DateTime<Utc>,
+    state: &str, completed_at: Option<DateTime<Utc>>) -> Result<(), (StatusCode, String)> {
+    let tid = s.tenant_id.unwrap();
+    if state == "annullato" { return Err(state_refusal(state)); }
+    if crate::field::planner_on_order(st, s, oid).await.is_ok() { return Ok(()); }
+    if !crate::api::user_in_group(st, s.user_id, gid).await { return Err(err(StatusCode::FORBIDDEN, "non autorizzato su questo ordine")); }
+    if let Some((uid, name, _)) = lead_row(st, tid, gid, at).await {
+        if uid != s.user_id { return Err(err(StatusCode::FORBIDDEN, &format!("Le presenze della squadra le segna chi guida, {name}"))); }
+    }
+    if state == "completato" {
+        let tz = crate::field::tenant_tz(st, tid).await;
+        let closed_day = completed_at.map(|t| t.with_timezone(&tz).date_naive());
+        if closed_day != Some(at.with_timezone(&tz).date_naive()) {
+            return Err(err(StatusCode::FORBIDDEN, "Dopo il giorno di chiusura le presenze le corregge l'ufficio"));
+        }
+    }
+    Ok(())
+}
+
+/// Tratti di una persona in un `PUT`: ordinati, controllati. `closed` = intervento chiuso (ogni tratto ha
+/// l'uscita). Regole: uscita non prima dell'entrata, niente orari nel futuro (tolleranza 2 minuti, come
+/// l'ora del telefono), al più un tratto aperto e solo l'ultimo, tratti non sovrapposti.
+pub(crate) fn check_intervals(now: DateTime<Utc>, ivs: &[PresenceIv], closed: bool) -> Result<Vec<(DateTime<Utc>, Option<DateTime<Utc>>)>, &'static str> {
+    if ivs.len() > 48 { return Err("Troppe presenze per una persona su un intervento"); }
+    let limit = now + chrono::Duration::minutes(2);
+    let mut v: Vec<(DateTime<Utc>, Option<DateTime<Utc>>)> = ivs.iter().map(|i| (i.in_at, i.out_at)).collect();
+    v.sort_by_key(|x| x.0);
+    for (k, (i, o)) in v.iter().enumerate() {
+        if *i > limit || o.is_some_and(|o| o > limit) { return Err("Orari nel futuro: entrata e uscita non possono essere dopo adesso"); }
+        match o {
+            Some(o) if o < i => return Err("L'uscita non può essere prima dell'entrata"),
+            None if closed => return Err("L'intervento è chiuso: ogni presenza ha anche l'uscita"),
+            None if k + 1 < v.len() => return Err("Due presenze della stessa persona si sovrappongono"),
+            _ => {}
+        }
+        if k > 0 && v[k - 1].1.is_some_and(|po| *i < po) { return Err("Due presenze della stessa persona si sovrappongono"); }
+    }
+    Ok(v)
+}
+
+#[derive(Deserialize)]
+pub struct PresenceIv { pub in_at: DateTime<Utc>, #[serde(default)] pub out_at: Option<DateTime<Utc>> }
+#[derive(Deserialize)]
+pub struct PresencePerson { pub user_id: Uuid, #[serde(default)] pub intervals: Vec<PresenceIv> }
+/// Corpo di `PUT /api/orders/:id/presences`: sostituisce i tratti delle persone elencate (lista vuota = non c'era).
+#[derive(Deserialize)]
+pub struct PresencesPut { pub people: Vec<PresencePerson>, #[serde(default)] pub at: Option<DateTime<Utc>>, #[serde(default)] pub client_key: Option<String> }
+
+fn ivs_json(v: &[(DateTime<Utc>, Option<DateTime<Utc>>)]) -> Value {
+    json!(v.iter().map(|(i, o)| json!({"in_at":i.to_rfc3339(),"out_at":o.map(|o| o.to_rfc3339())})).collect::<Vec<_>>())
+}
+
+/// Presenze della squadra segnate o corrette da chi guida o dal pianificatore («Chi c'è oggi», correzioni).
+/// I tratti rimasti uguali non si toccano; quelli nuovi di un altro sono marcati «corretti» da chi scrive.
+/// Ogni cambio va nel registro attività (`presence_correct`) con prima e dopo.
+pub async fn presences_put(State(st): State<AppState>, h: HeaderMap, Path(oid): Path<Uuid>, Json(b): Json<PresencesPut>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let key = action_key(b.client_key.as_deref())?;
+    if let Some(v) = replay(&st, &s, key).await? { return Ok(Json(v)); }
+    let tid = s.tenant_id.unwrap();
+    require_module(&st, tid, "interventi").await?;
+    if b.people.len() > 200 { return Err(err(StatusCode::BAD_REQUEST, "Troppe persone in una volta")); }
+    let mut seen = std::collections::HashSet::new();
+    if !b.people.iter().all(|p| seen.insert(p.user_id)) { return Err(err(StatusCode::BAD_REQUEST, "La stessa persona compare due volte")); }
+    let gid = presence_team(&st, tid, oid).await?;
+    let now = st.clock.now();
+    let (when, corrected) = action_time(now, b.at);
+    let idem = Idem::new(key, corrected);
+    let mut tx = crate::db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(crate::api::ise)?;
+    if !idem.claim(&mut tx, tid, s.user_id).await? { let _ = tx.rollback().await; return Ok(Json(idem.stored(&st, tid, s.user_id).await?)); }
+    let r = sqlx::query("SELECT state, completed_at FROM app.work_orders WHERE id=$1 FOR UPDATE")
+        .bind(oid).fetch_optional(&mut *tx).await.map_err(crate::api::ise)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "intervento inesistente"))?;
+    let state: String = r.get("state");
+    if let Err(e) = presence_editor(&st, &s, oid, gid, when, &state, r.try_get("completed_at").ok().flatten()).await {
+        let _ = tx.rollback().await; return Err(e);
+    }
+    // persone ammesse: membri attuali della squadra e chi ha già una presenza sull'intervento
+    let allowed: std::collections::HashSet<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM app.user_group_members WHERE group_id=$1 UNION SELECT user_id FROM app.work_order_presence WHERE work_order_id=$2")
+        .bind(gid).bind(oid).fetch_all(&mut *tx).await.map_err(crate::api::ise)?.into_iter().collect();
+    if !b.people.iter().all(|p| allowed.contains(&p.user_id)) {
+        let _ = tx.rollback().await; return Err(err(StatusCode::FORBIDDEN, "Puoi segnare le presenze solo delle persone della squadra"));
+    }
+    let mut changes = Vec::new();
+    for p in &b.people {
+        let new = match check_intervals(now, &p.intervals, state == "completato") {
+            Ok(v) => v, Err(m) => { let _ = tx.rollback().await; return Err(err(StatusCode::BAD_REQUEST, m)); }
+        };
+        let old: Vec<(Uuid, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT id, in_at, out_at FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 ORDER BY in_at FOR UPDATE")
+            .bind(oid).bind(p.user_id).fetch_all(&mut *tx).await.map_err(crate::api::ise)?;
+        let gone: Vec<Uuid> = old.iter().filter(|(_, i, o)| !new.contains(&(*i, *o))).map(|x| x.0).collect();
+        let add: Vec<&(DateTime<Utc>, Option<DateTime<Utc>>)> = new.iter().filter(|n| !old.iter().any(|(_, i, o)| (*i, *o) == **n)).collect();
+        if gone.is_empty() && add.is_empty() { continue; }
+        sqlx::query("DELETE FROM app.work_order_presence WHERE id = ANY($1)").bind(&gone).execute(&mut *tx).await.map_err(crate::api::ise)?;
+        for (i, o) in add {
+            sqlx::query("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,out_at,set_by,corrected) VALUES($1,$2,$3,$4,$5,$6,$7)")
+                .bind(tid).bind(oid).bind(p.user_id).bind(i).bind(o).bind(s.user_id).bind(p.user_id != s.user_id)
+                .execute(&mut *tx).await.map_err(crate::api::ise)?;
+        }
+        let before: Vec<_> = old.iter().map(|(_, i, o)| (*i, *o)).collect();
+        changes.push(json!({"user_id":p.user_id,"before":ivs_json(&before),"after":ivs_json(&new)}));
+    }
+    let out = idem.store(&mut tx, tid, s.user_id, json!({"ok":true,"changed":changes.len()})).await?;
+    tx.commit().await.map_err(crate::api::ise)?;
+    if !changes.is_empty() {
+        crate::api::audit(&st, tid, &s.email, "presence_correct",
+            json!({"order":oid,"at":when.to_rfc3339(),"time_corrected":corrected,"people":changes})).await;
+    }
+    Ok(Json(out))
+}
+
+/// Presenze dell'intervento: una riga per persona (membri attuali della squadra e chi ha una presenza), con i
+/// suoi tratti e chi li ha corretti; `can_edit` = chi chiama può cambiarle adesso. Le leggono chi guida, la
+/// squadra e chi vede l'intervento in console (pianificatore, sedi permesse).
+pub async fn presences_get(State(st): State<AppState>, h: HeaderMap, Path(oid): Path<Uuid>) -> R {
+    let s = require_tenant(&st, &h).await?;
+    let tid = s.tenant_id.unwrap();
+    require_module(&st, tid, "interventi").await?;
+    crate::field::order_view_allowed(&st, &s, oid).await?;
+    let Some(gid) = team_order(&st, tid, oid).await else { return Ok(Json(json!({"team":false,"people":[],"can_edit":false}))); };
+    let now = st.clock.now();
+    let o = sqlx::query("SELECT state, completed_at FROM app.work_orders WHERE id=$1 AND tenant_id=$2")
+        .bind(oid).bind(tid).fetch_one(&st.owner_pool).await.map_err(crate::api::ise)?;
+    let can_edit = presence_editor(&st, &s, oid, gid, now, &o.get::<String,_>("state"), o.try_get("completed_at").ok().flatten()).await.is_ok();
+    let people = sqlx::query("WITH ppl AS (
+             SELECT user_id FROM app.user_group_members WHERE tenant_id=$1 AND group_id=$2
+             UNION SELECT user_id FROM app.work_order_presence WHERE tenant_id=$1 AND work_order_id=$3)
+         SELECT u.id, COALESCE(NULLIF(btrim(u.full_name),''), u.email) AS name, m.role,
+                EXISTS (SELECT 1 FROM app.worker_absences w WHERE w.tenant_id=$1 AND w.user_id=u.id AND w.starts_at <= $4 AND w.ends_at > $4) AS absent
+           FROM ppl JOIN app.users u ON u.id=ppl.user_id AND u.tenant_id=$1
+           LEFT JOIN app.user_group_members m ON m.tenant_id=$1 AND m.group_id=$2 AND m.user_id=u.id
+          ORDER BY CASE m.role WHEN 'caposquadra' THEN 0 WHEN 'vice' THEN 1 WHEN 'membro' THEN 2 ELSE 3 END, 2")
+        .bind(tid).bind(gid).bind(oid).bind(now).fetch_all(&st.owner_pool).await.map_err(crate::api::ise)?;
+    let ivs = sqlx::query("SELECT p.id, p.user_id, p.in_at, p.out_at, p.corrected, COALESCE(NULLIF(btrim(b.full_name),''), b.email) AS set_by_name
+           FROM app.work_order_presence p LEFT JOIN app.users b ON b.id=p.set_by AND b.tenant_id=$1
+          WHERE p.tenant_id=$1 AND p.work_order_id=$2 ORDER BY p.in_at")
+        .bind(tid).bind(oid).fetch_all(&st.owner_pool).await.map_err(crate::api::ise)?;
+    let out: Vec<Value> = people.iter().map(|p| {
+        let uid: Uuid = p.get("id");
+        let mine: Vec<Value> = ivs.iter().filter(|i| i.get::<Uuid,_>("user_id") == uid).map(|i| json!({
+            "id": i.get::<Uuid,_>("id"), "in_at": i.get::<DateTime<Utc>,_>("in_at").to_rfc3339(),
+            "out_at": i.try_get::<Option<DateTime<Utc>>,_>("out_at").ok().flatten().map(|t| t.to_rfc3339()),
+            "corrected": i.get::<bool,_>("corrected"),
+            "set_by_name": i.try_get::<Option<String>,_>("set_by_name").ok().flatten()})).collect();
+        json!({"user_id":uid,"name":p.get::<String,_>("name"),"role":p.try_get::<Option<String>,_>("role").ok().flatten(),
+               "absent":p.get::<bool,_>("absent"),"intervals":mine})
+    }).collect();
+    Ok(Json(json!({"team":true,"people":out,"can_edit":can_edit})))
+}
+
 /// Messaggio di rifiuto in parole, con chi guida.
 fn refusal(mode: TeamMode, role: &str, name: &str) -> String {
     match (mode, role == "vice") {
@@ -254,6 +529,22 @@ mod tests {
         assert!(action_key(Some("")).is_err(), "chiave vuota");
         assert!(action_key(Some(&"è".repeat(200))).is_ok(), "200 caratteri (non byte)");
         assert!(action_key(Some(&"k".repeat(201))).is_err(), "oltre 200 caratteri");
+    }
+    #[test]
+    fn tratti_controllati() {
+        let now = Utc::now();
+        let h = |x: i64| now - chrono::Duration::hours(x);
+        let iv = |i, o: Option<DateTime<Utc>>| PresenceIv { in_at: i, out_at: o };
+        let v = check_intervals(now, &[iv(h(2), Some(h(1))), iv(h(5), Some(h(3)))], true).unwrap();
+        assert_eq!(v[0].0, h(5), "ordinati per entrata");
+        assert!(check_intervals(now, &[iv(h(5), Some(h(3))), iv(h(3), None)], false).is_ok(), "tratti che si toccano, l'ultimo aperto");
+        assert!(check_intervals(now, &[iv(h(1), Some(h(2)))], true).is_err(), "uscita prima dell'entrata");
+        assert!(check_intervals(now, &[iv(h(5), Some(h(2))), iv(h(3), Some(h(1)))], true).is_err(), "sovrapposti");
+        assert!(check_intervals(now, &[iv(h(5), None), iv(h(3), Some(h(1)))], false).is_err(), "aperto non ultimo");
+        assert!(check_intervals(now, &[iv(h(1), None)], true).is_err(), "intervento chiuso: serve l'uscita");
+        assert!(check_intervals(now, &[iv(h(1), Some(now + chrono::Duration::minutes(10)))], true).is_err(), "uscita nel futuro");
+        assert!(check_intervals(now, &[iv(h(1), Some(now + chrono::Duration::seconds(90)))], true).is_ok(), "90 s: tolleranza");
+        assert!(check_intervals(now, &[], true).unwrap().is_empty(), "lista vuota = non c'era");
     }
     #[test]
     fn refusal_names_the_leader() {

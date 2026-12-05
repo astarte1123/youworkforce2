@@ -18,7 +18,9 @@ R=$(python -c 'import random;print(random.randint(100000,999999))'); SLUG="tp$R"
 mkt(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/json' -X POST "$BASE/api/superadmin/tenants" \
   -d "{\"slug\":\"$1\",\"name\":\"Tp $1\",\"admin_email\":\"a@$1.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"interventi\"]}" | py "d.get('id','')"; }
 TID=$(mkt $SLUG); TID2=$(mkt $SLUG2)
-trap 'for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
+# orologio di dominio spostato nella sezione presenze: rimesso a posto alla fine (anche se lo script si ferma)
+ADV=0; adv(){ curl -s -o /dev/null -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d "{\"seconds\":$1}"; ADV=$((ADV+$1)); }
+trap '[ "$ADV" = 0 ] || adv $((-ADV)); for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
 [ -n "$TID" ] && [ -n "$TID2" ] || { echo "FAIL crea tenant"; exit 1; }
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: ${4:-$SLUG}" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; echo "${4:-$SLUG}" > "$J/$1.slug"; }
 csrf(){ awk '$6=="yw_csrf"{print $7}' "$J/$1" | tail -1; }
@@ -252,6 +254,124 @@ docker exec -i ywdb psql -U postgres -d youworkforce -qc "INSERT INTO app.work_o
   && no "tratto aperto doppio" "accettato" || ok "al più un tratto aperto per persona sull'intervento"
 docker exec -i ywdb psql -U postgres -d youworkforce -qc "INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at) VALUES('$TID2','$O1','$W2','$(at 0 09:00)')" >/dev/null 2>&1 \
   && no "presenza fra aziende" "accettata" || ok "presenza su un intervento di un'altra azienda rifiutata"
+
+echo "== presenze =="
+# «Ognuno il suo telefono»: W1 caposquadra, W2 vice, W3 membro. Orologio di dominio a oggi 12:00 (ora di Roma),
+# così gli orari della mattina sono nel passato qualunque sia l'ora vera.
+[ "$(mode ognuno)" = 200 ] || no "param ognuno presenze" "-"
+role $W1 caposquadra >/dev/null; role $W2 vice >/dev/null; role $W3 membro >/dev/null
+NOWD=$(curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' | py "d['now']")
+adv $(( $(ep "$(at 0 12:00)") - $(ep "$(python -c "import datetime as t;print(t.datetime.fromisoformat('$NOWD'.replace('Z','+00:00')).replace(microsecond=0).isoformat())")") ))
+pres(){ cb $1 POST "/api/orders/$2/presence" "$3"; }
+pin(){ pres $1 $2 "{\"action\":\"in\",\"at\":\"$(at 0 $3)\"${4:+,$4}}"; }
+pout(){ pres $1 $2 "{\"action\":\"out\",\"at\":\"$(at 0 $3)\"${4:+,$4}}"; }
+pmin(){ sqlv "SELECT COALESCE(sum(extract(epoch from ended_at-started_at))/60,0)::int||':'||count(*) FROM app.work_hours WHERE work_order_id='$1' AND user_id='$2'"; }
+ival(){ sqlv "SELECT string_agg(to_char(in_at AT TIME ZONE 'Europe/Rome','HH24:MI')||'-'||COALESCE(to_char(out_at AT TIME ZONE 'Europe/Rome','HH24:MI'),'..'),',' ORDER BY in_at) FROM app.work_order_presence WHERE work_order_id='$1' AND user_id='$2'"; }
+P1=$(neword "Presenze potatura")
+RC=$(pin w3 $P1 09:05 '"client_key":"p-in-1"'); [ "${RC##* }" = 200 ] && ok "W3 «Sono arrivato» alle 9:05: 200" || no "presenza in" "$RC"
+[ "$(wo $P1 "to_char(arrived_at AT TIME ZONE 'Europe/Rome','HH24:MI')")" = "09:05" ] && ok "il primo arrivo della squadra vale come arrivo dell'intervento (9:05)" || no "arrived_at" "$(wo $P1 arrived_at)"
+RC2=$(pin w3 $P1 09:05 '"client_key":"p-in-1"'); [ "$RC2" = "$RC" ] && [ "$(ival $P1 $W3)" = "09:05-.." ] && ok "stessa chiave di nuovo: stessa risposta, un solo tratto" || no "presenza replay" "$RC2"
+RC=$(pin w3 $P1 09:10); [ "${RC##* }" = 409 ] && echo "$RC" | grep -q "già segnato come presente" && ok "di nuovo «Sono arrivato» con un tratto aperto: 409" || no "in doppio" "$RC"
+RC=$(pout w3 $P1 10:00); [ "${RC##* }" = 200 ] && ok "W3 «Vado via» alle 10:00" || no "out" "$RC"
+RC=$(pout w3 $P1 10:05); [ "${RC##* }" = 409 ] && ok "«Vado via» senza essere presente: 409" || no "out senza tratto" "$RC"
+RC=$(pin w3 $P1 09:30); [ "${RC##* }" = 409 ] && echo "$RC" | grep -q "sovrappone" && ok "entrata dentro un tratto già chiuso: 409 «sovrappone»" || no "in sovrapposto" "$RC"
+RC=$(pin w3 $P1 10:30); [ "${RC##* }" = 200 ] && ok "W3 rientra alle 10:30 (nuovo tratto)" || no "rientro" "$RC"
+[ "$(wo $P1 "to_char(arrived_at AT TIME ZONE 'Europe/Rome','HH24:MI')")" = "09:05" ] && ok "il rientro non sposta l'arrivo dell'intervento" || no "arrived_at fisso" "$(wo $P1 arrived_at)"
+RC=$(cb w1 POST "/api/orders/$P1/start" "{\"version\":$(ver $P1),\"at\":\"$(at 0 10:15)\"}"); [ "${RC##* }" = 200 ] || no "avvio P1" "$RC"
+[ "$(ival $P1 $W1)" = "10:15-.." ] && ok "il caposquadra avvia senza aver segnato l'arrivo: presente dall'avvio (10:15)" || no "tratto capo all'avvio" "$(ival $P1 $W1)"
+[ "$(ival $P1 $W2)" = "" ] && ok "il vice non segnato resta senza presenze" || no "vice" "$(ival $P1 $W2)"
+RC=$(cb w1 POST "/api/orders/$P1/complete" "{\"version\":$(ver $P1),\"outcome\":\"ok\",\"at\":\"$(at 0 11:30)\"}"); [ "${RC##* }" = 200 ] || no "chiusura P1" "$RC"
+[ "$(ival $P1 $W3)" = "09:05-10:00,10:30-11:30" ] && [ "$(ival $P1 $W1)" = "10:15-11:30" ] && ok "chiusura alle 11:30: i tratti aperti si chiudono alle 11:30" || no "chiusura tratti" "$(ival $P1 $W3) / $(ival $P1 $W1)"
+[ "$(pmin $P1 $W3)" = "115:2" ] && ok "ore di W3: 55+60 minuti, una riga per tratto (pausa esclusa)" || no "ore W3" "$(pmin $P1 $W3)"
+[ "$(pmin $P1 $W1)" = "75:1" ] && ok "ore del caposquadra: 75 minuti" || no "ore W1" "$(pmin $P1 $W1)"
+[ "$(sqlv "SELECT count(*)||':'||count(*) FILTER (WHERE user_id IS NULL) FROM app.work_hours WHERE work_order_id='$P1'")" = "3:0" ] && ok "registro ore dell'intervento: 3 righe, nessuna doppia né senza persona" || no "righe doppie" "$(sqlv "SELECT count(*) FROM app.work_hours WHERE work_order_id='$P1'")"
+GP=$(call w2 GET "/api/orders/$P1/presences")
+echo "$GP" | py "[p for p in d['people'] if p['user_id']=='$W3'][0]['intervals'][0]['in_at'] is not None and len(d['people'])==3 and d['can_edit']==False" | grep -q True \
+  && ok "il vice vede le presenze della squadra (3 persone), senza poterle cambiare" || no "GET vice" "$GP"
+echo "$GP" | py "[p for p in d['people'] if p['user_id']=='$W1'][0]['role']" | grep -q caposquadra && ok "elenco presenze: ruolo nella squadra" || no "GET ruolo" "$GP"
+[ "$(call w1 GET "/api/orders/$P1/presences" | py "d['can_edit']")" = True ] && ok "chi guida può correggere nel giorno di chiusura" || no "can_edit capo" "-"
+# correzioni
+CORR="{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 10:00)\"},{\"in_at\":\"$(at 0 10:30)\",\"out_at\":\"$(at 0 11:30)\"}]}]}"
+RC=$(cb w3 PUT "/api/orders/$P1/presences" "$CORR"); [ "${RC##* }" = 403 ] && ok "un membro non corregge le presenze: 403" || no "PUT membro" "$RC"
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 10:00)\",\"out_at\":\"$(at 0 09:00)\"}]}]}"); [ "${RC##* }" = 400 ] && ok "uscita prima dell'entrata: 400" || no "PUT out<in" "$RC"
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 10:00)\"},{\"in_at\":\"$(at 0 09:30)\",\"out_at\":\"$(at 0 11:00)\"}]}]}"); [ "${RC##* }" = 400 ] && ok "tratti sovrapposti: 400" || no "PUT sovrapposti" "$RC"
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 11:00)\",\"out_at\":\"$(at 0 15:00)\"}]}]}"); [ "${RC##* }" = 400 ] && ok "uscita nel futuro: 400" || no "PUT futuro" "$RC"
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "{\"people\":[{\"user_id\":\"$PL\",\"intervals\":[]}]}"); [ "${RC##* }" = 403 ] && ok "persona fuori dalla squadra: 403" || no "PUT estraneo" "$RC"
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "$CORR"); [ "${RC##* }" = 200 ] && ok "il caposquadra corregge W3 nel giorno di chiusura: 200" || no "PUT capo" "$RC"
+[ "$(ival $P1 $W3)" = "09:00-10:00,10:30-11:30" ] && [ "$(sqlv "SELECT bool_and(corrected)::text||':'||count(DISTINCT set_by) FROM app.work_order_presence WHERE work_order_id='$P1' AND user_id='$W3' AND in_at='$(at 0 09:00)'")" = "true:1" ] \
+  && ok "tratto corretto marcato «corretto», scritto dal caposquadra" || no "corrected" "$(ival $P1 $W3)"
+[ "$(sqlv "SELECT corrected::text FROM app.work_order_presence WHERE work_order_id='$P1' AND user_id='$W3' AND in_at='$(at 0 10:30)'")" = false ] && ok "il tratto rimasto uguale non diventa «corretto»" || no "tratto invariato" "-"
+[ "$(pmin $P1 $W3)" = "120:2" ] && ok "le ore di W3 seguono la correzione (120 minuti)" || no "ore dopo correzione" "$(pmin $P1 $W3)"
+[ "$(sqlv "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='presence_correct' AND detail->>'order'='$P1' AND detail->'people'->0->'before' IS NOT NULL AND detail->'people'->0->'after' IS NOT NULL")" = 1 ] \
+  && ok "registro attività: «presence_correct» con prima e dopo" || no "audit presence_correct" "$(sqlv "SELECT detail FROM app.audit_log WHERE action='presence_correct' AND tenant_id='$TID'")"
+call w2 GET "/api/orders/$P1/presences" | py "[i for p in d['people'] if p['user_id']=='$W3' for i in p['intervals'] if i['corrected']][0]['set_by_name']" | grep -q "Marco Bianchi" \
+  && ok "elenco presenze: «corretta da Marco Bianchi»" || no "set_by_name" "-"
+adv 86400
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "$CORR"); [ "${RC##* }" = 403 ] && echo "$RC" | grep -q "Dopo il giorno di chiusura le presenze le corregge l'ufficio" \
+  && ok "giorno dopo: il caposquadra non corregge più (403 «… le corregge l'ufficio»)" || no "PUT capo giorno dopo" "$RC"
+[ "$(call w1 GET "/api/orders/$P1/presences" | py "d['can_edit']")" = False ] && ok "giorno dopo: niente correzioni per chi guida" || no "can_edit giorno dopo" "-"
+RC=$(cb pl PUT "/api/orders/$P1/presences" "{\"people\":[{\"user_id\":\"$W2\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 11:30)\"}]}]}"); [ "${RC##* }" = 200 ] && [ "$(pmin $P1 $W2)" = "150:1" ] \
+  && ok "il pianificatore corregge anche il giorno dopo (aggiunge il vice: 150 minuti)" || no "PUT pianificatore" "$RC"
+adv -86400
+# ACL fra squadre e fra aziende
+W4=$(mk w4 lavoratore); login w4 "w4@$SLUG.test" WorkPass9
+G2=$(call A POST /api/user-groups '{"name":"Squadra Sud","kind":"squadra"}' | py "d['id']")
+call A POST "/api/user-groups/$G2/members" "{\"user_id\":\"$W4\"}" >/dev/null
+P2=$(neword "Presenze ACL")
+RC=$(pin w4 $P2 09:00); [ "${RC##* }" = 403 ] && ok "persona di un'altra squadra: «Sono arrivato» 403" || no "altra squadra" "$RC"
+RC=$(code X GET "/api/orders/$P2/presences"); [ "$RC" = 403 ] || [ "$RC" = 404 ] && ok "un'altra azienda non legge le presenze ($RC)" || no "cross tenant GET" "$RC"
+[ "$(code w4 GET "/api/orders/$P2/presences")" = 403 ] && ok "un'altra squadra non legge le presenze" || no "GET altra squadra" "-"
+RC=$(pres w3 $P2 '{"action":"boh"}'); [ "${RC##* }" = 400 ] && ok "azione sconosciuta: 400" || no "azione boh" "$RC"
+O9=$(neword "Da solo presenze" "\"assigned_user\":\"$W3\"")
+RC=$(pin w3 $O9 09:00); [ "${RC##* }" = 409 ] && ok "intervento di una persona sola: niente presenze (409)" || no "presenza su intervento singolo" "$RC"
+# Un telefono per squadra: la propria presenza non si segna, la segna chi guida per tutti
+[ "$(mode telefono_squadra)" = 200 ] || no "param telefono presenze" "-"
+RC=$(pin w3 $P2 09:00); [ "${RC##* }" = 409 ] && ok "un telefono per squadra: «Sono arrivato» del singolo rifiutato (409)" || no "telefono in" "$RC"
+RC=$(cb w1 PUT "/api/orders/$P2/presences" "{\"people\":[{\"user_id\":\"$W2\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":null}]},{\"user_id\":\"$W3\",\"intervals\":[]}],\"client_key\":\"put-1\"}")
+[ "${RC##* }" = 200 ] && [ "$(ival $P2 $W2)" = "09:00-.." ] && ok "«Chi c'è oggi» del caposquadra prima della chiusura: tratto aperto per il vice" || no "PUT telefono" "$RC"
+RC2=$(cb w1 PUT "/api/orders/$P2/presences" "{\"people\":[{\"user_id\":\"$W2\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":null}]},{\"user_id\":\"$W3\",\"intervals\":[]}],\"client_key\":\"put-1\"}")
+[ "$RC2" = "$RC" ] && [ "$(sqlv "SELECT count(*) FROM app.audit_log WHERE tenant_id='$TID' AND action='presence_correct' AND detail->>'order'='$P2'")" = 1 ] && ok "stessa chiave di nuovo: stessa risposta, una sola correzione" || no "PUT replay" "$RC2"
+# Review Focus 2: cambio di modalità con un tratto aperto, poi chiusura
+[ "$(mode ognuno)" = 200 ] || no "param ognuno RF2" "-"
+P3=$(neword "Presenze cambio modo")
+RC=$(pin w3 $P3 11:00); [ "${RC##* }" = 200 ] || no "in P3" "$RC"
+[ "$(mode come_oggi)" = 200 ] || no "param come_oggi RF2" "-"
+[ "$(start w1 $P3)" = 200 ] || no "avvio P3" "-"
+[ "$(ival $P3 $W1)" = "" ] && ok "come oggi: l'avvio non apre presenze a chi avvia" || no "come oggi avvio" "$(ival $P3 $W1)"
+RC=$(cb w1 POST "/api/orders/$P3/complete" "{\"version\":$(ver $P3),\"outcome\":\"ok\",\"at\":\"$(at 0 11:45)\"}"); [ "${RC##* }" = 200 ] || no "chiusura P3" "$RC"
+[ "$(ival $P3 $W3)" = "11:00-11:45" ] && [ "$(pmin $P3 $W3)" = "45:1" ] && ok "modalità cambiata a metà giornata: la chiusura chiude il tratto e le ore ci sono" || no "RF2" "$(ival $P3 $W3) / $(pmin $P3 $W3)"
+# Review Focus 3: tolto dalla squadra con un tratto aperto
+[ "$(mode ognuno)" = 200 ] || no "param ognuno RF3" "-"
+P4=$(neword "Presenze tolto dalla squadra")
+RC=$(pin w3 $P4 10:00); [ "${RC##* }" = 200 ] || no "in P4" "$RC"
+call A DELETE "/api/user-groups/$G1/members/$W3" >/dev/null
+RC=$(pout w3 $P4 11:00); [ "${RC##* }" = 200 ] && ok "tolto dalla squadra con un tratto aperto: «Vado via» 200" || no "RF3 out" "$RC"
+RC=$(pin w3 $P4 11:10); [ "${RC##* }" = 403 ] && ok "tolto dalla squadra: nuovo «Sono arrivato» 403" || no "RF3 in" "$RC"
+call A POST "/api/user-groups/$G1/members" "{\"user_id\":\"$W3\"}" >/dev/null
+# «Sono arrivato» dal vecchio pulsante d'arrivo (Ognuno): è anche la presenza di chi arriva
+[ "$(sqlv "SELECT count(*) FROM app.work_order_presence WHERE work_order_id='$O4' AND user_id='$W3' AND out_at IS NULL")" = 1 ]   && ok "ognuno il suo telefono: l'arrivo di un membro apre la sua presenza" || no "arrivo = presenza" "$(ival $O4 $W3)"
+# uscita fatta senza rete prima della chiusura e arrivata dopo: il tratto finisce all'ora dell'uscita
+P5=$(neword "Presenze uscita in ritardo")
+RC=$(pin w3 $P5 09:00); [ "${RC##* }" = 200 ] || no "in P5" "$RC"
+RC=$(cb w1 POST "/api/orders/$P5/start" "{\"version\":$(ver $P5),\"at\":\"$(at 0 11:00)\"}"); [ "${RC##* }" = 200 ] || no "avvio P5" "$RC"
+# chiusura con un'ora prima dell'avvio (telefono indietro): il tratto del caposquadra resta lungo zero
+RC=$(cb w1 POST "/api/orders/$P5/complete" "{\"version\":$(ver $P5),\"outcome\":\"ok\",\"at\":\"$(at 0 10:50)\"}"); [ "${RC##* }" = 200 ] || no "chiusura P5" "$RC"
+RC=$(pout w3 $P5 10:00 '"client_key":"p-out-late"'); [ "${RC##* }" = 200 ] && [ "$(ival $P5 $W3)" = "09:00-10:00" ] && [ "$(pmin $P5 $W3)" = "60:1" ]   && ok "uscita delle 10:00 arrivata dopo la chiusura: il tratto finisce alle 10:00 (60 minuti)" || no "uscita in ritardo" "$RC / $(ival $P5 $W3)"
+RC=$(pout w3 $P5 10:30); [ "${RC##* }" = 200 ] && echo "$RC" | grep -q '"already":true' && ok "altra uscita dopo la chiusura: «già fatto»" || no "uscita già fatta" "$RC"
+[ "$(ival $P5 $W1)" = "11:00-11:00" ] && [ "$(pmin $P5 $W1)" = "0:0" ]   && ok "tratto lungo zero (chiusura con un'ora prima dell'entrata): fuori dal registro ore" || no "tratto zero" "$(pmin $P5 $W1) / $(ival $P5 $W1)"
+# modulo spento
+setmods $TID
+[ "$(code w3 POST "/api/orders/$P4/presence" '{"action":"in"}')" = 403 ] && [ "$(code w1 GET "/api/orders/$P1/presences")" = 403 ] \
+  && [ "$(code pl PUT "/api/orders/$P1/presences" "$CORR")" = 403 ] && ok "Interventi spento: le tre rotte delle presenze 403" || no "modulo presenze" "-"
+setmods $TID interventi
+# GDPR: export e anonimizzazione di W3
+[ "$(call A GET "/api/gdpr/export/$W3" | py "len(d['altri_dati']['presenze'])>=3")" = True ] && ok "export GDPR di W3: presenze incluse" || no "export presenze" "$(call A GET "/api/gdpr/export/$W3" | head -c 300)"
+HB=$(sqlv "SELECT count(*) FROM app.work_hours WHERE user_id='$W3' AND kind='intervento'")
+[ "$(sqlv "SELECT count(*) FROM app.client_actions WHERE user_id='$W3'")" -ge 1 ] || no "azioni dal telefono di W3 prima" "0"
+[ "$(code A POST "/api/gdpr/anonymize/$W3")" = 200 ] || no "anonimizza W3" "-"
+[ "$HB" -ge 3 ] && [ "$(sqlv "SELECT count(*) FROM app.work_hours WHERE user_id='$W3' AND kind='intervento'")" = "$HB" ] && [ "$(sqlv "SELECT anonymized_at IS NOT NULL FROM app.users WHERE id='$W3'")" = t ] \
+  && ok "anonimizzato: le sue ore restano ($HB righe, legate allo pseudonimo)" || no "ore dopo anonimizzazione" "$HB / $(sqlv "SELECT count(*) FROM app.work_hours WHERE user_id='$W3'")"
+[ "$(sqlv "SELECT count(*) FROM app.client_actions WHERE user_id='$W3'")" = 0 ] && ok "anonimizzato: azioni dal telefono cancellate" || no "client_actions anonimizzato" "-"
 
 echo
 echo "RISULTATO team-presence: $PASS passati, $FAIL falliti"

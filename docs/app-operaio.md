@@ -12,7 +12,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda fatti (05/12/2026) |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore fatti (05/12/2026) |
 
 Restano da decidere con il PO:
 
@@ -225,6 +225,50 @@ Lato server della coda senza rete (l'app la userà nella tappa 5; oggi console e
   anche senza chiave; intervento già chiuso → `already:true`.
 - Registro attività: `order_start` (nuovo), `order_complete` e `order_arrive` con l'ora dell'azione e
   `time_corrected`.
+
+### Presenze e ore (tappa 3)
+
+Solo sugli interventi **di squadra** (altrimenti 409 «Le presenze si segnano solo sugli interventi di una
+squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.work_order_presence` per
+**tratto** (entrata → uscita): chi esce e rientra ha più tratti, le pause non contano.
+
+- **La propria presenza** `POST /api/orders/:id/presence {"action":"in"|"out", at?, client_key?}`
+  («Sono arrivato» / «Vado via»). «in» solo con «Ognuno il suo telefono» (nelle altre modalità 409: le segna
+  chi guida) e solo dai membri attuali della squadra (altrimenti 403), su interventi assegnati o in corso; con
+  un tratto già aperto 409 «Sei già segnato come presente…»; un'entrata che cade dentro un tratto già segnato
+  409 «…si sovrappone…». Il **primo** «in» della squadra vale anche come arrivo dell'intervento
+  (`arrived_at`, la prima ora resta). «out» chiude il tratto aperto (uscita non prima dell'entrata, altrimenti
+  400); vale anche per chi nel frattempo è stato tolto dalla squadra. Un'uscita fatta senza rete prima della
+  chiusura e arrivata dopo accorcia il tratto chiuso dalla chiusura all'ora dell'uscita; altrimenti a
+  intervento chiuso risponde `already:true`. Ora del telefono e chiave d'azione come nella tappa 2.
+  Registro attività `presence_in` / `presence_out`.
+- **Dentro le rotte di sempre**: con «Ognuno il suo telefono» l'arrivo (`/arrive`) di un membro apre anche la
+  sua presenza; l'avvio di chi guida senza presenza aperta gliene apre una dall'ora di avvio (nelle altre
+  modalità l'avvio non apre presenze); la **chiusura** (ogni modalità, anche se la modalità è cambiata a metà
+  giornata) chiude i tratti ancora aperti all'ora di chiusura (mai prima della loro entrata). Tutto nella stessa
+  transazione del cambio di stato.
+- **Elenco** `GET /api/orders/:id/presences` → `{"team":true,"people":[{"user_id","name","role","absent",
+  "intervals":[{"id","in_at","out_at","corrected","set_by_name"}]}],"can_edit":bool}`: membri attuali della
+  squadra più chi ha una presenza; `absent` = assente adesso. Lo leggono la squadra, chi guida e chi vede
+  l'intervento in console (pianificatore, sedi permesse); altre squadre 403, altre aziende 404. Intervento di
+  una persona: `{"team":false,"people":[],"can_edit":false}`.
+- **Segnare e correggere** `PUT /api/orders/:id/presences {"people":[{"user_id","intervals":[{"in_at","out_at"}]}],
+  at?, client_key?}`: sostituisce i tratti delle persone elencate (lista vuota = non c'era; le altre restano
+  come sono). Lo fanno chi guida all'ora dell'azione (o chiunque della squadra se nessuno guida) e il
+  pianificatore; gli altri 403 «Le presenze della squadra le segna chi guida, …». Persone ammesse: membri
+  attuali e chi ha già una presenza sull'intervento (altrimenti 403). Controlli (400): uscita non prima
+  dell'entrata, niente orari oltre 2 minuti nel futuro (orologio di dominio), tratti della stessa persona non
+  sovrapposti, al più un tratto aperto (l'ultimo) e nessuno a intervento chiuso. I tratti rimasti uguali non si
+  toccano; quelli nuovi di un altro sono **corretti** (`corrected`, «corretta da <nome>»). Ogni cambio va nel
+  registro attività `presence_correct` con prima e dopo per persona.
+- **Dopo la chiusura** (eccezione dichiarata al blocco degli interventi chiusi, CA-13): chi guida corregge fino
+  alla fine del giorno di chiusura nel fuso dell'azienda (ora dell'azione dall'orologio di dominio), poi 403
+  «Dopo il giorno di chiusura le presenze le corregge l'ufficio»; il pianificatore sempre. Interventi
+  annullati: niente correzioni.
+- **Ore**: `app.work_hours` prende una riga «intervento» per ogni tratto chiuso degli interventi di squadra
+  completati (fatturabile come oggi), nessuna riga dell'intervento senza persona e nessuna doppia; i tratti
+  lunghi zero (es. chiusura con un'ora del telefono precedente all'entrata) non contano (mig 0207, come già
+  turni e presenze di cantiere). Le correzioni cambiano subito le ore.
 
 ## AI sul campo (lotto 5, 02/12/2026)
 
