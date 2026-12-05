@@ -29,13 +29,20 @@ impl TeamMode {
     }
 }
 
+impl TeamMode {
+    /// Codice della modalità per l'app (`GET /api/my/day`, campo `team_mode`).
+    pub(crate) fn code(self) -> &'static str {
+        match self { TeamMode::ComeOggi => "come_oggi", TeamMode::TelefonoSquadra => "telefono_squadra", TeamMode::Ognuno => "ognuno" }
+    }
+}
+
 /// Modalità scelta dall'azienda (Parametri → Interventi → «Come lavorano le squadre»).
 pub(crate) async fn team_mode(st: &AppState, tid: Uuid) -> TeamMode {
     TeamMode::from_code(&crate::settings::tenant_text(st, tid, "campo.modo_squadre").await)
 }
 
 /// Chi guida la squadra all'istante `at`: (id, nome, ruolo). None = nessuno, guida chiunque della squadra.
-async fn lead_row(st: &AppState, tid: Uuid, gid: Uuid, at: DateTime<Utc>) -> Option<(Uuid, String, String)> {
+pub(crate) async fn lead_row(st: &AppState, tid: Uuid, gid: Uuid, at: DateTime<Utc>) -> Option<(Uuid, String, String)> {
     let r = sqlx::query("SELECT m.user_id, COALESCE(u.full_name, u.email) AS name, m.role
          FROM app.user_group_members m JOIN app.users u ON u.id = m.user_id AND u.tenant_id = m.tenant_id
          WHERE m.tenant_id = $1 AND m.group_id = $2 AND m.role IN ('caposquadra','vice')
@@ -508,6 +515,7 @@ mod tests {
         assert_eq!(TeamMode::from_code("ognuno"), TeamMode::Ognuno);
         assert_eq!(TeamMode::from_code("come_oggi"), TeamMode::ComeOggi);
         assert_eq!(TeamMode::from_code(""), TeamMode::ComeOggi, "valore assente: come oggi");
+        for m in [TeamMode::ComeOggi, TeamMode::TelefonoSquadra, TeamMode::Ognuno] { assert_eq!(TeamMode::from_code(m.code()), m, "codice e ritorno"); }
     }
     #[test]
     fn ora_azione() {

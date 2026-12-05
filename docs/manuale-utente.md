@@ -1307,6 +1307,39 @@ copie di ieri, oggi e domani.
 SOS ancora da consegnare). Prima prova a inviare quello che è in attesa; se manca la rete chiede
 conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / Annulla».
 
+### Squadre: caposquadra e presenze
+Vale per gli interventi **della squadra** (non per quelli assegnati solo a te) e dipende da come
+l'amministratore ha scelto **Come lavorano le squadre** (Parametri → Interventi). Con **Come oggi**
+(la scelta di partenza) l'app resta come descritto sopra. In testata, accanto alla squadra, compare il
+tuo ruolo (**Caposquadra** o **Vice caposquadra**).
+
+**Un telefono per squadra** — registra tutto chi guida oggi (il caposquadra; se è assente il vice; se
+mancano entrambi chiunque della squadra):
+- chi guida vede **Siamo arrivati** → **Inizia il lavoro** → **Completa** e la riga **Chi c'è oggi · 3 di
+  4** con chi è assente (es. «Anna Riva in ferie»);
+- **Chi c'è oggi** apre l'elenco **Chi c'era**: una riga per persona con la spunta (gli assenti di oggi
+  sono già tolti) e l'orario dall'arrivo, es. **9:02 – adesso**. Tocca l'orario per cambiare
+  **Entrata** e **Uscita** di chi è arrivato dopo o andato via prima (uscita vuota = ancora qui); togli la
+  spunta a chi non c'era: non avrà ore su questo intervento;
+- **Conferma e chiudi l'intervento** salva le presenze e chiude l'intervento (chi non ha l'uscita esce
+  adesso); **Salva senza chiudere** salva solo le presenze;
+- gli altri della squadra non vedono questi pulsanti: leggono «Arrivo, avvio, chiusura e presenze li
+  registra Marco Bianchi (caposquadra)» e aprono la scheda. Note, foto, «Segnala problema», SOS e
+  «Stai bene?» restano a tutti.
+
+**Ognuno il suo telefono** — ognuno segna la sua presenza, chi guida avvia e chiude:
+- nel riquadro **La mia presenza**: **Sono arrivato**, poi «Sei qui dalle 9:05» e **Vado via**; se
+  rientri premi di nuovo **Sono arrivato** (le ore sono la somma dei tratti, le pause non contano). Nella
+  giornata la riga dice «sei qui dalle 9:05»;
+- chi guida vede **Sono arrivato** → **Inizia il lavoro** → **Chiudi l'intervento** (alla chiusura chi è
+  ancora lì esce alla stessa ora) e il riquadro **Presenze della squadra**: chi è **qui** e da quando, chi
+  è **andato via**, chi è assente. **Segna per lui** segna l'arrivo di chi non l'ha fatto; tocca una
+  persona per correggere entrata e uscita. Ogni correzione resta segnata «corretta da» con il tuo nome.
+
+Se il server rifiuta un passo (es. l'intervento è stato annullato, o oggi guida un altro), l'app mostra
+il motivo in parole. Le presenze diventano le ore di ognuno nel registro ore quando l'intervento è
+chiuso.
+
 ### Mappa
 La mappa mostra (sullo sfondo impostato dal superadmin; di base uno sfondo neutro a griglia,
 senza strade, perché nessun servizio esterno è attivo):

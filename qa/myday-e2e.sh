@@ -86,5 +86,40 @@ echo "== ognuno la sua =="
 call U GET "/api/my/day" | py "([o['title'] for o in d['orders']], d['teams'][0]['name'])" | grep -q "(\['Taglio squadra Sud'\], 'Squadra Sud')" && ok "ugo (altra squadra) vede solo la sua giornata" || no "isolamento" "$(call U GET /api/my/day | head -c 300)"
 C=$(curl -s -o /dev/null -w "%{http_code}" -H "x-tenant-slug: $SLUG" "$BASE/api/my/day"); [ "$C" = "401" ] && ok "senza accesso: 401" || no "anonimo" "$C"
 
+echo "== M4: modalità della squadra, chi guida, la mia presenza =="
+# W1 (luca) caposquadra di Squadra Nord; W3 (piero) membro; sara (W2) assente oggi
+D=$(call L GET "/api/my/day")
+echo "$D" | py "d.get('team_mode')" | grep -qx come_oggi && ok "modalità predefinita: come_oggi" || no "modalità predefinita" "$(echo "$D" | py "d.get('team_mode')")"
+call A POST "/api/user-groups/$G1/members/$W1/role" '{"role":"caposquadra"}' >/dev/null
+sqlq "UPDATE app.users SET full_name='Luca Rossi' WHERE id='$W1'"
+call A POST /api/settings/params '{"key":"campo.modo_squadre","value":"ognuno"}' >/dev/null
+login P "piero@$SLUG.test" WorkPass9
+D=$(call L GET "/api/my/day")
+echo "$D" | py "d.get('team_mode')" | grep -qx ognuno && ok "modalità dell'azienda: ognuno" || no "modalità ognuno" "$(echo "$D" | py "d.get('team_mode')")"
+echo "$D" | py "sorted((m['id']=='$W1', m['role']) for m in d['teams'][0]['members'])" | grep -q "(False, 'membro'), (False, 'membro'), (True, 'caposquadra')" \
+  && ok "membri della squadra con id e ruolo" || no "membri id/ruolo" "$(echo "$D" | py "d['teams'][0]['members']")"
+echo "$D" | py "[(o['title'], o['lead']['name'], o['lead']['me'], o['lead']['anyone']) for o in d['orders'] if o.get('lead')]" | grep -q "('Taglio Parco Nord', 'Luca Rossi', True, False)" \
+  && ok "luca guida oggi: lead.me sull'intervento della squadra" || no "lead luca" "$(echo "$D" | py "[(o['title'], o.get('lead')) for o in d['orders']]")"
+echo "$D" | py "[o.get('lead') for o in d['orders'] if o['title']=='Taglio Villa Monza'][0]" | grep -qx None && ok "intervento di una persona: nessun «chi guida»" || no "lead su intervento singolo" "-"
+DP=$(call P GET "/api/my/day")
+echo "$DP" | py "[(o['lead']['name'], o['lead']['me'], o['lead']['anyone'], o['lead']['role']) for o in d['orders'] if o['title']=='Taglio Parco Nord'][0]" | grep -q "('Luca Rossi', False, False, 'caposquadra')" \
+  && ok "piero legge chi guida: Luca Rossi (caposquadra)" || no "lead per piero" "$(echo "$DP" | py "[o.get('lead') for o in d['orders']]")"
+echo "$DP" | py "[(o['my_presence']['open_in'], o['my_presence']['minutes']) for o in d['orders'] if o['title']=='Taglio Parco Nord'][0]" | grep -qx "(None, 0)" \
+  && ok "prima dell'arrivo: nessuna presenza aperta" || no "presenza prima" "$(echo "$DP" | py "[o.get('my_presence') for o in d['orders']]")"
+call P POST "/api/orders/$O1/presence" '{"action":"in"}' >/dev/null
+DP=$(call P GET "/api/my/day")
+echo "$DP" | py "[(o['my_presence']['open_in'] is not None, o['my_presence']['minutes']>=0) for o in d['orders'] if o['title']=='Taglio Parco Nord'][0]" | grep -q "(True, True)" \
+  && ok "dopo «Sono arrivato»: my_presence.open_in" || no "presenza dopo in" "$(echo "$DP" | py "[o.get('my_presence') for o in d['orders']]")"
+echo "$DP" | py "[o['present_count'] for o in d['orders'] if o['title']=='Taglio Parco Nord'][0]" | grep -qx 1 && ok "persone con una presenza sull'intervento: 1" || no "present_count" "$(echo "$DP" | py "[o.get('present_count') for o in d['orders']]")"
+echo "$DP" | py "[m.get('absent_kind') for m in d['teams'][0]['members'] if m['absent']][0]" | grep -qx ferie && ok "assente con il motivo (ferie)" || no "motivo assenza" "$(echo "$DP" | py "d['teams'][0]['members']")"
+call P POST "/api/orders/$O1/presence" '{"action":"out"}' >/dev/null
+DP=$(call P GET "/api/my/day")
+echo "$DP" | py "[(o['my_presence']['open_in'], o['my_presence']['last_out'] is not None) for o in d['orders'] if o['title']=='Taglio Parco Nord'][0]" | grep -qx "(None, True)"   && ok "dopo «Vado via»: nessuna presenza aperta, ultima uscita" || no "presenza dopo out" "$(echo "$DP" | py "[o.get('my_presence') for o in d['orders']]")"
+# il caposquadra assente: nessuno guida, chiunque della squadra
+sqlq "INSERT INTO app.worker_absences(tenant_id,user_id,starts_at,ends_at,kind) VALUES('$TID','$W1',now()-interval '1 hour',now()+interval '1 hour','malattia')"
+sqlq "UPDATE app.worker_absences SET starts_at='${TD}T00:00:00+01:00', ends_at='${TD}T23:59:00+01:00' WHERE user_id='$W1'"
+call P GET "/api/my/day" | py "[(o['lead']['name'], o['lead']['anyone']) for o in d['orders'] if o['title']=='Taglio Parco Nord'][0]" | grep -q "(None, True)" \
+  && ok "caposquadra assente: guida chiunque (lead.anyone)" || no "lead anyone" "$(call P GET /api/my/day | py "[o.get('lead') for o in d['orders']]")"
+
 echo "== risultato: $PASS passati, $FAIL falliti =="
 [ "$FAIL" -eq 0 ]

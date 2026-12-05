@@ -12,7 +12,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore fatti (05/12/2026) |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra fatti (05/12/2026) |
 
 Restano da decidere con il PO:
 
@@ -273,6 +273,45 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
   completati (fatturabile come oggi), nessuna riga dell'intervento senza persona e nessuna doppia; i tratti
   lunghi zero (es. chiusura con un'ora del telefono precedente all'entrata) non contano (mig 0207, come già
   turni e presenze di cantiere). Le correzioni cambiano subito le ore.
+
+### L'app: modalità di squadra e presenze (tappa 4)
+
+Mockup scelti dal PO: «Telefono del caposquadra», «Presenze · Opzione 1» (elenco con orari), «Telefono di un
+altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze della squadra».
+
+- **`GET /api/my/day`** dà in più `team_mode` (`come_oggi` | `telefono_squadra` | `ognuno`); nei membri di
+  `teams` anche `id`, `role` (caposquadra, vice, membro) e `absent_kind` (motivo dell'assenza del giorno o
+  nullo; `absent` resta); su ogni intervento **di squadra** `team_id`, `lead` (`{"name","me","anyone","role"}`:
+  chi guida adesso, per un altro giorno all'inizio dell'intervento; `anyone` = oggi non guida nessuno, può
+  chiunque della squadra), `my_presence` (`{"open_in","minutes","last_out"}`: entrata del tratto aperto,
+  minuti dei propri tratti con quello aperto contato fino a adesso, ultima uscita) e `present_count` (persone
+  con almeno un tratto sull'intervento). Sugli interventi di una persona questi campi sono nulli.
+- **«Come oggi»**: schermate identiche a prima (nessun «La mia presenza», «Chi c'è oggi», «Presenze della
+  squadra»; testata senza ruolo).
+- **«Un telefono per squadra»**, chi guida: «Siamo arrivati» → «Inizia il lavoro» → «Completa»; riga «Chi c'è
+  oggi · 3 di 4» (presenti = persone con una presenza salvata, altrimenti i non assenti) con l'assente del
+  giorno («Anna Riva in ferie»). La riga apre **«Chi c'era»**: una riga per persona (presenze di
+  `GET /api/orders/:id/presences`), spunta per i presenti (gli assenti tolti), orario precompilato
+  dall'arrivo dell'intervento («9:02 – adesso»; con presenze già salvate quelle). Tocco sull'orario →
+  Entrata/Uscita (uscita vuota = ancora qui). «Conferma e chiudi l'intervento» (con l'intervento in corso) =
+  `PUT /presences` con l'uscita all'ora di adesso per chi non l'ha, poi `POST /complete` con la versione
+  appena letta; «Salva senza chiudere» (o «Salva le presenze» prima dell'avvio) = solo il `PUT`. Chi non
+  guida: nessun pulsante di arrivo, avvio, chiusura; «Arrivo, avvio, chiusura e presenze li registra Marco
+  Bianchi (caposquadra).» e «Apri la scheda»; nella scheda spariscono «Registra arrivo», «Avvia lavoro» e
+  «Invia rapporto» (bozza del rapporto, foto, note e segnalazioni restano).
+- **«Ognuno il suo telefono»**, chi non guida: riquadro «La mia presenza» con «Sono arrivato» / «Sei qui dalle
+  9:05» + «Vado via» (`POST /presence`), dopo l'uscita «Sei andato via alle … · oggi qui …»; nella sequenza
+  «sei qui dalle …»; avvio e chiusura spariscono (anche dalla scheda). Chi guida: «Sono arrivato» (la sua
+  presenza) → «Inizia il lavoro» → «Chiudi l'intervento» (apre la scheda; «Alla chiusura chi è ancora qui
+  esce alla stessa ora») e il riquadro **«Presenze della squadra»**: «Qui dalle …» / tratti «9:04 – 10:15» /
+  «Non ha segnato l'arrivo» con **«Segna per lui»** (entrata adesso) / «Assente · ferie»; «corretta da
+  <nome>» sui tratti corretti; tocco su una persona = Entrata/Uscita del suo ultimo tratto (`PUT /presences`
+  di quella persona, gli altri tratti uguali).
+- Le azioni passano da una funzione ciascuna (`actArrive`, `actStart`, `actComplete`, `actPresence`,
+  `actPresences`): la coda senza rete (tappa 5) ne cambierà solo il trasporto. I rifiuti del server (403/409)
+  si mostrano con il loro messaggio. Testi IT + EN; cache del service worker `yw-worker-rt-v5`.
+- Prove: `qa/myday-e2e.sh` (campi nuovi, 29 controlli) e giro cliccato a 390 px delle tre modalità
+  (scratchpad `m4giro/worker-giro.cjs`, anche in inglese e con i comandi ≥ 44 px).
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

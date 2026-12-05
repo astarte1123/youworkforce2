@@ -64,10 +64,13 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     let bookings = if mezzi_on { sqlx::query("SELECT b.work_order_id, x.id, x.name, x.kind, x.identifier FROM app.asset_bookings b JOIN app.assets x ON x.id=b.asset_id
             WHERE b.work_order_id = ANY($1) ORDER BY x.name").bind(&oids).fetch_all(&mut *tx).await.map_err(ise)? } else { vec![] };
     // squadre con i membri e chi è assente quel giorno
-    let members = sqlx::query("SELECT m.group_id, u.id, u.email, COALESCE(u.full_name,u.email) AS name,
-            EXISTS(SELECT 1 FROM app.worker_absences w WHERE w.user_id=u.id AND w.starts_at < $3 AND w.ends_at > $2) AS absent
+    let members = sqlx::query("SELECT m.group_id, u.id, u.email, COALESCE(u.full_name,u.email) AS name, m.role,
+            (SELECT w.kind FROM app.worker_absences w WHERE w.user_id=u.id AND w.starts_at < $3 AND w.ends_at > $2 ORDER BY w.starts_at LIMIT 1) AS absent_kind
          FROM app.user_group_members m JOIN app.users u ON u.id=m.user_id JOIN app.user_groups g ON g.id=m.group_id
          WHERE m.group_id = ANY($1) AND g.kind='squadra' AND u.anonymized_at IS NULL ORDER BY u.email").bind(&gids).bind(a).bind(z).fetch_all(&mut *tx).await.map_err(ise)?;
+    // M4: presenze sugli interventi del giorno (le proprie per «La mia presenza», le persone presenti per «Chi c'è oggi»)
+    let pres = sqlx::query("SELECT work_order_id, user_id, in_at, out_at FROM app.work_order_presence WHERE work_order_id = ANY($1)")
+        .bind(&oids).fetch_all(&mut *tx).await.map_err(ise)?;
     let depot = match settings.depot { Some(d) => sqlx::query("SELECT name, lat, lon FROM app.sites WHERE id=$1").bind(d).fetch_optional(&mut *tx).await.map_err(ise)?, None => None };
     tx.commit().await.map_err(ise)?;
 
@@ -83,6 +86,9 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     let marks = match crate::field_changes::day_marks(&st, tid, s.user_id).await {
         Ok(m) => m, Err(e) => { tracing::warn!(tenant=%tid, "la mia giornata: segni dei cambi non letti: {}", e.1); Default::default() } };
     let mut zones: BTreeMap<String, Value> = BTreeMap::new();
+    // M4: come lavorano le squadre e chi guida (oggi: adesso; altri giorni: all'inizio dell'intervento)
+    let mode = crate::teams::team_mode(&st, tid).await;
+    let mut leads: BTreeMap<(Uuid, i64), Option<(Uuid, String, String)>> = BTreeMap::new();
     for (k, o) in orders.iter().enumerate() {
         let id: Uuid = o.get("id");
         let start: DateTime<Utc> = o.get("scheduled_start");
@@ -106,6 +112,29 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
         let assets: Vec<Value> = bookings.iter().filter(|b| b.get::<Uuid,_>("work_order_id") == id)
             .map(|b| json!({"id": b.get::<Uuid,_>("id"), "name": b.get::<String,_>("name"), "kind": b.try_get::<Option<String>,_>("kind").ok().flatten(),
                 "identifier": b.try_get::<Option<String>,_>("identifier").ok().flatten()})).collect();
+        // intervento di squadra (assegnato a un gruppo e a nessuna persona): chi guida e la mia presenza
+        let team_gid = match (o.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten(), o.try_get::<Option<Uuid>,_>("assigned_group").ok().flatten()) {
+            (None, Some(g)) => Some(g), _ => None };
+        let (lead, my_presence, present_count) = match team_gid {
+            Some(gid) => {
+                let at = if day == today { now } else { start };
+                let lr = match leads.get(&(gid, at.timestamp())) { Some(x) => x.clone(), None => {
+                    let x = crate::teams::lead_row(&st, tid, gid, at).await; leads.insert((gid, at.timestamp()), x.clone()); x } };
+                let lead = match lr {
+                    Some((uid, name, role)) => json!({"name": name, "me": uid == s.user_id, "anyone": false, "role": role}),
+                    None => json!({"name": null, "me": false, "anyone": true, "role": null}),
+                };
+                let mine: Vec<_> = pres.iter().filter(|p| p.get::<Uuid,_>("work_order_id") == id && p.get::<Uuid,_>("user_id") == s.user_id).collect();
+                let open_in = mine.iter().find(|p| p.try_get::<Option<DateTime<Utc>>,_>("out_at").ok().flatten().is_none()).map(|p| p.get::<DateTime<Utc>,_>("in_at"));
+                // minuti di presenza: tratti chiusi più quello aperto fino a adesso
+                let minutes: i64 = mine.iter().map(|p| { let i: DateTime<Utc> = p.get("in_at");
+                    (p.try_get::<Option<DateTime<Utc>>,_>("out_at").ok().flatten().unwrap_or(now) - i).num_minutes().max(0) }).sum();
+                let last_out = mine.iter().filter_map(|p| p.try_get::<Option<DateTime<Utc>>,_>("out_at").ok().flatten()).max();
+                let people: std::collections::BTreeSet<Uuid> = pres.iter().filter(|p| p.get::<Uuid,_>("work_order_id") == id).map(|p| p.get("user_id")).collect();
+                (lead, json!({"open_in": open_in, "minutes": minutes, "last_out": last_out}), json!(people.len()))
+            }
+            None => (Value::Null, Value::Null, Value::Null),
+        };
         items.push(json!({"seq": k + 1, "id": id, "title": o.get::<String,_>("title"), "state": o.get::<String,_>("state"), "version": o.get::<i32,_>("version"),
             "priority": o.try_get::<Option<i32>,_>("priority").ok().flatten(), "instructions": o.try_get::<Option<String>,_>("instructions").ok().flatten(),
             "start": start, "end": end, "minutes": (end - start).num_minutes(), "travel_minutes": tmin, "travel_km": (km * 10.0).round() / 10.0,
@@ -117,7 +146,8 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
             "mine": o.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten() == Some(s.user_id), "client": o.try_get::<Option<String>,_>("client").ok().flatten(),
             "arrived_at": o.try_get::<Option<DateTime<Utc>>,_>("arrived_at").ok().flatten(), "work_started_at": o.try_get::<Option<DateTime<Utc>>,_>("work_started_at").ok().flatten(),
             "updated_at": o.get::<DateTime<Utc>,_>("updated_at"), "assets": assets, "weather": weather, "weather_warnings": warnings,
-            "change": marks.get(&id).cloned().unwrap_or(Value::Null)}));
+            "change": marks.get(&id).cloned().unwrap_or(Value::Null),
+            "team_id": team_gid, "lead": lead, "my_presence": my_presence, "present_count": present_count}));
     }
     // rientro al deposito
     if let (Some(p), Some(d)) = (prev, depot.as_ref()) { if !items.is_empty() { let (m, k) = crate::planning::travel_min(&settings, p, (d.1, d.2)); tot_travel += m; tot_km += k; } }
@@ -148,8 +178,10 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     };
     let teams: Vec<Value> = groups.iter().filter(|g| g.get::<String,_>("kind") == "squadra").map(|g| { let gid: Uuid = g.get("id");
         json!({"id": gid, "name": g.get::<String,_>("name"), "members": members.iter().filter(|m| m.get::<Uuid,_>("group_id") == gid)
-            .map(|m| json!({"email": m.get::<String,_>("email"), "name": m.get::<String,_>("name"), "me": m.get::<Uuid,_>("id") == s.user_id, "absent": m.get::<bool,_>("absent")})).collect::<Vec<_>>()}) }).collect();
-    Ok(Json(json!({"date": day, "today": today, "is_today": day == today, "timezone": tz.name(),
+            .map(|m| { let ak = m.try_get::<Option<String>,_>("absent_kind").ok().flatten();
+                json!({"id": m.get::<Uuid,_>("id"), "email": m.get::<String,_>("email"), "name": m.get::<String,_>("name"), "me": m.get::<Uuid,_>("id") == s.user_id,
+                    "role": m.get::<String,_>("role"), "absent": ak.is_some(), "absent_kind": ak}) }).collect::<Vec<_>>()}) }).collect();
+    Ok(Json(json!({"date": day, "today": today, "is_today": day == today, "timezone": tz.name(), "team_mode": mode.code(),
         "depot": depot.map(|d| json!({"name": d.0, "lat": d.1, "lon": d.2})), "teams": teams, "orders": items,
         "vehicles": vehicles.into_values().collect::<Vec<_>>(), "weather": day_weather, "here": here, "route_url": route_url,
         "totals": {"orders": orders.len(), "work_minutes": tot_work, "travel_minutes": tot_travel, "travel_km": (tot_km * 10.0).round() / 10.0},

@@ -246,6 +246,25 @@
   .ci-opt:focus-visible,.ci-more:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .ci-more{min-height:48px;background:none;border:none;padding:0 var(--s-4);font:inherit;font-weight:600;color:var(--link);text-decoration:underline;cursor:pointer}
   .btn.ci-go{min-height:48px;background:var(--surface2);color:var(--fg);border:1px solid var(--line)}
+  /* M4 (mockup scelti dal PO 05/12/2026): squadre con caposquadra e presenze («Chi c'è oggi», «La mia presenza»,
+     «Presenze della squadra»). Solo nelle modalità «Un telefono per squadra» e «Ognuno il suo telefono». */
+  .pr-who{display:flex;align-items:center;justify-content:space-between;gap:var(--s-8);width:100%;min-height:48px;margin-top:var(--s-10);padding:0 var(--s-14);
+    border:1px solid var(--n-line,var(--line));border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:var(--fs-md);text-align:left;cursor:pointer}
+  .pr-who .mut{color:inherit;opacity:.72}
+  .pr-me{margin-top:var(--s-12);padding:var(--s-12) var(--s-14);border-radius:14px;background:var(--n-chip,var(--surface2));display:flex;flex-direction:column;gap:var(--s-8)}
+  .pr-me .pr-big{font-size:var(--fs-xl)}
+  .pr-row{display:flex;align-items:center;gap:var(--s-10);padding:var(--s-6) 0;border-bottom:1px solid var(--line)}
+  .pr-row label{display:flex;align-items:center;gap:var(--s-12);flex:1;min-width:0;min-height:var(--tap);cursor:pointer}
+  .pr-row input[type=checkbox]{width:22px;height:22px}
+  .pr-t{flex:none;min-height:var(--tap);padding:0 var(--s-12);border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--fg);
+    font:inherit;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer}
+  .pr-p{display:flex;align-items:center;gap:var(--s-10);border-bottom:1px solid var(--line)}
+  .pr-p:last-of-type{border-bottom:0}
+  .pr-name{flex:1;min-width:0;min-height:var(--tap);padding:var(--s-8) 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;
+    display:flex;flex-direction:column;gap:var(--s-2)}
+  .pr-name:disabled{cursor:default;opacity:1}
+  .pr-cor{color:var(--warn);font-weight:600} .pr-p .is-st{background:var(--surface2)} .pr-p .is-st.ok{background:var(--ok-soft)}
+  .pr-ti{display:flex;flex-direction:column;gap:var(--s-4);margin-top:var(--s-10)} .pr-ti input{min-height:var(--tap)}
   .ci-pend{background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:10px;padding:var(--s-10) var(--s-12);margin-bottom:var(--s-10);font-size:var(--fs-md)}
 </style></head><body>
 <div id="root"></div>
@@ -385,7 +404,7 @@ function app(){
     <div id="suspBan"></div><div id="pushCard"></div><div id="contactCard"></div>
     <div id="wxCard"></div>
     ${MODS.has('workforce')?`<section class="tcard" aria-label="Turno"><div id="shiftBox" aria-live="polite"></div></section>`:''}
-    ${MODS.has('interventi')?`<div id="chgCard" aria-live="polite"></div><div id="dayBanner"></div><div id="nowCard"></div><div id="myday" aria-live="polite"></div>`:''}
+    ${MODS.has('interventi')?`<div id="chgCard" aria-live="polite"></div><div id="dayBanner"></div><div id="nowCard"></div><div id="presCard" aria-live="polite"></div><div id="myday" aria-live="polite"></div>`:''}
     ${safetyWorker()?`<section class="tcard" aria-label="Check-in sicurezza"><div id="ciBox"></div></section>
     <section class="tcard" aria-label="Condivisione posizione"><div id="trackBox"></div></section>`:''}
     ${MODS.has('workforce')?`<section><h3 class="sec-h">Turni pianificati</h3><div id="plansBox" class="col"></div></section>`:''}
@@ -1001,8 +1020,11 @@ function renderNow(D){ const box=$('#nowCard'); if(!box) return; const L=D.order
   if(!L.length){ box.innerHTML=`<section class="tcard"><div class="kicker">Nessun intervento</div><div class="mt-6">Non hai interventi in programma${D.is_today?' oggi':''}.</div></section>`; return; }
   if(!o){ box.innerHTML=`<section class="tcard"><div class="kicker done">Giornata completata</div><div class="mt-6">Tutti i ${L.length} interventi sono fatti. Buon rientro.</div></section>`; return; }
   const idx=L.indexOf(o)+1; const today=D.is_today;
+  // M4: interventi di squadra con «Un telefono per squadra» o «Ognuno il suo telefono» (con «Come oggi» tutto come prima)
+  const TN=today?teamNow(o,teamOf(o)):null;
   let act='';
-  if(today){
+  if(TN) act=TN.act;
+  else if(today){
     if(o.state==='in_corso') act=`<button type="button" class="bigbtn ok" onclick="openDayOrder('${o.id}')">Completa</button>`;
     else if(o.arrived_at) act=`<button type="button" class="bigbtn pri" onclick="dayStart('${o.id}',${o.version})">Inizia il lavoro</button>`;
     else act=`<button type="button" class="bigbtn pri" onclick="dayArrive('${o.id}')">Sono arrivato</button>`;
@@ -1015,9 +1037,11 @@ function renderNow(D){ const box=$('#nowCard'); if(!box) return; const L=D.order
     <div class="st">${esc(o.site||'')}${o.site_address?' · '+esc(o.site_address):''}</div>
     <div class="chips">${o.quantity!=null?`<span>${wn(o.quantity)} ${esc(UNIT_W[o.unit]||'')}</span>`:''}${(o.assets||[]).map(a=>`<span>${esc(a.name)}</span>`).join('')}${o.access_notes?`<span>${esc(o.access_notes)}</span>`:''}${w?`<span style="display:inline-flex;align-items:center;gap:4px">${wxIcon(w.condition,16)} ${wn(w.temp_min)}–${wn(w.temp_max)}° · ${wn(w.rain_mm)} mm</span>`:''}</div>
     ${(o.weather_warnings||[]).map(x=>`<div class="small t-warn mt-6">⚠ ${esc(x.message)}</div>`).join('')}
+    ${TN?TN.info:''}
     <div class="two">${act}${navUrl(o)?`<a class="bigbtn sec" href="${navUrl(o)}" target="_blank" rel="noopener">${TICO.nav}Naviga</a>`:`<button type="button" class="bigbtn sec" onclick="openDayOrder('${o.id}')">Scheda</button>`}</div>
-    ${today&&o.state!=='in_corso'?`<button type="button" class="btn ghost block mt-8" onclick="openDayOrder('${o.id}')">Apri la scheda dell'intervento</button>`:''}
-  </section>`; }
+    ${TN&&TN.tail?TN.tail:''}
+    ${today&&(TN?leads(o):o.state!=='in_corso')?`<button type="button" class="btn ghost block mt-8" onclick="openDayOrder('${o.id}')">Apri la scheda dell'intervento</button>`:''}
+  </section>${TN&&TN.after?TN.after:''}`; }
 function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders||[]; if(!L.length){ box.innerHTML=''; return; }
   const cur=curOrder(D); const T=D.totals||{}; let prevEnd=null;
   const rows=L.map((o,i)=>{ let tight='';
@@ -1029,7 +1053,7 @@ function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders|
       <button type="button" class="row1${i>0?' sep':''}" onclick="${D.is_today?`openDayOrder('${o.id}')`:`showTab('mappa');mapFocus(${i})`}">
         <span class="num ${cls}">${o.seq}</span>
         <span class="grow minw-0"><span class="ti blk">${esc(o.activity||o.title)} · ${esc(o.site||'')}</span>
-        <span class="su blk${tight?' w':''}">${hm(o.start)} – ${hm(o.end)} · ${tight||dayStepLabel(o)}</span></span>${o.change?`<span class="chg-tag">${o.change.kind==='nuovo'?'NUOVO':'CAMBIATO'}</span>`:''}</button>`; }).join('');
+        <span class="su blk${tight&&!mineHere(o)?' w':''}">${hm(o.start)} – ${hm(o.end)} · ${mineHere(o)||tight||dayStepLabel(o)}</span></span>${o.change?`<span class="chg-tag">${o.change.kind==='nuovo'?'NUOVO':'CAMBIATO'}</span>`:''}</button>`; }).join('');
   box.innerHTML=`<section class="tcard seq" aria-label="La giornata">
     <div class="spread" style="padding-top:8px"><b>${T.orders} interventi · ${dmin(T.work_minutes||0)}</b><span class="small mut">viaggio ${dmin(T.travel_minutes||0)} · ${wn(T.travel_km)} km</span></div>
     ${(D.vehicles||[]).length?`<div class="small mt-4">Mezzi da ritirare${D.depot?' ('+esc(D.depot.name)+')':''}: <b>${D.vehicles.map(v=>esc(v.name)).join(', ')}</b></div>`:''}
@@ -1037,7 +1061,8 @@ function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders|
     ${D.route_url?`<a class="btn ghost block my-10" href="${esc(D.route_url)}" target="_blank" rel="noopener">Apri il percorso della giornata nel navigatore</a>`:''}
   </section>`; }
 function renderTeam(D){ const p=$('#teamPill'); if(!p) return; const t=(D.teams||[])[0]; if(!t){ p.style.display='none'; return; }
-  p.textContent=t.name; p.style.display=''; p.title=t.members.map(m=>m.email.split('@')[0]+(m.absent?' (assente)':'')).join(', '); }
+  const me=(t.members||[]).find(m=>m.me); const r=teamMode()!=='come_oggi'&&me&&TEAM_ROLE_TOP[me.role];
+  p.textContent=t.name+(r?' · '+r:''); p.style.display=''; p.title=t.members.map(m=>m.email.split('@')[0]+(m.absent?' (assente)':'')).join(', '); }
 // ---- M3: cambi di programma («Il tuo programma è cambiato», opzione 1) ----
 let CHG=null;
 const chgDay=t=>new Date(t).toLocaleDateString(ywI18n.locale(),{weekday:'short',day:'numeric',month:'numeric'});
@@ -1074,10 +1099,141 @@ function renderDay(){ const D=DAY; if(!D) return;
   const ban=$('#dayBanner'); if(ban) ban.innerHTML=D._offline?'<div class="banner">Senza rete: ultima copia scaricata.</div>':
     (DAY_AUTO?`<div class="banner">Oggi non hai interventi. Ecco la prossima giornata: <b>${new Date(D.date+'T12:00:00').toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</b>.</div>`:
     (!D.is_today?`<div class="banner">Stai guardando <b>${new Date(D.date+'T12:00:00').toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</b>. <button class="btn ghost mini" onclick="DAY_AUTO=false;loadDay(0,true)">Torna a oggi</button></div>`:''));
-  renderWx(D); renderNow(D); renderSeq(D); renderTeam(D);
+  renderWx(D); renderNow(D); renderPresCard(); renderSeq(D); renderTeam(D);
   if(TAB==='mappa') renderMap(); }
-async function dayArrive(id){ try{ await api('/orders/'+id+'/arrive',{method:'POST',body:'{}'}); toast('Arrivo registrato','ok'); loadDay(DAY_OFF,true); loadOrders(); }catch(e){ toast(e,'bad'); } }
-async function dayStart(id,v){ try{ await api('/orders/'+id+'/start',{method:'POST',body:JSON.stringify({version:v})}); toast('Lavoro avviato','ok'); loadDay(DAY_OFF,true); loadOrders(); }catch(e){ toast(e,'bad'); } }
+// M4: ogni azione sull'intervento passa da una funzione sola (la coda senza rete ne cambia solo il trasporto)
+function actArrive(id){ return api('/orders/'+id+'/arrive',{method:'POST',body:'{}'}); }
+function actStart(id,v){ return api('/orders/'+id+'/start',{method:'POST',body:JSON.stringify({version:v})}); }
+function actComplete(id,v,outcome){ return api('/orders/'+id+'/complete',{method:'POST',body:JSON.stringify({version:v,outcome:outcome||'completato'})}); }
+function actPresence(id,action){ return api('/orders/'+id+'/presence',{method:'POST',body:JSON.stringify({action})}); }
+function actPresences(id,people){ return api('/orders/'+id+'/presences',{method:'PUT',body:JSON.stringify({people})}); }
+function presencesGet(id){ return api('/orders/'+id+'/presences'); }
+async function dayArrive(id){ try{ await actArrive(id); toast('Arrivo registrato','ok'); loadDay(DAY_OFF,true); loadOrders(); }catch(e){ toast(e,'bad'); } }
+async function dayStart(id,v){ try{ await actStart(id,v); toast('Lavoro avviato','ok'); loadDay(DAY_OFF,true); loadOrders(); }catch(e){ toast(e,'bad'); } }
+// ===== M4: modalità della squadra e presenze (mockup «Telefono del caposquadra», «Presenze · Opzione 1»,
+// «Telefono di un altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze della squadra») =====
+const TEAM_ROLE={caposquadra:'Caposquadra',vice:'Vice'}, TEAM_ROLE_TOP={caposquadra:'Caposquadra',vice:'Vice caposquadra'};
+const LEAD_ROLE={caposquadra:'caposquadra',vice:'vice caposquadra'};
+const ABS_LAB={ferie:'ferie',malattia:'malattia',permesso:'permesso',assenza:'assenza'};
+const ABS_IN={ferie:'in ferie',malattia:'in malattia',permesso:'in permesso',assenza:'assente'};
+function teamMode(){ return (DAY&&DAY.team_mode)||'come_oggi'; }
+// la squadra di un intervento di squadra quando la modalità non è «Come oggi»; altrimenti null (schermate di sempre)
+function teamOf(o){ if(!o||!o.lead||!o.team_id||teamMode()==='come_oggi') return null;
+  return ((DAY&&DAY.teams)||[]).find(t=>t.id===o.team_id)||{id:o.team_id,name:o.team||'',members:[]}; }
+// chi chiama registra arrivo/avvio/chiusura: guida oggi, oppure oggi non guida nessuno (chiunque della squadra)
+function leads(o){ return !o||!o.lead||teamMode()==='come_oggi'||o.lead.me||o.lead.anyone; }
+function leadWho(o){ return `${esc(o.lead.name||'')} (${esc(LEAD_ROLE[o.lead.role]||LEAD_ROLE.caposquadra)})`; }
+function mineHere(o){ const mp=o.my_presence; return teamMode()==='ognuno'&&mp&&mp.open_in?`sei qui dalle ${hm(mp.open_in)}`:''; }
+function teamNow(o,T){ if(!T) return null; const mode=teamMode(), mp=o.my_presence||{};
+  const st=o.state==='in_corso'&&o.work_started_at?`<div class="st mt-6">Lavoro in corso dalle ${hm(o.work_started_at)}</div>`
+    :o.arrived_at?`<div class="st mt-6">Arrivati alle ${hm(o.arrived_at)}</div>`:'';
+  const scheda=`<button type="button" class="bigbtn sec" onclick="openDayOrder('${o.id}')">Apri la scheda</button>`;
+  const start=`<button type="button" class="bigbtn pri" onclick="dayStart('${o.id}',${o.version})">Inizia il lavoro</button>`;
+  if(mode==='telefono_squadra'){
+    if(!leads(o)) return {act:scheda, info:`${st}<div class="small mt-8">Arrivo, avvio, chiusura e presenze li registra ${leadWho(o)}.</div>`,
+      after:`<div class="small mut center mt-8">Note, foto e «Segnala problema» restano a tutti. SOS e «Stai bene?» funzionano come sempre.</div>`};
+    const act=o.state==='in_corso'?`<button type="button" class="bigbtn ok" onclick="presOpen('${o.id}')">Completa</button>`
+      :o.arrived_at?start:`<button type="button" class="bigbtn pri" onclick="dayArrive('${o.id}')">Siamo arrivati</button>`;
+    const mem=T.members||[], abs=mem.filter(m=>m.absent), n=o.present_count||(mem.length-abs.length);
+    const side=abs.length===1?`<span>${esc(abs[0].name)}</span> <span>${esc(ABS_IN[abs[0].absent_kind]||ABS_IN.assenza)}</span>`:abs.length?`${abs.length} assenti`:'';
+    return {act, info:st, tail:`<button type="button" class="pr-who" onclick="presOpen('${o.id}')"><span><b>Chi c'è oggi</b> · ${n} di ${mem.length}</span><span class="mut">${side} ›</span></button>
+      <div class="small mut mt-8">${o.lead.anyone?'Oggi non c’è né il caposquadra né il vice: arrivo, avvio e chiusura li registra chiunque della squadra.':'Registri tu arrivo, avvio e chiusura per tutta la squadra.'}</div>`};
+  }
+  // «Ognuno il suo telefono»
+  if(!leads(o)) return {act:scheda, info:`${st}<div class="pr-me"><div class="kicker">La mia presenza</div>
+      ${mp.open_in?`<div class="pr-big">Sei qui dalle <b>${hm(mp.open_in)}</b></div><button type="button" class="bigbtn pri block" onclick="presMe('${o.id}','out')">Vado via</button>`
+        :`${mp.last_out?`<div class="small">Sei andato via alle ${hm(mp.last_out)} · oggi qui ${dmin(mp.minutes||0)}</div>`:''}<button type="button" class="bigbtn pri block" onclick="presMe('${o.id}','in')">Sono arrivato</button>`}
+      <div class="small">Avvio e chiusura dell'intervento li fa ${leadWho(o)}.</div></div>`};
+  if(o.state==='in_corso') return {act:`<button type="button" class="bigbtn ok" onclick="openDayOrder('${o.id}')">Chiudi l'intervento</button>`, info:st,
+    tail:`<div class="small mut mt-8">Alla chiusura chi è ancora qui esce alla stessa ora.</div>`};
+  return {act:mp.open_in?start:`<button type="button" class="bigbtn pri" onclick="presMe('${o.id}','in')">Sono arrivato</button>`, info:st,
+    tail:mp.open_in?`<div class="small mut mt-8">Sei qui dalle ${hm(mp.open_in)}. Avvio e chiusura dell'intervento li registri tu.</div>`:''};
+}
+// «Sono arrivato» / «Vado via» (la propria presenza, «Ognuno il suo telefono»)
+async function presMe(id,action){ try{ await actPresence(id,action); toast(action==='in'?'Arrivo segnato':'Uscita segnata','ok'); loadDay(DAY_OFF,true); }catch(e){ toast(e,'bad'); } }
+// ora «HH:MM» nello stesso giorno di `base` → ISO
+function atHM(base,v){ const d=base?new Date(base):new Date(); const [h,m]=v.split(':').map(Number); d.setHours(h,m,0,0); return d.toISOString(); }
+const hmv=t=>{ const d=new Date(t); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+// finestra entrata/uscita di una persona; uscita vuota = ancora qui
+function askTimes(who,inAt,outAt){ return new Promise(res=>{
+  const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','dialog'); m.setAttribute('aria-modal','true'); m.setAttribute('aria-label','Orari di '+who);
+  m.innerHTML=`<div class="tcard"><b>${esc(who)}</b>
+    <div class="pr-ti"><label class="flbl" for="ptIn">Entrata</label><input id="ptIn" type="time" value="${inAt?hmv(inAt):''}"></div>
+    <div class="pr-ti"><label class="flbl" for="ptOut">Uscita</label><input id="ptOut" type="time" value="${outAt?hmv(outAt):''}" aria-describedby="ptOutH">
+      <div class="small mut" id="ptOutH">Vuota se è ancora qui.</div></div>
+    <div class="small msg-err mt-6" id="ptErr" role="alert"></div>
+    <button type="button" class="btn block mt-10" id="ptOk">Fatto</button><button type="button" class="btn ghost block mt-10" id="ptNo">Annulla</button></div>`;
+  const done=v=>{ try{m.remove();}catch(e){} res(v); };
+  m.querySelector('#ptNo').onclick=()=>done(null);
+  m.querySelector('#ptOk').onclick=()=>{ const a=m.querySelector('#ptIn').value, z=m.querySelector('#ptOut').value;
+    if(!a){ m.querySelector('#ptErr').textContent='Scrivi l\'ora di entrata'; return; }
+    const i=atHM(inAt||outAt,a), o=z?atHM(inAt||outAt,z):null;
+    if(o&&o<i){ m.querySelector('#ptErr').textContent='L\'uscita non può essere prima dell\'entrata'; return; }
+    done({in:i,out:o}); };
+  m.addEventListener('keydown',e=>{ if(e.key==='Escape') done(null); });
+  document.body.appendChild(m); m.querySelector('#ptIn').focus(); }); }
+const ivTxt=ivs=>ivs.map(x=>hm(x.in)+' – '+(x.out?hm(x.out):'adesso')).join(', ');
+// ---- «Chi c'è oggi» («Un telefono per squadra», elenco con orari, opzione 1) ----
+let PRS=null;
+async function presOpen(id){ const o=dayItem(id); if(!o) return; let P;
+  try{ P=await presencesGet(id); }catch(e){ toast(e,'bad'); return; }
+  const T=teamOf(o)||{members:[]}, kind=uid=>((T.members||[]).find(m=>m.id===uid)||{}).absent_kind;
+  const saved=(P.people||[]).some(p=>(p.intervals||[]).length), def=o.arrived_at||o.work_started_at||new Date().toISOString();
+  PRS={id, o, rows:(P.people||[]).map(p=>{ const ivs=(p.intervals||[]).map(i=>({in:i.in_at,out:i.out_at}));
+    return {uid:p.user_id, name:p.name, role:p.role, absent:p.absent, kind:kind(p.user_id), on:saved?ivs.length>0:!p.absent, ivs:ivs.length?ivs:[{in:def,out:null}]}; })};
+  const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
+  m.innerHTML=`<div class="sheet"><b class="ex-h blk">Chi c'era</b>
+    <div class="small mut">${esc(o.activity||o.title)}${o.site?' · '+esc(o.site):''} · ${hm(o.start)} – ${hm(o.end)}</div>
+    <div class="small mt-8">Gli orari partono da arrivo e chiusura dell'intervento. Cambia solo chi è arrivato dopo o andato via prima.</div>
+    <div id="prList" class="mt-8"></div>
+    <div class="small mut mt-8">Tocca un orario per cambiarlo. Chi non c'era non ha ore su questo intervento.</div>
+    ${o.state==='in_corso'?`<button type="button" class="bigbtn ok block mt-12" onclick="presSave(true)">Conferma e chiudi l'intervento</button>
+      <button type="button" class="btn ghost block mt-8" onclick="presSave(false)">Salva senza chiudere</button>`
+      :`<button type="button" class="bigbtn pri block mt-12" onclick="presSave(false)">Salva le presenze</button>`}
+    <button type="button" class="btn ghost block mt-8" onclick="this.closest('.modal').remove()">Annulla</button></div>`;
+  document.body.appendChild(m); wDialog(m,'Chi c\'era',()=>m.remove()); presList(); }
+function presList(){ const box=$('#prList'); if(!box||!PRS) return;
+  box.innerHTML=PRS.rows.map((r,i)=>{ const sub=r.absent?`Assente · ${ABS_LAB[r.kind]||ABS_LAB.assenza}`:(TEAM_ROLE[r.role]||'');
+    return `<div class="pr-row"><label><input type="checkbox" ${r.on?'checked':''} onchange="presTick(${i},this.checked)">
+      <span class="grow minw-0"><b class="blk">${esc(r.name)}</b>${sub?`<span class="small mut blk">${sub}</span>`:''}</span></label>
+      ${r.on?`<button type="button" class="pr-t" onclick="presTime(${i})" aria-label="Orari di ${esc(r.name)}">${ivTxt(r.ivs)}</button>`:''}</div>`; }).join(''); }
+function presTick(i,on){ PRS.rows[i].on=on; presList(); }
+async function presTime(i){ const r=PRS.rows[i], last=r.ivs[r.ivs.length-1];
+  const v=await askTimes(r.name,last.in,last.out); if(!v) return; r.ivs[r.ivs.length-1]=v; r.on=true; presList(); }
+async function presSave(close){ if(!PRS) return; const {id}=PRS, now=new Date().toISOString();
+  const people=PRS.rows.map(r=>({user_id:r.uid, intervals:r.on?r.ivs.map(x=>({in_at:x.in, out_at:x.out||(close?(new Date(x.in)>new Date(now)?x.in:now):null)})):[]}));
+  try{ await actPresences(id,people); }catch(e){ toast(e,'bad'); return; }
+  if(close){ try{ const L=await api('/orders?id='+id); await actComplete(id,L&&L[0]?L[0].version:PRS.o.version,'completato'); toast('Presenze salvate, intervento chiuso','ok'); }
+    catch(e){ toast('Presenze salvate. Chiusura: '+friendlyError(e),'warn'); } }
+  else toast('Presenze salvate','ok');
+  const m=document.querySelector('.modal'); if(m) m.remove(); PRS=null; loadDay(DAY_OFF,true); loadOrders(); }
+// ---- «Presenze della squadra» di chi guida («Ognuno il suo telefono») ----
+let PRC=null;
+async function renderPresCard(){ const box=$('#presCard'); if(!box) return; const D=DAY, o=D&&D.is_today?curOrder(D):null, T=o&&teamOf(o);
+  if(!T||teamMode()!=='ognuno'||!leads(o)){ box.innerHTML=''; PRC=null; return; }
+  let P; try{ P=await presencesGet(o.id); }catch(e){ box.innerHTML=''; return; }
+  const kind=uid=>((T.members||[]).find(m=>m.id===uid)||{}).absent_kind, meId=((T.members||[]).find(m=>m.me)||{}).id;
+  PRC={id:o.id, P};
+  box.innerHTML=`<section class="tcard" aria-label="Presenze della squadra"><b>Presenze della squadra</b>
+    ${(P.people||[]).map((p,i)=>{ const ivs=(p.intervals||[]).map(x=>({in:x.in_at,out:x.out_at})), open=ivs.find(x=>!x.out), cor=(p.intervals||[]).filter(x=>x.corrected).pop();
+      const stx=open?`Qui dalle ${hm(open.in)}`:ivs.length?ivTxt(ivs):p.absent?`Assente · ${ABS_LAB[kind(p.user_id)]||ABS_LAB.assenza}`:'Non ha segnato l\'arrivo';
+      const right=open?'<span class="is-st ok">Qui</span>':ivs.length?'<span class="is-st">Andato via</span>'
+        :(!p.absent&&P.can_edit&&p.user_id!==meId?`<button type="button" class="btn ghost mini" onclick="presMark(${i})">Segna per lui</button>`:'');
+      return `<div class="pr-p"><button type="button" class="pr-name" onclick="presEdit(${i})" ${P.can_edit?'':'disabled'} aria-label="Entrata e uscita di ${esc(p.name)}">
+        <b>${esc(p.name)}${p.user_id===meId?' <span class="mut">(tu)</span>':''}</b>
+        <span class="small mut"><span>${stx}</span>${cor&&cor.set_by_name?` · <span class="pr-cor">corretta da ${esc(cor.set_by_name)}</span>`:''}</span></button>${right}</div>`; }).join('')}
+    ${P.can_edit?'<div class="small mut mt-8">Tocca una persona per correggere entrata e uscita. Ogni correzione resta segnata con il tuo nome.</div>':''}</section>`; }
+// i tratti di una persona come li vuole il server (gli altri restano uguali, l'ultimo cambia)
+function presPut(p,last){ const ivs=(p.intervals||[]).map(x=>({in_at:x.in_at,out_at:x.out_at}));
+  if(last){ if(ivs.length&&!ivs[ivs.length-1].out_at||last.replace) ivs[ivs.length-1]={in_at:last.in,out_at:last.out}; else ivs.push({in_at:last.in,out_at:last.out}); }
+  return [{user_id:p.user_id, intervals:ivs}]; }
+async function presMark(i){ if(!PRC) return; const p=PRC.P.people[i];
+  try{ await actPresences(PRC.id,presPut(p,{in:new Date().toISOString(),out:null})); toast('Arrivo segnato','ok'); }catch(e){ toast(e,'bad'); }
+  renderPresCard(); }
+async function presEdit(i){ if(!PRC||!PRC.P.can_edit) return; const p=PRC.P.people[i], L=p.intervals||[], last=L[L.length-1];
+  const v=await askTimes(p.name,last&&last.in_at,last&&last.out_at); if(!v) return;
+  try{ await actPresences(PRC.id,presPut(p,{in:v.in,out:v.out,replace:!!last})); toast('Presenze salvate','ok'); }catch(e){ toast(e,'bad'); }
+  renderPresCard(); loadDay(DAY_OFF,true); }
 // ---- mappa del percorso (Leaflet, librerie dal server; sfondo come la console: servizio impostato o neutro) ----
 let WMAP=null, WLAYER=null, WSEL=0, WME=null;
 function renderMap(){ const box=$('#mapBox'); if(!box||!window.L) { if(box) box.innerHTML='<div class="pwrap"><div class="tcard">Mappa non disponibile senza rete.</div></div>'; return; }
@@ -1274,6 +1430,8 @@ function openOrderExec(o,d){
   const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
   const cl=o.checklist||[];
   const exec=(o.state==='in_corso'||o.state==='completato');
+  // M4: interventi di squadra; chi non guida non registra arrivo («Un telefono per squadra»), avvio e chiusura
+  const TS=teamOf(d), lead=!TS||leads(d), arrOK=lead||teamMode()==='ognuno';
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>${esc(o.title)}</b>${chip(o.state)}</div>
     <div class="small mut my-4">${esc(o.site||'—')}${o.site_address?' · '+esc(o.site_address):''}</div>
@@ -1285,8 +1443,9 @@ function openOrderExec(o,d){
     ${o.instructions?`<div class="small my-6"><b>Istruzioni:</b> ${esc(o.instructions)}</div>`:''}
     ${AIBRIEF&&!OFFLINE?`<button type="button" class="btn ghost block my-4" onclick="wBrief('${o.id}',this)">✦ Brief dell’intervento (AI)</button><div id="exBrief" aria-live="polite"></div>`:''}
     <div class="row gap-6 my-8">
-      <button class="btn ghost" ${o.arrived_at?'disabled':''} onclick="oArrive('${o.id}')">${o.arrived_at?'✓ Arrivato':'<span aria-hidden="true">📍</span> Registra arrivo'}</button>
-      ${o.state==='assegnato'?`<button class="btn" onclick="oStartExec('${o.id}',${o.version})">▶ Avvia lavoro</button>`:''}</div>
+      ${arrOK?`<button class="btn ghost" ${o.arrived_at?'disabled':''} onclick="oArrive('${o.id}')">${o.arrived_at?'✓ Arrivato':'<span aria-hidden="true">📍</span> Registra arrivo'}</button>`:''}
+      ${o.state==='assegnato'&&lead?`<button class="btn" onclick="oStartExec('${o.id}',${o.version})">▶ Avvia lavoro</button>`:''}</div>
+    ${lead?'':`<div class="small mut">${teamMode()==='ognuno'?`Avvio e chiusura dell'intervento li fa ${leadWho(d)}.`:`Arrivo, avvio, chiusura e presenze li registra ${leadWho(d)}.`}</div>`}
     ${o.state!=='annullato'?exPhotosHtml(o):''}
     ${exIssuesHtml(o)}
     ${exec?`<div class="ex-sec"><h3 class="ex-h">Rapporto</h3></div>
@@ -1300,7 +1459,7 @@ function openOrderExec(o,d){
       <div class="row gap-4" role="group" aria-labelledby="exMatH"><input id="exMd" placeholder="materiale" aria-label="Materiale" class="grow minw-0"><input id="exMq" type="number" inputmode="decimal" placeholder="q" aria-label="Quantità" class="w-60"><button class="btn ghost" onclick="exMatAdd()" aria-label="Aggiungi materiale">+</button></div>
       <div class="row gap-6 mt-10"><label class="flbl" for="exOutcome">Esito</label>
         <select id="exOutcome" class="grow minw-0"><option value="completato">completato</option><option value="parziale">parziale</option><option value="cliente_assente">cliente assente</option><option value="accesso_impedito">accesso impedito</option><option value="ritorno">ritorno da programmare</option></select></div>
-      <div class="row gap-6 mt-10"><button class="btn ghost" onclick="exSave('${o.id}',false)">💾 Salva bozza</button><button class="btn ok" onclick="exSave('${o.id}',true)">✓ Invia rapporto</button></div>
+      <div class="row gap-6 mt-10"><button class="btn ghost" onclick="exSave('${o.id}',false)">💾 Salva bozza</button>${lead?`<button class="btn ok" onclick="exSave('${o.id}',true)">✓ Invia rapporto</button>`:''}</div>
       ${(typeof MODS!=='undefined' && MODS.has('consuntivi'))?`<button class="btn ghost block mt-6" onclick="oGenTimesheet('${o.id}')">🧾 Genera consuntivo dall’intervento</button><div class="small mut mt-2">Precompila ore e materiali; la tariffa la valorizzi nel consuntivo.</div>`:''}
     `:''}
     <button class="btn ghost block mt-12" onclick="this.closest('.modal').remove()">Chiudi</button></div>`;
@@ -1317,8 +1476,8 @@ async function wBrief(id,btn){ const box=$('#exBrief'); if(!box) return; btn.dis
       :`<div class="small t-bad" role="alert">${esc(AI_EMPTY)}</div>`; }
   catch(e){ box.innerHTML=`<div class="small t-bad" role="alert">${esc(aiErrText(e))}</div>`; }
   finally{ btn.disabled=false; } }
-async function oArrive(id){ try{ await api('/orders/'+id+'/arrive',{method:'POST',body:'{}'}); toast('Arrivo registrato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
-async function oStartExec(id,v){ try{ await api('/orders/'+id+'/start',{method:'POST',body:JSON.stringify({version:v})}); toast('Lavoro avviato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
+async function oArrive(id){ try{ await actArrive(id); toast('Arrivo registrato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
+async function oStartExec(id,v){ try{ await actStart(id,v); toast('Lavoro avviato','ok'); const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); }catch(e){toast(e,'bad');} }
 // Ponte intervento->consuntivo: genera/riusa la bozza prefillata (idempotente). Salva prima il rapporto se servono i minuti.
 async function oGenTimesheet(id){ try{ const r=await api('/orders/'+id+'/timesheet',{method:'POST',body:'{}'});
     toast(r.created?'Bozza consuntivo creata dall\'intervento':(r.line_added?'Riga aggiunta al consuntivo':'Consuntivo già presente (nessun duplicato)'),'ok');
@@ -1331,7 +1490,7 @@ function exCollect(){ const cl=[...document.querySelectorAll('#exCl input[type=c
 async function exSave(id,send){ const body=exCollect();
   try{ await api('/orders/'+id+'/report',{method:'POST',body:JSON.stringify(body)});
     try{ localStorage.removeItem('yw_draft_'+id); }catch(e){}
-    if(send){ const o=(ORDERS||[]).find(x=>x.id===id)||{}; try{ await api('/orders/'+id+'/complete',{method:'POST',body:JSON.stringify({version:o.version,outcome:body.outcome_kind||'completato'})}); toast('Rapporto inviato','ok'); }catch(e){ toast('Salvato, chiusura: '+friendlyError(e),'warn'); } }
+    if(send){ const o=(ORDERS||[]).find(x=>x.id===id)||{}; try{ await actComplete(id,o.version,body.outcome_kind); toast('Rapporto inviato','ok'); }catch(e){ toast('Salvato, chiusura: '+friendlyError(e),'warn'); } }
     else toast('Bozza salvata (server)','ok');
     const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders();
   }catch(e){ // offline: conserva SOLO i dati testuali (no foto/doc)
@@ -1442,7 +1601,7 @@ function askPrompt(msg,val){ return new Promise(res=>{
   document.body.appendChild(m); wDialog(m,msg); inp.focus(); inp.select();
 }); }
 async function oComplete(id,v){ const o=await askPrompt('Esito intervento?','completato'); if(o==null)return;
-  try{ await api('/orders/'+id+'/complete',{method:'POST',body:JSON.stringify({version:v,outcome:o})}); toast('Completato','ok'); loadOrders(); }catch(e){toast(e,'bad');} }
+  try{ await actComplete(id,v,o); toast('Completato','ok'); loadOrders(); }catch(e){toast(e,'bad');} }
 
 // ---- Prompt 8: turni (server-confirmed) ----
 async function renderShift(){
