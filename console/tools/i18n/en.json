@@ -7099,7 +7099,16 @@
   "in ferie": "on vacation",
   "in malattia": "on sick leave",
   "in permesso": "on leave",
-  "assenti": "absent"
+  "assenti": "absent",
+  "Correggi le presenze": "Correct attendance",
+  "Correzioni salvate": "Corrections saved",
+  "Esito alla chiusura:": "Outcome at completion:",
+  "Fino alla fine del giorno di chiusura chi guida la squadra può correggere entrata e uscita di ognuno.": "Until the end of the closing day, whoever leads the team can correct everyone's arrival and leaving.",
+  "Intervento chiuso: puoi correggere fino alla fine del giorno di chiusura. Ogni presenza ha anche l'uscita.": "Work order completed: you can correct until the end of the closing day. Every attendance has a leaving time too.",
+  "Presenze salvate, ma l'intervento non è chiuso:": "Attendance saved, but the work order is not completed:",
+  "Rapporto salvato: conferma chi c'era per chiudere": "Report saved: confirm who was there to complete",
+  "Salva le correzioni": "Save corrections",
+  "Scrivi l'ora di uscita di": "Enter the leaving time of"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",
@@ -7948,6 +7957,8 @@
   "Orari di {0}": "Times of {0}",
   "Presenze salvate. Chiusura: {0}": "Attendance saved. Completion: {0}",
   "Arrivo, avvio, chiusura e presenze li registra {0} ({1}).": "Arrival, start, completion and attendance are recorded by {0} ({1}).",
-  "Avvio e chiusura dell'intervento li fa {0} ({1}).": "Start and completion of the work order are done by {0} ({1})."
+  "Avvio e chiusura dell'intervento li fa {0} ({1}).": "Start and completion of the work order are done by {0} ({1}).",
+  "Scrivi l'ora di uscita di {0}": "Enter the leaving time of {0}",
+  "Presenze salvate, ma l'intervento non è chiuso: {0}": "Attendance saved, but the work order is not completed: {0}"
  }
 }

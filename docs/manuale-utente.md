@@ -1311,7 +1311,7 @@ conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / An
 Vale per gli interventi **della squadra** (non per quelli assegnati solo a te) e dipende da come
 l'amministratore ha scelto **Come lavorano le squadre** (Parametri → Interventi). Con **Come oggi**
 (la scelta di partenza) l'app resta come descritto sopra. In testata, accanto alla squadra, compare il
-tuo ruolo (**Caposquadra** o **Vice caposquadra**).
+tuo ruolo (**Caposquadra** o **Vice caposquadra**), sotto il nome della squadra.
 
 **Un telefono per squadra** — registra tutto chi guida oggi (il caposquadra; se è assente il vice; se
 mancano entrambi chiunque della squadra):
@@ -1321,8 +1321,14 @@ mancano entrambi chiunque della squadra):
   sono già tolti) e l'orario dall'arrivo, es. **9:02 – adesso**. Tocca l'orario per cambiare
   **Entrata** e **Uscita** di chi è arrivato dopo o andato via prima (uscita vuota = ancora qui); togli la
   spunta a chi non c'era: non avrà ore su questo intervento;
-- **Conferma e chiudi l'intervento** salva le presenze e chiude l'intervento (chi non ha l'uscita esce
-  adesso); **Salva senza chiudere** salva solo le presenze;
+- per chiudere, **Completa**, **Chi c'è oggi** e **Invia rapporto** (nella scheda: salva prima il
+  rapporto) portano tutti all'elenco **Chi c'era**, che riporta l'**esito** scelto nel rapporto (es.
+  «Esito alla chiusura: parziale»). **Conferma e chiudi l'intervento** salva le presenze e chiude
+  l'intervento: chi è ancora lì esce all'ora della chiusura. Se la chiusura non riesce l'elenco resta
+  aperto e dice perché; le presenze restano salvate. **Salva senza chiudere** salva solo le presenze;
+- **dopo la chiusura**, fino alla fine di quel giorno, chi guida tocca l'intervento nella giornata e poi
+  **Correggi le presenze**: stesso elenco, ogni presenza con l'uscita, **Salva le correzioni**. Dal
+  giorno dopo le correzioni le fa l'ufficio (l'app lo dice);
 - gli altri della squadra non vedono questi pulsanti: leggono «Arrivo, avvio, chiusura e presenze li
   registra Marco Bianchi (caposquadra)» e aprono la scheda. Note, foto, «Segnala problema», SOS e
   «Stai bene?» restano a tutti.
@@ -1335,6 +1341,8 @@ mancano entrambi chiunque della squadra):
   ancora lì esce alla stessa ora) e il riquadro **Presenze della squadra**: chi è **qui** e da quando, chi
   è **andato via**, chi è assente. **Segna per lui** segna l'arrivo di chi non l'ha fatto; tocca una
   persona per correggere entrata e uscita. Ogni correzione resta segnata «corretta da» con il tuo nome.
+  Dopo la chiusura, fino alla fine del giorno, anche qui c'è **Correggi le presenze** nella scheda
+  dell'intervento.
 
 Se il server rifiuta un passo (es. l'intervento è stato annullato, o oggi guida un altro), l'app mostra
 il motivo in parole. Le presenze diventano le ore di ognuno nel registro ore quando l'intervento è

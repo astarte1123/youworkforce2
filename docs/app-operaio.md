@@ -286,6 +286,8 @@ altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze
   chiunque della squadra), `my_presence` (`{"open_in","minutes","last_out"}`: entrata del tratto aperto,
   minuti dei propri tratti con quello aperto contato fino a adesso, ultima uscita) e `present_count` (persone
   con almeno un tratto sull'intervento). Sugli interventi di una persona questi campi sono nulli.
+- **Testata**: con «Un telefono per squadra» o «Ognuno il suo telefono» la pillola della squadra ha due righe,
+  squadra sopra e ruolo sotto («Caposquadra», «Vice caposquadra»): il ruolo non si tronca a 390 px.
 - **«Come oggi»**: schermate identiche a prima (nessun «La mia presenza», «Chi c'è oggi», «Presenze della
   squadra»; testata senza ruolo).
 - **«Un telefono per squadra»**, chi guida: «Siamo arrivati» → «Inizia il lavoro» → «Completa»; riga «Chi c'è
@@ -293,9 +295,20 @@ altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze
   giorno («Anna Riva in ferie»). La riga apre **«Chi c'era»**: una riga per persona (presenze di
   `GET /api/orders/:id/presences`), spunta per i presenti (gli assenti tolti), orario precompilato
   dall'arrivo dell'intervento («9:02 – adesso»; con presenze già salvate quelle). Tocco sull'orario →
-  Entrata/Uscita (uscita vuota = ancora qui). «Conferma e chiudi l'intervento» (con l'intervento in corso) =
-  `PUT /presences` con l'uscita all'ora di adesso per chi non l'ha, poi `POST /complete` con la versione
-  appena letta; «Salva senza chiudere» (o «Salva le presenze» prima dell'avvio) = solo il `PUT`. Chi non
+  Entrata/Uscita (uscita vuota = ancora qui). **Un solo modo di chiudere** per chi guida: «Completa» nella
+  scheda «Adesso», «Chi c'è oggi» e «Invia rapporto» nella scheda dell'intervento (che prima salva il rapporto)
+  aprono tutti «Chi c'era», con l'**esito** scelto nel rapporto (altrimenti quello della bozza, altrimenti
+  «completato»), mostrato come «Esito alla chiusura». «Conferma e chiudi l'intervento» (intervento in corso) =
+  `PUT /presences` con l'uscita **vuota** per chi è ancora lì, poi `POST /complete` con l'esito e la versione
+  appena letta: le uscite le scrive il server all'ora della chiusura (nessun orario del telefono nel futuro).
+  Se la chiusura non riesce la finestra resta aperta con il motivo del server («Presenze salvate, ma
+  l'intervento non è chiuso: …») e le presenze restano aperte. «Salva senza chiudere» (o «Salva le
+  presenze» prima dell'avvio) = solo il `PUT`.
+- **Correzioni dopo la chiusura** (scelta PO 1A, entrambe le modalità): per chi guida, la scheda di un
+  intervento di squadra chiuso oggi (tocco sulla riga nella giornata) ha **«Correggi le presenze»** → la stessa
+  finestra in sola correzione («Salva le correzioni», ogni presenza con l'uscita; chi si aggiunge esce
+  all'ultima uscita segnata). Dopo il giorno di chiusura il server risponde 403 «Dopo il giorno di chiusura le
+  presenze le corregge l'ufficio» e la finestra lo mostra. Chi non
   guida: nessun pulsante di arrivo, avvio, chiusura; «Arrivo, avvio, chiusura e presenze li registra Marco
   Bianchi (caposquadra).» e «Apri la scheda»; nella scheda spariscono «Registra arrivo», «Avvia lavoro» e
   «Invia rapporto» (bozza del rapporto, foto, note e segnalazioni restano).
@@ -311,7 +324,8 @@ altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze
   `actPresences`): la coda senza rete (tappa 5) ne cambierà solo il trasporto. I rifiuti del server (403/409)
   si mostrano con il loro messaggio. Testi IT + EN; cache del service worker `yw-worker-rt-v5`.
 - Prove: `qa/myday-e2e.sh` (campi nuovi, 29 controlli) e giro cliccato a 390 px delle tre modalità
-  (scratchpad `m4giro/worker-giro.cjs`, anche in inglese e con i comandi ≥ 44 px).
+  (scratchpad `m4giro/worker-giro.cjs`, 55 controlli: anche chiusura non riuscita, esito del rapporto, correzioni
+  dopo la chiusura e il giorno dopo, testata a 390 px, inglese e comandi ≥ 44 px).
 
 ## AI sul campo (lotto 5, 02/12/2026)
 
