@@ -162,6 +162,18 @@ F1=$(photo w1 $Q1 "client_key=f1" | py "d['id']"); F2=$(photo w1 $Q1 "client_key
 # rapporto con minuti da aggiungere ripetuto = minuti aggiunti una volta
 for i in 1 2; do call w1 POST "/api/orders/$Q1/report" '{"add_work_minutes":30,"client_key":"r1"}' >/dev/null; done
 [ "$(wo $Q1 work_minutes)" = 30 ] && ok "rapporto con la stessa chiave due volte: minuti aggiunti una volta" || no "rapporto doppio" "$(wo $Q1 work_minutes)"
+# invii CONTEMPORANEI con la stessa chiave (risposta persa e ritentata mentre il primo è ancora in corso):
+# la chiave si prende nella stessa transazione dell'effetto, quindi un solo effetto e la stessa risposta a tutti
+NA=$(sqlv "SELECT count(*) FROM app.work_order_attachments WHERE work_order_id='$Q1'")
+PIDS=""; for i in 1 2 3 4 5; do photo w1 $Q1 "client_key=fc" > "$J/fc$i" & PIDS="$PIDS $!"; done
+for p in $PIDS; do wait "$p"; done
+[ "$(sqlv "SELECT count(*) FROM app.work_order_attachments WHERE work_order_id='$Q1'")" = $((NA+1)) ] \
+  && [ "$(for f in "$J"/fc?; do py "d['id']" < "$f"; done | sort -u | wc -l | tr -d ' ')" = 1 ] \
+  && ok "5 foto contemporanee con la stessa chiave: un solo allegato, la stessa risposta a tutti" \
+  || no "foto contemporanee" "$(sqlv "SELECT count(*) FROM app.work_order_attachments WHERE work_order_id='$Q1'") / $(cat "$J"/fc?)"
+PIDS=""; for i in 1 2 3 4 5; do call w1 POST "/api/orders/$Q1/report" '{"add_work_minutes":20,"client_key":"rc"}' > "$J/rc$i" & PIDS="$PIDS $!"; done
+for p in $PIDS; do wait "$p"; done
+[ "$(wo $Q1 work_minutes)" = 50 ] && ok "5 rapporti contemporanei con la stessa chiave: minuti aggiunti una volta (30+20)" || no "rapporti contemporanei" "$(wo $Q1 work_minutes) / $(cat "$J"/rc?)"
 # segnalazione e sua foto ripetute = una richiesta, una foto
 I1=$(call w2 POST "/api/orders/$Q1/issues" '{"kind":"problema","description":"Cancello rotto","client_key":"s1"}' | py "d['id']")
 I2=$(call w2 POST "/api/orders/$Q1/issues" '{"kind":"problema","description":"Cancello rotto","client_key":"s1"}' | py "d['id']")
@@ -179,6 +191,9 @@ RC=$(cb w1 POST "/api/orders/$Q2/complete" '{"client_key":"k2","outcome":"ok"}')
 [ "${RC##* }" = 409 ] && echo "$RC" | grep -q "annullato" && ok "chiusura dalla coda su intervento annullato: 409 «annullato»" || no "annullato" "$RC"
 [ "$(sqlv "SELECT count(*) FROM app.client_actions WHERE tenant_id='$TID' AND client_key='k2'")" = 0 ] \
   && ok "un'azione rifiutata non viene ricordata (un nuovo invio la rivaluta)" || no "rifiuto salvato" "-"
+RC=$(cb w1 POST "/api/orders/$Q2/arrive" '{"client_key":"a2"}')
+[ "${RC##* }" = 409 ] && echo "$RC" | grep -q "annullato" && [ "$(sqlv "SELECT count(*) FROM app.client_actions WHERE tenant_id='$TID' AND client_key='a2'")" = 0 ] \
+  && ok "arrivo dalla coda su intervento annullato: 409 «annullato», niente ricordato" || no "arrivo annullato" "$RC"
 
 # stessa chiusura da due telefoni: il caposquadra ha chiuso un'ora fa (poi è andato via, assente da mezz'ora),
 # il vice ha chiuso 10 minuti fa; il vice invia per primo, poi arriva la chiusura del caposquadra
@@ -195,6 +210,8 @@ RC=$(cb w1 POST "/api/orders/$Q3/complete" "{\"client_key\":\"k3a\",\"at\":\"$(a
   && ok "una sola chiusura: all'ora del vice, una riga nel registro" || no "una chiusura" "$(wo $Q3 completed_at) / $(audits order_complete $Q3)"
 RC=$(cb w1 POST "/api/orders/$Q3/start" "{\"client_key\":\"k3s2\",\"at\":\"$(ago 5400)\"}")
 [ "${RC##* }" = 200 ] && echo "$RC" | grep -q '"already":true' && ok "avvio dalla coda di un intervento già chiuso: «già fatto», non un errore" || no "avvio dopo chiusura" "$RC"
+RC=$(cb w2 POST "/api/orders/$Q3/arrive" "{\"client_key\":\"a3\",\"at\":\"$(ago 300)\"}")
+[ "${RC##* }" = 200 ] && echo "$RC" | grep -q '"already":true' && ok "arrivo dalla coda su intervento già chiuso: «già fatto»" || no "arrivo chiuso" "$RC"
 present $W1
 
 # ora del telefono non plausibile: vale l'ora del server, segnata
@@ -205,13 +222,16 @@ RC=$(cb w1 POST "/api/orders/$Q4/start" "{\"client_key\":\"k4\",\"at\":\"$AT3\"}
 [ "$(wo $Q4 "extract(epoch from work_started_at)::bigint")" -lt "$(( $(ep "$AT3") - 3600 ))" ] && ok "inizio lavoro all'ora del server, non a quella sbagliata" || no "ora corretta" "$(wo $Q4 work_started_at)"
 RC=$(cb w1 POST "/api/orders/$Q4/arrive" "{\"client_key\":\"a4\",\"at\":\"$(ago 90000)\"}")
 [ "${RC##* }" = 200 ] && echo "$RC" | grep -q '"time_corrected":true' && ok "arrivo con ora di 25 ore fa: ora del server, «time_corrected»" || no "time_corrected -25h" "$RC"
+A1=$(call w1 POST "/api/orders/$Q4/arrive" | py "d['arrived_at']"); A2=$(call w1 POST "/api/orders/$Q4/arrive" "{\"client_key\":\"a5\",\"at\":\"$(ago 60)\"}" | py "d['arrived_at']")
+[ -n "$A1" ] && [ "$A1" = "$A2" ] && ok "secondo arrivo: la risposta riporta l'ora d'arrivo che resta (la prima)" || no "arrivo ripetuto" "$A1 / $A2"
 [ "$(code w1 POST "/api/orders/$Q4/arrive" '{"at":"ieri"}')" = 400 ] && ok "arrivo con ora illeggibile: 400" || no "at illeggibile" "-"
 
 echo "== modulo spento =="
 setmods $TID
 [ "$(code A POST "/api/user-groups/$G1/members/$W1/role" '{"role":"membro"}')" = 403 ] && ok "Interventi spento: ruoli non si cambiano" || no "modulo ruolo" "-"
 [ "$(call A GET /api/user-groups | py "[g for g in d if g['id']=='$G1'][0]['lead']")" = None ] && ok "Interventi spento: nessun «chi guida»" || no "modulo lead" "-"
-[ "$(cb w1 POST "/api/orders/$Q1/start" "{\"version\":$V0,\"client_key\":\"k1\",\"at\":\"$AT1\"}")" = "$R1" ]   && ok "azione già applicata rimandata col modulo spento: stesso esito (risposta persa, non «non applicata»)" || no "replay modulo spento" "-"
+[ "$(cb w1 POST "/api/orders/$Q1/start" "{\"version\":$V0,\"client_key\":\"k1\",\"at\":\"$AT1\"}")" = "$R1" ] \
+  && ok "azione già applicata rimandata col modulo spento: stesso esito (risposta persa, non «non applicata»)" || no "replay modulo spento" "-"
 [ "$(code w1 POST "/api/orders/$Q1/complete" '{"client_key":"k-nuova"}')" = 403 ] && ok "Interventi spento: un'azione nuova dalla coda è rifiutata" || no "modulo nuova" "-"
 setmods $TID interventi
 

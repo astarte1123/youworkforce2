@@ -7023,7 +7023,8 @@
   "assegnare non è un passo dell'operaio": "assigning is not a worker step",
   "avvio dopo la chiusura di un collega: già fatto": "start after a colleague's completion: already done",
   "nessuna ora: ora del server, non corretta": "no time: server time, not corrected",
-  "un'ora fa: vale l'ora del telefono": "an hour ago: the phone time applies"
+  "un'ora fa: vale l'ora del telefono": "an hour ago: the phone time applies",
+  "Questa azione è già in invio: riprova tra poco": "This action is already being sent: try again shortly"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",

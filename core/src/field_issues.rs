@@ -50,16 +50,20 @@ pub async fn order_issue_create(State(st): State<AppState>, h: HeaderMap, Path(i
     let who: Option<String> = sqlx::query_scalar("SELECT COALESCE(full_name,email) FROM app.users WHERE id=$1 AND tenant_id=$2")
         .bind(s.user_id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
     let title = issue_title(kind, &o.get::<String,_>("title"), o.try_get::<Option<String>,_>("site_name").ok().flatten().as_deref());
+    let idem = crate::teams::Idem::new(key, corrected);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // M4: chiave d'azione presa con l'effetto (una segnalazione sola anche con due invii insieme)
+    if !idem.claim(&mut tx, tid, s.user_id).await? { let _ = tx.rollback().await; return Ok(Json(idem.stored(&st, tid, s.user_id).await?)); }
     let rid: Uuid = sqlx::query_scalar("INSERT INTO app.service_requests(tenant_id,client_id,title,description,priority,requester,created_by,kind,source_order_id,site_id,reported_at)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id")
         .bind(tid).bind(o.try_get::<Option<Uuid>,_>("client_id").ok().flatten()).bind(&title).bind(descr).bind(priority)
         .bind(who.as_deref().unwrap_or(&s.email)).bind(s.user_id).bind(kind).bind(id)
         .bind(o.try_get::<Option<Uuid>,_>("site_id").ok().flatten()).bind(when)
         .fetch_one(&mut *tx).await.map_err(ise)?;
+    let out = idem.store(&mut tx, tid, s.user_id, json!({"id":rid})).await?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_from_field", json!({"request_id":rid,"order_id":id,"kind":kind})).await;
-    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, json!({"id":rid})).await))
+    Ok(Json(out))
 }
 
 /// Segnalazioni come le vede l'app: per intervento d'origine oppure quelle fatte da una persona
@@ -172,13 +176,17 @@ pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Pa
     let ct = crate::api::file_kind(&body).filter(|k| k.starts_with("image/"))
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "solo foto (JPEG, PNG o WebP)"))?;
     let filename = q.get("filename").map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+    let idem = crate::teams::Idem::new(key, corrected);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    // M4: chiave d'azione presa con l'effetto (una foto sola anche con due invii insieme)
+    if !idem.claim(&mut tx, tid, s.user_id).await? { let _ = tx.rollback().await; return Ok(Json(idem.stored(&st, tid, s.user_id).await?)); }
     recheck_request_status(&mut tx, tid, id, as_planner).await?;
     let aid: Uuid = sqlx::query_scalar("INSERT INTO app.service_request_attachments(tenant_id,request_id,filename,content_type,data,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,now())) RETURNING id")
         .bind(tid).bind(id).bind(&filename).bind(ct).bind(body.as_ref()).bind(s.user_id).bind(at.map(|_| when)).fetch_one(&mut *tx).await.map_err(ise)?;
+    let out = idem.store(&mut tx, tid, s.user_id, json!({"id":aid})).await?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_attachment_add", json!({"request_id":id,"bytes":body.len()})).await;
-    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, json!({"id":aid})).await))
+    Ok(Json(out))
 }
 /// GET /api/requests/:id/attachments
 pub async fn request_attachments_list(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {

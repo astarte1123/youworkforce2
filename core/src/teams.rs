@@ -134,6 +134,7 @@ pub(crate) async fn idem_get(st: &AppState, tid: Uuid, uid: Uuid, key: &str) -> 
 /// dopo l'autenticazione, prima dei controlli su intervento e permessi: l'azione è già stata applicata e
 /// autorizzata al primo invio; un invio ripetuto (risposta persa per la rete) riceve lo stesso esito anche se
 /// nel frattempo l'intervento è passato ad altri. L'esito è solo di chi chiama (azienda e persona).
+/// Via veloce: la garanzia di «una volta sola» è `Idem::claim`, nella transazione dell'effetto.
 pub(crate) async fn replay(st: &AppState, s: &Session, key: Option<&str>) -> Result<Option<serde_json::Value>, (StatusCode, String)> {
     match (key, s.tenant_id) {
         (Some(k), Some(tid)) => idem_get(st, tid, s.user_id, k).await,
@@ -141,20 +142,58 @@ pub(crate) async fn replay(st: &AppState, s: &Session, key: Option<&str>) -> Res
     }
 }
 
-/// Ricorda l'esito di un'azione applicata (il primo vince).
-pub(crate) async fn idem_put(st: &AppState, tid: Uuid, uid: Uuid, key: &str, result: &serde_json::Value) {
-    if let Err(e) = sqlx::query("INSERT INTO app.client_actions(tenant_id,user_id,client_key,result) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
-        .bind(tid).bind(uid).bind(key).bind(result).execute(&st.owner_pool).await {
-        tracing::warn!(tenant=%tid, user=%uid, "esito dell'azione dal telefono non salvato: {e}");
+type Tx<'c> = sqlx::Transaction<'c, sqlx::Postgres>;
+
+/// Chiave d'azione e ora corretta di un'azione dal telefono, legate alla transazione dell'effetto.
+/// Uso: `claim` all'inizio della transazione (prima dell'effetto), `store` dopo l'effetto e prima del
+/// commit. La riga in `app.client_actions` nasce e si conferma con l'effetto (stessa transazione, con
+/// l'azienda impostata: RLS): due invii contemporanei con la stessa chiave si mettono in fila sulla chiave
+/// primaria, il secondo vede la riga dell'altro e non rifà nulla; un rifiuto o un errore annullano anche
+/// la chiave (un nuovo invio rivaluta).
+pub(crate) struct Idem<'a> { pub key: Option<&'a str>, pub corrected: bool }
+
+impl<'a> Idem<'a> {
+    pub(crate) fn new(key: Option<&'a str>, corrected: bool) -> Self { Idem { key, corrected } }
+    /// Nessuna chiave: azione normale (console, app di oggi).
+    pub(crate) fn none() -> Self { Idem { key: None, corrected: false } }
+    pub(crate) fn queued(&self) -> bool { self.key.is_some() }
+
+    /// Prende la chiave dentro la transazione. `false` = un altro invio con la stessa chiave l'ha già
+    /// applicata (attesa sul suo commit): annullare la transazione e rispondere con `stored`.
+    pub(crate) async fn claim(&self, tx: &mut Tx<'_>, tid: Uuid, uid: Uuid) -> Result<bool, (StatusCode, String)> {
+        let Some(k) = self.key else { return Ok(true) };
+        let r: Option<i32> = sqlx::query_scalar("INSERT INTO app.client_actions(tenant_id,user_id,client_key,result) VALUES($1,$2,$3,'{}'::jsonb)
+                 ON CONFLICT DO NOTHING RETURNING 1")
+            .bind(tid).bind(uid).bind(k).fetch_optional(&mut **tx).await.map_err(crate::api::ise)?;
+        Ok(r.is_some())
+    }
+
+    /// Risposta finale dell'azione riuscita: segna l'ora corretta dal server e, con una chiave, la
+    /// salva sulla riga presa da `claim` (stessa transazione).
+    pub(crate) async fn store(&self, tx: &mut Tx<'_>, tid: Uuid, uid: Uuid, mut out: serde_json::Value) -> Result<serde_json::Value, (StatusCode, String)> {
+        if self.corrected { out["time_corrected"] = serde_json::Value::Bool(true); }
+        if let Some(k) = self.key {
+            sqlx::query("UPDATE app.client_actions SET result=$4 WHERE tenant_id=$1 AND user_id=$2 AND client_key=$3")
+                .bind(tid).bind(uid).bind(k).bind(&out).execute(&mut **tx).await.map_err(crate::api::ise)?;
+        }
+        Ok(out)
+    }
+
+    /// Esito dell'altro invio con la stessa chiave (dopo un `claim` perso).
+    pub(crate) async fn stored(&self, st: &AppState, tid: Uuid, uid: Uuid) -> Result<serde_json::Value, (StatusCode, String)> {
+        let k = self.key.unwrap_or_default();
+        idem_get(st, tid, uid, k).await?
+            .ok_or_else(|| err(StatusCode::CONFLICT, "Questa azione è già in invio: riprova tra poco"))
     }
 }
 
-/// Chiude la risposta di un'azione riuscita: segna l'ora corretta dal server e, con una chiave,
-/// ricorda l'esito.
-pub(crate) async fn idem_done(st: &AppState, tid: Uuid, uid: Uuid, key: Option<&str>, corrected: bool, mut out: serde_json::Value) -> serde_json::Value {
-    if corrected { out["time_corrected"] = serde_json::Value::Bool(true); }
-    if let Some(k) = key { idem_put(st, tid, uid, k, &out).await; }
-    out
+/// Rifiuto in parole di un passo dell'operaio su un intervento nello stato `cur` (azione «non applicata»).
+pub(crate) fn state_refusal(cur: &str) -> (StatusCode, String) {
+    match cur {
+        "annullato" => err(StatusCode::CONFLICT, "L'intervento è stato annullato dal pianificatore: azione non applicata"),
+        "completato" => err(StatusCode::CONFLICT, "L'intervento è già stato chiuso: azione non applicata"),
+        _ => err(StatusCode::CONFLICT, "L'intervento non è nello stato giusto per questo passo: azione non applicata"),
+    }
 }
 
 /// Pulizia: esiti delle azioni dal telefono più vecchi di 7 giorni, azienda per azienda

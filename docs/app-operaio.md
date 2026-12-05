@@ -201,7 +201,10 @@ Lato server della coda senza rete (l'app la userà nella tappa 5; oggi console e
   ripetuto riceve **lo stesso JSON** senza rifare nulla (una foto, una segnalazione, minuti del rapporto
   aggiunti una volta, una riga nel registro attività), anche se nel frattempo l'intervento è passato ad altri o il
   modulo è stato spento (era già applicata: la risposta era solo andata persa). I rifiuti non si ricordano: un
-  nuovo invio li rivaluta.
+  nuovo invio li rivaluta. La chiave si prende **nella stessa transazione dell'effetto** (riga provvisoria in
+  `app.client_actions`, poi la risposta finale, confermate insieme all'effetto): due invii contemporanei con la
+  stessa chiave si mettono in fila e il secondo riceve l'esito del primo; un rifiuto o un errore annullano anche
+  la chiave. Assegna e annulla del pianificatore non accettano chiavi (versione sempre obbligatoria).
   Pulizia dopo 7 giorni, azienda per azienda, ogni ora dal ciclo della notifica dei cambi
   (`teams::purge` da `field_changes::push_loop`).
 - **Ora del telefono** (`at`, facoltativa): vale se non è più di 2 minuti nel futuro e non più vecchia di 24 ore
@@ -217,6 +220,9 @@ Lato server della coda senza rete (l'app la userà nella tappa 5; oggi console e
   lo stesso intervento: il secondo non riceve un errore, una sola chiusura e una sola riga di registro).
   Altrimenti 409 in parole: «L'intervento è stato annullato dal pianificatore: azione non applicata», «…è già
   stato chiuso…», «…non è nello stato giusto per questo passo…».
+- **Arrivo**: risponde con l'ora d'arrivo che resta (la prima, un secondo arrivo non la sposta). Intervento
+  annullato o non ancora assegnato → 409 in parole («…annullato dal pianificatore: azione non applicata»),
+  anche senza chiave; intervento già chiuso → `already:true`.
 - Registro attività: `order_start` (nuovo), `order_complete` e `order_arrive` con l'ora dell'azione e
   `time_corrected`.
 
