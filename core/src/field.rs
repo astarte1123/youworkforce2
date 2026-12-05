@@ -763,6 +763,9 @@ pub async fn order_start(State(st): State<AppState>, h: HeaderMap, Path(id): Pat
     let s = require_tenant(&st, &h).await?;
     // CA-7: avvia l'assegnatario, un membro del gruppo assegnato o il pianificatore (stessa regola ovunque)
     order_edit_allowed(&st, &s, id).await?;
+    // App operaio M4: negli interventi di squadra, con «Un telefono per squadra» o «Ognuno il suo
+    // telefono», avvia solo chi guida (o il pianificatore; nessuno guida = chiunque della squadra)
+    crate::teams::may_lead(&st, &s, id, st.clock.now()).await?;
     // avvio lavoro = timestamp dedicato (distinto dall'arrivo). CA-14: tempo di dominio dallo stesso
     // orologio dell'arrivo (st.clock), non dal now() SQL. PL-13 (audit 30/11/2026): scritto nella
     // STESSA modifica del passaggio a «in corso» (prima in una seconda scrittura senza updated_at:
@@ -774,6 +777,7 @@ pub async fn order_complete(State(st): State<AppState>, h: HeaderMap, Path(id): 
     // CA-1: prima chiunque nel tenant poteva completare qualunque ordine. Ora solo chi lo esegue
     // (assegnatario o membro del gruppo assegnato) o il pianificatore.
     let tid = order_edit_allowed(&st, &s, id).await?;
+    crate::teams::may_lead(&st, &s, id, st.clock.now()).await?; // M4: chiude solo chi guida (come l'avvio)
     let outcome = b.outcome.clone().unwrap_or_default();
     let r = order_transition(&st, &s, id, &b, "completato", Some("outcome"), Some(SetVal::Txt(outcome)), &["in_corso"]).await?;
     audit(&st, tid, &s.email, "order_complete", json!({"order":id})).await;
@@ -882,6 +886,11 @@ pub async fn order_arrive(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     let s = require_tenant(&st, &h).await?;
     let tid = order_edit_allowed(&st, &s, id).await?;
     let now = st.clock.now();
+    // App operaio M4: con «Un telefono per squadra» l'arrivo della squadra lo registra chi guida
+    // (con «Ognuno il suo telefono» l'arrivo resta di ognuno: è la sua presenza)
+    if crate::teams::team_mode(&st, tid).await == crate::teams::TeamMode::TelefonoSquadra {
+        crate::teams::may_lead(&st, &s, id, now).await?;
+    }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     sqlx::query("UPDATE app.work_orders SET arrived_at=COALESCE(arrived_at,$2), updated_at=now() WHERE id=$1 AND state IN ('assegnato','in_corso')")
         .bind(id).bind(now).execute(&mut *tx).await.map_err(ise)?;

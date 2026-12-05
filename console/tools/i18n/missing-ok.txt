@@ -425,3 +425,8 @@ Sei un analista di YouWorkforce. Scrivi il COMMENTO di un report sull'ambito ind
 Condominio Le Querce
 Potatura siepi
 Lavoro extra · Potatura siepi · Condominio Le Querce
+# App operaio M4: dati di prova dei test di teams.rs e riga di log
+Marco Bianchi
+Luca Ferri
+vice caposquadra, Luca Ferri
+chi guida la squadra non letto: {0}

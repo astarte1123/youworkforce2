@@ -33,6 +33,7 @@ mod catalogs; // cataloghi di prodotto nel DB gestiti dal superadmin: tipi di ev
 mod sites; // servizio core: sedi e asset/mezzi condivisi
 mod iam; // servizio core: permessi (capability) e ruoli personalizzati
 mod users; // servizio core: identità/utenti (CRUD anagrafica + ACL sedi); login/sessione restano in api.rs
+mod teams; // App operaio M4: modalità delle squadre, chi guida (caposquadra/vice), rifiuti a chi non guida
 mod settings; // Fase P collaudo: parametri di funzionamento da UI (azienda + piattaforma), registro unico
 mod webpush; // SL-13: notifica push del «Stai bene?» (eccezione approvata alla regola self-contained)
 mod compliance; // sigillo «Privacy e sicurezza verificate»: controlli automatici, codici di verifica dei documenti, esito dei backup
@@ -418,6 +419,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/user-groups/:id", post(groups::update_user_group).delete(groups::delete_user_group))
         .route("/api/user-groups/:id/members", post(groups::user_group_member_add))
         .route("/api/user-groups/:id/members/:uid", axum::routing::delete(groups::user_group_member_del))
+        .route("/api/user-groups/:id/members/:uid/role", post(groups::user_group_member_role))
         .route("/api/capabilities", get(iam::list_capabilities).post(iam::set_capability).delete(iam::reset_capabilities))
         .route("/api/custom-roles", get(iam::list_custom_roles).post(iam::create_custom_role))
         .route("/api/custom-roles/:id", post(iam::update_custom_role).delete(iam::delete_custom_role))

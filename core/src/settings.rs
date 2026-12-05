@@ -138,6 +138,12 @@ pub const PARAMS: &[Param] = &[
         label: "Notifiche dei cambi: silenzio fino alle",
         help: "A quest'ora (ora locale dell'azienda) finisce il silenzio e partono le notifiche dei cambi rimaste in attesa.",
         unit: "ora del giorno (0-23)", kind: Kind::Int { min: 0, max: 23, zero_off: false }, default_int: 7, default_text: "", env_fallback: None },
+    // App operaio M4 (decisione PO 05/12/2026): predefinito «Come oggi», nessuna azienda cambia finché l'admin non sceglie
+    Param { key: "campo.modo_squadre", scope: Scope::Tenant, module: Some("interventi"), section: "Interventi",
+        label: "Come lavorano le squadre",
+        help: "Vale per gli interventi assegnati a una squadra. Quelli assegnati a una persona non cambiano: fa tutto lei. «Come oggi»: chiunque della squadra registra arrivo, avvio e chiusura. Nessun caposquadra e nessuna presenza personale. «Un telefono per squadra»: il caposquadra registra arrivo, avvio, chiusura e chi c'era, con l'entrata e l'uscita di ognuno. Gli altri vedono la giornata; SOS e «Stai bene?» restano a tutti. «Ognuno il suo telefono»: ognuno segna la propria entrata e uscita. Il caposquadra avvia e chiude l'intervento e corregge le presenze di chi se ne dimentica. Caposquadra e vice si indicano in Squadre. Se il caposquadra è assente guida il vice; se mancano tutti e due, chiunque della squadra può avviare e chiudere. Le presenze danno a ognuno le sue ore anche sugli interventi di squadra (registro ore e consuntivi).",
+        unit: "", kind: Kind::Choice { options: &[("come_oggi", "Come oggi"), ("telefono_squadra", "Un telefono per squadra"), ("ognuno", "Ognuno il suo telefono")] },
+        default_int: 0, default_text: "come_oggi", env_fallback: None },
     Param { key: "accesso.console_ore", scope: Scope::Tenant, module: None, section: "Accesso",
         label: "Durata dell'accesso alla console",
         help: "Dopo queste ore dall'accesso la console chiede di nuovo la password, anche se è in uso. Per una centrale operativa con turni lunghi conviene un valore pari alla durata del turno. Vale dal prossimo accesso.",
@@ -887,6 +893,11 @@ mod tests {
         assert_eq!(validate(dl, &json!("en")).unwrap(), json!("en"));
         assert!(validate(dl, &json!("fr")).unwrap_err().contains("Italiano, English"));
         assert!(validate(dl, &json!(1)).is_err());
+        // M4: come lavorano le squadre, predefinito «Come oggi»
+        let ms = param("campo.modo_squadre").unwrap();
+        assert_eq!(ms.default_text, "come_oggi");
+        assert_eq!(validate(ms, &json!("ognuno")).unwrap(), json!("ognuno"));
+        assert!(validate(ms, &json!("tutti")).unwrap_err().contains("Un telefono per squadra"));
         // superadmin: mai sotto 12
         assert!(validate(param("sicurezza.password_superadmin_min").unwrap(), &json!(8)).is_err());
         // UI-06: servizi di mappe e indirizzi, predefinito nessuno, solo https con server semplice

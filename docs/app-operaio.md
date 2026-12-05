@@ -12,7 +12,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | da fare |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli fatti (05/12/2026) |
 
 Restano da decidere con il PO:
 
@@ -153,6 +153,39 @@ Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m3-design.md`; bozza gra
 - **App**: riquadro in cima a «Oggi» con «Ho visto», etichette nella sequenza, la scheda aperta
   segna visti i suoi cambi; si aggiorna al ritorno in primo piano e all'arrivo della notifica. Cache
   del service worker `yw-worker-rt-v4`.
+
+## M4 — Caposquadra, presenze e senza rete (in corso, 05/12/2026)
+
+Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m4-design.md`, piano
+`docs/superpowers/plans/2026-12-05-app-operaio-m4.md`. Prove `qa/team-presence-e2e.sh`.
+
+### Modalità e ruoli (tappa 1)
+
+- **Come lavorano le squadre** (Parametri → Interventi, `campo.modo_squadre`, modulo Interventi): vale solo
+  per gli interventi **di squadra** (assegnati a un gruppo e a nessuna persona). «Come oggi» (predefinito:
+  nessuna azienda cambia finché l'admin non sceglie) = chiunque della squadra registra arrivo, avvio e
+  chiusura; «Un telefono per squadra» = arrivo, avvio e chiusura solo di chi guida; «Ognuno il suo
+  telefono» = avvio e chiusura solo di chi guida, l'arrivo resta di ognuno (sarà la sua presenza).
+- **Ruolo nella squadra** (mig 0206, `app.user_group_members.role`): caposquadra, vice o membro
+  (predefinito). Al più un caposquadra e un vice per squadra (indici unici nel DB): un secondo dà 409
+  «La squadra ha già un caposquadra». `POST /api/user-groups/:id/members/:uid/role {"role"}` (permesso
+  «gestire gli utenti», modulo Interventi acceso; registro attività `group_member_role` con prima/dopo).
+- **Chi guida** (`core/src/teams.rs`, calcolato e mai salvato): il caposquadra se non è assente, altrimenti
+  il vice se non è assente, altrimenti **nessuno = chiunque della squadra** (la squadra non si blocca mai).
+  Le assenze (`app.worker_absences`) si leggono all'ora dell'azione; il ruolo com'è adesso. Chi è
+  disattivato o anonimizzato non guida. Il pianificatore (sedi permesse) può sempre tutto, come prima.
+- **Rifiuti**: `order_start` e `order_complete` (e `order_arrive` solo in «Un telefono per squadra»)
+  chiamano `may_lead` dopo il controllo di sempre (`order_edit_allowed`); chi non guida riceve 403 con
+  il nome di chi guida, es. «Arrivo, avvio e chiusura di questo intervento li registra il caposquadra,
+  Marco Bianchi, dal suo telefono». Interventi di una persona sola: invariati.
+- **Elenco gruppi** (`GET /api/user-groups`): per membro `name`, `role` e `absent_kind` (ferie, malattia,
+  permesso, assenza o nulla: assenza di oggi nel fuso dell'azienda); per gruppo `lead`
+  (`{"user_id","name","anyone"}`: chi guida adesso; nullo con Interventi spento).
+- **Schema già pronto per le tappe successive** (mig 0206): `app.work_order_presence` (tratti di
+  presenza, al più uno aperto per intervento e persona), `app.client_actions` (azioni dal telefono già
+  applicate, per i doppioni della coda senza rete), entrambe con isolamento per azienda e riferimenti
+  solo alla propria azienda; la vista `app.work_hours` prende una riga «intervento» per ogni tratto chiuso
+  degli interventi di squadra completati (gli interventi di una persona restano come prima).
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

@@ -16,6 +16,8 @@ esistenti, che restano intatti e con la loro semantica:
 - `app.user_groups(id, tenant_id, name, kind, labels jsonb, created_at)` — `UNIQUE(tenant_id,name)`.
   `kind` libero (squadra/reparto/zona/turno…), `labels` per metadati futuri.
 - `app.user_group_members(tenant_id, group_id, user_id, added_at)` — PK `(group_id,user_id)`.
+  Mig 0206 (app operaio M4): `role` caposquadra | vice | membro (predefinito), al più un caposquadra e
+  un vice per gruppo (indici unici parziali). Vedi `docs/app-operaio.md` (M4).
 - **RLS** `tenant_isolation` su entrambe + `GRANT … TO app_rt`. FK `ON DELETE CASCADE`
   (cancellare un gruppo svuota i suoi membri; cancellare un utente lo toglie dai gruppi).
 
@@ -23,12 +25,13 @@ esistenti, che restano intatti e con la loro semantica:
 
 | Metodo | Rotta | Azione |
 |---|---|---|
-| GET  | `/api/user-groups` | elenco gruppi + membri |
+| GET  | `/api/user-groups` | elenco gruppi + membri (con `name`, `role`, `absent_kind` di oggi) e `lead` (chi guida adesso; nullo con Interventi spento) |
 | POST | `/api/user-groups` | crea `{name, kind?, labels?}` |
 | POST | `/api/user-groups/:id` | rinomina/aggiorna `{name, kind?, labels?}` |
 | DELETE | `/api/user-groups/:id` | elimina (cascade membri) |
 | POST | `/api/user-groups/:id/members` | aggiunge `{user_id}` (idempotente) |
 | DELETE | `/api/user-groups/:id/members/:uid` | rimuove |
+| POST | `/api/user-groups/:id/members/:uid/role` | ruolo nel gruppo `{role}` (caposquadra/vice/membro; modulo Interventi; 409 se c'è già) |
 | POST | `/api/groups/:id/members/import` | **importa** i membri di un gruppo condiviso in un **gruppo di allarme** `{user_group_id}` |
 
 L'import dimostra il riuso **senza accoppiare i modelli**: legge `user_group_members` e inserisce
