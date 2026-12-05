@@ -11,7 +11,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 |---|---|---|
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
-| M3 | Cambi di programma: avviso in app (badge «cambiato») e poi notifiche push dal nostro server | da fare |
+| M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
 | M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | da fare |
 
 Restano da decidere con il PO:
@@ -119,6 +119,35 @@ Progetto: `docs/superpowers/specs/2026-12-04-app-operaio-m2-design.md`; bozza gr
   mostra le foto in Prima / Dopo / Durante e altre e le «Segnalazioni dal campo».
 - **Fuori da M2:** prima e dopo nel PDF per il cliente (oggi non esiste un PDF del rapporto
   d'intervento: funzione nuova, da decidere).
+
+## M3 — Cambi di programma (05/12/2026)
+
+Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m3-design.md`; bozza grafica approvata
+(**opzione 1 «Riepilogo in cima»**) https://claude.ai/artifact/FiaGTC8bqaxUmo5rtQz25T. Decisione PO
+05/12: la notifica push vale anche per «programma cambiato». Prove `qa/field-changes-e2e.sh`.
+
+- **Registro** (mig 0204): un trigger su `app.work_orders` scrive `app.work_order_changes` per ogni
+  via di modifica (console, assegnazioni, annullamento, pianificazione automatica, manutenzioni,
+  integrazioni). Contano giorno/orario, sede, istruzioni, attività/quantità, persona o squadra,
+  annullamento; non contano titolo, priorità, avanzamento dell'operaio, rapporto, foto. I destinatari
+  (persona + membri dei gruppi assegnati) si fissano al momento del cambio: chi entra dopo in squadra
+  non riceve i cambi già fatti. Chi ha cambiato: `db::begin_tenant_by` (`yw.actor`); l'anonimizzazione
+  imposta `yw.change_kind='sistema'` e non registra.
+- **Operaio**: `GET /api/my/changes` (cambi non visti fusi per intervento: prima = il valore già
+  visto, dopo = lo stato attuale; tipi cambiato/nuovo/tolto/annullato; solo da oggi a 14 giorni),
+  `POST /api/my/changes/seen` (`{"all":true}` o `{"order_ids":[…]}`), `change` su ogni intervento di
+  `GET /api/my/day`. Il testo si compone nell'app (IT/EN) dalle parti strutturate.
+- **Console**: `GET /api/orders/:id/changes` → cambi con chi li ha fatti e, per persona, visto
+  alle / non ancora e notifiche attive.
+- **Notifica**: ciclo proprio in `core/src/field_changes.rs` (`push_loop`, sorvegliato in `main.rs`,
+  separato da allarmi, escalation e dispositivi): ogni 20 s, se l'ultimo cambio dell'azienda ha più di
+  60 s (raggruppa la pianificazione automatica), una push `{"k":"programma"}` a ogni persona con
+  cambi non visti. Nelle ore di silenzio aspetta; con il parametro spento i cambi restano solo in app;
+  con Interventi spento i cambi in attesa si scartano. La push si iscrive se è attivo Interventi o il
+  modulo del «Stai bene?»: i due usi non dipendono l'uno dall'altro (`webpush::push_uses`).
+- **App**: riquadro in cima a «Oggi» con «Ho visto», etichette nella sequenza, la scheda aperta
+  segna visti i suoi cambi; si aggiorna al ritorno in primo piano e all'arrivo della notifica. Cache
+  del service worker `yw-worker-rt-v4`.
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

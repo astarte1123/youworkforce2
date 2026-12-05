@@ -780,7 +780,7 @@ pub async fn planning_apply(State(st): State<AppState>, h: HeaderMap, Path(id): 
     // 2) applicazione in una transazione: prima si liberano i mezzi di tutte le voci (si scambiano
     //    di orario tra loro), poi ogni voce con un punto di ripristino; i mezzi di una voce fallita
     //    tornano come prima.
-    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let mut tx = db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(ise)?;
     let ids: Vec<Uuid> = ok_items.iter().map(|r| r.get("work_order_id")).collect();
     let old = sqlx::query("SELECT work_order_id, asset_id, starts_at, ends_at FROM app.asset_bookings WHERE work_order_id = ANY($1)").bind(&ids).fetch_all(&mut *tx).await.map_err(ise)?;
     let mezzi_on = module_active(&st, tid, "mezzi").await;

@@ -78,6 +78,8 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     let mut prev: Option<(f64, f64)> = depot.as_ref().map(|d| (d.1, d.2));
     let (mut tot_travel, mut tot_km, mut tot_work) = (0i64, 0.0f64, 0i64);
     let mut items = vec![];
+    // App operaio M3: segno «cambiato/nuovo» sugli interventi con cambi non ancora visti
+    let marks = crate::field_changes::day_marks(&st, tid, s.user_id).await?;
     let mut zones: BTreeMap<String, Value> = BTreeMap::new();
     for (k, o) in orders.iter().enumerate() {
         let id: Uuid = o.get("id");
@@ -112,7 +114,8 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
             "team": o.try_get::<Option<String>,_>("team").ok().flatten(), "assignee": o.try_get::<Option<String>,_>("assignee").ok().flatten(),
             "mine": o.try_get::<Option<Uuid>,_>("assigned_user").ok().flatten() == Some(s.user_id), "client": o.try_get::<Option<String>,_>("client").ok().flatten(),
             "arrived_at": o.try_get::<Option<DateTime<Utc>>,_>("arrived_at").ok().flatten(), "work_started_at": o.try_get::<Option<DateTime<Utc>>,_>("work_started_at").ok().flatten(),
-            "updated_at": o.get::<DateTime<Utc>,_>("updated_at"), "assets": assets, "weather": weather, "weather_warnings": warnings}));
+            "updated_at": o.get::<DateTime<Utc>,_>("updated_at"), "assets": assets, "weather": weather, "weather_warnings": warnings,
+            "change": marks.get(&id).cloned().unwrap_or(Value::Null)}));
     }
     // rientro al deposito
     if let (Some(p), Some(d)) = (prev, depot.as_ref()) { if !items.is_empty() { let (m, k) = crate::planning::travel_min(&settings, p, (d.1, d.2)); tot_travel += m; tot_km += k; } }

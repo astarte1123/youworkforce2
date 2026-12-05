@@ -3640,7 +3640,7 @@ pub async fn create_order(State(st): State<AppState>, h: HeaderMap, Json(b): Jso
     // proposta valida della stessa persona il fornitore e «testo cambiato»; un testo dell'AI senza proposta resta marcato
     let mark = crate::ai_centrale::ai_draft_mark(&st, &s, &["intervento"], None, b.ai_draft_id,
         &crate::ai_campo::order_ai_text(&b.title, b.instructions.as_deref().unwrap_or(""))).await?;
-    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let mut tx = db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(ise)?;
     let row = sqlx::query(
         "INSERT INTO app.work_orders(tenant_id,site_id,title,instructions,assigned_user,assigned_group,state,created_by,scheduled_start,scheduled_end,priority,checklist,client_id,
                                      activity_type_id,quantity,estimated_minutes,is_extra,origin,ai_provider,ai_edited)
@@ -3718,7 +3718,7 @@ pub async fn edit_order(State(st): State<AppState>, h: HeaderMap, Path(id): Path
     if !replans { soften_safety(&mut vs); }
     let forced = enforce_safety(&force_req(&h), &vs, "modifica dell'intervento")?;
     let se = if se.is_none() && new_end != cur.try_get::<Option<chrono::DateTime<chrono::Utc>>,_>("scheduled_end").ok().flatten() { new_end } else { se };
-    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let mut tx = db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(ise)?;
     // COALESCE mantiene i valori esistenti quando il campo non è passato; clear_schedule/clear_group azzerano.
     let n = sqlx::query(
         "UPDATE app.work_orders SET

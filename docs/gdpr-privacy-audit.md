@@ -69,8 +69,9 @@ prima). Tracciato in audit (`gdpr_anonymize`).
 
 ## Notifiche push dell'app (SL-13, decisione PO 30/11/2026)
 
-Unica eccezione approvata alla regola self-contained, limitata al preavviso di immobilità «Stai
-bene?» (e alla notifica di prova che il lavoratore lancia da sé):
+Eccezione approvata alla regola self-contained, limitata al preavviso di immobilità «Stai bene?»
+(e alla notifica di prova che il lavoratore lancia da sé) e, dal 05/12/2026 (decisione PO per M3),
+all'avviso «Il tuo programma è cambiato» dell'app operaio (codice `programma`, senza altri dati):
 
 - **A chi va**: al servizio push del browser del telefono (Google FCM, Apple, Mozilla, Microsoft),
   che la recapita al telefono. Si invia solo verso indirizzi https di questi servizi (controllo
@@ -83,7 +84,9 @@ bene?» (e alla notifica di prova che il lavoratore lancia da sé):
   e chiavi pubbliche del browser, esito dell'ultimo invio). Si cancella con la persona o l'azienda,
   quando il servizio push risponde che l'iscrizione non esiste più, o se la persona la revoca.
 - **Base e controllo**: il lavoratore la attiva consentendo le notifiche nell'app (può revocarle dal
-  browser); l'azienda può spegnerla con il parametro «Notifica push del «Stai bene?»».
+  browser); l'azienda può spegnerla con il parametro «Notifica push del «Stai bene?»» e, per i cambi
+  di programma, con «Notifica sul telefono quando cambia il programma» (Parametri → Interventi). I due
+  usi sono indipendenti: l'iscrizione del telefono è ammessa se è attivo il modulo di almeno uno dei due.
 
 Opt-out dei recapiti (ES-11/ES-13): lo STOP o il 9 confermato li annulla solo la persona (START o
 codice confermato nell'app); l'amministratore può solo chiedere la riverifica (registro attività
@@ -148,6 +151,19 @@ segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sed
 - **Anonimizzazione** di chi ha segnalato: le segnalazioni restano (sono dell'azienda) con lo
   pseudonimo al posto del nome in «richiedente», e la riga «Segnalato da … durante …» delle
   istruzioni degli interventi creati dalle sue segnalazioni prende lo pseudonimo.
+
+## Cambi di programma (M3, 05/12/2026)
+
+- **Cosa si registra** (`app.work_order_changes`, mig 0204, scritto da un trigger sugli interventi):
+  intervento, quando, chi ha fatto il cambio (id della persona, vuoto per i lavori automatici),
+  valori prima/dopo di orario, sede, attività, quantità, stato e persona o squadra assegnata, un'impronta
+  (md5) delle istruzioni — non il testo — e gli id delle persone coinvolte prima e dopo.
+- **Chi ha visto** (`app.work_order_change_seen`): persona, cambio, quando l'ha visto. Lo leggono chi
+  pianifica e chi vede l'intervento in console («Cambi comunicati agli operai»), mai gli altri operai.
+- **Modifiche di sistema escluse**: l'anonimizzazione riscrive le istruzioni senza registrare un cambio.
+- **Conservazione**: 90 giorni, o meno se la ritenzione privacy dell'azienda è più breve; si cancella
+  anche con l'intervento, la persona (visto) o l'azienda.
+- **Moduli**: con Interventi spento i cambi in attesa si scartano (né app né notifica).
 
 ## Ritenzione dati
 

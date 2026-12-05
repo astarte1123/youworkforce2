@@ -19,6 +19,7 @@ mod dashboard; // servizio core: dashboard unica configurabile (widget + layout 
 mod privacy; // servizio core: GDPR, elenco utenti, ritenzione, registro attività (audit)
 mod groups; // servizio core: gruppi di persone condivisi (CRUD + membri)
 mod metno; // Fase 4b: previsioni da MET Norway (fonte scelta per tenant, unica connessione esterna oltre all'AI)
+mod field_changes; // app dell'operaio M3: cambi di programma (registro, «Ho visto», console, notifica)
 mod field_issues; // app dell'operaio M2: segnalazioni dal campo (problema / lavoro extra) e foto delle richieste
 mod myday; // app dell'operaio: «la mia giornata» (interventi in ordine, squadra, mezzi, meteo, giro)
 mod autentika; // login con Autentika (IdP OIDC di YouCo), affiancato al login con password
@@ -314,6 +315,17 @@ async fn run() -> anyhow::Result<()> {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     }); }
+    // App operaio M3: notifica «programma cambiato» su un ciclo PROPRIO, sorvegliato: un servizio push
+    // lento o un errore qui non tocca allarmi, escalation e dispositivi.
+    { let pst = st.clone(); tokio::spawn(async move {
+        loop {
+            match tokio::spawn(field_changes::push_loop(pst.clone())).await {
+                Err(e) => tracing::error!("ciclo notifiche dei cambi terminato ({e}): riavvio tra 2 s"),
+                Ok(()) => tracing::error!("ciclo notifiche dei cambi uscito: riavvio tra 2 s"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    }); }
     // sigillo privacy e sicurezza: ricalcolo all'avvio e ogni ora
     tokio::spawn(compliance::compliance_loop(st.clone()));
     tokio::spawn(worker::system_watchdog_loop(st.clone()));
@@ -380,6 +392,9 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/auth/providers", get(api::auth_providers))
         .route("/api/my/day", get(api::my_day))
         .route("/api/my/issues", get(api::my_issues))
+        .route("/api/my/changes", get(field_changes::my_changes))
+        .route("/api/my/changes/seen", post(field_changes::my_changes_seen))
+        .route("/api/orders/:id/changes", get(field_changes::order_changes))
         .route("/api/my/contact-reactivate", get(api::my_contact_status).post(api::my_contact_reactivate)) // ES-11
         .route("/api/my/contact-reactivate/confirm", post(api::my_contact_reactivate_confirm))
         .route("/api/push/vapid", get(api::push_vapid_key)) // SL-13
@@ -723,6 +738,7 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/diary/transcribe", post(api::diary_transcribe))
         .route("/api/stream", get(api::stream))
         .route("/api/_test/advance", post(api::test_advance))
+        .route("/api/_test/push-cambi", post(field_changes::test_push_pass))
         .route("/api/_test/iot-watchdog", post(api::test_iot_watchdog))
         .route("/api/_test/maintenance-autogen", post(api::test_maintenance_autogen))
         .route("/api/_test/gps-silence-watchdog", post(api::test_gps_silence_watchdog))

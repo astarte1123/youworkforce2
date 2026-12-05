@@ -695,7 +695,7 @@ pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &
     let tid = s.tenant_id.unwrap();
     // CA-21: nessuna transizione d'ordine con il modulo spento (anche assegna/annulla)
     if !module_active(st, tid, "interventi").await { return Err(err(StatusCode::FORBIDDEN, "modulo interventi non abilitato")); }
-    let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
+    let mut tx = db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(ise)?;
     // version/state check dentro l'UPDATE (concorrenza ottimistica). `to`/`from_states` sono
     // costanti interne; il valore utente (outcome/reason/assigned_user) è bindato come $3.
     let states = from_states.iter().map(|x| format!("'{x}'")).collect::<Vec<_>>().join(",");

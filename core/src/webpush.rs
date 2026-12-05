@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
-use crate::api::{R, require_tenant, require_any_module, ise, err, audit};
+use crate::api::{R, require_tenant, ise, err, audit};
 use crate::state::AppState;
 
 fn b64u(d: &[u8]) -> String { base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(d) }
@@ -210,22 +210,41 @@ pub(crate) fn push_prewarn(st: &AppState, tid: Uuid, uid: Uuid, alarm_in_s: i64)
 }
 
 // ----------------------------- API dell'app del lavoratore -----------------------------
+/// Usi ammessi della notifica push per l'azienda (decisioni PO SL-13 30/11 e M3 05/12/2026):
+/// (preavviso «Stai bene?» con immobilità attiva e parametro acceso, cambi di programma con
+/// Interventi attivo e parametro acceso). I due usi sono indipendenti: spegnere un modulo non toglie l'altro.
+pub(crate) async fn push_uses(st: &AppState, tid: Uuid) -> (bool, bool) {
+    let mut imm = false;
+    for m in crate::modules::feature_modules("immobility") { if crate::api::module_active(st, tid, m).await { imm = true; break; } }
+    let stai_bene = imm && crate::settings::tenant_int(st, tid, "sicurezza.push_stai_bene").await != 0;
+    let cambi = crate::api::module_active(st, tid, "interventi").await && crate::settings::tenant_int(st, tid, "campo.push_cambi").await != 0;
+    (stai_bene, cambi)
+}
+/// Iscrizione e prova del telefono: servono i moduli di almeno uno dei due usi (i parametri spenti
+/// non bloccano l'iscrizione: decidono solo se offrire e mandare la notifica).
+async fn require_push_use(st: &AppState, tid: Uuid) -> Result<(), (StatusCode, String)> {
+    for m in crate::modules::feature_modules("immobility").iter().chain(["interventi"].iter()) {
+        if crate::api::module_active(st, tid, m).await { return Ok(()); }
+    }
+    Err(err(StatusCode::FORBIDDEN, "notifiche non previste per la tua azienda"))
+}
 pub async fn push_vapid_key(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
-    require_any_module(&st, tid, crate::modules::feature_modules("immobility")).await?; // il «Stai bene?» esiste solo con l'immobilità
-    let enabled = crate::settings::tenant_int(&st, tid, "sicurezza.push_stai_bene").await != 0;
+    require_push_use(&st, tid).await?; // «Stai bene?» (immobilità) o cambi di programma (Interventi, M3)
+    let (stai_bene, cambi) = push_uses(&st, tid).await;
+    let enabled = stai_bene || cambi;
     let key = if enabled { vapid_keys(&st).await.map(|k| k.0) } else { None };
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM app.push_subscriptions WHERE tenant_id=$1 AND user_id=$2")
         .bind(tid).bind(s.user_id).fetch_one(&st.owner_pool).await.map_err(ise)?;
-    Ok(Json(json!({"enabled": enabled && key.is_some(), "public_key": key, "subscriptions": n})))
+    Ok(Json(json!({"enabled": enabled && key.is_some(), "public_key": key, "subscriptions": n, "uses": {"stai_bene": stai_bene, "cambi": cambi}})))
 }
 #[derive(Deserialize)] pub struct SubKeys { pub p256dh: String, pub auth: String }
 #[derive(Deserialize)] pub struct SubReq { pub endpoint: String, pub keys: SubKeys }
 pub async fn push_subscribe(State(st): State<AppState>, h: HeaderMap, Json(b): Json<SubReq>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
-    require_any_module(&st, tid, crate::modules::feature_modules("immobility")).await?; // il «Stai bene?» esiste solo con l'immobilità
+    require_push_use(&st, tid).await?; // «Stai bene?» (immobilità) o cambi di programma (Interventi, M3)
     if b.endpoint.len() > 1000 || !endpoint_allowed(&b.endpoint, test_install()) {
         return Err(err(StatusCode::BAD_REQUEST, "servizio di notifica del telefono non riconosciuto"));
     }
@@ -244,7 +263,7 @@ pub async fn push_subscribe(State(st): State<AppState>, h: HeaderMap, Json(b): J
 pub async fn push_unsubscribe(State(st): State<AppState>, h: HeaderMap, Json(b): Json<UnsubReq>) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
-    require_any_module(&st, tid, crate::modules::feature_modules("immobility")).await?; // il «Stai bene?» esiste solo con l'immobilità
+    require_push_use(&st, tid).await?; // «Stai bene?» (immobilità) o cambi di programma (Interventi, M3)
     sqlx::query("DELETE FROM app.push_subscriptions WHERE tenant_id=$1 AND user_id=$2 AND endpoint=$3")
         .bind(tid).bind(s.user_id).bind(&b.endpoint).execute(&st.owner_pool).await.map_err(ise)?;
     Ok(Json(json!({"ok":true})))
@@ -253,7 +272,7 @@ pub async fn push_unsubscribe(State(st): State<AppState>, h: HeaderMap, Json(b):
 pub async fn push_test(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?;
     let tid = s.tenant_id.unwrap();
-    require_any_module(&st, tid, crate::modules::feature_modules("immobility")).await?; // il «Stai bene?» esiste solo con l'immobilità
+    require_push_use(&st, tid).await?; // «Stai bene?» (immobilità) o cambi di programma (Interventi, M3)
     let (ok, n) = send_to_user(&st, tid, s.user_id, &json!({"k":"prova"}), 60).await;
     if n == 0 { return Err(err(StatusCode::BAD_REQUEST, "notifiche non attivate su questo telefono")); }
     Ok(Json(json!({"ok": ok > 0, "delivered": ok, "subscriptions": n})))

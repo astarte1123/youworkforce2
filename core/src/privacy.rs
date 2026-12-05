@@ -174,6 +174,8 @@ pub async fn gdpr_anonymize(State(st): State<AppState>, h: HeaderMap, Path(uid):
     // AC-06: il registro attività è in sola aggiunta; l'anonimizzazione (obbligo di legge) è una delle
     // due sole operazioni che possono riscriverlo, e lo dichiara per questa transazione.
     sqlx::query("SELECT set_config('app.audit_maintenance','on',true)").execute(&mut *tx).await.map_err(ise)?;
+    // App operaio M3: la riscrittura delle istruzioni qui sotto è tecnica, non un cambio di programma
+    sqlx::query("SELECT set_config('yw.change_kind','sistema',true)").execute(&mut *tx).await.map_err(ise)?;
     sqlx::query("UPDATE app.users SET email=$2, phone=NULL, pass_hash=$3, phone_verified_at=NULL, phone_verify_code=NULL,
                  phone_verify_expires=NULL, phone_opt_out_at=NULL, cal_color=NULL, full_name=NULL, anonymized_at=now() WHERE id=$1 AND tenant_id=$4")
         .bind(uid).bind(&anon_email).bind(&lock).bind(tid).execute(&mut *tx).await.map_err(ise)?;
