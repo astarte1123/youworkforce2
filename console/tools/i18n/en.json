@@ -7147,7 +7147,32 @@
   "Non riesco a salvarla sul telefono: riprova": "I cannot save it on the phone: try again",
   "Rapporto non ancora arrivato al server: salvato sul telefono. Conferma chi c'era per chiudere": "Report not yet received by the server: saved on the phone. Confirm who was there to close",
   "Rapporto ripreso dalla bozza sul telefono: controllalo e invialo.": "Report restored from the draft on the phone: check it and send it.",
-  "Un tocco basta: l’azione è già stata presa": "One tap is enough: the action has already been taken"
+  "Un tocco basta: l’azione è già stata presa": "One tap is enough: the action has already been taken",
+  "Assente oggi": "Absent today",
+  "Caposquadra e vice si indicano in Persone e permessi → Gruppi, nella scheda della squadra. Se il caposquadra è assente guida il vice; se mancano tutti e due, chiunque della squadra può avviare e chiudere.": "Team leader and deputy are set in People and permissions → Groups, on the team's card. If the team leader is absent the deputy leads; if both are missing, anyone in the team can start and complete.",
+  "Chi guida oggi": "Who leads today",
+  "Chi guida oggi:": "Who leads today:",
+  "Chi guida oggi: chiunque della squadra": "Who leads today: anyone in the team",
+  "Chiunque della squadra registra arrivo, avvio e chiusura. Nessun caposquadra e nessuna presenza personale.": "Anyone in the team records arrival, start and completion. No team leader and no personal attendance.",
+  "Entrata e uscita di ognuno: danno a ognuno le sue ore anche sugli interventi di squadra.": "Everyone's check-in and check-out: they give each person their own hours on team work orders too.",
+  "Il caposquadra registra arrivo, avvio, chiusura e chi c'era, con l'entrata e l'uscita di ognuno. Gli altri vedono la giornata; SOS e «Stai bene?» restano a tutti.": "The team leader records arrival, start, completion and who was there, with everyone's check-in and check-out times. The others see the day; SOS and «Are you OK?» stay available to everyone.",
+  "Il ruolo vale solo in questa squadra: in un'altra la stessa persona può essere un semplice membro.": "The role applies only in this team: in another team the same person can be a plain member.",
+  "Le presenze danno a ognuno le sue ore anche sugli interventi di squadra (registro ore e consuntivi).": "Attendance gives everyone their own hours on team work orders too (hours register and timesheets).",
+  "Nessuna persona nella squadra.": "Nobody in the team.",
+  "Nessuna presenza cambiata": "No attendance changed",
+  "Nessuna presenza segnata": "No attendance recorded",
+  "Ognuno segna la propria entrata e uscita. Il caposquadra avvia e chiude l'intervento e corregge le presenze di chi se ne dimentica.": "Everyone records their own check-in and check-out. The team leader starts and completes the work order and corrects the attendance of anyone who forgets.",
+  "Ruolo nella squadra": "Role in the team",
+  "Togli questo tratto": "Remove this stretch",
+  "Un solo caposquadra e un solo vice per squadra. Se il caposquadra è assente guida il vice; se mancano tutti e due, chiunque della squadra può avviare e chiudere.": "Only one team leader and one deputy per team. If the team leader is absent the deputy leads; if both are missing, anyone in the team can start and complete.",
+  "Uscita vuota = ancora sul posto. Togli un tratto se la persona non c'era.": "Empty check-out = still on site. Remove a stretch if the person was not there.",
+  "Vale per gli interventi assegnati a una squadra. Quelli assegnati a una persona non cambiano: fa tutto lei.": "Applies to work orders assigned to a team. Those assigned to one person do not change: that person does everything.",
+  "ancora qui": "still here",
+  "non più nella squadra": "no longer in the team",
+  "Presente": "Present",
+  "Presenze": "Attendance",
+  "Predefinito": "Default",
+  "+ Aggiungi entrata e uscita": "+ Add check-in and check-out"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",
@@ -8012,6 +8037,11 @@
   "{0} · da inviare": "{0} · to send",
   "Non inviata perché il server ha rifiutato «{0}»": "Not sent because the server refused “{0}”",
   "{0} foto non si leggono: toglile o rifalle, poi invia di nuovo": "{0} photos cannot be read: remove them or take them again, then send again",
-  "«{0}» su {1}:": "“{0}” on {1}:"
+  "«{0}» su {1}:": "“{0}” on {1}:",
+  "Un solo caposquadra e un solo vice per squadra. Se {0} è assente guida {1}; se mancano tutti e due, chiunque della squadra può avviare e chiudere.": "Only one team leader and one deputy per team. If {0} is absent {1} leads; if both are missing, anyone in the team can start and complete.",
+  "Un solo caposquadra per squadra: hai scelto {0}. Lascia questo ruolo a una persona sola.": "Only one team leader per team: you chose {0}. Leave this role to one person only.",
+  "Un solo vice per squadra: hai scelto {0}. Lascia questo ruolo a una persona sola.": "Only one deputy per team: you chose {0}. Leave this role to one person only.",
+  "Manca l'entrata di {0}.": "{0}'s check-in is missing.",
+  "Ruolo nella squadra di {0}": "Role in the team of {0}"
  }
 }

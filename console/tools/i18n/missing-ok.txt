@@ -442,3 +442,10 @@ foto non sono state accettate
 foto prima
 Non inviata perché il server ha rifiutato «
 foto non si leggono: toglile o rifalle, poi invia di nuovo
+# App operaio M4, console: pezzi tra le parti variabili (le frasi intere sono modelli in en.json) e classi CSS
+Un solo caposquadra e un solo vice per squadra. Se
+è assente guida
+Un solo caposquadra per squadra: hai scelto
+Un solo vice per squadra: hai scelto
+card note info prm-note
+ug-role w-auto

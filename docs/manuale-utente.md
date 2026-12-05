@@ -1699,6 +1699,25 @@ Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro 
   **Visto alle …** o **Non ancora visto**, e se non ha le notifiche attive sul telefono. Se manca poco
   all'inizio e qualcuno non ha visto, conviene chiamarlo. Parametri → Interventi: **Notifica sul
   telefono quando cambia il programma** (acceso) e **silenzio dalle / fino alle** (21–7).
+- **Come lavorano le squadre** (Parametri → Interventi, M4): tre schede da scegliere, ognuna con la sua
+  spiegazione. **Come oggi** (la scelta di partenza: nulla cambia) — chiunque della squadra registra
+  arrivo, avvio e chiusura; **Un telefono per squadra** — il caposquadra registra arrivo, avvio, chiusura
+  e chi c'era, con entrata e uscita di ognuno; **Ognuno il suo telefono** — ognuno segna la propria
+  entrata e uscita, il caposquadra avvia, chiude e corregge. Vale solo per gli interventi assegnati a una
+  squadra; quelli assegnati a una persona restano come sono. Si sceglie la scheda e **Salva**.
+- **Presenze** (scheda di un intervento assegnato a una squadra, M4): una riga per persona della squadra
+  (più chi ha già una presenza e nel frattempo ha lasciato la squadra: «non più nella squadra»), con il
+  ruolo (Caposquadra, Vice), **Assente oggi** se ha un'assenza adesso, e i suoi tratti **entrata →
+  uscita** («ancora qui» se non è uscito); un tratto segnato da un altro per lui porta **corretta da
+  …** col nome. Il pianificatore preme **Correggi le presenze**: per ogni persona entrata e uscita
+  (nell'ora locale, come il resto della scheda; uscita vuota = ancora sul posto), **Togli questo tratto**
+  se non c'era, **+ Aggiungi entrata e uscita** per chi è rientrato; **Salva le presenze**. Cambiano solo
+  le persone toccate, che risultano «corretta da» col tuo nome, e ogni correzione va nel registro attività
+  con prima e dopo. Se un orario non va (uscita prima dell'entrata, orari nel futuro, tratti che si
+  sovrappongono, intervento chiuso con qualcuno senza uscita) la scheda lo dice in parole e non salva
+  nulla. Il pianificatore corregge anche dopo la chiusura; chi guida la squadra dall'app solo fino alla
+  fine del giorno di chiusura. Con l'intervento completato le presenze diventano le ore di ognuno nel
+  registro ore. Sugli interventi di una sola persona la sezione non c'è.
 - **Contratti**: contratti con i clienti (SLA di risposta in ore, monte ore, inizio e fine, stato)
   e **piani di manutenzione ricorrente** (ogni N giorni). Un piano **crea da solo l'intervento**
   (in bozza, all'**ora dell'appuntamento** del piano, nell'ora dell'azienda; se il piano non ha un'ora,
@@ -2100,6 +2119,17 @@ gruppo ha nome e **tipo**; le **squadre** sono gruppi di tipo «squadra». Si us
 interventi, percorsi di ronda e cantieri, per i ruoli personalizzati e, con **Importa in gruppo
 di escalation**, per copiarne i membri in un gruppo di escalation (la copia non si svuota se elimini il gruppo di
 partenza).
+
+**Ruolo nella squadra** (M4, con il modulo Interventi): **gestisci** su una squadra apre l'elenco
+**Persona · Ruolo nella squadra · Oggi**. Per ogni membro spuntato si sceglie **Caposquadra**, **Vice**
+o **Membro**; **Oggi** dice **Presente** o **Assente · ferie** (malattia, permesso, assenza) secondo le
+assenze di oggi. Il riquadro **Chi guida oggi** dice chi avvia e chiude gli interventi della squadra
+adesso: il caposquadra, se è assente il vice, se mancano tutti e due «chiunque della squadra». Un solo
+caposquadra e un solo vice per squadra: scegliendone due la console lo dice («Un solo caposquadra per
+squadra: hai scelto …») e non salva nulla; per scambiare i ruoli basta sceglierli e salvare una volta. Il
+ruolo vale solo in quella squadra. Nella scheda della squadra, sotto i membri, compaiono il ruolo e
+**Chi guida oggi**. Come si usano i ruoli dipende da **Come lavorano le squadre** (Parametri →
+Interventi).
 
 **Ruoli personalizzati**: pacchetti di permessi con un nome (es. «DPO» con solo Privacy e Audit),
 assegnabili a persone e gruppi. Aggiungono permessi al ruolo base, non ne tolgono. Valgono subito.

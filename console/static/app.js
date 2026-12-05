@@ -674,10 +674,25 @@ function posPicker(el,latIn,lonIn,opts){ opts=opts||{}; if(!el||!latIn||!lonIn) 
 // disegno serve la pagina «Parametri» dell'azienda (/settings/params) e quella del superadmin
 // (/superadmin/params). Mai chiavi tecniche a schermo: solo nome, spiegazione e unità.
 const PARAM_SRC={piattaforma:'impostato qui',installazione:'preso dall\'installazione del server',predefinito:'in uso il predefinito'};
+// M4: parametri a scelta mostrati come schede (mockup scelto dal PO): spiegazione breve sopra, una per scelta,
+// nota sotto. Le stesse frasi sono nell'aiuto del registro (core/src/settings.rs), qui divise per scelta.
+const PARAM_CARDS={'campo.modo_squadre':{
+  intro:'Vale per gli interventi assegnati a una squadra. Quelli assegnati a una persona non cambiano: fa tutto lei.',
+  opts:{come_oggi:'Chiunque della squadra registra arrivo, avvio e chiusura. Nessun caposquadra e nessuna presenza personale.',
+    telefono_squadra:"Il caposquadra registra arrivo, avvio, chiusura e chi c'era, con l'entrata e l'uscita di ognuno. Gli altri vedono la giornata; SOS e «Stai bene?» restano a tutti.",
+    ognuno:"Ognuno segna la propria entrata e uscita. Il caposquadra avvia e chiude l'intervento e corregge le presenze di chi se ne dimentica."},
+  note:['Caposquadra e vice si indicano in Persone e permessi → Gruppi, nella scheda della squadra. Se il caposquadra è assente guida il vice; se mancano tutti e due, chiunque della squadra può avviare e chiudere.',
+    'Le presenze danno a ognuno le sue ore anche sugli interventi di squadra (registro ore e consuntivi).']}};
 function paramInput(p){
   const id='prm_'+p.key.replace(/\W/g,'_'); const k=p.kind||{};
   const v=p.value==null?'':p.value;
   if(k.type==='int') return `<input id="${id}" type="number" inputmode="numeric" step="1" min="${k.zero_off?0:k.min}" max="${k.max}" value="${esc(v)}" style="width:9em" aria-describedby="${id}_h"> <span class="small mut">${esc(p.unit||'')}</span>`;
+  // M4 (mockup «Parametri · Come lavorano le squadre»): scelte a scheda, ognuna con la sua spiegazione
+  const pc=PARAM_CARDS[p.key];
+  if(k.type==='choice'&&pc) return `<div class="prm-cards" role="radiogroup" aria-labelledby="${id}_l" aria-describedby="${id}_h">${(k.options||[]).map(o=>`<label class="prm-card">
+      <input type="radio" name="${id}" value="${esc(o.value)}"${String(o.value)===String(v)?' checked':''}>
+      <span class="prm-card-b"><b>${esc(o.label)}${String(o.value)===String(p.default)?' <span class="prm-def">Predefinito</span>':''}</b>
+      <span class="small mut">${esc(pc.opts[o.value]||'')}</span></span></label>`).join('')}</div>`;
   // SG-4: scelta da un elenco chiuso; a schermo solo i nomi leggibili
   if(k.type==='choice') return `<select id="${id}" aria-describedby="${id}_h" class="w-auto">${(k.options||[]).map(o=>`<option value="${esc(o.value)}"${String(o.value)===String(v)?' selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
   const ph=k.type==='template'?(k.example||''):k.type==='url'?'https://…':(k.type==='domain'?'esempio.it':'');
@@ -700,10 +715,11 @@ function paramsHtml(list, endpoint, reload){
       const def=opt?esc(opt.label):(p.default===''||p.default==null)?`<span>${esc((p.kind&&p.kind.empty)||'nessuno')}</span>`:(esc(p.default)+(p.unit?` <span>${esc(p.unit)}</span>`:''));
       const src=p.source?` · <b>${esc(PARAM_SRC[p.source]||p.source)}</b>`:(p.custom?' · <b>personalizzato</b>':' · <b>in uso il predefinito</b>');
       const who=p.updated_by?` · <span>${p.updated_at?'modificato da '+esc(p.updated_by)+' il '+esc(new Date(p.updated_at).toLocaleString(UI_LOCALE())):'modificato da '+esc(p.updated_by)}</span>`:'';
-      return `<div style="border-top:1px solid var(--line-soft);padding:var(--s-10) 0">
-        <label for="${id}"><b>${esc(p.label)}</b></label>
-        <div id="${id}_h" class="small mut" style="margin:var(--s-4) 0 var(--s-6)">${esc(p.help)}</div>
-        <div class="row" style="gap:var(--s-8);flex-wrap:wrap;align-items:center">${paramInput(p)}
+      const pc=(p.kind&&p.kind.type==='choice')?PARAM_CARDS[p.key]:null;
+      return `<div data-prm="${esc(p.key)}" style="border-top:1px solid var(--line-soft);padding:var(--s-10) 0">
+        ${pc?`<div id="${id}_l"><b>${esc(p.label)}</b></div>`:`<label for="${id}"><b>${esc(p.label)}</b></label>`}
+        <div id="${id}_h" class="small mut" style="margin:var(--s-4) 0 var(--s-6)">${esc(pc?pc.intro:p.help)}</div>
+        <div class="row" style="gap:var(--s-8);flex-wrap:wrap;align-items:center">${paramInput(p)}${pc?`<div class="card note info prm-note">${pc.note.map(n=>`<span>${esc(n)}</span>`).join('')}</div>`:''}
           <button class="btn small" onclick='paramSave(${jattr(endpoint)},${jattr(p.key)},false,${jattr(reload)})'>Salva</button>
           ${(p.custom)?`<button class="btn ghost small" onclick='paramSave(${jattr(endpoint)},${jattr(p.key)},true,${jattr(reload)})'>Ripristina predefinito</button>`:''}</div>
         <div class="small mut" style="margin-top:var(--s-4)">${paramLimits(p)?paramLimits(p)+' · ':''}predefinito: ${def}${src}${who}</div></div>`; }).join('')}</div>`).join('');
@@ -711,7 +727,8 @@ function paramsHtml(list, endpoint, reload){
 async function paramSave(endpoint, key, reset, reload){
   const inp=document.getElementById('prm_'+key.replace(/\W/g,'_'));
   let value=null;
-  if(!reset){ const raw=(inp&&inp.value||'').trim();
+  const rad=document.querySelector('input[type=radio][name="prm_'+key.replace(/\W/g,'_')+'"]:checked');
+  if(!reset){ const raw=((rad||inp)&&(rad||inp).value||'').trim();
     value = (inp&&inp.type==='number') ? (raw===''?null:Number(raw)) : raw; }
   try{ await api(endpoint,{method:'POST',body:JSON.stringify({key,value})}); _POLICY=null;
     toast(reset?'Ripristinato il valore predefinito':'Parametro salvato','ok');

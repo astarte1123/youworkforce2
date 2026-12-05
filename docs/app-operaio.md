@@ -12,7 +12,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra, coda delle azioni senza rete nell'app fatti (05/12/2026) |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra, coda delle azioni senza rete nell'app, console (modalità, ruoli, presenze) fatti (05/12/2026) |
 
 Restano da decidere con il PO:
 
@@ -419,6 +419,39 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   intervento non chiuso, scheda riaperta dalla bozza; telefono pieno → «Non riesco a salvarla…»; foto della
   segnalazione illeggibile → «1 foto non si legge…»; tocco su «Conferma» subito dopo «Invia rapporto» → «Un tocco
   basta».
+
+### Console: modalità, ruoli e presenze (tappa 6)
+
+Dai mockup scelti «Parametri · Come lavorano le squadre» e «Squadre». Tutto in `console/static/app.html`,
+`app.js` (pagina Parametri) e `app.css` (classi `prm-*`, `ug-*`, `ord-pres*`), testi IT + EN.
+
+- **Parametri → Interventi**: i parametri a scelta con una voce in `PARAM_CARDS` (`app.js`, oggi solo
+  `campo.modo_squadre`) si mostrano come **schede** con la spiegazione di ognuna, il segno «Predefinito» e
+  la nota su caposquadra/vice e ore; gli altri parametri a scelta restano un elenco a tendina. Le frasi sono
+  quelle dell'aiuto del registro (`core/src/settings.rs`) divise per scelta; nessun codice a schermo.
+- **Persone e permessi → Gruppi**: per una squadra (tipo «squadra», modulo Interventi acceso) **gestisci**
+  apre l'elenco Persona · **Ruolo nella squadra** (Caposquadra / Vice / Membro, solo per chi è spuntato) ·
+  **Oggi** (Presente / Assente · ferie, malattia, permesso, assenza) e il riquadro **Chi guida oggi** (da
+  `lead` di `GET /api/user-groups`; «chiunque della squadra» quando nessuno guida). Salvataggio: prima i
+  membri, poi i ruoli con `POST …/members/:uid/role`, prima chi lascia caposquadra o vice torna membro e poi
+  i ruoli nuovi, così uno scambio passa in un solo salvataggio. Due caposquadra o due vice scelti insieme: la
+  console lo dice («Un solo caposquadra per squadra: hai scelto …») e non manda nulla; il 409 del server
+  resta come rete di sicurezza e si legge in parole. La scheda del gruppo mostra ruolo e «Chi guida oggi».
+- **Scheda intervento → Presenze** (`#ordPres`, dopo «Cambi comunicati agli operai»): solo per interventi di
+  squadra (gruppo assegnato e nessuna persona) col modulo Interventi; dati da
+  `GET /api/orders/:id/presences`. Una riga per persona con ruolo, «Assente oggi», tratti entrata → uscita
+  («ancora qui»), «corretta da …». Con `can_edit` **Correggi le presenze** → orari `datetime-local`
+  nell'ora locale come il resto della scheda, «Togli questo tratto», «+ Aggiungi entrata e uscita»,
+  **Salva le presenze** = `PUT /api/orders/:id/presences` con **solo le persone cambiate**; un orario non
+  toccato torna al server identico (secondi compresi), così non risulta «corretto». Errori del server
+  (uscita prima dell'entrata, orari nel futuro…) in parole sotto i pulsanti.
+- Prove: giro cliccato in console (scratchpad `m4giro/console-giro.cjs` con `console-setup.sh`, 38 controlli):
+  le tre schede in parole e salvataggio di «Ognuno il suo telefono»; ruoli, «Oggi» (Presente / Assente ·
+  ferie) e «Chi guida oggi: Marco Bianchi»; secondo caposquadra rifiutato senza salvare, scambio di vice in un
+  solo salvataggio; Presenze con «ancora qui», «Assente oggi», «corretta da Paolo Rossi», uscita prima
+  dell'entrata rifiutata in parole, uscita spostata di 5 minuti e salvata senza toccare gli altri; intervento
+  di una persona senza sezione; Parametri e Squadre in inglese. Verdi anche ui-drift, look-b, state-tones,
+  touch-targets, console-syntax, i18n-gate.
 
 ## AI sul campo (lotto 5, 02/12/2026)
 
