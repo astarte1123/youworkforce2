@@ -440,3 +440,5 @@ foto dopo
 foto durante il lavoro
 foto non sono state accettate
 foto prima
+Non inviata perché il server ha rifiutato «
+foto non si leggono: toglile o rifalle, poi invia di nuovo

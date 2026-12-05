@@ -356,6 +356,28 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   `time_corrected:true` = inviata; un altro 4xx = **non applicata** con il messaggio del server in parole.
   L'azione appena toccata, se rifiutata subito con la rete, si mostra dove la si è fatta (es. «Chi c'era»
   resta aperta con il motivo, come prima); quelle partite dopo finiscono nel riquadro «Non applicata».
+- **Risposta a chi tocca** (revisione T5, I1): `qSend` aspetta solo l'esito della propria voce, al più 6 s
+  (`Q_ANSWER_MS`), non tutta la coda; poi risponde «in coda» («Non ancora arrivata al server: salvata sul
+  telefono, riparte da sola tra poco» con la rete, «Senza rete: …» senza). Ogni invio della coda ha un tempo
+  massimo (`AbortSignal`: 20 s le chiamate JSON, 60 s le foto): scaduto vale come rete assente e riparte con la
+  stessa chiave (il server non rifà l'azione). Il blocco del tocco dura solo il salvataggio sul telefono; per
+  «Segna per lui» e le correzioni di «Presenze della squadra» vale per persona (segnare due persone di fila non è
+  un doppio tocco). Ogni esito non in coda ha il suo messaggio: doppio tocco «Un tocco basta: l’azione è già
+  stata presa», limite foto, telefono pieno. La chiusura dopo presenze o rapporto rimasti in coda non aspetta.
+- **Voce che il server non accetta mai** (I2): se il server risponde a una voce sempre con un errore temporaneo
+  (5xx, 401, 408, 429, «già in invio») si contano tentativi (`tries`) e ora del primo errore (`first_fail`);
+  passato più di un giorno (`Q_GIVEUP_MS`, 24 h) la voce va in «Non applicata» con «Il server non l’ha accettata
+  per più di un giorno: avvisa l’ufficio» e la coda riparte con le successive. Rete assente e invio scaduto non
+  contano (il server non ha risposto): quelle voci aspettano senza limite.
+- **Rifiuto e passi successivi** (I3): un rapporto rifiutato torna bozza sul telefono (`yw_draft_<intervento>`,
+  il riquadro lo dice) e la scheda lo riapre con testo, minuti, checklist, materiali ed esito («Rapporto ripreso
+  dalla bozza sul telefono: controllalo e invialo.»); lo stesso vale per la bozza salvata senza rete. Rifiutati
+  arrivo, avvio, rapporto o presenze, la chiusura e le presenze dello stesso intervento ancora in coda dopo di
+  loro non partono: vanno in «Non applicata» con «Non inviata perché il server ha rifiutato «Rapporto»».
+- **Telefono che non salva** (I4): se IndexedDB rifiuta la voce (memoria piena, navigazione privata) senza rete
+  l'azione non è fatta e lo si dice («Non riesco a salvarla sul telefono: riprova»); con la rete si prova
+  subito e, se non arriva, stesso messaggio (la giornata torna com'era). Una foto della segnalazione che il
+  telefono non riesce a leggere blocca l'invio con «1 foto non si legge: toglila o rifalla, poi invia di nuovo».
 - **Interfaccia** (`qRender`): fascia in cima «**Senza rete** · N azioni da inviare» (con la rete, finché la coda
   non è vuota: «N azioni in invio»; senza rete e coda vuota: «Senza rete»); in «Oggi», sopra «Adesso», il
   riquadro «Da inviare» (una riga per azione, le foto in fila dello stesso intervento e fase in una riga «2 foto
@@ -371,7 +393,7 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   ancora in coda); «Conferma e chiudi» mette in coda `PUT /presences` (uscita vuota per chi è ancora lì) e poi
   `POST /complete`, in quest'ordine. Con «Invia rapporto» del caposquadra il rapporto va in coda e si apre «Chi
   c'era». Prima di M4 in questo caso restava solo un avviso, senza elenco.
-- **Doppio tocco**: la stessa azione ancora in corso, o un'altra azione sullo stesso intervento entro 0,7 s (il
+- **Doppio tocco**: la stessa azione mentre la si salva, o un'altra azione sullo stesso intervento entro 0,7 s (il
   secondo tocco cadrebbe sul pulsante successivo, es. «Inizia il lavoro» al posto di «Siamo arrivati»), non entra
   in coda; «Conferma e chiudi» e «Invia rapporto» hanno anche un blocco proprio finché la prima pressione non è
   finita.
@@ -391,6 +413,12 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   frattempo → «Non applicata» (anche in inglese) e «Ho capito»; uscita con una voce in coda (avviso), sessione
   scaduta e un collega entra → la voce resta a nome di chi l'ha fatta e non parte, poi parte al suo rientro;
   31ª foto → «aspetta la rete». Ripetuti il giro delle modalità (`worker-giro.cjs`, 55) e quello di M3.
+  Dopo la revisione (I1–I4) il giro ha anche: foto con server lento (15 s) e «Inizia il lavoro» dietro di lei →
+  risposta in circa 6 s ciascuna, poi coda vuota; chiusura con risposta 500 → resta in coda con i tentativi, un
+  giorno dopo «Non applicata» e coda libera; rapporto rifiutato (400) → presenze e chiusura «Non inviata perché…»,
+  intervento non chiuso, scheda riaperta dalla bozza; telefono pieno → «Non riesco a salvarla…»; foto della
+  segnalazione illeggibile → «1 foto non si legge…»; tocco su «Conferma» subito dopo «Invia rapporto» → «Un tocco
+  basta».
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

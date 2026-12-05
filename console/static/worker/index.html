@@ -1125,25 +1125,34 @@ function renderDay(){ const D=DAY; if(!D) return; qOverlay(D); qRender();
   renderWx(D); renderNow(D); renderPresCard(); renderSeq(D); renderTeam(D);
   if(TAB==='mappa') renderMap(); }
 // M4: ogni azione sull'intervento passa da una funzione sola e dalla coda del telefono (qSend). Esito:
-// {st:'ok'} inviata, {st:'queued'} in coda (senza rete: parte da sola), {st:'rejected',e} rifiutata dal server
-// (motivo in e), {st:'busy'} doppio tocco ignorato, {st:'full'} troppe foto in attesa.
+// {st:'ok'} inviata, {st:'queued'} in coda (senza rete o server lento: parte da sola), {st:'rejected',e} rifiutata
+// dal server (motivo in e), {st:'busy'} doppio tocco ignorato, {st:'full'} troppe foto in attesa,
+// {st:'nostore'} il telefono non riesce a salvarla (memoria piena, navigazione privata): non è fatta.
 function actArrive(id){ const o=dayItem(id);
   return qSend('arrivo',{url:'/orders/'+id+'/arrive',label:teamMode()==='telefono_squadra'&&teamOf(o)?'Siamo arrivati':'Sono arrivato',order_id:id}); }
 function actStart(id){ return qSend('avvio',{url:'/orders/'+id+'/start',label:'Lavoro avviato',order_id:id}); }
 // chain: secondo passo della stessa scelta (rapporto o presenze, poi chiusura): niente blocco del doppio tocco
-function actComplete(id,outcome,chain){ return qSend('chiusura',{url:'/orders/'+id+'/complete',body:{outcome:outcome||'completato'},label:'Intervento chiuso',order_id:id,chain}); }
+// quick: il passo prima è rimasto in coda, questo non può partire prima di lui: non si aspetta la risposta
+function actComplete(id,outcome,chain,quick){ return qSend('chiusura',{url:'/orders/'+id+'/complete',body:{outcome:outcome||'completato'},label:'Intervento chiuso',order_id:id,chain,wait:quick?0:undefined}); }
 function actPresence(id,action){ return qSend('presenza',{url:'/orders/'+id+'/presence',body:{action},label:action==='in'?'Sono arrivato':'Vado via',order_id:id}); }
 // full: elenco intero «Chi c’era» (la giornata mostra subito quante persone c’erano)
-function actPresences(id,people,full){ const n=people.filter(p=>(p.intervals||[]).length).length;
-  return qSend('presenze',{method:'PUT',url:'/orders/'+id+'/presences',body:{people},full:!!full,
+// lock: la persona (correzioni di «Presenze della squadra»): segnare due persone di fila non è un doppio tocco
+function actPresences(id,people,full,lock){ const n=people.filter(p=>(p.intervals||[]).length).length;
+  return qSend('presenze',{method:'PUT',url:'/orders/'+id+'/presences',body:{people},full:!!full,lock,
     label:full?(n===1?'Presenze di 1 persona':`Presenze di ${n} persone`):'Correzione delle presenze',order_id:id}); }
 function presencesGet(id){ return api('/orders/'+id+'/presences'); }
-// esito per chi ha appena toccato il pulsante; true se l'azione è inviata o in coda
-function qSaid(r,okMsg){ if(r.st==='ok'){ toast(okMsg,'ok'); return true; }
-  if(r.st==='queued'){ toast(navigator.onLine===false?'Senza rete: salvata sul telefono, parte da sola appena torna il segnale'
-    :'Server non raggiungibile adesso: salvata sul telefono, riparte da sola tra poco','warn'); return true; }
+// in coda con la rete accesa: il server non ha risposto in tempo (riparte da sola, la chiave evita i doppioni)
+const Q_LATER='Non ancora arrivata al server: salvata sul telefono, riparte da sola tra poco';
+const Q_LATER_N='Non ancora arrivate al server: salvate sul telefono, ripartono da sole tra poco';
+const Q_NOSTORE='Non riesco a salvarla sul telefono: riprova';
+// esito per chi ha appena toccato il pulsante; true se l'azione è inviata o in coda. Ogni caso ha il suo messaggio.
+function qSaid(r,okMsg){ if(r.st==='ok'){ if(okMsg) toast(okMsg,'ok'); return true; }
+  if(r.st==='queued'){ toast(navigator.onLine===false?'Senza rete: salvata sul telefono, parte da sola appena torna il segnale':Q_LATER,'warn'); return true; }
   if(r.st==='rejected') toast(r.e,'bad'); else if(r.st==='full') toast(Q_FULL,'warn');
+  else if(r.st==='nostore') toast(Q_NOSTORE,'bad'); else if(r.st==='busy') toast('Un tocco basta: l’azione è già stata presa','warn');
   return false; }
+// i chiamanti con messaggi propri: true se l'esito non è ok/queued/rejected (già detto da qSaid)
+function qOther(r){ if(['ok','queued','rejected'].includes(r.st)) return false; qSaid(r); return true; }
 async function dayArrive(id){ qSaid(await actArrive(id),'Arrivo registrato'); }
 async function dayStart(id){ qSaid(await actStart(id),'Lavoro avviato'); }
 // ===== M4: coda delle azioni senza rete (mockup «Senza rete · Opzione 1», approccio 1A) =====
@@ -1154,8 +1163,16 @@ async function dayStart(id){ qSaid(await actStart(id),'Lavoro avviato'); }
 // la chiave: un invio ripetuto (risposta persa) non rifà l'azione. Rete assente, 5xx, 408, 429, sessione scaduta o
 // «già in invio» = resta in coda; un altro rifiuto = «Non applicata» con il motivo del server. L'SOS, la conferma
 // del «Stai bene?», il check-in e le note hanno le loro code e non passano da qui.
+// Chi tocca il pulsante aspetta al più Q_ANSWER_MS la risposta della SUA azione, poi legge «in coda»; ogni invio ha un
+// tempo massimo (Q_JSON_MS, Q_FILE_MS), oltre il quale vale come rete assente. Una voce a cui il server risponde
+// sempre con un errore temporaneo (5xx, 401, 429…) per più di Q_GIVEUP_MS passa a «Non applicata» e non blocca la coda.
 const QDB='yw-outbox', QST='actions', Q_MAX_PH=30, Q_MAX_BYTES=60e6;
+const Q_ANSWER_MS=6000, Q_JSON_MS=20000, Q_FILE_MS=60000, Q_GIVEUP_MS=24*3600e3;
 const Q_FULL='Ci sono già 30 foto o 60 MB in attesa di invio: aspetta la rete prima di farne altre.';
+const Q_GIVEUP='Il server non l’ha accettata per più di un giorno: avvisa l’ufficio';
+const Q_DRAFT_NOTE='Il rapporto resta come bozza nella scheda dell’intervento: correggilo e invialo di nuovo.';
+// dopo il rifiuto di uno di questi passi, chiusura e presenze dello stesso intervento ancora in coda non partono
+const Q_CHAIN_FROM=['arrivo','avvio','rapporto','presenze'];
 let Q_DBP=null, Q_LIST=[], Q_UID='', Q_READY=null, Q_LOADED=false, Q_RUN=null, Q_AGAIN=false, Q_SEQ=0, Q_LAST={order:'',t:0};
 const Q_WAIT=new Map(), Q_TAPS=new Set(), Q_URLS=new Map();
 function qDb(){ if(!Q_DBP) Q_DBP=new Promise((res,rej)=>{ let r; try{ r=indexedDB.open(QDB,1); }catch(e){ rej(e); return; }
@@ -1163,8 +1180,16 @@ function qDb(){ if(!Q_DBP) Q_DBP=new Promise((res,rej)=>{ let r; try{ r=indexedD
   r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); return Q_DBP; }
 function qReq(mode,fn){ return qDb().then(db=>new Promise((res,rej)=>{ const t=db.transaction(QST,mode), r=fn(t.objectStore(QST));
   t.oncomplete=()=>res(r&&r.result); t.onerror=t.onabort=()=>rej(t.error); })); }
-const qPut=rec=>qReq('readwrite',s=>s.put(rec)).catch(()=>{});
+// qPut fallisce davvero (memoria piena, navigazione privata): chi aggiunge un'azione lo deve sapere;
+// qPutQ per gli aggiornamenti di una voce già salvata (tentativi, foto fatte)
+const qPut=rec=>qReq('readwrite',s=>s.put(rec));
+const qPutQ=rec=>qPut(rec).catch(()=>{});
 const qDel=key=>qReq('readwrite',s=>s.delete(key)).catch(()=>{});
+const qPlain=m=>{ const e=new Error(m); e.plain=true; return e; };
+// tempo massimo di un invio della coda: scaduto, l'invio vale come rete assente e riparte (stessa chiave)
+function qSig(ms){ if(window.AbortSignal&&AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c=new AbortController(); setTimeout(()=>c.abort(),ms); return c.signal; }
+function qUrlFree(r){ if(Q_URLS.has(r.key)){ try{ URL.revokeObjectURL(Q_URLS.get(r.key)); }catch(x){} Q_URLS.delete(r.key); } }
 function qUid(){ return (ME&&(ME.user_id||ME.id))||''; }
 function qInit(){ Q_UID=qUid(); Q_LIST=[]; Q_LOADED=false;
   Q_READY=(Q_UID?qReq('readonly',s=>s.index('uid').getAll(Q_UID)):Promise.resolve([])).catch(()=>[]).then(L=>{
@@ -1183,28 +1208,34 @@ function qRoom(req){ const add=req.blob?1:(req.files||[]).length; if(!add) retur
 // req = {method, url, body?, blob?, files?, query?, label, order_id, phase?, full?, chain?}
 async function qSend(kind,req){
   if(!Q_LOADED&&Q_READY) await Q_READY;
-  const oid=req.order_id||'', now=Date.now();
-  // doppio tocco: la stessa azione ancora in corso, o un'altra sullo stesso intervento entro 0,7 s (il secondo tocco
+  const oid=req.order_id||'', now=Date.now(), lk=oid+'|'+(req.lock||''), tap=kind+':'+lk;
+  // doppio tocco: la stessa azione mentre la si salva, o un'altra sullo stesso intervento entro 0,7 s (il secondo tocco
   // cadrebbe sul pulsante successivo, es. «Inizia il lavoro» al posto di «Siamo arrivati»)
-  if(kind!=='foto'){ if(Q_TAPS.has(kind+':'+oid)) return {st:'busy'};
-    if(!req.chain&&oid&&Q_LAST.order===oid&&now-Q_LAST.t<700) return {st:'busy'}; Q_LAST={order:oid,t:now}; }
+  if(kind!=='foto'){ if(Q_TAPS.has(tap)) return {st:'busy'};
+    if(!req.chain&&oid&&Q_LAST.order===lk&&now-Q_LAST.t<700) return {st:'busy'}; Q_LAST={order:lk,t:now}; }
   if((kind==='foto'||kind==='segnalazione')&&!qRoom(req)) return {st:'full'};
   const o=dayItem(oid)||(ORDERS||[]).find(x=>x.id===oid)||{};
   Q_SEQ=Math.max(Q_SEQ+1,now);
   const rec={key:qUuid(), uid:Q_UID||qUid(), seq:Q_SEQ, kind, method:req.method||'POST', url:req.url, body:req.body||null, query:req.query||null,
     blob:req.blob||null, files:req.files||null, size:qSize(req), label:req.label||'', title:o.activity||o.title||'', order_id:oid||null,
     phase:req.phase||null, full:!!req.full, at:new Date(now).toISOString(), st:'wait'};
-  const tap=kind+':'+oid; if(kind!=='foto') Q_TAPS.add(tap);
-  try{ Q_LIST.push(rec); await qPut(rec);
-    if(DAY) renderDay(); else qRender();
-    Q_WAIT.set(rec.key,null); await qFlush();
-    const res=Q_WAIT.get(rec.key)||{st:'queued'}; Q_WAIT.delete(rec.key); res.rec=rec; return res;
-  }finally{ if(kind!=='foto') Q_TAPS.delete(tap); } }
+  // il blocco del tocco dura solo il salvataggio sul telefono: poi l'azione è in coda e i pulsanti tornano liberi
+  let mem=false; if(kind!=='foto') Q_TAPS.add(tap);
+  try{ await qPut(rec); }catch(e){ mem=true; }finally{ if(kind!=='foto') Q_TAPS.delete(tap); }
+  // non salvata sul telefono: senza rete non si può fare; con la rete si prova subito, ma non resta in coda
+  if(mem&&navigator.onLine===false) return {st:'nostore'};
+  rec.mem=mem; Q_LIST.push(rec); if(DAY) renderDay(); else qRender();
+  // si aspetta l'esito di QUESTA azione, al più Q_ANSWER_MS (non tutta la coda): poi «in coda», parte da sola
+  const res=await new Promise(done=>{ const fin=v=>{ if(Q_WAIT.get(rec.key)===fin){ Q_WAIT.delete(rec.key); done(v); } };
+    Q_WAIT.set(rec.key,fin); qFlush().then(()=>fin({st:'queued'}),()=>fin({st:'queued'}));
+    if(!mem) setTimeout(()=>fin({st:'queued'}),req.wait!=null?req.wait:Q_ANSWER_MS); });
+  if(mem&&res.st==='queued'){ Q_LIST=Q_LIST.filter(x=>x!==rec); qUrlFree(rec); loadDay(DAY_OFF,true); return {st:'nostore',rec}; }
+  res.rec=rec; return res; }
 function qTransient(e){ const s=Number(e&&e.status)||0;
   return !!(e&&e.network)||s===0||s===401||s===408||s===429||s>=500||(s===409&&/in invio/i.test(String(e&&e.message||''))); }
 // invio di un file (foto) con chiave e ora nella query; errori con lo stato, come api()
 async function qUpload(url,q,blob){ let res;
-  try{ res=await fetch('/api'+url+'?'+new URLSearchParams(q),{method:'POST',credentials:'include',body:blob,
+  try{ res=await fetch('/api'+url+'?'+new URLSearchParams(q),{method:'POST',credentials:'include',body:blob,signal:qSig(Q_FILE_MS),
     headers:{'x-tenant-slug':store.slug,'x-csrf-token':csrfToken(),'content-type':blob.type||'image/jpeg'}}); }
   catch(ne){ const e=new Error('Failed to fetch'); e.status=0; e.network=true; throw e; }
   if(!res.ok){ let t=''; try{ t=await res.text(); try{ t=JSON.parse(t).error||t; }catch(x){} }catch(x){}
@@ -1214,30 +1245,44 @@ async function qExec(r){
   if(r.kind==='foto'){ await qUpload(r.url,Object.assign({},r.query,{client_key:r.key,at:r.at}),r.blob); return null; }
   if(r.kind==='segnalazione'){
     // prima la richiesta, poi le sue foto (chiavi derivate <chiave>-f<n>); quel che è fatto resta segnato sulla voce
-    if(!r.rid){ const x=await api(r.url,{method:'POST',body:JSON.stringify(Object.assign({},r.body,{client_key:r.key,at:r.at}))});
-      r.rid=x&&x.id; r.fdone=0; await qPut(r); }
+    if(!r.rid){ const x=await api(r.url,{method:'POST',signal:qSig(Q_JSON_MS),body:JSON.stringify(Object.assign({},r.body,{client_key:r.key,at:r.at}))});
+      r.rid=x&&x.id; r.fdone=0; await qPutQ(r); }
     const F=r.files||[]; let refused=0;
     for(let i=r.fdone||0;i<F.length;i++){
       try{ await qUpload('/requests/'+r.rid+'/attachments',{filename:F[i].name||('foto-'+(i+1)+'.jpg'),client_key:r.key+'-f'+(i+1),at:r.at},F[i]); }
       catch(e){ if(qTransient(e)) throw e; refused++; }
-      r.fdone=i+1; await qPut(r); }
+      r.fdone=i+1; await qPutQ(r); }
     return refused?`Segnalazione inviata, ma ${refused} di ${F.length} foto non sono state accettate`:null; }
-  await api(r.url,{method:r.method,body:JSON.stringify(Object.assign({},r.body||{},{client_key:r.key,at:r.at}))}); return null; }
+  await api(r.url,{method:r.method,signal:qSig(Q_JSON_MS),body:JSON.stringify(Object.assign({},r.body||{},{client_key:r.key,at:r.at}))}); return null; }
 // una passata in ordine; ci si ferma alla prima che non può partire adesso (l'ordine delle azioni conta)
 async function qFlushOnce(){ let done=false;
   for(const r of Q_LIST.filter(x=>x.st==='wait').sort((a,b)=>a.seq-b.seq)){
     if(!ME||qUid()!==r.uid||navigator.onLine===false) break;
-    if(!Q_LIST.includes(r)) continue;
+    if(!Q_LIST.includes(r)||r.st!=='wait') continue;
     let e=null, partial=null; try{ partial=await qExec(r); }catch(x){ e=x; }
-    if(e&&qTransient(e)) break;
-    Q_LIST=Q_LIST.filter(x=>x!==r); done=true;
-    if(Q_URLS.has(r.key)){ try{ URL.revokeObjectURL(Q_URLS.get(r.key)); }catch(x){} Q_URLS.delete(r.key); }
-    const waiting=Q_WAIT.has(r.key);
-    if(!e){ await qDel(r.key); if(waiting) Q_WAIT.set(r.key,{st:'ok',partial}); else if(partial) toast(partial,'warn'); continue; }
-    // rifiutata: chi sta guardando il pulsante lo legge subito; le altre restano nel riquadro «Non applicata»
-    if(waiting){ await qDel(r.key); Q_WAIT.set(r.key,{st:'rejected',e}); continue; }
-    r.st='fail'; r.err=friendlyError(e); r.blob=null; r.files=null; Q_LIST.push(r); await qPut(r); }
+    if(e&&qTransient(e)){
+      // rete assente o invio scaduto: si riprova, senza limite (non è colpa dell'azione)
+      if(e.network||!Number(e.status)) break;
+      // il server risponde ma con un errore temporaneo: si contano i tentativi; dopo un giorno la voce non blocca più
+      r.tries=(r.tries||0)+1; if(!r.first_fail) r.first_fail=Date.now();
+      if(Date.now()-r.first_fail<=Q_GIVEUP_MS){ await qPutQ(r); break; }
+      e=qPlain(Q_GIVEUP); }
+    Q_LIST=Q_LIST.filter(x=>x!==r); done=true; qUrlFree(r);
+    if(!e){ await qDel(r.key); const w=Q_WAIT.get(r.key); if(w) w({st:'ok',partial}); else if(partial) toast(partial,'warn'); continue; }
+    await qRefuse(r,e,true); }
   return done; }
+// rifiutata (r già tolta dalla coda): chi sta guardando il pulsante lo legge subito, le altre restano nel riquadro
+// «Non applicata» con il motivo. Il rapporto rifiutato torna bozza nella scheda; chain: chiusura e presenze dello
+// stesso intervento ancora in coda dopo di lei non partono più (diventano «Non applicata» con il perché).
+async function qRefuse(r,e,chain){ qUrlFree(r);
+  if(r.kind==='rapporto'&&r.order_id&&r.body){ try{ localStorage.setItem('yw_draft_'+r.order_id,JSON.stringify(r.body)); r.note=Q_DRAFT_NOTE; }catch(x){} }
+  const w=Q_WAIT.get(r.key);
+  if(w){ await qDel(r.key); w({st:'rejected',e}); }
+  else { r.st='fail'; r.err=e&&e.plain?e.message:friendlyError(e); r.blob=null; r.files=null; Q_LIST.push(r); await qPutQ(r); }
+  if(!chain||!r.order_id||!Q_CHAIN_FROM.includes(r.kind)) return;
+  const why=qPlain(`Non inviata perché il server ha rifiutato «${r.label}»`);
+  for(const x of Q_LIST.filter(y=>y.st==='wait'&&y.order_id===r.order_id&&y.seq>r.seq&&(y.kind==='chiusura'||y.kind==='presenze'))){
+    Q_LIST=Q_LIST.filter(y=>y!==x); await qRefuse(x,why,false); } }
 function qFlush(){ if(Q_RUN){ Q_AGAIN=true; return Q_RUN; }
   Q_RUN=(async()=>{ let done=false;
     try{ do{ Q_AGAIN=false; if(await qFlushOnce()) done=true; }while(Q_AGAIN); }catch(e){}
@@ -1272,7 +1317,7 @@ function qRender(){ const band=$('#qBand'), card=$('#qCard'); if(!band&&!card) r
       <div class="small mut mt-2">Partono da sole appena torna il segnale, nell’ordine in cui le hai fatte. Se chiudi l’app restano qui e partono alla prossima apertura.</div>
       <div class="mt-4">${rows.map(r=>`<div class="q-row"><span class="grow minw-0"><b class="blk">${esc(r.label)}</b><span class="small mut blk">${esc(r.sub)}</span></span><span class="q-st">IN ATTESA</span></div>`).join('')}</div></section>`:'')
     +(F.length?`<section class="q-bad" role="alert"><b>${F.length===1?'Non applicata':'Non applicate'}</b>
-      ${F.map(r=>`<div class="small">«${esc(r.label)}» su ${esc(r.title)}: ${esc(r.err)}</div>`).join('')}
+      ${F.map(r=>`<div class="small"><span>«${esc(r.label)}» su ${esc(r.title)}:</span> <span>${esc(r.err)}</span>${r.note?`<span class="blk">${esc(r.note)}</span>`:''}</div>`).join('')}
       <button type="button" class="btn block" onclick="qAck()">Ho capito</button></section>`:''); }
 async function qAck(){ const F=Q_LIST.filter(r=>r.st==='fail'); Q_LIST=Q_LIST.filter(r=>r.st!=='fail'); for(const r of F) await qDel(r.key); qRender(); }
 // uscita con azioni in coda: si tolgono dal telefono quelle della persona (scelta esplicita in out())
@@ -1399,14 +1444,16 @@ async function presSave(close){ if(!PRS||PRS.busy) return; const P0=PRS, {id}=P0
   const people=P0.rows.map(r=>({user_id:r.uid, intervals:r.on?r.ivs.map(x=>({in_at:x.in, out_at:x.out||null})):[]}));
   P0.busy=true; let queued=false;
   try{
-    const r1=await actPresences(id,people,true); if(r1.st==='busy') return;
+    const r1=await actPresences(id,people,true); if(qOther(r1)) return;
     if(r1.st==='rejected'){ fail(r1.e); return; } queued=r1.st==='queued';
-    if(close){ const r2=await actComplete(id,P0.outcome,true);
+    const off=navigator.onLine===false;
+    if(close){ const r2=await actComplete(id,P0.outcome,true,queued);
+      if(qOther(r2)) return;
       if(r2.st==='rejected'){ fail(r2.e,'Presenze salvate, ma l\'intervento non è chiuso: '); return; }
       queued=queued||r2.st==='queued';
       try{ localStorage.removeItem('yw_draft_'+id); }catch(e){}
-      if(queued) toast('Senza rete: presenze e chiusura salvate sul telefono, partono da sole appena torna il segnale','warn'); else toast('Presenze salvate, intervento chiuso','ok'); }
-    else if(queued) toast('Senza rete: presenze salvate sul telefono, partono da sole appena torna il segnale','warn');
+      if(queued) toast(off?'Senza rete: presenze e chiusura salvate sul telefono, partono da sole appena torna il segnale':Q_LATER_N,'warn'); else toast('Presenze salvate, intervento chiuso','ok'); }
+    else if(queued) toast(off?'Senza rete: presenze salvate sul telefono, partono da sole appena torna il segnale':Q_LATER_N,'warn');
     else toast(P0.fix?'Correzioni salvate':'Presenze salvate','ok');
     const m=document.querySelector('.modal'); if(m) m.remove(); if(PRS===P0) PRS=null;
   }finally{ P0.busy=false; } }
@@ -1431,10 +1478,10 @@ function presPut(p,last){ const ivs=(p.intervals||[]).map(x=>({in_at:x.in_at,out
   if(last){ if(ivs.length&&!ivs[ivs.length-1].out_at||last.replace) ivs[ivs.length-1]={in_at:last.in,out_at:last.out}; else ivs.push({in_at:last.in,out_at:last.out}); }
   return [{user_id:p.user_id, intervals:ivs}]; }
 async function presMark(i){ if(!PRC) return; const p=PRC.P.people[i];
-  qSaid(await actPresences(PRC.id,presPut(p,{in:new Date().toISOString(),out:null})),'Arrivo segnato'); renderPresCard(); }
+  qSaid(await actPresences(PRC.id,presPut(p,{in:new Date().toISOString(),out:null}),false,p.user_id),'Arrivo segnato'); renderPresCard(); }
 async function presEdit(i){ if(!PRC||!PRC.P.can_edit) return; const p=PRC.P.people[i], L=p.intervals||[], last=L[L.length-1];
   const v=await askTimes(p.name,last&&last.in_at,last&&last.out_at); if(!v) return;
-  qSaid(await actPresences(PRC.id,presPut(p,{in:v.in,out:v.out,replace:!!last})),'Presenze salvate'); renderPresCard(); }
+  qSaid(await actPresences(PRC.id,presPut(p,{in:v.in,out:v.out,replace:!!last}),false,p.user_id),'Presenze salvate'); renderPresCard(); }
 // ---- mappa del percorso (Leaflet, librerie dal server; sfondo come la console: servizio impostato o neutro) ----
 let WMAP=null, WLAYER=null, WSEL=0, WME=null;
 function renderMap(){ const box=$('#mapBox'); if(!box||!window.L) { if(box) box.innerHTML='<div class="pwrap"><div class="tcard">Mappa non disponibile senza rete.</div></div>'; return; }
@@ -1632,9 +1679,11 @@ function openOrderExec(o,d){
   d=d||dayItem(o.id);
   // M3: aprire la scheda segna visti i cambi di questo intervento
   if((d&&d.change)||(CHG&&(CHG.changes||[]).some(e=>e.order_id===o.id))) changesSeen([o.id]);
-  _exMat=(o.materials||[]).slice();
+  // M4: un rapporto salvato sul telefono (bozza senza rete, o rapporto rifiutato dal server) riempie il modulo
+  let dr=null; try{ dr=JSON.parse(localStorage.getItem('yw_draft_'+o.id)||'null'); }catch(e){}
+  _exMat=((dr&&dr.materials)||o.materials||[]).slice();
   const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
-  const cl=o.checklist||[];
+  const cl0=o.checklist||[], cl=dr&&Array.isArray(dr.checklist)&&dr.checklist.length===cl0.length?cl0.map((c,i)=>Object.assign({},c,{done:!!dr.checklist[i].done})):cl0;
   const exec=(o.state==='in_corso'||o.state==='completato');
   // M4: interventi di squadra; chi non guida non registra arrivo («Un telefono per squadra»), avvio e chiusura
   const TS=teamOf(d), lead=!TS||leads(d), arrOK=lead||teamMode()==='ognuno';
@@ -1658,11 +1707,12 @@ function openOrderExec(o,d){
     ${o.state!=='annullato'?exPhotosHtml(o):''}
     ${exIssuesHtml(o)}
     ${exec?`<div class="ex-sec"><h3 class="ex-h">Rapporto</h3></div>
+      ${dr?'<div class="small t-warn mb-6" id="exDraft">Rapporto ripreso dalla bozza sul telefono: controllalo e invialo.</div>':''}
       <div class="small mut" id="exClH">Checklist</div>
       <div id="exCl" role="group" aria-labelledby="exClH">${cl.map((c,i)=>`<label class="row cl-item"><input type="checkbox" data-i="${i}" ${c.done?'checked':''}> <span class="small">${esc(c.label)}</span></label>`).join('')||'<span class="small mut">nessuna</span>'}</div>
       <label class="flbl blk mt-8" for="exReport">Note / report</label>
-      <textarea id="exReport" class="ta-60">${esc(o.report||'')}</textarea>
-      <div class="row gap-6 mt-6"><label class="flbl" for="exMin">Ore (minuti)</label><input id="exMin" type="number" inputmode="numeric" value="${o.work_minutes||''}" class="w-90"></div>
+      <textarea id="exReport" class="ta-60">${esc(dr?dr.report||'':o.report||'')}</textarea>
+      <div class="row gap-6 mt-6"><label class="flbl" for="exMin">Ore (minuti)</label><input id="exMin" type="number" inputmode="numeric" value="${(dr?dr.work_minutes:o.work_minutes)||''}" class="w-90"></div>
       <div class="small mut mt-8" id="exMatH">Materiali</div>
       <div id="exMat" aria-live="polite"></div>
       <div class="row gap-4" role="group" aria-labelledby="exMatH"><input id="exMd" placeholder="materiale" aria-label="Materiale" class="grow minw-0"><input id="exMq" type="number" inputmode="decimal" placeholder="q" aria-label="Quantità" class="w-60"><button class="btn ghost" onclick="exMatAdd()" aria-label="Aggiungi materiale">+</button></div>
@@ -1672,7 +1722,8 @@ function openOrderExec(o,d){
       ${(typeof MODS!=='undefined' && MODS.has('consuntivi'))?`<button class="btn ghost block mt-6" onclick="oGenTimesheet('${o.id}')">🧾 Genera consuntivo dall’intervento</button><div class="small mut mt-2">Precompila ore e materiali; la tariffa la valorizzi nel consuntivo.</div>`:''}
     `:''}
     <button class="btn ghost block mt-12" onclick="this.closest('.modal').remove()">Chiudi</button></div>`;
-  document.body.appendChild(m); wDialog(m,'Intervento: '+(o.title||''),()=>m.remove()); if(exec){ exMatRender(); }
+  document.body.appendChild(m); wDialog(m,'Intervento: '+(o.title||''),()=>m.remove()); if(exec){ exMatRender();
+    const oc=m.querySelector('#exOutcome'); if(oc&&dr&&dr.outcome_kind) oc.value=dr.outcome_kind; }
   if(o.state!=='annullato'){ exAttLoad(o.id); issuesLoad(o.id); }
   // PO 01/12/2026: il luogo dell'intervento su mappa (nasce quando la scheda è visibile; senza rete solo testo)
   if(posOk(o.site_lat,o.site_lon)){ const pe=m.querySelector('#exPos'); if(pe) posMap(pe,{lat:o.site_lat,lon:o.site_lon,who:o.site||o.title||'',tone:'info'}); }
@@ -1709,15 +1760,17 @@ async function exSave(id,send){ const body=exCollect();
   const dI=dayItem(id), viaPres=teamMode()==='telefono_squadra'&&teamOf(dI)&&leads(dI);
   if(_exBusy) return; _exBusy=true;
   try{ const r=await qSend('rapporto',{url:'/orders/'+id+'/report',body,label:'Rapporto',order_id:id});
-    if(r.st==='busy') return;
+    if(qOther(r)) return;
     if(r.st==='rejected'){ toast(r.e,'bad'); return; }
     try{ localStorage.removeItem('yw_draft_'+id); }catch(e){}
     const m=document.querySelector('.modal'); if(m) m.remove();
-    if(viaPres){ if(r.st==='queued') toast('Senza rete: rapporto salvato sul telefono. Conferma chi c\'era per chiudere','warn'); else toast('Rapporto salvato: conferma chi c\'era per chiudere','ok');
+    const off=navigator.onLine===false;
+    if(viaPres){ if(r.st==='queued') toast(off?'Senza rete: rapporto salvato sul telefono. Conferma chi c\'era per chiudere':'Rapporto non ancora arrivato al server: salvato sul telefono. Conferma chi c\'era per chiudere','warn'); else toast('Rapporto salvato: conferma chi c\'era per chiudere','ok');
       presOpen(id,{outcome:body.outcome_kind||'completato'}); return; }
-    const c=await actComplete(id,body.outcome_kind,true);
+    const c=await actComplete(id,body.outcome_kind,true,r.st==='queued');
+    if(qOther(c)) return;
     if(c.st==='rejected') toast('Salvato, chiusura: '+friendlyError(c.e),'warn');
-    else if(r.st==='queued'||c.st==='queued') toast('Senza rete: rapporto e chiusura salvati sul telefono, partono da soli appena torna il segnale','warn');
+    else if(r.st==='queued'||c.st==='queued') toast(off?'Senza rete: rapporto e chiusura salvati sul telefono, partono da soli appena torna il segnale':Q_LATER_N,'warn');
     else toast('Rapporto inviato','ok');
   }finally{ _exBusy=false; } }
 async function flushDrafts(){ for(const o of (ORDERS||[])){ const k='yw_draft_'+o.id; let d=null; try{ d=localStorage.getItem(k); }catch(e){}
@@ -1745,9 +1798,9 @@ async function exPhotoPhase(id,phase,inp){ const file=inp&&inp.files&&inp.files[
   if(file.size>10e6){ toast('Foto troppo grande (massimo 10 MB)','bad'); return; }
   let blob; try{ blob=new Blob([await file.arrayBuffer()],{type:file.type||'image/jpeg'}); }catch(e){ toast('Foto non leggibile: riprova','bad'); return; }
   const r=await qSend('foto',{url:'/orders/'+id+'/attachments',query:{kind:'photo',phase,filename:file.name||'foto.jpg'},blob,phase,label:'Foto',order_id:id});
-  if(r.st==='full'){ toast(Q_FULL,'warn'); return; }
+  if(qOther(r)) return;
   if(r.st==='rejected') toast('Foto: '+friendlyError(r.e),'bad');
-  else if(r.st==='queued') toast('Senza rete: foto salvata sul telefono, parte da sola appena torna il segnale','warn');
+  else if(r.st==='queued') toast(navigator.onLine===false?'Senza rete: foto salvata sul telefono, parte da sola appena torna il segnale':Q_LATER,'warn');
   else toast(phase==='prima'?'Foto prima caricata':phase==='dopo'?'Foto dopo caricata':'Foto caricata','ok');
   exAttLoad(id); }
 // segnalazioni dell'intervento (anche dei colleghi): chi, quando, stato in parole, foto; × sulle proprie foto finché «Inviata»
@@ -1813,16 +1866,17 @@ async function issueSend(oid){ if(_isBusy) return; const desc=(($('#isDesc')||{}
   if(_isRec){ try{_isRec.stop();}catch(e){} _isRec=null; }
   // M4: richiesta e foto passano dalla coda delle azioni (senza rete partono da sole al ritorno della rete)
   _isBusy=true; const b=$('#isSend'); if(b) b.disabled=true;
-  try{ const files=[];
-    for(const f of _isFiles){ try{ files.push(new File([await f.arrayBuffer()],f.name||'foto.jpg',{type:f.type||'image/jpeg'})); }catch(e){} }
+  try{ const files=[]; let bad=0;
+    for(const f of _isFiles){ try{ files.push(new File([await f.arrayBuffer()],f.name||'foto.jpg',{type:f.type||'image/jpeg'})); }catch(e){ bad++; } }
+    // una foto che il telefono non riesce a leggere non si perde in silenzio: lo si dice e non si invia
+    if(bad){ toast(bad===1?'1 foto non si legge: toglila o rifalla, poi invia di nuovo':`${bad} foto non si leggono: toglile o rifalle, poi invia di nuovo`,'bad'); return; }
     const r=await qSend('segnalazione',{url:'/orders/'+oid+'/issues',body:{kind:_isKind,description:desc,priority:_isPri},files,
       label:_isKind==='extra'?'Lavoro extra segnalato':'Problema segnalato',order_id:oid});
-    if(r.st==='busy') return;
-    if(r.st==='full'){ toast(Q_FULL,'warn'); return; }
+    if(qOther(r)) return;
     if(r.st==='rejected'){ toast(friendlyError(r.e),'bad'); return; }
     try{ localStorage.removeItem(isDraftKey(oid)); }catch(e){}
     const m=$('#isModal'); if(m) m.remove();
-    if(r.st==='queued') toast(r.rec&&r.rec.rid?'Segnalazione inviata al pianificatore: le foto partono appena torna il segnale':'Senza rete: segnalazione salvata sul telefono, parte da sola appena torna il segnale','warn');
+    if(r.st==='queued') toast(r.rec&&r.rec.rid?'Segnalazione inviata al pianificatore: le foto partono appena torna il segnale':navigator.onLine===false?'Senza rete: segnalazione salvata sul telefono, parte da sola appena torna il segnale':Q_LATER,'warn');
     else if(r.partial) toast(r.partial,'warn'); else toast('Segnalazione inviata al pianificatore','ok');
     issuesLoad(oid);
   }finally{ _isBusy=false; if(b) b.disabled=false; } }

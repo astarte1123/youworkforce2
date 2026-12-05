@@ -1326,8 +1326,21 @@ il segnale, nell'ordine in cui le hai fatte (anche se chiudi l'app: partono alla
 - Se nel frattempo un'azione non è più possibile (es. il pianificatore ha annullato l'intervento),
   compare il riquadro rosso **Non applicata** con il motivo in parole («Siamo arrivati» su Sfalcio
   prato: l'intervento è stato annullato dal pianificatore…). **Ho capito** lo toglie.
+- Se viene rifiutato il **rapporto**, resta come bozza nella scheda dell'intervento («Rapporto ripreso
+  dalla bozza sul telefono»): correggilo e invialo di nuovo. Presenze e chiusura fatte dopo di lui non
+  partono («Non inviata perché il server ha rifiutato «Rapporto»»): rifalle dopo aver rimandato il
+  rapporto. Lo stesso succede se viene rifiutato l'arrivo, l'avvio o l'elenco delle presenze.
+- Se il server c'è ma risponde lento, l'app non ti fa aspettare: dopo qualche secondo dice «Non ancora
+  arrivata al server: salvata sul telefono, riparte da sola tra poco» e puoi andare avanti.
+- Se il server continua a non accettare un'azione per più di un giorno, l'azione passa in **Non
+  applicata** con «Il server non l'ha accettata per più di un giorno: avvisa l'ufficio», e le altre
+  azioni partono.
+- Se il telefono non riesce a salvare l'azione (memoria piena, navigazione privata) senza rete, lo dice:
+  «Non riesco a salvarla sul telefono: riprova». Una foto della segnalazione che il telefono non riesce a
+  leggere va tolta o rifatta prima di inviare.
 - Un'azione non parte mai due volte, anche se la risposta del server si perde e il telefono riprova;
-  un doppio tocco sullo stesso pulsante conta una volta sola.
+  un doppio tocco sullo stesso pulsante conta una volta sola («Un tocco basta: l'azione è già stata
+  presa»).
 - Le azioni sono legate a chi le ha fatte: se sullo stesso telefono entra un collega, le tue non partono
   a nome suo; partono quando rientri tu.
 - In coda stanno al più **30 foto o 60 MB**: oltre, l'app chiede di aspettare la rete prima di farne

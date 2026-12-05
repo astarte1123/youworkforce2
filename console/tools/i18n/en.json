@@ -7139,7 +7139,15 @@
   "Rapporto": "Report",
   "da inviare": "to send",
   "1 foto": "1 photo",
-  "Server non raggiungibile adesso: salvata sul telefono, riparte da sola tra poco": "Server not reachable right now: saved on the phone, it will be sent again automatically shortly"
+  "1 foto non si legge: toglila o rifalla, poi invia di nuovo": "1 photo cannot be read: remove it or take it again, then send again",
+  "Il rapporto resta come bozza nella scheda dell’intervento: correggilo e invialo di nuovo.": "The report stays as a draft in the work order card: correct it and send it again.",
+  "Il server non l’ha accettata per più di un giorno: avvisa l’ufficio": "The server has not accepted it for more than a day: tell the office",
+  "Non ancora arrivata al server: salvata sul telefono, riparte da sola tra poco": "Not yet received by the server: saved on the phone, it will be sent again automatically shortly",
+  "Non ancora arrivate al server: salvate sul telefono, ripartono da sole tra poco": "Not yet received by the server: saved on the phone, they will be sent again automatically shortly",
+  "Non riesco a salvarla sul telefono: riprova": "I cannot save it on the phone: try again",
+  "Rapporto non ancora arrivato al server: salvato sul telefono. Conferma chi c'era per chiudere": "Report not yet received by the server: saved on the phone. Confirm who was there to close",
+  "Rapporto ripreso dalla bozza sul telefono: controllalo e invialo.": "Report restored from the draft on the phone: check it and send it.",
+  "Un tocco basta: l’azione è già stata presa": "One tap is enough: the action has already been taken"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",
@@ -8002,6 +8010,8 @@
   "{0} foto · {1} da inviare": "{0} photos · {1} to send",
   "{0} · alle {1}": "{0} · at {1}",
   "{0} · da inviare": "{0} · to send",
-  "«{0}» su {1}: {2}": "“{0}” on {1}: {2}"
+  "Non inviata perché il server ha rifiutato «{0}»": "Not sent because the server refused “{0}”",
+  "{0} foto non si leggono: toglile o rifalle, poi invia di nuovo": "{0} photos cannot be read: remove them or take them again, then send again",
+  "«{0}» su {1}:": "“{0}” on {1}:"
  }
 }
