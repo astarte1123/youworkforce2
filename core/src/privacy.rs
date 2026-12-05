@@ -118,6 +118,8 @@ const PII_EXPORT: &[(&str, &str, &str)] = &[
     ("testi_ai_chiesti", "ai_drafts", "user_id"),
     // lotto 4 AI (02/12/2026): memoria breve dell'assistente e dell'agente della persona (sessioni aperte)
     ("conversazioni_ai", "ai_conversations", "user_id"),
+    // M3 (05/12/2026): quando la persona ha visto i cambi di programma
+    ("cambi_visti", "work_order_change_seen", "user_id"),
 ];
 /// Tabelle da cui l'utente anonimizzato viene RIMOSSO: recapiti, token, inviti e soprattutto ogni
 /// instradamento degli allarmi (non deve più essere destinatario di avvisi né comparire in turni futuri).

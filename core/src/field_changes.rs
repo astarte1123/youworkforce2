@@ -84,6 +84,12 @@ async fn window(st: &AppState, tid: Uuid) -> (chrono_tz::Tz, NaiveDate, NaiveDat
 /// I cambi non ancora visti da `uid`, fusi per intervento. Un elemento per intervento:
 /// `{order_id, title, site, kind: cambiato|nuovo|tolto|annullato, parts, at, start, end}`.
 pub(crate) async fn pending_for(st: &AppState, tid: Uuid, uid: Uuid) -> Result<Vec<Value>, (StatusCode, String)> {
+    Ok(pending(st, tid, uid).await?.0)
+}
+
+/// Come `pending_for`, e in più l'istante del cambio più recente letto (`as_of`): «Ho visto» segna
+/// visti solo i cambi fino a lì, non quelli arrivati mentre l'operaio guardava (revisione 05/12).
+async fn pending(st: &AppState, tid: Uuid, uid: Uuid) -> Result<(Vec<Value>, Option<DateTime<Utc>>), (StatusCode, String)> {
     let (tz, d0, d1) = window(st, tid).await;
     let in_win = |t: Option<DateTime<Utc>>| t.map(|t| { let d = t.with_timezone(&tz).date_naive(); d >= d0 && d <= d1 }).unwrap_or(false);
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
@@ -92,13 +98,14 @@ pub(crate) async fn pending_for(st: &AppState, tid: Uuid, uid: Uuid) -> Result<V
               AND NOT EXISTS (SELECT 1 FROM app.work_order_change_seen s WHERE s.user_id=$2 AND s.change_id=c.id)
             ORDER BY c.work_order_id, c.at, c.id"))
         .bind(tid).bind(uid).fetch_all(&mut *tx).await.map_err(ise)?;
-    if rows.is_empty() { tx.commit().await.map_err(ise)?; return Ok(vec![]); }
+    if rows.is_empty() { tx.commit().await.map_err(ise)?; return Ok((vec![], None)); }
+    let as_of = rows.iter().map(|r| r.get::<DateTime<Utc>,_>("at")).max();
     let mut by_order: BTreeMap<Uuid, Vec<&sqlx::postgres::PgRow>> = BTreeMap::new();
     for r in &rows { by_order.entry(r.get("work_order_id")).or_default().push(r); }
     let oids: Vec<Uuid> = by_order.keys().cloned().collect();
     let cur = sqlx::query("SELECT o.id, o.title, o.state, o.scheduled_start AS new_start, o.scheduled_end AS new_end, o.site_id AS new_site,
             md5(COALESCE(o.instructions,'')) AS new_instr, o.activity_type_id AS new_activity, o.quantity::float8 AS new_qty, o.state AS new_state,
-            o.assigned_user, o.assigned_group
+            o.assigned_user, o.assigned_group, app.yw_order_rcpt(o.tenant_id, o.assigned_user, o.assigned_group) AS cur_rcpt
          FROM app.work_orders o WHERE o.tenant_id=$1 AND o.id = ANY($2)").bind(tid).bind(&oids).fetch_all(&mut *tx).await.map_err(ise)?;
     let mut ids: Vec<Uuid> = vec![];
     for r in rows.iter().chain(cur.iter()) {
@@ -116,6 +123,9 @@ pub(crate) async fn pending_for(st: &AppState, tid: Uuid, uid: Uuid) -> Result<V
         if !in_win(before.start) && !in_win(now.start) { continue; }
         let was = uids(first, "old_rcpt").contains(&uid);
         let is = uids(last, "new_rcpt").contains(&uid);
+        // ancora destinatario per l'ultimo cambio ma non più adesso: è uscito dalla squadra, e lasciare
+        // la squadra non è un cambio di programma (i cambi fatti dopo non lo riguardano)
+        if is && !uids(o, "cur_rcpt").contains(&uid) { continue; }
         let annullato = now.state.as_deref() == Some("annullato");
         let (kind, parts) = match (was, is) {
             (false, true) if !annullato && now.start.is_some() => ("nuovo", vec![json!({"k":"nuovo","to_start":now.start,"to_end":now.end})]),
@@ -128,20 +138,22 @@ pub(crate) async fn pending_for(st: &AppState, tid: Uuid, uid: Uuid) -> Result<V
             "at": last.get::<DateTime<Utc>,_>("at"), "start": now.start.or(before.start), "end": now.end.or(before.end)}));
     }
     out.sort_by(|a, b| a["start"].as_str().cmp(&b["start"].as_str()));
-    Ok(out)
+    Ok((out, as_of))
 }
 
 /// GET /api/my/changes — i cambi di programma non ancora visti dall'operaio.
 pub async fn my_changes(State(st): State<AppState>, h: HeaderMap) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
-    let v = pending_for(&st, tid, s.user_id).await?;
+    let (v, as_of) = pending(&st, tid, s.user_id).await?;
     let last = v.iter().filter_map(|x| x["at"].as_str().map(String::from)).max();
-    Ok(Json(json!({"count": v.len(), "last_at": last, "changes": v})))
+    Ok(Json(json!({"count": v.len(), "last_at": last, "as_of": as_of, "changes": v})))
 }
 
 #[derive(Deserialize)]
-pub struct SeenReq { #[serde(default)] pub order_ids: Vec<Uuid>, #[serde(default)] pub all: bool }
+pub struct SeenReq { #[serde(default)] pub order_ids: Vec<Uuid>, #[serde(default)] pub all: bool,
+    /// `as_of` di GET /api/my/changes: si segnano visti solo i cambi fino a quell'istante
+    #[serde(default)] pub as_of: Option<DateTime<Utc>> }
 /// POST /api/my/changes/seen — «Ho visto» (tutti) o scheda dell'intervento aperta (quegli interventi).
 pub async fn my_changes_seen(State(st): State<AppState>, h: HeaderMap, Json(b): Json<SeenReq>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
@@ -151,18 +163,21 @@ pub async fn my_changes_seen(State(st): State<AppState>, h: HeaderMap, Json(b): 
     let n = sqlx::query("INSERT INTO app.work_order_change_seen(tenant_id, user_id, change_id, seen_at)
             SELECT $1, $2, c.id, $5 FROM app.work_order_changes c
              WHERE c.tenant_id=$1 AND ($2 = ANY(c.old_rcpt) OR $2 = ANY(c.new_rcpt)) AND ($3 OR c.work_order_id = ANY($4))
+               AND ($6::timestamptz IS NULL OR c.at <= $6)
             ON CONFLICT DO NOTHING")
-        .bind(tid).bind(s.user_id).bind(b.all).bind(&b.order_ids).bind(st.clock.now())
+        .bind(tid).bind(s.user_id).bind(b.all).bind(&b.order_ids).bind(st.clock.now()).bind(b.as_of)
         .execute(&mut *tx).await.map_err(ise)?.rows_affected();
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"ok": true, "seen": n})))
 }
 
 /// GET /api/orders/:id/changes — per chi pianifica: i cambi comunicati e, per ogni operaio coinvolto,
-/// se ha visto (l'ultimo suo cambio) e se ha le notifiche attive sul telefono.
+/// se ha visto (l'ultimo suo cambio) e se ha le notifiche attive sul telefono. Mai agli altri operai
+/// (revisione 05/12: «visto alle» e notifiche sono dati di un collega), anche della stessa squadra.
 pub async fn order_changes(State(st): State<AppState>, h: HeaderMap, Path(oid): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?; let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
+    if !is_planner(&s) && !has_cap(&s, "orders.view_all") { return Err(err(StatusCode::FORBIDDEN, "solo chi pianifica gli interventi")); }
     crate::field::order_view_allowed(&st, &s, oid).await?;
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     let rows = sqlx::query(&format!("SELECT {CHANGE_COLS} FROM app.work_order_changes c
@@ -219,16 +234,22 @@ fn in_quiet(hour: u32, from: i64, to: i64) -> bool {
 }
 
 /// Un passaggio della notifica dei cambi per tutte le aziende con cambi in attesa. `settle_s`:
-/// secondi di quiete dopo l'ultimo cambio dell'azienda prima di notificare (raggruppa la
-/// pianificazione automatica: 40 spostamenti = una notifica a persona). Attesa tecnica: orologio vero
-/// del database, di proposito.
+/// secondi di quiete PER PERSONA dopo il suo ultimo cambio prima di notificarla (raggruppa la
+/// pianificazione automatica: 40 spostamenti = una notifica a persona; i cambi di altri non la
+/// trattengono). Attesa tecnica: orologio vero del database, di proposito. Le righe si prendono con
+/// un solo UPDATE … RETURNING: con più core in esecuzione ogni cambio si notifica una volta sola.
 pub(crate) async fn push_pass(st: &AppState, settle_s: i64) {
-    let tenants: Vec<(Uuid, bool)> = match sqlx::query_as("SELECT tenant_id, bool_or(at > now() - make_interval(secs => $1)) FROM app.work_order_changes
-            WHERE push_state='attesa' GROUP BY tenant_id").bind(settle_s as f64).fetch_all(&st.owner_pool).await {
+    let tenants: Vec<Uuid> = match sqlx::query_scalar("SELECT DISTINCT tenant_id FROM app.work_order_changes WHERE push_state='attesa'")
+            .fetch_all(&st.owner_pool).await {
         Ok(v) => v, Err(e) => { tracing::warn!("notifica cambi: lettura in attesa fallita: {e}"); return; } };
-    for (tid, fresh) in tenants {
-        // modulo spento: i cambi non vanno né in notifica né nell'app (alla riaccensione si parte puliti)
-        if !module_active(st, tid, "interventi").await {
+    for tid in tenants {
+        // modulo spento: i cambi non vanno né in notifica né nell'app (alla riaccensione si parte puliti).
+        // Un errore del database NON vale «spento»: si riprova al giro dopo, senza scartare nulla.
+        let on: Option<bool> = match sqlx::query_scalar("SELECT m.state='attivo' AND t.status<>'sospeso' FROM app.tenant_modules m
+                JOIN app.tenants t ON t.id=m.tenant_id WHERE m.tenant_id=$1 AND m.module_code='interventi'")
+            .bind(tid).fetch_optional(&st.owner_pool).await {
+            Ok(v) => v, Err(e) => { tracing::warn!(tenant=%tid, "notifica cambi: stato del modulo non letto: {e}"); continue; } };
+        if !on.unwrap_or(false) {
             let _ = sqlx::query("UPDATE app.work_order_changes SET push_state='scartato' WHERE tenant_id=$1 AND push_state='attesa'").bind(tid).execute(&st.owner_pool).await;
             continue;
         }
@@ -236,18 +257,30 @@ pub(crate) async fn push_pass(st: &AppState, settle_s: i64) {
             let _ = sqlx::query("UPDATE app.work_order_changes SET push_state='nessuna' WHERE tenant_id=$1 AND push_state='attesa'").bind(tid).execute(&st.owner_pool).await;
             continue;
         }
-        if fresh { continue; }
+        // cambi senza nessun destinatario (squadra vuota): non c'è nessuno da avvisare
+        let _ = sqlx::query("UPDATE app.work_order_changes SET push_state='nessuna' WHERE tenant_id=$1 AND push_state='attesa'
+                AND cardinality(old_rcpt)=0 AND cardinality(new_rcpt)=0").bind(tid).execute(&st.owner_pool).await;
         let tz = crate::field::tenant_tz(st, tid).await;
         let hour = chrono::Timelike::hour(&st.clock.now().with_timezone(&tz));
         let (f, t) = (crate::settings::tenant_int(st, tid, "campo.silenzio_dalle").await, crate::settings::tenant_int(st, tid, "campo.silenzio_alle").await);
         if in_quiet(hour, f, t) { continue; }
-        let rows: Vec<(Uuid, Vec<Uuid>, Vec<Uuid>)> = match sqlx::query_as("SELECT id, old_rcpt, new_rcpt FROM app.work_order_changes WHERE tenant_id=$1 AND push_state='attesa'")
-            .bind(tid).fetch_all(&st.owner_pool).await { Ok(v) => v, Err(e) => { tracing::warn!(tenant=%tid, "notifica cambi: {e}"); continue; } };
-        let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+        // pronti: chi non ha cambi in attesa più giovani di settle_s. Si prendono (e si segnano subito
+        // «fatto», così un errore d'invio non fa ripartire la notifica all'infinito) i cambi che
+        // riguardano almeno un pronto: i suoi destinatari non pronti hanno per forza un cambio più
+        // recente ancora in attesa, che li notificherà (e mostrerà anche questi, non ancora visti).
+        let claimed: Vec<(Vec<Uuid>, Vec<Uuid>)> = match sqlx::query_as("WITH r AS (
+                SELECT u, max(c.at) AS last FROM app.work_order_changes c, unnest(c.old_rcpt || c.new_rcpt) u
+                 WHERE c.tenant_id=$1 AND c.push_state='attesa' GROUP BY u),
+              ready AS (SELECT COALESCE(array_agg(u), '{}') AS a FROM r WHERE last <= now() - make_interval(secs => $2))
+            UPDATE app.work_order_changes c SET push_state='fatto' FROM ready
+             WHERE c.tenant_id=$1 AND c.push_state='attesa' AND (c.old_rcpt || c.new_rcpt) && ready.a
+            RETURNING c.old_rcpt, c.new_rcpt, ready.a")
+            .bind(tid).bind(settle_s as f64).fetch_all(&st.owner_pool).await
+            .map(|v: Vec<(Vec<Uuid>, Vec<Uuid>, Vec<Uuid>)>| { let ready: HashSet<Uuid> = v.first().map(|x| x.2.iter().cloned().collect()).unwrap_or_default();
+                v.into_iter().map(|(a, b, _)| (a.into_iter().filter(|u| ready.contains(u)).collect(), b.into_iter().filter(|u| ready.contains(u)).collect())).collect() }) {
+            Ok(v) => v, Err(e) => { tracing::warn!(tenant=%tid, "notifica cambi: {e}"); continue; } };
         let mut people: Vec<Uuid> = vec![];
-        for r in &rows { for u in r.1.iter().chain(r.2.iter()) { if !people.contains(u) { people.push(*u); } } }
-        // prima si segnano come notificati: un errore d'invio non deve far ripartire la stessa notifica all'infinito
-        let _ = sqlx::query("UPDATE app.work_order_changes SET push_state='fatto' WHERE tenant_id=$1 AND id = ANY($2)").bind(tid).bind(&ids).execute(&st.owner_pool).await;
+        for (a, b) in &claimed { for u in a.iter().chain(b.iter()) { if !people.contains(u) { people.push(*u); } } }
         let (mut sent, mut to) = (0usize, 0usize);
         for u in people {
             // solo a chi ha davvero qualcosa da vedere (andata e ritorno, già visto, fuori dai 14 giorni: niente)
@@ -282,10 +315,12 @@ pub async fn push_loop(st: AppState) {
     }
 }
 
-/// POST /api/_test/push-cambi — solo con l'orologio di prova: un passaggio senza attesa di quiete.
-pub async fn test_push_pass(State(st): State<AppState>) -> R {
+/// POST /api/_test/push-cambi `{settle?}` — solo con l'orologio di prova: un passaggio con l'attesa di
+/// quiete indicata (predefinita 0).
+pub async fn test_push_pass(State(st): State<AppState>, b: Option<Json<Value>>) -> R {
     if !st.clock.test_mode { return Err(err(StatusCode::FORBIDDEN, "test clock disabled")); }
-    push_pass(&st, 0).await;
+    let settle = b.and_then(|Json(v)| v["settle"].as_i64()).unwrap_or(0).clamp(0, 3600);
+    push_pass(&st, settle).await;
     Ok(Json(json!({"ok": true})))
 }
 

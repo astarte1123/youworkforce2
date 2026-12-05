@@ -135,14 +135,19 @@ Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m3-design.md`; bozza gra
   imposta `yw.change_kind='sistema'` e non registra.
 - **Operaio**: `GET /api/my/changes` (cambi non visti fusi per intervento: prima = il valore già
   visto, dopo = lo stato attuale; tipi cambiato/nuovo/tolto/annullato; solo da oggi a 14 giorni),
-  `POST /api/my/changes/seen` (`{"all":true}` o `{"order_ids":[…]}`), `change` su ogni intervento di
-  `GET /api/my/day`. Il testo si compone nell'app (IT/EN) dalle parti strutturate.
+  `POST /api/my/changes/seen` (`{"all":true,"as_of":…}` o `{"order_ids":[…]}`; `as_of` viene da
+  `GET /api/my/changes`: «Ho visto» non segna i cambi arrivati mentre l'operaio guardava), `change` su
+  ogni intervento di `GET /api/my/day` (se i cambi non si leggono la giornata si apre lo stesso, senza
+  segni). Chi esce dalla squadra non vede i cambi fatti dopo sugli interventi della squadra. Il testo
+  si compone nell'app (IT/EN) dalle parti strutturate.
 - **Console**: `GET /api/orders/:id/changes` → cambi con chi li ha fatti e, per persona, visto
-  alle / non ancora e notifiche attive.
+  alle / non ancora e notifiche attive. Solo per chi pianifica o vede tutti gli interventi.
 - **Notifica**: ciclo proprio in `core/src/field_changes.rs` (`push_loop`, sorvegliato in `main.rs`,
-  separato da allarmi, escalation e dispositivi): ogni 20 s, se l'ultimo cambio dell'azienda ha più di
-  60 s (raggruppa la pianificazione automatica), una push `{"k":"programma"}` a ogni persona con
-  cambi non visti. Nelle ore di silenzio aspetta; con il parametro spento i cambi restano solo in app;
+  separato da allarmi, escalation e dispositivi): ogni 20 s, a ogni persona il cui ultimo cambio ha
+  più di 60 s (raggruppa la pianificazione automatica; i cambi di altri non la trattengono) e che ha
+  cambi non visti, una push `{"k":"programma"}`. I cambi si prendono con un solo `UPDATE … RETURNING`:
+  con più core ogni cambio si notifica una volta. Un errore del database sullo stato del modulo non
+  scarta nulla (si riprova al giro dopo). Nelle ore di silenzio aspetta; con il parametro spento i cambi restano solo in app;
   con Interventi spento i cambi in attesa si scartano. La push si iscrive se è attivo Interventi o il
   modulo del «Stai bene?»: i due usi non dipendono l'uno dall'altro (`webpush::push_uses`).
 - **App**: riquadro in cima a «Oggi» con «Ho visto», etichette nella sequenza, la scheda aperta

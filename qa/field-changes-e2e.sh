@@ -20,7 +20,7 @@ mkt(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/j
   -d "{\"slug\":\"$1\",\"name\":\"Fc $1\",\"admin_email\":\"a@$1.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"interventi\"]}" | py "d.get('id','')"; }
 TID=$(mkt $SLUG); TID2=$(mkt $SLUG2)
 PUSHPID=""
-trap '[ -n "$PUSHPID" ] && kill $PUSHPID 2>/dev/null; for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
+trap 'docker exec -i ywdb psql -U postgres -d youworkforce -qc "GRANT SELECT ON app.work_order_change_seen TO app_rt" >/dev/null 2>&1; [ -n "$PUSHPID" ] && kill $PUSHPID 2>/dev/null; for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
 [ -n "$TID" ] && [ -n "$TID2" ] || { echo "FAIL crea tenant"; exit 1; }
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: ${4:-$SLUG}" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; echo "${4:-$SLUG}" > "$J/$1.slug"; }
 csrf(){ awk '$6=="yw_csrf"{print $7}' "$J/$1" | tail -1; }
@@ -146,7 +146,7 @@ node "$HERE/push-sink.js" $PUSHPORT "$J/sub.json" "$PUSHLOG" & PUSHPID=$!
 for i in $(seq 1 20); do [ -s "$J/sub.json" ] && break; sleep 0.3; done
 adv(){ curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d "{\"seconds\":$1}" >/dev/null; ADV=$((ADV+$1)); }
 ADV=0
-pass(){ curl -s -o /dev/null -X POST "$BASE/api/_test/push-cambi" -H 'content-type: application/json' -d '{}'; }
+pass(){ curl -s -o /dev/null -X POST "$BASE/api/_test/push-cambi" -H 'content-type: application/json' -d "{\"settle\":${1:-0}}"; }
 np(){ grep -c '"payload":"{\\"k\\":\\"programma\\"}"' "$PUSHLOG"; }
 K=$(call w1 GET /api/push/vapid)
 echo "$K" | py "d['enabled'] and d['uses']['cambi'] and not d['uses']['stai_bene']" | grep -q True \
@@ -194,6 +194,51 @@ pass; [ "$(np)" = "$N2" ] && [ "$(sqlv "SELECT push_state FROM app.work_order_ch
   && ok "Interventi spento: cambio scartato, nessuna notifica" || no "scartato" "$(np)"
 setmods $TID interventi
 [ "$(has w1 $O4)" = False ] && ok "Interventi riacceso: nessun arretrato" || no "arretrato" "$(mych w1 | head -c 300)"
+
+echo "== revisione finale (05/12) =="
+call w1 POST /api/my/changes/seen '{"all":true}' >/dev/null; call w2 POST /api/my/changes/seen '{"all":true}' >/dev/null; pass
+# R1: chi esce dalla squadra non riceve i cambi fatti dopo (lasciare la squadra non è un cambio di programma)
+O9=$(call pl POST /api/orders "{\"title\":\"Dopo l'uscita\",\"site_id\":\"$S1\",\"assigned_group\":\"$G1\",\"scheduled_start\":\"$(at 2 08:00)\",\"scheduled_end\":\"$(at 2 09:00)\"}" | py "d['id']")
+call A DELETE "/api/user-groups/$G1/members/$W2" >/dev/null
+edit $O9 "\"scheduled_start\":\"$(at 2 14:00)\",\"scheduled_end\":\"$(at 2 15:00)\"" >/dev/null
+[ "$(has w2 $O9)" = False ] && ok "uscito dalla squadra: non vede i cambi fatti dopo sull'intervento della squadra" || no "ex membro" "$(mych w2 | head -c 300)"
+call A POST "/api/user-groups/$G1/members" "{\"user_id\":\"$W2\"}" >/dev/null
+call w1 POST /api/my/changes/seen '{"all":true}' >/dev/null; call w2 POST /api/my/changes/seen '{"all":true}' >/dev/null; pass
+# R2: «Ho visto» vale per i cambi mostrati, non per quelli arrivati dopo
+edit $O9 "\"scheduled_start\":\"$(at 2 15:00)\",\"scheduled_end\":\"$(at 2 16:00)\"" >/dev/null
+ASOF=$(mych w1 | py "d['as_of']")
+edit $O9 "\"site_id\":\"$S2\"" >/dev/null
+call w1 POST /api/my/changes/seen "{\"all\":true,\"as_of\":\"$ASOF\"}" >/dev/null
+[ "$(has w1 $O9)" = True ] && ok "«Ho visto» mentre arriva un cambio nuovo: il nuovo resta da vedere" || no "ho visto bound" "$ASOF $(mych w1 | head -c 300)"
+call w1 POST /api/my/changes/seen '{"all":true}' >/dev/null; call w2 POST /api/my/changes/seen '{"all":true}' >/dev/null; pass
+# R3: quiete per persona: i cambi di altri non trattengono la notifica di chi è pronto
+N3=$(np)
+O10=$(call pl POST /api/orders "{\"title\":\"Quiete A\",\"site_id\":\"$S1\",\"assigned_group\":\"$G1\",\"scheduled_start\":\"$(at 4 08:00)\",\"scheduled_end\":\"$(at 4 09:00)\"}" | py "d['id']")
+sleep 4
+O11=$(call pl POST /api/orders "{\"title\":\"Quiete B\",\"site_id\":\"$S1\",\"assigned_user\":\"$W3\",\"scheduled_start\":\"$(at 4 10:00)\",\"scheduled_end\":\"$(at 4 11:00)\"}" | py "d['id']")
+pass 3
+[ "$(np)" = $((N3+1)) ] && [ "$(sqlv "SELECT push_state FROM app.work_order_changes WHERE work_order_id='$O10'")" = fatto ] \
+  && [ "$(sqlv "SELECT push_state FROM app.work_order_changes WHERE work_order_id='$O11'")" = attesa ] \
+  && ok "quiete per persona: Marco notificato, il cambio recente di Luca aspetta" || no "quiete per persona" "$(np) $(sqlv "SELECT string_agg(push_state,',') FROM app.work_order_changes WHERE work_order_id IN ('$O10','$O11')")"
+pass
+# R4: due passaggi insieme (due core): una sola notifica
+call w1 POST /api/my/changes/seen '{"all":true}' >/dev/null; pass; N4=$(np)
+call pl POST /api/orders "{\"title\":\"Doppio\",\"site_id\":\"$S1\",\"assigned_group\":\"$G1\",\"scheduled_start\":\"$(at 5 08:00)\",\"scheduled_end\":\"$(at 5 09:00)\"}" >/dev/null
+pass & P1=$!; pass & P2=$!; pass & P3=$!; wait $P1 $P2 $P3
+[ "$(np)" = $((N4+1)) ] && ok "tre passaggi in parallelo: una sola notifica" || no "doppio invio" "$(($(np)-N4))"
+# R5: «Visto alle» e notifiche dei colleghi solo per chi pianifica
+[ "$(code w1 GET "/api/orders/$O4/changes")" = 403 ] && [ "$(code pl GET "/api/orders/$O4/changes")" = 200 ] \
+  && ok "console: un operaio della squadra non legge «visto» e notifiche dei colleghi" || no "people acl" "$(code w1 GET "/api/orders/$O4/changes")"
+# R6: destinatari di un'assegnazione solo nel proprio tenant (anche chiamando la funzione da app_rt)
+XR=$(docker exec -e PGPASSWORD=app_rt_pw ywdb psql -h localhost -U app_rt -d youworkforce -tAc "SELECT set_config('app.current_tenant','$TID2',false); SELECT cardinality(app.yw_order_rcpt('$TID',NULL,'$G1'))" | tail -1 | tr -d '[:space:]')
+[ "$XR" = 0 ] && ok "funzione dei destinatari: un altro tenant non vede i membri della squadra" || no "yw_order_rcpt cross-tenant" "$XR"
+# R7: «La mia giornata» si apre anche se il calcolo dei cambi fallisce
+sqlq "REVOKE SELECT ON app.work_order_change_seen FROM app_rt"
+DC=$(code w1 GET /api/my/day)
+sqlq "GRANT SELECT ON app.work_order_change_seen TO app_rt"
+[ "$DC" = 200 ] && ok "«La mia giornata» funziona anche se i cambi non si leggono" || no "my/day degrada" "$DC"
+# R8: export GDPR (art. 15) con i cambi visti dalla persona
+call A GET "/api/gdpr/export/$W1" | py "len(d['altri_dati']['cambi_visti'])>0" | grep -q True && ok "export GDPR: «cambi visti» della persona" || no "gdpr export" "-"
 
 echo
 echo "RISULTATO field-changes: $PASS passati, $FAIL falliti"

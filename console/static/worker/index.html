@@ -1065,7 +1065,7 @@ function renderChanges(){ const box=$('#chgCard'); if(!box) return; const C=CHG;
       <div><b>Il tuo programma è cambiato</b><div class="small">${C.count===1?'1 cambio':C.count+' cambi'} · ultimo alle ${hm(C.last_at)}</div></div></div>
     ${C.changes.map(e=>`<div class="it"><b>${esc(e.title)}${e.site?' · '+esc(e.site):''}</b>${e.parts.map(p=>`<span>${chgLine(p)}</span>`).join('')}</div>`).join('')}
     <button type="button" class="bigbtn pri" onclick="changesSeen()">Ho visto</button></section>`; }
-async function changesSeen(ids){ try{ await api('/my/changes/seen',{method:'POST',body:JSON.stringify(ids?{order_ids:ids}:{all:true})}); }catch(e){ if(!ids) toast(e,'bad'); return; }
+async function changesSeen(ids){ try{ await api('/my/changes/seen',{method:'POST',body:JSON.stringify(ids?{order_ids:ids}:{all:true,as_of:CHG&&CHG.as_of})}); }catch(e){ if(!ids) toast(e,'bad'); return; }
   await loadChanges(); loadDay(DAY_OFF,true); }
 // app aperta: la notifica o il ritorno in primo piano aggiornano i cambi
 if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message',e=>{ if(e.data&&e.data.k==='programma'&&ME&&MODS.has('interventi')){ loadChanges(); loadDay(DAY_OFF,true); } });

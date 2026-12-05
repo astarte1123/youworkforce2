@@ -7821,6 +7821,8 @@
   "Tolto dal tuo programma (ora a {0})": "Removed from your schedule (now with {0})",
   "notifica cambi: lettura in attesa fallita: {0}": "change notification: reading pending changes failed: {0}",
   "notifica cambi: {0}": "change notification: {0}",
+  "notifica cambi: stato del modulo non letto: {0}": "change notification: module state not read: {0}",
+  "la mia giornata: segni dei cambi non letti: {0}": "my day: change marks not read: {0}",
   "notifica «programma cambiato»: {0}/{1} consegnate al servizio push": "\"schedule changed\" notification: {0}/{1} delivered to the push service",
   "{0} Per riattivarle apri le impostazioni del browser per questa app e consenti le notifiche.": "{0} To turn them back on, open the browser settings for this app and allow notifications.",
   "{0} · ultimo alle {1}": "{0} · latest at {1}",

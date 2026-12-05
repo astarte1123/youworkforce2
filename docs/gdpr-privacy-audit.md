@@ -158,8 +158,12 @@ segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sed
   intervento, quando, chi ha fatto il cambio (id della persona, vuoto per i lavori automatici),
   valori prima/dopo di orario, sede, attività, quantità, stato e persona o squadra assegnata, un'impronta
   (md5) delle istruzioni — non il testo — e gli id delle persone coinvolte prima e dopo.
-- **Chi ha visto** (`app.work_order_change_seen`): persona, cambio, quando l'ha visto. Lo leggono chi
-  pianifica e chi vede l'intervento in console («Cambi comunicati agli operai»), mai gli altri operai.
+- **Chi ha visto** (`app.work_order_change_seen`): persona, cambio, quando l'ha visto. Lo leggono solo
+  chi pianifica (permesso `plan`) e chi vede tutti gli interventi (`orders.view_all`, nelle proprie sedi)
+  in console («Cambi comunicati agli operai»); mai gli altri operai, neanche della stessa squadra
+  (`/api/orders/:id/changes` risponde 403). È nell'export della persona (art. 15) come `cambi_visti`.
+- **Isolamento**: la funzione dei destinatari `app.yw_order_rcpt` gira con i diritti di chi chiama
+  (mig 0205): dal core vede solo le squadre dell'azienda della transazione.
 - **Modifiche di sistema escluse**: l'anonimizzazione riscrive le istruzioni senza registrare un cambio.
 - **Conservazione**: 90 giorni, o meno se la ritenzione privacy dell'azienda è più breve; si cancella
   anche con l'intervento, la persona (visto) o l'azienda.

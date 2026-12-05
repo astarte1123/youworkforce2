@@ -79,7 +79,9 @@ pub async fn my_day(State(st): State<AppState>, h: HeaderMap, Query(q): Query<Da
     let (mut tot_travel, mut tot_km, mut tot_work) = (0i64, 0.0f64, 0i64);
     let mut items = vec![];
     // App operaio M3: segno «cambiato/nuovo» sugli interventi con cambi non ancora visti
-    let marks = crate::field_changes::day_marks(&st, tid, s.user_id).await?;
+    // i segni dei cambi sono un di più: se non si leggono, la giornata si apre lo stesso (revisione 05/12)
+    let marks = match crate::field_changes::day_marks(&st, tid, s.user_id).await {
+        Ok(m) => m, Err(e) => { tracing::warn!(tenant=%tid, "la mia giornata: segni dei cambi non letti: {}", e.1); Default::default() } };
     let mut zones: BTreeMap<String, Value> = BTreeMap::new();
     for (k, o) in orders.iter().enumerate() {
         let id: Uuid = o.get("id");
