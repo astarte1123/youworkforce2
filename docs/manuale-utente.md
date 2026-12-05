@@ -1321,6 +1321,22 @@ Tocca una tappa: in basso compaiono indirizzo e orario con **Apri la scheda** e 
 Le schede **Oggi** / **Prossima giornata** scelgono la giornata mostrata in «Oggi» e nella mappa.
 Sotto, **Tutti gli interventi aperti** assegnati a te.
 
+### Cambi di programma
+Se il pianificatore sposta, assegna, toglie o annulla un tuo intervento (o della tua squadra), da oggi
+a 14 giorni:
+- in cima a **Oggi** compare il riquadro **Il tuo programma è cambiato** con il numero dei cambi e,
+  per ogni intervento, cosa è cambiato: *Orario: 9:00 → 11:30*, *Sede: … → …*, *Istruzioni
+  aggiornate*, *Nuovo per te*, *Tolto dal tuo programma (ora a …)*, *Annullato*. Più cambi dello stesso
+  intervento si vedono come un solo «prima → dopo»; se torna com'era, il segno sparisce;
+- nella sequenza della giornata le righe hanno l'etichetta **CAMBIATO** o **NUOVO**;
+- **Ho visto** segna tutto come visto; aprire la scheda di un intervento segna visti i suoi cambi.
+  Il pianificatore vede in console chi ha visto.
+
+Con le notifiche attive il telefono avvisa **Il tuo programma è cambiato** anche ad app chiusa (una
+notifica per gruppo di cambi; nelle ore di silenzio dell'azienda aspetta il mattino, e non arriva se
+hai già visto i cambi). La notifica non contiene nomi, sedi né orari. La richiesta di attivarle compare
+in «Oggi» anche nelle aziende senza il modulo Sicurezza.
+
 ### Interventi del giorno
 Da «Oggi», dalla mappa o da **Tutti gli interventi aperti**:
 1. **Apri intervento**. In evidenza le **indicazioni di accesso** (es. «chiave in portineria»).
@@ -1593,6 +1609,12 @@ Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro 
   Dopo e Durante e altre foto, e le **Segnalazioni dal campo** fatte sull'intervento con il loro
   stato («Intervento creato» quando sono diventate un intervento). Caricando una foto dalla console
   si sceglie la fase.
+- **Cambi comunicati agli operai** (scheda dell'intervento, M3): gli ultimi cambi che contano per gli
+  operai (orario, sede, istruzioni, attività, assegnazione, annullamento), con chi li ha fatti
+  («automatico» per pianificazione automatica e piani di manutenzione) e, per ogni operaio coinvolto,
+  **Visto alle …** o **Non ancora visto**, e se non ha le notifiche attive sul telefono. Se manca poco
+  all'inizio e qualcuno non ha visto, conviene chiamarlo. Parametri → Interventi: **Notifica sul
+  telefono quando cambia il programma** (acceso) e **silenzio dalle / fino alle** (21–7).
 - **Contratti**: contratti con i clienti (SLA di risposta in ore, monte ore, inizio e fine, stato)
   e **piani di manutenzione ricorrente** (ogni N giorni). Un piano **crea da solo l'intervento**
   (in bozza, all'**ora dell'appuntamento** del piano, nell'ora dell'azienda; se il piano non ha un'ora,

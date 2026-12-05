@@ -4813,6 +4813,7 @@ async function openOrder(id){
       <div id="ordPhotos" class="small mut">carico…</div>
       <h4 class="ord-h4" id="ordIssH">Segnalazioni dal campo</h4>
       <div id="ordIssues" class="small mut">carico…</div>`:''}
+    <div id="ordChg"></div>
     ${(mine||planner)?`<div class="divider" style="margin:var(--s-16) 0"></div>
       <h3 style="margin:0 0 var(--s-8)">Valorizzazione (listino)</h3>
       <div id="oLines" class="small mut">carico…</div>`:''}
@@ -4830,6 +4831,7 @@ async function openOrder(id){
       <div class="row" style="gap:var(--s-6);margin-top:var(--s-4)"><button class="btn ghost small" onclick="ordSigClear()">pulisci</button><button class="btn ghost small" onclick="ordSigSave('${id}')">${icon('edit')}Salva firma</button></div>`:''}`);
   if((mine||planner)&&(o.state==='in_corso'||o.state==='completato')){ ordAttLoad(id); ordSigInit(); }
   if(o.state!=='annullato'){ ordPhotoGroups(id); ordIssues(id); }
+  ordChanges(id);
   if(mine||planner){ orderLines(id); }
   if(planner&&$('#ordChk')){ api('/orders/check',{method:'POST',body:JSON.stringify({order_id:id,site_id:o.site_id,activity_type_id:o.activity_type_id,
       scheduled_start:o.scheduled_start,scheduled_end:o.scheduled_end,assigned_user:o.assigned_user,assigned_group:o.assigned_group})})
@@ -4877,6 +4879,30 @@ async function ordIssues(id){ const el=$('#ordIssues'), h=$('#ordIssH'); if(!el)
         ${i.status==='convertita'&&i.order_id?`<div class="small mt-4"><b>Intervento creato</b> · <a href="javascript:void 0" onclick="openOrder('${i.order_id}')">apri</a></div>`
           :hasNavKey('richieste')?`<a class="small" href="#/richieste" onclick="closeDrawer()">Apri la richiesta ${icon('chevR')}</a>`:`<div class="small mut">${esc(REQ_STATI[i.status]||'')}</div>`}</div></div>`).join('')||'<span class="small mut">Nessuna segnalazione da questo intervento.</span>';
   }catch(e){ el.innerHTML='<span class="t-bad">'+esc(friendlyError(e))+'</span>'; } }
+// M3 (bozza approvata «Console · scheda intervento»): cambi comunicati agli operai e chi li ha visti
+function chgPart(p){ const t=x=>x?new Date(x).toLocaleString(UI_LOCALE(),{weekday:'short',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+  const tt=(a,z)=>t(a)+(z?'–'+new Date(z).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'}):'');
+  switch(p.k){
+    case 'creato': return `<b>In programma</b>: ${tt(p.to_start,p.to_end)}`;
+    case 'orario': return `<b>Orario</b>: ${tt(p.from_start,p.from_end)} → ${tt(p.to_start,p.to_end)}`;
+    case 'programmato': return `<b>In programma</b>: ${tt(p.to_start,p.to_end)}`;
+    case 'senza_data': return `<b>Tolto dal calendario</b> (era ${tt(p.from_start,p.from_end)})`;
+    case 'sede': return `<b>Sede</b>: ${esc(p.from||'—')} → ${esc(p.to||'—')}`;
+    case 'istruzioni': return '<b>Istruzioni aggiornate</b>';
+    case 'attivita': return `<b>Attività</b>: ${esc(p.from||'—')} → ${esc(p.to||'—')}`;
+    case 'quantita': return `<b>Quantità</b>: ${p.from??'—'} → ${p.to??'—'}`;
+    case 'assegnazione': return `<b>Assegnato</b>: ${esc(p.from||'nessuno')} → ${esc(p.to||'nessuno')}`;
+    case 'annullato': return '<b>Annullato</b>';
+    default: return ''; } }
+async function ordChanges(id){ const el=$('#ordChg'); if(!el) return; let C;
+  try{ C=await api('/orders/'+id+'/changes'); }catch(e){ el.innerHTML=''; return; }
+  if(!C||!(C.changes||[]).length){ el.innerHTML=''; return; }
+  const hm=x=>new Date(x).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
+  el.innerHTML=`<div class="divider ord-div"></div><h3 class="ord-h3">Cambi comunicati agli operai</h3>
+    ${C.changes.slice(0,5).map(c=>`<div class="ord-chg"><div class="small">${c.parts.map(chgPart).filter(Boolean).join(' · ')}</div>
+      <div class="small mut">${c.by?'cambiato da '+esc(c.by):'automatico'} · ${reqWhen(c.at)}</div></div>`).join('')}
+    <div class="ord-chg-ppl">${(C.people||[]).map(p=>`<span class="small">${esc(p.name||'—')}</span>
+      <span class="small ${p.seen_at?'ord-chg-ok':'ord-chg-no'}">${p.seen_at?'Visto alle '+hm(p.seen_at):'Non ancora visto'}${p.push?'':' · <span class="mut">Notifiche non attive sul telefono</span>'}</span>`).join('')}</div>`; }
 function hasNavKey(k){ return visibleNav().some(n=>n.k===k); }
 // firma su canvas (mouse + touch)
 let _sigDraw=false;

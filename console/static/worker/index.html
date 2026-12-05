@@ -158,6 +158,12 @@
   .seq .num.cur{background:var(--ink);color:var(--ink-fg)} .seq .num.done{background:var(--ok);color:#fff}
   .seq .ti{font-size:14.5px;font-weight:600} .seq .su{font-size:12.5px;color:var(--mut)} .seq .su.w{color:var(--warn);font-weight:600}
   .seq .tr{font-size:11.5px;color:var(--mut);padding:2px 0 2px 40px} .seq .sep{border-top:1px solid var(--line)}
+  /* M3: cambi di programma (opzione 1 «Riepilogo in cima», bozza approvata 05/12/2026) */
+  .chg{background:var(--info-soft);border-radius:var(--r-lg);padding:var(--s-14);display:flex;flex-direction:column;gap:var(--s-10)}
+  .chg .hd{display:flex;align-items:center;gap:var(--s-10)} .chg .hd svg{flex:none;color:var(--info)}
+  .chg .it{background:var(--surface);border-radius:10px;padding:var(--s-8) var(--s-10);font-size:var(--fs-sm);display:flex;flex-direction:column;gap:2px}
+  .chg .it s{color:var(--mut)}
+  .chg-tag{font-size:var(--fs-xs);font-weight:700;padding:3px 8px;border-radius:999px;background:var(--info-soft);color:var(--info);flex:none;align-self:center}
   .banner{display:block;border:none;background:var(--warn-soft);color:var(--fg);border-radius:14px;padding:var(--s-10) var(--s-14);font-size:14px}
   /* grafica B: barra in basso FLOTTANTE, arrotondata, staccata dai bordi */
   .tabbar{position:fixed;left:var(--s-16);right:var(--s-16);bottom:calc(var(--s-16) + env(safe-area-inset-bottom));z-index:1100;max-width:488px;margin:0 auto;
@@ -379,7 +385,7 @@ function app(){
     <div id="suspBan"></div><div id="pushCard"></div><div id="contactCard"></div>
     <div id="wxCard"></div>
     ${MODS.has('workforce')?`<section class="tcard" aria-label="Turno"><div id="shiftBox" aria-live="polite"></div></section>`:''}
-    ${MODS.has('interventi')?`<div id="dayBanner"></div><div id="nowCard"></div><div id="myday" aria-live="polite"></div>`:''}
+    ${MODS.has('interventi')?`<div id="chgCard" aria-live="polite"></div><div id="dayBanner"></div><div id="nowCard"></div><div id="myday" aria-live="polite"></div>`:''}
     ${safetyWorker()?`<section class="tcard" aria-label="Check-in sicurezza"><div id="ciBox"></div></section>
     <section class="tcard" aria-label="Condivisione posizione"><div id="trackBox"></div></section>`:''}
     ${MODS.has('workforce')?`<section><h3 class="sec-h">Turni pianificati</h3><div id="plansBox" class="col"></div></section>`:''}
@@ -413,7 +419,7 @@ function app(){
       new IntersectionObserver(es=>{ SOS_BIG_VIS=es[0].isIntersecting; const sm=$('#sosMini'); if(sm&&TAB==='oggi') sm.style.display=SOS_BIG_VIS?'none':''; }).observe(big); } }
   if(safetyWorker()){ renderCheckin(); renderTracking(); restoreCI(); immPoll(); hbTick(); battInit(); ciPendRetry(); }
   renderSuspended(); if(!OFFLINE){ renderPush(); renderContact(); }
-  if(MODS.has('interventi')){ loadDay(0); loadOrders(); }
+  if(MODS.has('interventi')){ loadDay(0); loadOrders(); loadChanges(); }
   if(MODS.has('workforce')){ renderShift(); loadPlans(); } // turno nell'app solo con Gestione turni (PO 25/11)
   if(fieldDiary()){ loadDiary(); flushNotes(); }
   loadPatrols();
@@ -674,10 +680,18 @@ async function renderPush(){ const box=$('#pushCard'); if(!box) return;
     // perdita della chiave dei segreti): con il permesso già dato si rifà da sola, senza chiedere nulla
     if(sub && Notification.permission==='granted') sub=await pushFresh(reg,sub,K.public_key); }catch(e){ sub=null; }
   if(Notification.permission==='granted' && sub){ box.innerHTML=''; pushSave(sub).catch(()=>{}); return; }   // già attive: si riallinea l'iscrizione
-  if(Notification.permission==='denied'){ box.innerHTML=`<div class="card"><div class="card-b small"><b>Notifiche bloccate</b><div class="mt-4">Con le notifiche bloccate il «Stai bene?» compare solo ad app aperta. Per riattivarle apri le impostazioni del browser per questa app e consenti le notifiche.</div></div></div>`; return; }
-  box.innerHTML=`<div class="card" id="pushAsk"><div class="card-b small"><b>Attiva le notifiche di sicurezza</b>
-    <div class="mt-4">Se resti fermo a lungo, prima di avvisare la centrale l'app ti chiede «Stai bene?». Con le notifiche lo vedi anche con il telefono in tasca o a schermo bloccato. La notifica contiene solo «Stai bene?», nessun dato personale, e passa dal servizio di notifiche del tuo telefono (Google, Apple o Mozilla).</div>
+  // M3: due usi indipendenti, «Stai bene?» (Sicurezza) e cambi di programma (Interventi): il testo dice quelli attivi
+  const U=K.uses||{stai_bene:true,cambi:false}; PUSH_USES=U;
+  if(Notification.permission==='denied'){ box.innerHTML=`<div class="card"><div class="card-b small"><b>Notifiche bloccate</b><div class="mt-4">${U.stai_bene&&U.cambi?'Con le notifiche bloccate il «Stai bene?» e i cambi di programma compaiono solo ad app aperta.':U.stai_bene?'Con le notifiche bloccate il «Stai bene?» compare solo ad app aperta.':'Con le notifiche bloccate i cambi di programma si vedono solo aprendo l’app.'} Per riattivarle apri le impostazioni del browser per questa app e consenti le notifiche.</div></div></div>`; return; }
+  const why=U.stai_bene&&U.cambi
+    ?['Attiva le notifiche: sicurezza e cambi di programma','Se resti fermo a lungo, prima di avvisare la centrale l’app ti chiede «Stai bene?»; se il pianificatore cambia i tuoi interventi, il telefono te lo dice. Con le notifiche li vedi anche con il telefono in tasca o a schermo bloccato. Le notifiche contengono solo «Stai bene?» o «Il tuo programma è cambiato», nessun dato personale, e passano dal servizio di notifiche del tuo telefono (Google, Apple o Mozilla).']
+    :U.stai_bene
+    ?['Attiva le notifiche di sicurezza',`Se resti fermo a lungo, prima di avvisare la centrale l'app ti chiede «Stai bene?». Con le notifiche lo vedi anche con il telefono in tasca o a schermo bloccato. La notifica contiene solo «Stai bene?», nessun dato personale, e passa dal servizio di notifiche del tuo telefono (Google, Apple o Mozilla).`]
+    :['Attiva le notifiche per sapere subito se il tuo programma cambia','Se il pianificatore sposta, assegna o annulla i tuoi interventi, il telefono te lo dice anche ad app chiusa. La notifica contiene solo «Il tuo programma è cambiato», nessun dato personale: cosa è cambiato lo leggi nell’app. Passa dal servizio di notifiche del tuo telefono (Google, Apple o Mozilla).'];
+  box.innerHTML=`<div class="card" id="pushAsk"><div class="card-b small"><b>${why[0]}</b>
+    <div class="mt-4">${why[1]}</div>
     <button class="btn block mt-10" id="pushOn" onclick="pushEnable()">Attiva le notifiche</button></div></div>`; }
+let PUSH_USES={stai_bene:true,cambi:false};
 // true se l'iscrizione è stata fatta con questa chiave pubblica (se il browser non la espone: si tiene)
 function pushSameKey(sub,pub){ try{ const k=sub.options&&sub.options.applicationServerKey; if(!k) return true;
   const a=new Uint8Array(k), b=b64uToBytes(pub); return a.length===b.length && a.every((x,i)=>x===b[i]); }catch(e){ return true; } }
@@ -689,10 +703,10 @@ async function pushFresh(reg,sub,pub){
 async function pushSave(sub){ const j=sub.toJSON(); await api('/push/subscribe',{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})}); }
 async function pushEnable(){
   try{ const perm=await Notification.requestPermission();
-    if(perm!=='granted'){ toast('Notifiche non consentite: il «Stai bene?» comparirà solo ad app aperta','warn'); renderPush(); return; }
+    if(perm!=='granted'){ toast(PUSH_USES.stai_bene?'Notifiche non consentite: il «Stai bene?» comparirà solo ad app aperta':'Notifiche non consentite: i cambi di programma si vedranno solo aprendo l’app','warn'); renderPush(); return; }
     const K=await api('/push/vapid'); const reg=await navigator.serviceWorker.ready;
     const sub=await pushFresh(reg,await reg.pushManager.getSubscription(),K.public_key);
-    await pushSave(sub); toast('Notifiche di sicurezza attive','ok'); const b=$('#pushCard'); if(b) b.innerHTML='';
+    await pushSave(sub); toast(PUSH_USES.stai_bene?'Notifiche di sicurezza attive':'Notifiche attive','ok'); const b=$('#pushCard'); if(b) b.innerHTML='';
   }catch(e){ toast(friendlyError(e),'bad'); } }
 // il tocco sulla notifica apre l'app sul «Stai bene?»
 if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message',e=>{ if(e.data&&e.data.k==='stai_bene'&&ME) immPoll(); });
@@ -1015,7 +1029,7 @@ function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders|
       <button type="button" class="row1${i>0?' sep':''}" onclick="${D.is_today?`openDayOrder('${o.id}')`:`showTab('mappa');mapFocus(${i})`}">
         <span class="num ${cls}">${o.seq}</span>
         <span class="grow minw-0"><span class="ti blk">${esc(o.activity||o.title)} · ${esc(o.site||'')}</span>
-        <span class="su blk${tight?' w':''}">${hm(o.start)} – ${hm(o.end)} · ${tight||dayStepLabel(o)}</span></span></button>`; }).join('');
+        <span class="su blk${tight?' w':''}">${hm(o.start)} – ${hm(o.end)} · ${tight||dayStepLabel(o)}</span></span>${o.change?`<span class="chg-tag">${o.change.kind==='nuovo'?'NUOVO':'CAMBIATO'}</span>`:''}</button>`; }).join('');
   box.innerHTML=`<section class="tcard seq" aria-label="La giornata">
     <div class="spread" style="padding-top:8px"><b>${T.orders} interventi · ${dmin(T.work_minutes||0)}</b><span class="small mut">viaggio ${dmin(T.travel_minutes||0)} · ${wn(T.travel_km)} km</span></div>
     ${(D.vehicles||[]).length?`<div class="small mt-4">Mezzi da ritirare${D.depot?' ('+esc(D.depot.name)+')':''}: <b>${D.vehicles.map(v=>esc(v.name)).join(', ')}</b></div>`:''}
@@ -1024,6 +1038,38 @@ function renderSeq(D){ const box=$('#myday'); if(!box) return; const L=D.orders|
   </section>`; }
 function renderTeam(D){ const p=$('#teamPill'); if(!p) return; const t=(D.teams||[])[0]; if(!t){ p.style.display='none'; return; }
   p.textContent=t.name; p.style.display=''; p.title=t.members.map(m=>m.email.split('@')[0]+(m.absent?' (assente)':'')).join(', '); }
+// ---- M3: cambi di programma («Il tuo programma è cambiato», opzione 1) ----
+let CHG=null;
+const chgDay=t=>new Date(t).toLocaleDateString(ywI18n.locale(),{weekday:'short',day:'numeric',month:'numeric'});
+const chgSlot=(a,z)=>a?(new Date(a).toDateString()===new Date().toDateString()?'':chgDay(a)+' ')+hm(a)+(z?'–'+hm(z):''):'';
+// una riga in parole per ogni parte del cambio (il server dà solo i dati, il testo si compone qui)
+function chgLine(p){
+  switch(p.k){
+    case 'nuovo': return `Nuovo per te · ${chgSlot(p.to_start,p.to_end)}`;
+    case 'tolto': return p.to?`Tolto dal tuo programma (ora a ${esc(p.to)})`:'Tolto dal tuo programma';
+    case 'annullato': return 'Annullato';
+    case 'orario': return `Orario: <s>${chgSlot(p.from_start,p.from_end)}</s> → <b>${chgSlot(p.to_start,p.to_end)}</b>`;
+    case 'programmato': return `In programma: <b>${chgSlot(p.to_start,p.to_end)}</b>`;
+    case 'senza_data': return `Tolto dal calendario (era <s>${chgSlot(p.from_start,p.from_end)}</s>)`;
+    case 'sede': return `Sede: <s>${esc(p.from||'—')}</s> → <b>${esc(p.to||'—')}</b>`;
+    case 'istruzioni': return 'Istruzioni aggiornate';
+    case 'attivita': return `Attività: <s>${esc(p.from||'—')}</s> → <b>${esc(p.to||'—')}</b>`;
+    case 'quantita': return `Quantità: <s>${wn(p.from)}</s> → <b>${wn(p.to)}</b>`;
+    default: return ''; } }
+async function loadChanges(){ const box=$('#chgCard'); if(!box||OFFLINE) return;
+  try{ CHG=await api('/my/changes'); }catch(e){ return; } renderChanges(); }
+function renderChanges(){ const box=$('#chgCard'); if(!box) return; const C=CHG;
+  if(!C||!C.count){ box.innerHTML=''; return; }
+  box.innerHTML=`<section class="chg" aria-label="Cambi di programma">
+    <div class="hd"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+      <div><b>Il tuo programma è cambiato</b><div class="small">${C.count===1?'1 cambio':C.count+' cambi'} · ultimo alle ${hm(C.last_at)}</div></div></div>
+    ${C.changes.map(e=>`<div class="it"><b>${esc(e.title)}${e.site?' · '+esc(e.site):''}</b>${e.parts.map(p=>`<span>${chgLine(p)}</span>`).join('')}</div>`).join('')}
+    <button type="button" class="bigbtn pri" onclick="changesSeen()">Ho visto</button></section>`; }
+async function changesSeen(ids){ try{ await api('/my/changes/seen',{method:'POST',body:JSON.stringify(ids?{order_ids:ids}:{all:true})}); }catch(e){ if(!ids) toast(e,'bad'); return; }
+  await loadChanges(); loadDay(DAY_OFF,true); }
+// app aperta: la notifica o il ritorno in primo piano aggiornano i cambi
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message',e=>{ if(e.data&&e.data.k==='programma'&&ME&&MODS.has('interventi')){ loadChanges(); loadDay(DAY_OFF,true); } });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&ME&&MODS.has('interventi')) loadChanges(); });
 function renderDay(){ const D=DAY; if(!D) return;
   const ban=$('#dayBanner'); if(ban) ban.innerHTML=D._offline?'<div class="banner">Senza rete: ultima copia scaricata.</div>':
     (DAY_AUTO?`<div class="banner">Oggi non hai interventi. Ecco la prossima giornata: <b>${new Date(D.date+'T12:00:00').toLocaleDateString(ywI18n.locale(),{weekday:'long',day:'numeric',month:'long'})}</b>.</div>`:
@@ -1222,6 +1268,8 @@ function exIssuesHtml(o){ if(o.state==='annullato') return '';
     <div id="isList" aria-live="polite"></div></section>`; }
 function openOrderExec(o,d){
   d=d||dayItem(o.id);
+  // M3: aprire la scheda segna visti i cambi di questo intervento
+  if((d&&d.change)||(CHG&&(CHG.changes||[]).some(e=>e.order_id===o.id))) changesSeen([o.id]);
   _exMat=(o.materials||[]).slice();
   const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
   const cl=o.checklist||[];

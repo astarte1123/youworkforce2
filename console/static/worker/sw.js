@@ -4,7 +4,7 @@
 // Ora con la rete si serve SEMPRE la versione nuova; la copia salvata serve solo senza rete, così
 // l'app (e il pulsante SOS con la sua coda) si apre anche offline. /api/* mai in cache: SOS e
 // allarmi sono sempre live.
-const RT = 'yw-worker-rt-v3'; // v2: notifiche push (SL-13); v3: Leaflet servito dal server (UI-06)
+const RT = 'yw-worker-rt-v4'; // v2: notifiche push (SL-13); v3: Leaflet servito dal server (UI-06); v4: «programma cambiato» (M3)
 const SHELL = ['/worker/', '/worker/index.html', '/app.css', '/app.js', '/i18n.js', '/i18n-en.js', '/worker/manifest.webmanifest',
   '/vendor/leaflet/1.9.4/leaflet.min.js', '/vendor/leaflet/1.9.4/leaflet.min.css'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(RT).then(c => c.addAll(SHELL)).catch(() => {})); });
@@ -34,30 +34,37 @@ self.addEventListener('fetch', e => {
 });
 
 // SL-13 (decisione PO 30/11/2026): notifica push del preavviso di immobilità «Stai bene?».
+// M3 (decisione PO 05/12/2026): anche «Il tuo programma è cambiato» (codice `programma`, nessun dettaglio:
+// cosa è cambiato si legge nell'app). Toccandola si apre «Oggi».
 // Il messaggio (cifrato per questo telefono) porta solo un codice e i secondi mancanti all'allarme:
 // il testo è scelto qui, nella lingua del telefono. Toccandola si apre l'app sul «Stai bene?».
 const PUSH_TXT = {
   it: { stai_bene: ['Stai bene?', s => `Sei fermo da tempo. Tocca per rispondere «Sto bene»: ${s ? 'tra circa ' + s + ' secondi' : 'a breve'} la centrale riceve un allarme.`],
-        prova: ['Notifiche di sicurezza attive', () => 'Il «Stai bene?» arriverà anche a schermo bloccato.'] },
+        prova: ['Notifiche attive', () => 'Gli avvisi arriveranno anche a schermo bloccato.'],
+        programma: ['Il tuo programma è cambiato', () => "Apri l'app per vedere cosa."] },
   en: { stai_bene: ['Are you OK?', s => `You have not moved for a while. Tap to answer "I'm OK": ${s ? 'in about ' + s + ' seconds' : 'shortly'} the control room receives an alarm.`],
-        prova: ['Safety notifications on', () => 'The "Are you OK?" check will also reach you with the screen locked.'] },
+        prova: ['Notifications on', () => 'Alerts will also reach you with the screen locked.'],
+        programma: ['Your schedule has changed', () => 'Open the app to see what.'] },
 };
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) {}
   const lang = (self.navigator.language || 'it').toLowerCase().startsWith('it') ? 'it' : 'en';
   const t = (PUSH_TXT[lang][d.k] || PUSH_TXT[lang].stai_bene);
+  // app aperta: si aggiorna subito il riquadro dei cambi
+  if (d.k === 'programma') self.clients.matchAll({ type: 'window' }).then(cs => cs.forEach(c => c.postMessage({ k: 'programma' })));
   e.waitUntil(self.registration.showNotification(t[0], {
     body: t[1](d.s), tag: 'yw-' + (d.k || 'stai_bene'), renotify: true, requireInteraction: d.k === 'stai_bene',
-    vibrate: [400, 200, 400, 200, 400], icon: '/worker/icon.svg', badge: '/worker/icon.svg',
-    data: { url: '/worker/?stai_bene=1', k: d.k || 'stai_bene' },
+    vibrate: d.k === 'programma' ? [200] : [400, 200, 400, 200, 400], icon: '/worker/icon.svg', badge: '/worker/icon.svg',
+    data: { url: d.k === 'programma' ? '/worker/' : '/worker/?stai_bene=1', k: d.k || 'stai_bene' },
   }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/worker/';
+  const k = (e.notification.data && e.notification.data.k) || 'stai_bene';
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of all) { if (new URL(c.url).pathname.startsWith('/worker')) { c.postMessage({ k: 'stai_bene' }); return c.focus(); } }
+    for (const c of all) { if (new URL(c.url).pathname.startsWith('/worker')) { c.postMessage({ k }); return c.focus(); } }
     return self.clients.openWindow(url);
   })());
 });

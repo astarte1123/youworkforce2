@@ -357,6 +357,9 @@ tr.req-new td:first-child{box-shadow:inset 3px 0 0 var(--info)}
 .req-phs{gap:var(--s-8);flex-wrap:wrap} .req-edit{gap:var(--s-10);margin-top:var(--s-8)}
 .ord-div{margin:var(--s-16) 0} .ord-h3{margin:0 0 var(--s-8)} .ord-h4{margin:var(--s-14) 0 var(--s-6)}
 .ord-ph-row{gap:var(--s-6);flex-wrap:wrap} .ord-ph-k2{margin-top:var(--s-12)}
+/* M3: cambi comunicati agli operai (scheda intervento) */
+.ord-chg{padding:var(--s-6) 0;border-bottom:1px solid var(--line-soft)} .ord-chg-ppl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-6) var(--s-16);margin-top:var(--s-10)}
+.ord-chg-ok{color:var(--ok);font-weight:600} .ord-chg-no{color:var(--warn);font-weight:600}
 .ord-iss{gap:var(--s-10);align-items:flex-start;margin-bottom:var(--s-6)} .ord-iss-b{min-width:0} .ord-iss-h{gap:var(--s-6);align-items:center}
 .ord-ph-empty{height:150px;border:2px dashed var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 var(--s-12);font-size:var(--fs-sm);color:var(--mut)}
 .side nav a:hover{background:var(--surface2);text-decoration:none;color:var(--fg)}
