@@ -7009,7 +7009,21 @@
   "La squadra ha già un caposquadra: prima rendi membro quello attuale": "The team already has a team leader: first make the current one a member",
   "La squadra ha già un vice: prima rendi membro quello attuale": "The team already has a deputy: first make the current one a member",
   "Ruolo nella squadra non valido: caposquadra, vice o membro": "Invalid team role: team leader, deputy or member",
-  "Vale per gli interventi assegnati a una squadra. Quelli assegnati a una persona non cambiano: fa tutto lei. «Come oggi»: chiunque della squadra registra arrivo, avvio e chiusura. Nessun caposquadra e nessuna presenza personale. «Un telefono per squadra»: il caposquadra registra arrivo, avvio, chiusura e chi c'era, con l'entrata e l'uscita di ognuno. Gli altri vedono la giornata; SOS e «Stai bene?» restano a tutti. «Ognuno il suo telefono»: ognuno segna la propria entrata e uscita. Il caposquadra avvia e chiude l'intervento e corregge le presenze di chi se ne dimentica. Caposquadra e vice si indicano in Squadre. Se il caposquadra è assente guida il vice; se mancano tutti e due, chiunque della squadra può avviare e chiudere. Le presenze danno a ognuno le sue ore anche sugli interventi di squadra (registro ore e consuntivi).": "Applies to work orders assigned to a team. Those assigned to one person do not change: that person does everything. «As today»: anyone in the team records arrival, start and completion. No team leader and no personal attendance. «One phone per team»: the team leader records arrival, start, completion and who was there, with everyone's check-in and check-out times. The others see the day; SOS and «Are you OK?» stay available to everyone. «Everyone with their own phone»: everyone records their own check-in and check-out. The team leader starts and completes the work order and corrects the attendance of anyone who forgets. Team leader and deputy are set in Teams. If the team leader is absent the deputy leads; if both are missing, anyone in the team can start and complete. Attendance gives everyone their own hours on team work orders too (hours register and timesheets)."
+  "Vale per gli interventi assegnati a una squadra. Quelli assegnati a una persona non cambiano: fa tutto lei. «Come oggi»: chiunque della squadra registra arrivo, avvio e chiusura. Nessun caposquadra e nessuna presenza personale. «Un telefono per squadra»: il caposquadra registra arrivo, avvio, chiusura e chi c'era, con l'entrata e l'uscita di ognuno. Gli altri vedono la giornata; SOS e «Stai bene?» restano a tutti. «Ognuno il suo telefono»: ognuno segna la propria entrata e uscita. Il caposquadra avvia e chiude l'intervento e corregge le presenze di chi se ne dimentica. Caposquadra e vice si indicano in Squadre. Se il caposquadra è assente guida il vice; se mancano tutti e due, chiunque della squadra può avviare e chiudere. Le presenze danno a ognuno le sue ore anche sugli interventi di squadra (registro ore e consuntivi).": "Applies to work orders assigned to a team. Those assigned to one person do not change: that person does everything. «As today»: anyone in the team records arrival, start and completion. No team leader and no personal attendance. «One phone per team»: the team leader records arrival, start, completion and who was there, with everyone's check-in and check-out times. The others see the day; SOS and «Are you OK?» stay available to everyone. «Everyone with their own phone»: everyone records their own check-in and check-out. The team leader starts and completes the work order and corrects the attendance of anyone who forgets. Team leader and deputy are set in Teams. If the team leader is absent the deputy leads; if both are missing, anyone in the team can start and complete. Attendance gives everyone their own hours on team work orders too (hours register and timesheets).",
+  "25 ore fa: ora del server": "25 hours ago: server time",
+  "5 min nel futuro: ora del server": "5 min in the future: server time",
+  "90 s avanti: dentro la tolleranza": "90 s ahead: within tolerance",
+  "Azione dal telefono non riconoscibile: il suo codice deve avere da 1 a 200 caratteri": "Phone action not recognisable: its code must be 1 to 200 characters long",
+  "Dati dell'arrivo illeggibili": "Arrival data unreadable",
+  "L'intervento non è nello stato giusto per questo passo: azione non applicata": "The work order is not in the right state for this step: action not applied",
+  "L'intervento è già stato chiuso: azione non applicata": "The work order has already been closed: action not applied",
+  "L'intervento è stato annullato dal pianificatore: azione non applicata": "The work order was cancelled by the planner: action not applied",
+  "Manca la versione dell'intervento: ricarica la scheda": "The work order version is missing: reload the page",
+  "Ora dell'azione illeggibile": "Action time unreadable",
+  "assegnare non è un passo dell'operaio": "assigning is not a worker step",
+  "avvio dopo la chiusura di un collega: già fatto": "start after a colleague's completion: already done",
+  "nessuna ora: ora del server, non corretta": "no time: server time, not corrected",
+  "un'ora fa: vale l'ora del telefono": "an hour ago: the phone time applies"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",
@@ -7842,6 +7856,8 @@
   "Arrivo, avvio e chiusura di questo intervento li registra il caposquadra, {0}, dal suo telefono": "Arrival, start and completion of this work order are recorded by the team leader, {0}, from their phone",
   "Arrivo, avvio e chiusura di questo intervento li registra oggi il vice caposquadra, {0}, dal suo telefono": "Arrival, start and completion of this work order are recorded today by the deputy team leader, {0}, from their phone",
   "Avvio e chiusura di questo intervento li registra il caposquadra, {0}": "Start and completion of this work order are recorded by the team leader, {0}",
-  "Avvio e chiusura di questo intervento li registra oggi il vice caposquadra, {0}": "Start and completion of this work order are recorded today by the deputy team leader, {0}"
+  "Avvio e chiusura di questo intervento li registra oggi il vice caposquadra, {0}": "Start and completion of this work order are recorded today by the deputy team leader, {0}",
+  "esito dell'azione dal telefono non salvato: {0}": "phone action outcome not saved: {0}",
+  "pulizia delle azioni dal telefono non riuscita: {0}": "cleanup of phone actions failed: {0}"
  }
 }

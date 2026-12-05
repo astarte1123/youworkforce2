@@ -12,7 +12,7 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli fatti (05/12/2026) |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda fatti (05/12/2026) |
 
 Restano da decidere con il PO:
 
@@ -186,6 +186,39 @@ Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m4-design.md`, piano
   applicate, per i doppioni della coda senza rete), entrambe con isolamento per azienda e riferimenti
   solo alla propria azienda; la vista `app.work_hours` prende una riga «intervento» per ogni tratto chiuso
   degli interventi di squadra completati (gli interventi di una persona restano come prima).
+
+### Azioni ripetibili dalla coda del telefono (tappa 2)
+
+Lato server della coda senza rete (l'app la userà nella tappa 5; oggi console e app mandano ancora la
+`version` e funzionano come prima).
+
+- **Chiave d'azione** (`client_key`, da 1 a 200 caratteri, unica per persona; altrimenti 400): accettata da
+  arrivo, avvio, chiusura, rapporto (`POST /api/orders/:id/{arrive,start,complete,report}` nel corpo; l'arrivo
+  ha ora un corpo facoltativo `{client_key?, at?}`, vuoto o `{}` come prima), segnalazione
+  (`POST /api/orders/:id/issues` nel corpo) e foto (`POST /api/orders/:id/attachments` e
+  `POST /api/requests/:id/attachments` in query, con `at` facoltativo per l'ora dello scatto). Il server
+  ricorda l'esito delle azioni **riuscite** in `app.client_actions` (per azienda e persona): uno stesso invio
+  ripetuto riceve **lo stesso JSON** senza rifare nulla (una foto, una segnalazione, minuti del rapporto
+  aggiunti una volta, una riga nel registro attività), anche se nel frattempo l'intervento è passato ad altri o il
+  modulo è stato spento (era già applicata: la risposta era solo andata persa). I rifiuti non si ricordano: un
+  nuovo invio li rivaluta.
+  Pulizia dopo 7 giorni, azienda per azienda, ogni ora dal ciclo della notifica dei cambi
+  (`teams::purge` da `field_changes::push_loop`).
+- **Ora del telefono** (`at`, facoltativa): vale se non è più di 2 minuti nel futuro e non più vecchia di 24 ore
+  rispetto all'orologio di dominio (`st.clock`); altrimenti vale l'ora del server e la risposta porta
+  `"time_corrected": true`. Con questa ora si scrivono inizio lavoro (`work_started_at`), arrivo
+  (`arrived_at`), chiusura (`completed_at`), firma del rapporto e ora della segnalazione, e si controlla
+  **chi guida** (assenze a quell'ora: il vice che ha chiuso mentre il caposquadra era assente non viene
+  rifiutato quando la chiusura arriva più tardi).
+- **Versione dell'intervento**: senza chiave resta obbligatoria (mancante = 400 «Manca la versione
+  dell'intervento: ricarica la scheda»; diversa = 409 come prima). Con la chiave non si confronta: un ritocco
+  del pianificatore non butta il lavoro fatto senza rete. Se l'intervento è già nello stato richiesto o più
+  avanti (avviato → chiuso), la risposta è `{"ok":true,"state":…,"already":true}` (due telefoni che chiudono
+  lo stesso intervento: il secondo non riceve un errore, una sola chiusura e una sola riga di registro).
+  Altrimenti 409 in parole: «L'intervento è stato annullato dal pianificatore: azione non applicata», «…è già
+  stato chiuso…», «…non è nello stato giusto per questo passo…».
+- Registro attività: `order_start` (nuovo), `order_complete` e `order_arrive` con l'ora dell'azione e
+  `time_corrected`.
 
 ## AI sul campo (lotto 5, 02/12/2026)
 

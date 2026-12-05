@@ -169,6 +169,19 @@ segnalazioni dall'app dell'operaio, chi ha segnalato e da quale intervento e sed
   anche con l'intervento, la persona (visto) o l'azienda.
 - **Moduli**: con Interventi spento i cambi in attesa si scartano (né app né notifica).
 
+## Azioni dal telefono (M4, 05/12/2026)
+
+- **Cosa si registra** (`app.client_actions`, mig 0206): per azienda e persona, la chiave dell'azione
+  mandata dall'app (`client_key`) e la risposta già data (es. `{"ok":true,"state":"in_corso"}` o l'id
+  della foto), solo per le azioni riuscite. Serve a non applicare due volte un'azione rimandata dalla coda
+  senza rete; nessun testo del rapporto, nessuna foto.
+- **Isolamento**: RLS per azienda e riferimenti solo alla propria azienda (trigger `yw_same_tenant`).
+- **Conservazione**: 7 giorni, poi cancellate azienda per azienda (circa ogni ora); si cancellano anche con
+  la persona o l'azienda.
+- **Ora del telefono**: arrivo, avvio, chiusura, firma, segnalazioni e foto possono portare l'ora del telefono
+  (se plausibile: al più 2 minuti nel futuro e 24 ore indietro); il registro attività segna l'ora usata e se
+  il server l'ha corretta (`time_corrected`).
+
 ## Ritenzione dati
 
 `GET /api/gdpr/retention` → `{enabled, days, audit_min_days, note}`. Dal 29/11/2026 la

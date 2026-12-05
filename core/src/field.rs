@@ -684,17 +684,28 @@ pub async fn convert_request(State(st): State<AppState>, h: HeaderMap, Path(id):
 }
 
 #[derive(Deserialize)]
-pub struct OrderAction { pub version: i32, pub user_id: Option<Uuid>, #[serde(default)] pub group_id: Option<Uuid>, pub outcome: Option<String>, pub reason: Option<String> }
+pub struct OrderAction { #[serde(default)] pub version: Option<i32>, pub user_id: Option<Uuid>, #[serde(default)] pub group_id: Option<Uuid>, pub outcome: Option<String>, pub reason: Option<String>,
+    /// M4: azione dalla coda del telefono (chiave unica per persona): niente confronto di versione,
+    /// un invio ripetuto riceve lo stesso esito (`teams::idem_get`).
+    #[serde(default)] pub client_key: Option<String>,
+    /// M4: ora del telefono in cui l'operaio ha fatto l'azione (`teams::action_time`).
+    #[serde(default)] pub at: Option<chrono::DateTime<chrono::Utc>> }
 
 /// Valore (controllato dall'utente) per il campo SET della transizione: sempre BINDATO, mai interpolato.
 pub(crate) enum SetVal { Txt(String), Id(Uuid),
     /// istante scritto solo se il campo è ancora vuoto (es. inizio lavoro: resta il primo)
     TsKeep(chrono::DateTime<chrono::Utc>) }
-pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &OrderAction,
+/// `when` = ora dell'azione (ora di completamento nel passaggio a «completato»).
+pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &OrderAction, when: chrono::DateTime<chrono::Utc>,
     to: &str, set_col: Option<&str>, set_val: Option<SetVal>, from_states: &[&str]) -> R {
     let tid = s.tenant_id.unwrap();
     // CA-21: nessuna transizione d'ordine con il modulo spento (anche assegna/annulla)
     if !module_active(st, tid, "interventi").await { return Err(err(StatusCode::FORBIDDEN, "modulo interventi non abilitato")); }
+    // M4: dalla coda del telefono (client_key) la versione non si confronta: un ritocco del
+    // pianificatore non butta il lavoro fatto senza rete. Senza chiave resta obbligatoria come prima.
+    let queued = b.client_key.is_some();
+    if !queued && b.version.is_none() { return Err(err(StatusCode::BAD_REQUEST, "Manca la versione dell'intervento: ricarica la scheda")); }
+    let version = if queued { None } else { b.version };
     let mut tx = db::begin_tenant_by(&st.rt_pool, tid, s.user_id).await.map_err(ise)?;
     // version/state check dentro l'UPDATE (concorrenza ottimistica). `to`/`from_states` sono
     // costanti interne; il valore utente (outcome/reason/assigned_user) è bindato come $3.
@@ -706,12 +717,28 @@ pub(crate) async fn order_transition(st: &AppState, s: &Session, iid: Uuid, b: &
     let done = to == "completato";
     let done_set = if done { format!("completed_at=${}, ", if set_val.is_some() { 4 } else { 3 }) } else { String::new() };
     let sql = format!("UPDATE app.work_orders SET {extra}{done_set}state='{to}', version=version+1, updated_at=now()
-         WHERE id=$1 AND version=$2 AND state IN ({states})");
-    let mut q = sqlx::query(&sql).bind(iid).bind(b.version);
+         WHERE id=$1 AND ($2::int IS NULL OR version=$2) AND state IN ({states})");
+    let mut q = sqlx::query(&sql).bind(iid).bind(version);
     if let Some(v) = set_val { q = match v { SetVal::Txt(t) => q.bind(t), SetVal::Id(u) => q.bind(u), SetVal::TsKeep(t) => q.bind(t) }; }
-    if done { q = q.bind(st.clock.now()); }
+    if done { q = q.bind(when); }
     let n = q.execute(&mut *tx).await.map_err(ise)?.rows_affected();
-    if n == 0 { let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova")); }
+    if n == 0 {
+        if queued {
+            // M4: il passo non si è fatto. Già fatto (anche da un collega) = esito ok; altrimenti un
+            // rifiuto che dice perché, che l'app mostra come «non applicata».
+            let cur: Option<String> = sqlx::query_scalar("SELECT state FROM app.work_orders WHERE id=$1")
+                .bind(iid).fetch_optional(&mut *tx).await.map_err(ise)?;
+            let _ = tx.rollback().await;
+            return match cur.as_deref() {
+                None => Err(err(StatusCode::NOT_FOUND, "intervento inesistente")),
+                Some(c) if crate::teams::already_done(c, to) => Ok(Json(json!({"ok":true,"state":to,"already":true}))),
+                Some("annullato") => Err(err(StatusCode::CONFLICT, "L'intervento è stato annullato dal pianificatore: azione non applicata")),
+                Some("completato") => Err(err(StatusCode::CONFLICT, "L'intervento è già stato chiuso: azione non applicata")),
+                Some(_) => Err(err(StatusCode::CONFLICT, "L'intervento non è nello stato giusto per questo passo: azione non applicata")),
+            };
+        }
+        let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova"));
+    }
     tx.commit().await.map_err(ise)?;
     Ok(Json(json!({"ok":true,"state":to})))
 }
@@ -732,7 +759,7 @@ pub async fn order_assign(State(st): State<AppState>, h: HeaderMap, Path(id): Pa
     let uid = b.user_id.ok_or_else(|| err(StatusCode::BAD_REQUEST, "Scegli la persona a cui assegnare l'intervento"))?;
     let vs = assign_check(&st, s.tenant_id.unwrap(), id, Some(uid), None).await?;
     let forced = crate::constraints::enforce_safety(&crate::constraints::force_req(&h), &vs, "assegnazione a una persona")?;
-    let out = order_transition(&st, &s, id, &b, "assegnato",
+    let out = order_transition(&st, &s, id, &b, st.clock.now(), "assegnato",
         Some("assigned_user"), Some(SetVal::Id(uid)), &["bozza","assegnato"]).await?;
     // PL-17: la forzatura si registra solo ad assegnazione riuscita
     if let Some(f) = forced { f.log(&st, s.tenant_id.unwrap(), &s.email, id).await; }
@@ -754,41 +781,54 @@ pub async fn order_assign_group(State(st): State<AppState>, h: HeaderMap, Path(i
     }
     let vs = assign_check(&st, tid, id, None, Some(gid)).await?;
     let forced = crate::constraints::enforce_safety(&crate::constraints::force_req(&h), &vs, "assegnazione a una squadra")?;
-    let out = order_transition(&st, &s, id, &b, "assegnato",
+    let out = order_transition(&st, &s, id, &b, st.clock.now(), "assegnato",
         Some("assigned_group"), Some(SetVal::Id(gid)), &["bozza","assegnato"]).await?;
     if let Some(f) = forced { f.log(&st, tid, &s.email, id).await; } // PL-17: solo ad assegnazione riuscita
     Ok(out)
 }
 pub async fn order_start(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
+    let key = crate::teams::action_key(b.client_key.as_deref())?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
     // CA-7: avvia l'assegnatario, un membro del gruppo assegnato o il pianificatore (stessa regola ovunque)
-    order_edit_allowed(&st, &s, id).await?;
+    let tid = order_edit_allowed(&st, &s, id).await?;
+    // M4: stessa azione dalla coda già applicata = stesso esito, senza rifarla
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
     // App operaio M4: negli interventi di squadra, con «Un telefono per squadra» o «Ognuno il suo
-    // telefono», avvia solo chi guida (o il pianificatore; nessuno guida = chiunque della squadra)
-    crate::teams::may_lead(&st, &s, id, st.clock.now()).await?;
+    // telefono», avvia solo chi guida all'ora dell'azione (o il pianificatore; nessuno guida = chiunque)
+    crate::teams::may_lead(&st, &s, id, when).await?;
     // avvio lavoro = timestamp dedicato (distinto dall'arrivo). CA-14: tempo di dominio dallo stesso
-    // orologio dell'arrivo (st.clock), non dal now() SQL. PL-13 (audit 30/11/2026): scritto nella
-    // STESSA modifica del passaggio a «in corso» (prima in una seconda scrittura senza updated_at:
-    // l'ERP poteva ricevere «in corso» senza ora di inizio e non riceverla più).
-    order_transition(&st, &s, id, &b, "in_corso", Some("work_started_at"), Some(SetVal::TsKeep(st.clock.now())), &["assegnato"]).await
+    // orologio dell'arrivo (st.clock), non dal now() SQL; M4: l'ora dell'azione (telefono, se plausibile).
+    // PL-13 (audit 30/11/2026): scritto nella STESSA modifica del passaggio a «in corso» (prima in una
+    // seconda scrittura senza updated_at: l'ERP poteva ricevere «in corso» senza ora di inizio e non riceverla più).
+    let Json(out) = order_transition(&st, &s, id, &b, when, "in_corso", Some("work_started_at"), Some(SetVal::TsKeep(when)), &["assegnato"]).await?;
+    if out.get("already").is_none() {
+        audit(&st, tid, &s.email, "order_start", json!({"order":id,"at":when.to_rfc3339(),"time_corrected":corrected})).await;
+    }
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, out).await))
 }
 pub async fn order_complete(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
+    let key = crate::teams::action_key(b.client_key.as_deref())?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
     // CA-1: prima chiunque nel tenant poteva completare qualunque ordine. Ora solo chi lo esegue
     // (assegnatario o membro del gruppo assegnato) o il pianificatore.
     let tid = order_edit_allowed(&st, &s, id).await?;
-    crate::teams::may_lead(&st, &s, id, st.clock.now()).await?; // M4: chiude solo chi guida (come l'avvio)
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
+    crate::teams::may_lead(&st, &s, id, when).await?; // M4: chiude solo chi guida all'ora dell'azione (come l'avvio)
     let outcome = b.outcome.clone().unwrap_or_default();
-    let r = order_transition(&st, &s, id, &b, "completato", Some("outcome"), Some(SetVal::Txt(outcome)), &["in_corso"]).await?;
-    audit(&st, tid, &s.email, "order_complete", json!({"order":id})).await;
-    Ok(r)
+    let Json(out) = order_transition(&st, &s, id, &b, when, "completato", Some("outcome"), Some(SetVal::Txt(outcome)), &["in_corso"]).await?;
+    if out.get("already").is_none() {
+        audit(&st, tid, &s.email, "order_complete", json!({"order":id,"at":when.to_rfc3339(),"time_corrected":corrected})).await;
+    }
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, out).await))
 }
 pub async fn order_cancel(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderAction>) -> R {
     let s = require_tenant(&st, &h).await?;
     require_any_module(&st, s.tenant_id.unwrap(), &["interventi"]).await?; // AR-1: controllo del modulo dichiarato
     planner_on_order(&st, &s, id).await?; // CA-05
     let reason = b.reason.clone().unwrap_or_default();
-    order_transition(&st, &s, id, &b, "annullato", Some("cancel_reason"), Some(SetVal::Txt(reason)), &["bozza","assegnato","in_corso"]).await
+    order_transition(&st, &s, id, &b, st.clock.now(), "annullato", Some("cancel_reason"), Some(SetVal::Txt(reason)), &["bozza","assegnato","in_corso"]).await
 }
 
 // ---- Intervento end-to-end: report, allegati (foto/doc), firma ----
@@ -853,15 +893,21 @@ pub(crate) async fn order_edit_allowed(st: &AppState, s: &Session, oid: Uuid) ->
     #[serde(default)] pub work_minutes: Option<i32>, #[serde(default)] pub outcome_kind: Option<String>,
     /// Revisione del lotto 5 AI: minuti da AGGIUNGERE a quelli già registrati (ore dalla nota di lavoro). Somma fatta
     /// dal database in un'unica scrittura: due operai che aggiungono le loro ore insieme non si cancellano i minuti.
-    #[serde(default)] pub add_work_minutes: Option<i32> }
+    #[serde(default)] pub add_work_minutes: Option<i32>,
+    /// M4: rapporto dalla coda del telefono (chiave unica per persona: minuti aggiunti una volta sola)
+    /// e ora del telefono (firma).
+    #[serde(default)] pub client_key: Option<String>, #[serde(default)] pub at: Option<chrono::DateTime<chrono::Utc>> }
 /// Salvataggio esecuzione intervento (bozza/rapporto): report, firmatario, checklist, materiali,
 /// minuti lavorati, tipo esito. Tutto opzionale e idempotente (COALESCE).
 pub async fn order_report_set(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<OrderReport>) -> R {
     let s = require_tenant(&st, &h).await?;
+    let key = crate::teams::action_key(b.client_key.as_deref())?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
     let tid = order_edit_allowed(&st, &s, id).await?;
     order_open(&st, tid, id).await?; // CA-13: rapporto e firma di un intervento chiuso non cambiano
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
     let signed_by = b.signed_by.as_deref().map(|x| x.trim()).filter(|x| !x.is_empty());
-    let signed_at = signed_by.map(|_| st.clock.now());
+    let signed_at = signed_by.map(|_| when);
     let ok = b.outcome_kind.as_deref().filter(|x| matches!(*x, "completato"|"parziale"|"cliente_assente"|"accesso_impedito"|"ritorno"));
     if let Some(m) = b.add_work_minutes {
         if b.work_minutes.is_some() { return Err(err(StatusCode::BAD_REQUEST, "indica il totale dei minuti oppure i minuti da aggiungere, non tutti e due")); }
@@ -879,32 +925,50 @@ pub async fn order_report_set(State(st): State<AppState>, h: HeaderMap, Path(id)
         .fetch_optional(&mut *tx).await.map_err(ise)?.flatten();
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "order_report_set", json!({"order":id,"signed":signed_by.is_some(),"minuti_aggiunti":b.add_work_minutes})).await;
-    Ok(Json(json!({"ok":true,"signed_at":signed_at.map(|t| t.to_rfc3339()),"work_minutes":total})))
+    let out = json!({"ok":true,"signed_at":signed_at.map(|t| t.to_rfc3339()),"work_minutes":total});
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, out).await))
 }
+/// M4: corpo facoltativo dell'arrivo (azione dalla coda del telefono).
+#[derive(Deserialize, Default)]
+pub struct ArriveReq { #[serde(default)] pub client_key: Option<String>, #[serde(default)] pub at: Option<chrono::DateTime<chrono::Utc>> }
 /// Registra l'ARRIVO sul posto (distinto dall'avvio lavoro). Assegnatario o pianificatore.
-pub async fn order_arrive(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
+/// Corpo facoltativo `{client_key?, at?}` (M4): vuoto o `{}` come prima.
+pub async fn order_arrive(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, body: axum::body::Bytes) -> R {
     let s = require_tenant(&st, &h).await?;
+    let b: ArriveReq = if body.iter().all(|c| c.is_ascii_whitespace()) { ArriveReq::default() } else {
+        serde_json::from_slice(&body).map_err(|_| err(StatusCode::BAD_REQUEST, "Dati dell'arrivo illeggibili"))?
+    };
+    let key = crate::teams::action_key(b.client_key.as_deref())?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
     let tid = order_edit_allowed(&st, &s, id).await?;
-    let now = st.clock.now();
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
     // App operaio M4: con «Un telefono per squadra» l'arrivo della squadra lo registra chi guida
-    // (con «Ognuno il suo telefono» l'arrivo resta di ognuno: è la sua presenza)
-    if crate::teams::team_mode(&st, tid).await == crate::teams::TeamMode::TelefonoSquadra {
-        crate::teams::may_lead(&st, &s, id, now).await?;
+    // all'ora dell'azione (con «Ognuno il suo telefono» l'arrivo resta di ognuno: è la sua presenza).
+    let mode = crate::teams::team_mode(&st, tid).await;
+    if mode == crate::teams::TeamMode::TelefonoSquadra {
+        crate::teams::may_lead_in(&st, &s, id, when, mode).await?;
     }
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     sqlx::query("UPDATE app.work_orders SET arrived_at=COALESCE(arrived_at,$2), updated_at=now() WHERE id=$1 AND state IN ('assegnato','in_corso')")
-        .bind(id).bind(now).execute(&mut *tx).await.map_err(ise)?;
+        .bind(id).bind(when).execute(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    audit(&st, tid, &s.email, "order_arrive", json!({"order":id})).await;
-    Ok(Json(json!({"ok":true,"arrived_at":now.to_rfc3339()})))
+    audit(&st, tid, &s.email, "order_arrive", json!({"order":id,"at":when.to_rfc3339(),"time_corrected":corrected})).await;
+    let out = json!({"ok":true,"arrived_at":when.to_rfc3339()});
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, out).await))
 }
 /// Upload allegato: body = bytes del file; metadati in query (kind, filename, caption); ct dall'header.
 pub async fn order_attachment_add(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>,
     body: axum::body::Bytes) -> R {
     let s = require_tenant(&st, &h).await?;
+    // M4: foto dalla coda del telefono: chiave d'azione e ora dello scatto in query
+    let key = crate::teams::action_key(q.get("client_key").map(|x| x.as_str()))?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
+    let at = crate::teams::query_at(&q)?;
     let tid = order_edit_allowed(&st, &s, id).await?;
     order_open(&st, tid, id).await?; // CA-13
+    // ora dello scatto solo se il telefono la manda (altrimenti come prima, l'ora del salvataggio)
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), at);
     if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
     if body.len() > 10_000_000 { return Err(err(StatusCode::BAD_REQUEST, "file troppo grande (max 10MB)")); }
     let kind = match q.get("kind").map(|s| s.as_str()) { Some("doc") => "doc", Some("signature") => "signature", _ => "photo" };
@@ -921,13 +985,14 @@ pub async fn order_attachment_add(State(st): State<AppState>, h: HeaderMap, Path
     let filename = q.get("filename").map(|x| x.trim().to_string());
     let caption = q.get("caption").map(|x| x.trim().to_string());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
-    let row = sqlx::query("INSERT INTO app.work_order_attachments(tenant_id,work_order_id,kind,filename,content_type,caption,data,created_by,phase)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id")
-        .bind(tid).bind(id).bind(kind).bind(&filename).bind(&ct).bind(&caption).bind(body.as_ref()).bind(&s.email).bind(&phase)
+    let row = sqlx::query("INSERT INTO app.work_order_attachments(tenant_id,work_order_id,kind,filename,content_type,caption,data,created_by,phase,created_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10,now())) RETURNING id")
+        .bind(tid).bind(id).bind(kind).bind(&filename).bind(&ct).bind(&caption).bind(body.as_ref()).bind(&s.email).bind(&phase).bind(at.map(|_| when))
         .fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "order_attachment_add", json!({"order":id,"kind":kind,"phase":phase,"bytes":body.len()})).await;
-    Ok(Json(json!({"id": row.get::<Uuid,_>("id"), "kind": kind})))
+    let out = json!({"id": row.get::<Uuid,_>("id"), "kind": kind});
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, out).await))
 }
 pub async fn order_attachments_list(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {
     let s = require_tenant(&st, &h).await?;

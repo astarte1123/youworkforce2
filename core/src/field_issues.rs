@@ -13,7 +13,9 @@ use crate::db;
 use crate::api::*;
 
 #[derive(Deserialize)]
-pub struct IssueReq { pub kind: String, pub description: String, #[serde(default)] pub priority: Option<i32> }
+pub struct IssueReq { pub kind: String, pub description: String, #[serde(default)] pub priority: Option<i32>,
+    /// M4: segnalazione dalla coda del telefono (chiave unica per persona) e ora in cui è stata fatta.
+    #[serde(default)] pub client_key: Option<String>, #[serde(default)] pub at: Option<chrono::DateTime<chrono::Utc>> }
 
 /// Titolo della richiesta generato dal sistema (l'operaio scrive solo la descrizione):
 /// «Lavoro extra · Potatura siepi · Condominio Le Querce» (senza sede: due parti).
@@ -30,7 +32,10 @@ pub(crate) fn issue_title(kind: &str, order_title: &str, site: Option<&str>) -> 
 /// intervento chiuso (il problema si nota anche dopo), non su intervento annullato.
 pub async fn order_issue_create(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>, Json(b): Json<IssueReq>) -> R {
     let s = require_tenant(&st, &h).await?;
+    let key = crate::teams::action_key(b.client_key.as_deref())?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
     let tid = order_edit_allowed(&st, &s, id).await?;
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
     let kind = b.kind.trim();
     if !matches!(kind, "problema" | "extra") { return Err(err(StatusCode::BAD_REQUEST, "Tipo di segnalazione sconosciuto: scegli «Problema» o «Lavoro extra»")); }
     let descr = b.description.trim();
@@ -50,11 +55,11 @@ pub async fn order_issue_create(State(st): State<AppState>, h: HeaderMap, Path(i
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id")
         .bind(tid).bind(o.try_get::<Option<Uuid>,_>("client_id").ok().flatten()).bind(&title).bind(descr).bind(priority)
         .bind(who.as_deref().unwrap_or(&s.email)).bind(s.user_id).bind(kind).bind(id)
-        .bind(o.try_get::<Option<Uuid>,_>("site_id").ok().flatten()).bind(st.clock.now())
+        .bind(o.try_get::<Option<Uuid>,_>("site_id").ok().flatten()).bind(when)
         .fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_from_field", json!({"request_id":rid,"order_id":id,"kind":kind})).await;
-    Ok(Json(json!({"id":rid})))
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, json!({"id":rid})).await))
 }
 
 /// Segnalazioni come le vede l'app: per intervento d'origine oppure quelle fatte da una persona
@@ -153,7 +158,12 @@ async fn recheck_request_status(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, 
 pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String,String>>, body: axum::body::Bytes) -> R {
     let s = require_tenant(&st, &h).await?;
+    // M4: foto della segnalazione dalla coda del telefono: chiave d'azione e ora dello scatto in query
+    let key = crate::teams::action_key(q.get("client_key").map(|x| x.as_str()))?;
+    if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
+    let at = crate::teams::query_at(&q)?;
     let (tid, m) = request_view_allowed(&st, &s, id).await?;
+    let (when, corrected) = crate::teams::action_time(st.clock.now(), at);
     let creator = m.created_by;
     let as_planner = guard_request_photo_edit(&st, &s, &m, creator).await?;
     if body.len() < 4 { return Err(err(StatusCode::BAD_REQUEST, "file vuoto")); }
@@ -164,11 +174,11 @@ pub async fn request_attachment_add(State(st): State<AppState>, h: HeaderMap, Pa
     let filename = q.get("filename").map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
     let mut tx = db::begin_tenant(&st.rt_pool, tid).await.map_err(ise)?;
     recheck_request_status(&mut tx, tid, id, as_planner).await?;
-    let aid: Uuid = sqlx::query_scalar("INSERT INTO app.service_request_attachments(tenant_id,request_id,filename,content_type,data,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id")
-        .bind(tid).bind(id).bind(&filename).bind(ct).bind(body.as_ref()).bind(s.user_id).fetch_one(&mut *tx).await.map_err(ise)?;
+    let aid: Uuid = sqlx::query_scalar("INSERT INTO app.service_request_attachments(tenant_id,request_id,filename,content_type,data,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,now())) RETURNING id")
+        .bind(tid).bind(id).bind(&filename).bind(ct).bind(body.as_ref()).bind(s.user_id).bind(at.map(|_| when)).fetch_one(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
     audit(&st, tid, &s.email, "request_attachment_add", json!({"request_id":id,"bytes":body.len()})).await;
-    Ok(Json(json!({"id":aid})))
+    Ok(Json(crate::teams::idem_done(&st, tid, s.user_id, key, corrected, json!({"id":aid})).await))
 }
 /// GET /api/requests/:id/attachments
 pub async fn request_attachments_list(State(st): State<AppState>, h: HeaderMap, Path(id): Path<Uuid>) -> R {

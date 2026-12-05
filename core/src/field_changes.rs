@@ -310,7 +310,11 @@ pub async fn push_loop(st: AppState) {
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         let _ = tokio::time::timeout(std::time::Duration::from_secs(120), push_pass(&st, 60)).await;
-        if tick % 180 == 0 { let _ = tokio::time::timeout(std::time::Duration::from_secs(60), purge(&st)).await; }
+        if tick % 180 == 0 {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(60), purge(&st)).await;
+            // M4: esiti delle azioni dal telefono più vecchi di 7 giorni
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(60), crate::teams::purge(&st)).await;
+        }
         tick += 1;
     }
 }

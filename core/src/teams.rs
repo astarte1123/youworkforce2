@@ -64,15 +64,109 @@ pub(crate) async fn team_order(st: &AppState, tid: Uuid, oid: Uuid) -> Option<Uu
 /// chi guida, chiunque se nessuno guida. Altrimenti 403 con il nome di chi guida.
 /// Chi chiama controlla prima `order_edit_allowed` (membro della squadra o assegnatario).
 pub(crate) async fn may_lead(st: &AppState, s: &Session, oid: Uuid, at: DateTime<Utc>) -> Result<(), (StatusCode, String)> {
+    let mode = team_mode(st, s.tenant_id.unwrap()).await;
+    may_lead_in(st, s, oid, at, mode).await
+}
+
+/// Come `may_lead`, con la modalità già letta da chi chiama.
+pub(crate) async fn may_lead_in(st: &AppState, s: &Session, oid: Uuid, at: DateTime<Utc>, mode: TeamMode) -> Result<(), (StatusCode, String)> {
     let tid = s.tenant_id.unwrap();
-    let gid = match team_order(st, tid, oid).await { Some(g) => g, None => return Ok(()) };
-    let mode = team_mode(st, tid).await;
     if mode == TeamMode::ComeOggi { return Ok(()); }
+    let gid = match team_order(st, tid, oid).await { Some(g) => g, None => return Ok(()) };
     if crate::field::planner_on_order(st, s, oid).await.is_ok() { return Ok(()); }
     match lead_row(st, tid, gid, at).await {
         None => Ok(()),
         Some((uid, _, _)) if uid == s.user_id => Ok(()),
         Some((_, name, role)) => Err(err(StatusCode::FORBIDDEN, &refusal(mode, &role, &name))),
+    }
+}
+
+// ---- Azioni dalla coda del telefono (uso senza rete) ----
+// L'app mette in coda arrivo, avvio, chiusura, rapporto, foto e segnalazioni con una chiave d'azione
+// (`client_key`, unica per persona) e l'ora del telefono (`at`), e le rimanda quando torna la rete.
+// Il server ricorda per 7 giorni l'esito delle azioni applicate (`app.client_actions`): un invio
+// ripetuto riceve lo stesso esito senza rifare nulla. I rifiuti non si ricordano: un nuovo invio
+// li rivaluta.
+
+/// Ora dell'azione: quella del telefono se plausibile (al più 2 minuti nel futuro, al più 24 ore fa,
+/// rispetto all'ora di dominio `now`), altrimenti `now`. Il `bool` dice se il server l'ha corretta.
+pub(crate) fn action_time(now: DateTime<Utc>, at: Option<DateTime<Utc>>) -> (DateTime<Utc>, bool) {
+    match at {
+        None => (now, false),
+        Some(a) if a <= now + chrono::Duration::minutes(2) && a >= now - chrono::Duration::hours(24) => (a, false),
+        Some(_) => (now, true),
+    }
+}
+
+/// M4: una transizione dalla coda è «già fatta» se l'intervento è già nello stato richiesto o più
+/// avanti sulla strada assegnato → in corso → completato (due telefoni che avviano e chiudono lo stesso
+/// intervento senza rete: il secondo non riceve un errore).
+pub(crate) fn already_done(cur: &str, to: &str) -> bool {
+    let rank = |x: &str| match x { "assegnato" => Some(1), "in_corso" => Some(2), "completato" => Some(3), _ => None };
+    cur == to || matches!((rank(cur), rank(to)), (Some(c), Some(t)) if t >= 2 && c > t)
+}
+
+/// Chiave d'azione valida (da 1 a 200 caratteri) o nessuna; controllata prima di toccare il database.
+pub(crate) fn action_key(k: Option<&str>) -> Result<Option<&str>, (StatusCode, String)> {
+    match k {
+        None => Ok(None),
+        Some(x) if (1..=200).contains(&x.chars().count()) => Ok(Some(x)),
+        Some(_) => Err(err(StatusCode::BAD_REQUEST, "Azione dal telefono non riconoscibile: il suo codice deve avere da 1 a 200 caratteri")),
+    }
+}
+
+/// Ora dell'azione passata in query (`at`, foto): assente = nessuna; illeggibile = 400.
+pub(crate) fn query_at(q: &std::collections::HashMap<String, String>) -> Result<Option<DateTime<Utc>>, (StatusCode, String)> {
+    match q.get("at").map(|x| x.trim()).filter(|x| !x.is_empty()) {
+        None => Ok(None),
+        Some(x) => DateTime::parse_from_rfc3339(x).map(|t| Some(t.with_timezone(&Utc)))
+            .map_err(|_| err(StatusCode::BAD_REQUEST, "Ora dell'azione illeggibile")),
+    }
+}
+
+/// Esito già dato a questa azione (stessa persona, stessa chiave), se c'è.
+pub(crate) async fn idem_get(st: &AppState, tid: Uuid, uid: Uuid, key: &str) -> Result<Option<serde_json::Value>, (StatusCode, String)> {
+    sqlx::query_scalar("SELECT result FROM app.client_actions WHERE tenant_id=$1 AND user_id=$2 AND client_key=$3")
+        .bind(tid).bind(uid).bind(key).fetch_optional(&st.owner_pool).await.map_err(crate::api::ise)
+}
+
+/// Esito già dato a questa azione di chi chiama (chiave presente e già vista), se c'è. Si chiede subito
+/// dopo l'autenticazione, prima dei controlli su intervento e permessi: l'azione è già stata applicata e
+/// autorizzata al primo invio; un invio ripetuto (risposta persa per la rete) riceve lo stesso esito anche se
+/// nel frattempo l'intervento è passato ad altri. L'esito è solo di chi chiama (azienda e persona).
+pub(crate) async fn replay(st: &AppState, s: &Session, key: Option<&str>) -> Result<Option<serde_json::Value>, (StatusCode, String)> {
+    match (key, s.tenant_id) {
+        (Some(k), Some(tid)) => idem_get(st, tid, s.user_id, k).await,
+        _ => Ok(None),
+    }
+}
+
+/// Ricorda l'esito di un'azione applicata (il primo vince).
+pub(crate) async fn idem_put(st: &AppState, tid: Uuid, uid: Uuid, key: &str, result: &serde_json::Value) {
+    if let Err(e) = sqlx::query("INSERT INTO app.client_actions(tenant_id,user_id,client_key,result) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+        .bind(tid).bind(uid).bind(key).bind(result).execute(&st.owner_pool).await {
+        tracing::warn!(tenant=%tid, user=%uid, "esito dell'azione dal telefono non salvato: {e}");
+    }
+}
+
+/// Chiude la risposta di un'azione riuscita: segna l'ora corretta dal server e, con una chiave,
+/// ricorda l'esito.
+pub(crate) async fn idem_done(st: &AppState, tid: Uuid, uid: Uuid, key: Option<&str>, corrected: bool, mut out: serde_json::Value) -> serde_json::Value {
+    if corrected { out["time_corrected"] = serde_json::Value::Bool(true); }
+    if let Some(k) = key { idem_put(st, tid, uid, k, &out).await; }
+    out
+}
+
+/// Pulizia: esiti delle azioni dal telefono più vecchi di 7 giorni, azienda per azienda
+/// (chiamata dal ciclo di `field_changes::push_loop`).
+pub(crate) async fn purge(st: &AppState) {
+    let tenants: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT tenant_id FROM app.client_actions")
+        .fetch_all(&st.owner_pool).await.unwrap_or_default();
+    for tid in tenants {
+        if let Err(e) = sqlx::query("DELETE FROM app.client_actions WHERE tenant_id=$1 AND at < now() - interval '7 days'")
+            .bind(tid).execute(&st.owner_pool).await {
+            tracing::warn!(tenant=%tid, "pulizia delle azioni dal telefono non riuscita: {e}");
+        }
     }
 }
 
@@ -95,6 +189,32 @@ mod tests {
         assert_eq!(TeamMode::from_code("ognuno"), TeamMode::Ognuno);
         assert_eq!(TeamMode::from_code("come_oggi"), TeamMode::ComeOggi);
         assert_eq!(TeamMode::from_code(""), TeamMode::ComeOggi, "valore assente: come oggi");
+    }
+    #[test]
+    fn ora_azione() {
+        let now = Utc::now();
+        let h = chrono::Duration::hours(1);
+        assert_eq!(action_time(now, Some(now - h)), (now - h, false), "un'ora fa: vale l'ora del telefono");
+        let s90 = chrono::Duration::seconds(90);
+        assert_eq!(action_time(now, Some(now + s90)), (now + s90, false), "90 s avanti: dentro la tolleranza");
+        assert_eq!(action_time(now, Some(now + chrono::Duration::minutes(5))), (now, true), "5 min nel futuro: ora del server");
+        assert_eq!(action_time(now, Some(now - chrono::Duration::hours(25))), (now, true), "25 ore fa: ora del server");
+        assert_eq!(action_time(now, None), (now, false), "nessuna ora: ora del server, non corretta");
+    }
+    #[test]
+    fn gia_fatto() {
+        assert!(already_done("in_corso", "in_corso") && already_done("completato", "completato"));
+        assert!(already_done("completato", "in_corso"), "avvio dopo la chiusura di un collega: già fatto");
+        assert!(!already_done("assegnato", "in_corso") && !already_done("annullato", "completato"));
+        assert!(!already_done("in_corso", "assegnato"), "assegnare non è un passo dell'operaio");
+    }
+    #[test]
+    fn chiave_azione() {
+        assert_eq!(action_key(None).unwrap(), None);
+        assert_eq!(action_key(Some("k1")).unwrap(), Some("k1"));
+        assert!(action_key(Some("")).is_err(), "chiave vuota");
+        assert!(action_key(Some(&"è".repeat(200))).is_ok(), "200 caratteri (non byte)");
+        assert!(action_key(Some(&"k".repeat(201))).is_err(), "oltre 200 caratteri");
     }
     #[test]
     fn refusal_names_the_leader() {
