@@ -310,6 +310,9 @@ adv 86400
 RC=$(cb w1 PUT "/api/orders/$P1/presences" "$CORR"); [ "${RC##* }" = 403 ] && echo "$RC" | grep -q "Dopo il giorno di chiusura le presenze le corregge l'ufficio" \
   && ok "giorno dopo: il caposquadra non corregge più (403 «… le corregge l'ufficio»)" || no "PUT capo giorno dopo" "$RC"
 [ "$(call w1 GET "/api/orders/$P1/presences" | py "d['can_edit']")" = False ] && ok "giorno dopo: niente correzioni per chi guida" || no "can_edit giorno dopo" "-"
+FORGED="{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 10:00)\"}]}],\"at\":\"$(at 0 23:59)\"}"
+RC=$(cb w1 PUT "/api/orders/$P1/presences" "$FORGED"); [ "${RC##* }" = 403 ] && echo "$RC" | grep -q "le corregge l'ufficio" && [ "$(ival $P1 $W3)" = "09:00-10:00,10:30-11:30" ] \
+  && ok "giorno dopo con l'ora del telefono finta (giorno di chiusura 23:59): 403, la finestra non si allunga" || no "PUT capo at finto" "$RC"
 RC=$(cb pl PUT "/api/orders/$P1/presences" "{\"people\":[{\"user_id\":\"$W2\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 11:30)\"}]}]}"); [ "${RC##* }" = 200 ] && [ "$(pmin $P1 $W2)" = "150:1" ] \
   && ok "il pianificatore corregge anche il giorno dopo (aggiunge il vice: 150 minuti)" || no "PUT pianificatore" "$RC"
 adv -86400
@@ -359,6 +362,21 @@ RC=$(cb w1 POST "/api/orders/$P5/complete" "{\"version\":$(ver $P5),\"outcome\":
 RC=$(pout w3 $P5 10:00 '"client_key":"p-out-late"'); [ "${RC##* }" = 200 ] && [ "$(ival $P5 $W3)" = "09:00-10:00" ] && [ "$(pmin $P5 $W3)" = "60:1" ]   && ok "uscita delle 10:00 arrivata dopo la chiusura: il tratto finisce alle 10:00 (60 minuti)" || no "uscita in ritardo" "$RC / $(ival $P5 $W3)"
 RC=$(pout w3 $P5 10:30); [ "${RC##* }" = 200 ] && echo "$RC" | grep -q '"already":true' && ok "altra uscita dopo la chiusura: «già fatto»" || no "uscita già fatta" "$RC"
 [ "$(ival $P5 $W1)" = "11:00-11:00" ] && [ "$(pmin $P5 $W1)" = "0:0" ]   && ok "tratto lungo zero (chiusura con un'ora prima dell'entrata): fuori dal registro ore" || no "tratto zero" "$(pmin $P5 $W1) / $(ival $P5 $W1)"
+# «Segna per lui»: il caposquadra segna W3 presente, W3 segna la sua uscita: il tratto resta «corretto da» lui
+P6=$(neword "Presenze segna per lui")
+RC=$(cb w1 PUT "/api/orders/$P6/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":null}]}]}"); [ "${RC##* }" = 200 ] || no "segna per lui" "$RC"
+RC=$(pout w3 $P6 10:00); [ "${RC##* }" = 200 ] || no "out su tratto segnato dal capo" "$RC"
+GI=$(call w3 GET "/api/orders/$P6/presences" | py "[p for p in d['people'] if p['user_id']=='$W3'][0]['intervals'][0]")
+[ "$(ival $P6 $W3)" = "09:00-10:00" ] && echo "$GI" | grep -q "'corrected': True" && echo "$GI" | grep -q "'set_by_name': 'Marco Bianchi'" \
+  && ok "«Segna per lui» poi «Vado via» di W3: uscita alle 10:00, resta «corretta da Marco Bianchi»" || no "marcatore corretto" "$GI"
+# uscita in ritardo dopo la chiusura su un tratto segnato dal caposquadra: il tratto non cambia
+P7=$(neword "Presenze uscita su tratto del capo")
+RC=$(cb w1 PUT "/api/orders/$P7/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":null}]}]}"); [ "${RC##* }" = 200 ] || no "segna per lui P7" "$RC"
+[ "$(start w1 $P7)" = 200 ] || no "avvio P7" "-"
+RC=$(cb w1 POST "/api/orders/$P7/complete" "{\"version\":$(ver $P7),\"outcome\":\"ok\",\"at\":\"$(at 0 11:30)\"}"); [ "${RC##* }" = 200 ] || no "chiusura P7" "$RC"
+RC=$(pout w3 $P7 10:00); [ "${RC##* }" = 200 ] && echo "$RC" | grep -q '"already":true' && [ "$(ival $P7 $W3)" = "09:00-11:30" ] \
+  && [ "$(sqlv "SELECT corrected::text||':'||(set_by='$W1')::text FROM app.work_order_presence WHERE work_order_id='$P7' AND user_id='$W3'")" = "true:true" ] \
+  && ok "uscita arrivata dopo la chiusura su un tratto segnato dal caposquadra: il tratto resta 09:00-11:30" || no "uscita in ritardo su tratto del capo" "$RC / $(ival $P7 $W3)"
 # modulo spento
 setmods $TID
 [ "$(code w3 POST "/api/orders/$P4/presence" '{"action":"in"}')" = 403 ] && [ "$(code w1 GET "/api/orders/$P1/presences")" = 403 ] \

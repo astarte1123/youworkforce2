@@ -304,17 +304,21 @@ pub async fn presence_post(State(st): State<AppState>, h: HeaderMap, Path(oid): 
                     let _ = tx.rollback().await;
                     return Err(err(StatusCode::BAD_REQUEST, &format!("L'uscita non può essere prima dell'entrata ({})", hm(in_at, tz))));
                 }
-                sqlx::query("UPDATE app.work_order_presence SET out_at=$2, set_by=$3, updated_at=now() WHERE id=$1")
+                // l'uscita è un dato della persona: un tratto segnato o corretto da chi guida o dal pianificatore
+                // resta «corretto da» chi l'ha scritto (set_by e corrected non cambiano)
+                sqlx::query("UPDATE app.work_order_presence SET out_at=$2, set_by=CASE WHEN corrected THEN set_by ELSE $3 END, updated_at=now() WHERE id=$1")
                     .bind(id).bind(when).bind(s.user_id).execute(&mut *tx).await.map_err(crate::api::ise)?;
                 json!({"ok":true,"presence":{"id":id,"in_at":in_at.to_rfc3339(),"out_at":when.to_rfc3339()}})
             }
             None if !member => { let _ = tx.rollback().await; return Err(err(StatusCode::FORBIDDEN, "Puoi segnare la tua presenza solo sugli interventi della tua squadra")); }
             None if state == "completato" => {
                 // uscita fatta senza rete prima della chiusura e arrivata dopo: il tratto chiuso dalla chiusura
-                // finisce invece all'ora dell'uscita; altrimenti è già fatto
+                // finisce invece all'ora dell'uscita, ma solo se è un tratto suo (mai uno segnato o corretto da chi
+                // guida o dal pianificatore: quello resta com'è); altrimenti è già fatto
                 let fixed: Option<Uuid> = sqlx::query_scalar("UPDATE app.work_order_presence p SET out_at=$3, set_by=$2, updated_at=now()
                          FROM app.work_orders o WHERE o.id=p.work_order_id AND p.work_order_id=$1 AND p.user_id=$2
-                           AND p.out_at=o.completed_at AND p.in_at <= $3 AND $3 < p.out_at RETURNING p.id")
+                           AND p.out_at=o.completed_at AND p.in_at <= $3 AND $3 < p.out_at
+                           AND NOT p.corrected AND (p.set_by IS NULL OR p.set_by=$2) RETURNING p.id")
                     .bind(oid).bind(s.user_id).bind(when).fetch_optional(&mut *tx).await.map_err(crate::api::ise)?;
                 match fixed { Some(id) => json!({"ok":true,"presence":{"id":id,"out_at":when.to_rfc3339()}}), None => json!({"ok":true,"already":true}) }
             }
@@ -328,10 +332,11 @@ pub async fn presence_post(State(st): State<AppState>, h: HeaderMap, Path(oid): 
     Ok(Json(out))
 }
 
-/// Può chi chiama cambiare le presenze degli altri su questo intervento all'istante `at`? Il pianificatore
-/// (sedi permesse) sempre, tranne sugli interventi annullati; chi guida la squadra (o chiunque della squadra se
-/// nessuno guida) finché l'intervento è aperto e, dopo la chiusura, fino alla fine del giorno di chiusura
-/// (fuso dell'azienda, orologio di dominio).
+/// Può chi chiama cambiare le presenze degli altri su questo intervento? Il pianificatore (sedi permesse)
+/// sempre, tranne sugli interventi annullati; chi guida la squadra all'ora dell'azione `at` (o chiunque della
+/// squadra se nessuno guida) finché l'intervento è aperto e, dopo la chiusura, fino alla fine del giorno di
+/// chiusura: fuso dell'azienda, giorno di ADESSO dall'orologio di dominio (mai l'ora mandata dal telefono, che
+/// sposterebbe la finestra fino a 24 ore).
 async fn presence_editor(st: &AppState, s: &Session, oid: Uuid, gid: Uuid, at: DateTime<Utc>,
     state: &str, completed_at: Option<DateTime<Utc>>) -> Result<(), (StatusCode, String)> {
     let tid = s.tenant_id.unwrap();
@@ -344,7 +349,7 @@ async fn presence_editor(st: &AppState, s: &Session, oid: Uuid, gid: Uuid, at: D
     if state == "completato" {
         let tz = crate::field::tenant_tz(st, tid).await;
         let closed_day = completed_at.map(|t| t.with_timezone(&tz).date_naive());
-        if closed_day != Some(at.with_timezone(&tz).date_naive()) {
+        if closed_day != Some(st.clock.now().with_timezone(&tz).date_naive()) {
             return Err(err(StatusCode::FORBIDDEN, "Dopo il giorno di chiusura le presenze le corregge l'ufficio"));
         }
     }

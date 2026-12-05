@@ -239,8 +239,10 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
   409 «…si sovrappone…». Il **primo** «in» della squadra vale anche come arrivo dell'intervento
   (`arrived_at`, la prima ora resta). «out» chiude il tratto aperto (uscita non prima dell'entrata, altrimenti
   400); vale anche per chi nel frattempo è stato tolto dalla squadra. Un'uscita fatta senza rete prima della
-  chiusura e arrivata dopo accorcia il tratto chiuso dalla chiusura all'ora dell'uscita; altrimenti a
-  intervento chiuso risponde `already:true`. Ora del telefono e chiave d'azione come nella tappa 2.
+  chiusura e arrivata dopo accorcia il tratto chiuso dalla chiusura all'ora dell'uscita, ma solo se il tratto è
+  suo (non segnato né corretto da chi guida o dal pianificatore); altrimenti a intervento chiuso risponde
+  `already:true`. Su un tratto segnato o corretto da un altro («Segna per lui») la propria uscita scrive solo
+  l'ora: il tratto resta «corretto da» chi l'ha segnato. Ora del telefono e chiave d'azione come nella tappa 2.
   Registro attività `presence_in` / `presence_out`.
 - **Dentro le rotte di sempre**: con «Ognuno il suo telefono» l'arrivo (`/arrive`) di un membro apre anche la
   sua presenza; l'avvio di chi guida senza presenza aperta gliene apre una dall'ora di avvio (nelle altre
@@ -262,8 +264,10 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
   toccano; quelli nuovi di un altro sono **corretti** (`corrected`, «corretta da <nome>»). Ogni cambio va nel
   registro attività `presence_correct` con prima e dopo per persona.
 - **Dopo la chiusura** (eccezione dichiarata al blocco degli interventi chiusi, CA-13): chi guida corregge fino
-  alla fine del giorno di chiusura nel fuso dell'azienda (ora dell'azione dall'orologio di dominio), poi 403
-  «Dopo il giorno di chiusura le presenze le corregge l'ufficio»; il pianificatore sempre. Interventi
+  alla fine del giorno di chiusura nel fuso dell'azienda, contata sull'ora di adesso dell'orologio di dominio
+  (non sull'ora mandata dal telefono: una correzione fatta senza rete il giorno di chiusura e arrivata il giorno
+  dopo è rifiutata), poi 403 «Dopo il giorno di chiusura le presenze le corregge l'ufficio»; il pianificatore
+  sempre. Chi guida si determina invece all'ora dell'azione. Interventi
   annullati: niente correzioni.
 - **Ore**: `app.work_hours` prende una riga «intervento» per ogni tratto chiuso degli interventi di squadra
   completati (fatturabile come oggi), nessuna riga dell'intervento senza persona e nessuna doppia; i tratti
