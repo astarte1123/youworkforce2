@@ -4813,8 +4813,8 @@ async function openOrder(id){
       <div id="ordPhotos" class="small mut">carico…</div>
       <h4 class="ord-h4" id="ordIssH">Segnalazioni dal campo</h4>
       <div id="ordIssues" class="small mut">carico…</div>`:''}
-    <div id="ordChg"></div>
-    <div id="ordPres"></div>
+    <div id="ordChg" data-oid="${esc(id)}"></div>
+    <div id="ordPres" data-oid="${esc(id)}"></div>
     ${(mine||planner)?`<div class="divider" style="margin:var(--s-16) 0"></div>
       <h3 style="margin:0 0 var(--s-8)">Valorizzazione (listino)</h3>
       <div id="oLines" class="small mut">carico…</div>`:''}
@@ -4896,8 +4896,10 @@ function chgPart(p){ const t=x=>x?new Date(x).toLocaleString(UI_LOCALE(),{weekda
     case 'assegnazione': return `<b>Assegnato</b>: ${esc(p.from||'nessuno')} → ${esc(p.to||'nessuno')}`;
     case 'annullato': return '<b>Annullato</b>';
     default: return ''; } }
-async function ordChanges(id){ const el=$('#ordChg'); if(!el) return; let C;
-  try{ C=await api('/orders/'+id+'/changes'); }catch(e){ el.innerHTML=''; return; }
+async function ordChanges(id){ let C;
+  try{ C=await api('/orders/'+id+'/changes'); }catch(e){ C=null; }
+  // la risposta arriva dopo: vale solo se la scheda aperta è ancora quella di questo intervento
+  const el=$('#ordChg'); if(!el||el.dataset.oid!==id) return;
   if(!C||!(C.changes||[]).length){ el.innerHTML=''; return; }
   const hm=x=>new Date(x).toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'});
   el.innerHTML=`<div class="divider ord-div"></div><h3 class="ord-h3">Cambi comunicati agli operai</h3>
@@ -4913,14 +4915,21 @@ let ORD_PRES=null;
 function presWhen(x,ref){ const d=new Date(x);
   return (ref&&new Date(ref).toDateString()===d.toDateString())?d.toLocaleTimeString(UI_LOCALE(),{hour:'2-digit',minute:'2-digit'})
     :d.toLocaleString(UI_LOCALE(),{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}); }
-async function ordPresences(id){ const el=$('#ordPres'); if(!el) return; let P;
-  try{ P=await api('/orders/'+id+'/presences'); }catch(e){ el.innerHTML=''; return; }
-  if(!P||!P.team){ el.innerHTML=''; return; }
+// La sezione porta l’id del suo intervento (data-oid): una risposta arrivata dopo l’apertura di un’altra
+// scheda si scarta, e vista, modifica e salvataggio usano solo i dati di quell'intervento.
+// Con «Come oggi» (Parametri → Interventi) le presenze non si usano: la sezione compare solo se l'intervento
+// ne ha già (es. segnate prima di un cambio di modalità).
+function ordPresEl(){ const el=$('#ordPres'); return (el&&ORD_PRES&&el.dataset.oid===ORD_PRES.id)?el:null; }
+async function ordPresences(id){ let P;
+  try{ P=await api('/orders/'+id+'/presences'); }catch(e){ P=null; }
+  const el=$('#ordPres'); if(!el||el.dataset.oid!==id) return;
+  const any=!!P&&(P.people||[]).some(p=>(p.intervals||[]).length);
+  if(!P||!P.team||(P.mode==='come_oggi'&&!any)){ el.innerHTML=''; if(ORD_PRES&&ORD_PRES.id===id) ORD_PRES=null; return; }
   ORD_PRES={id,P}; ordPresView(); }
 function ordPresHead(){ return `<div class="divider ord-div"></div><h3 class="ord-h3">Presenze</h3>
   <div class="small mut mb-10">Entrata e uscita di ognuno: danno a ognuno le sue ore anche sugli interventi di squadra.</div>`; }
 function ordPresWho(p){ return `<b>${esc(p.name||'—')}</b>${p.role&&p.role!=='membro'?` <span class="chip">${esc(SQUAD_ROLES[p.role]||'')}</span>`:''}${p.role?'':' <span class="small mut">non più nella squadra</span>'}${p.absent?' <span class="small ug-abs">Assente oggi</span>':''}`; }
-function ordPresView(){ const el=$('#ordPres'); if(!el||!ORD_PRES) return; const P=ORD_PRES.P;
+function ordPresView(){ const el=ordPresEl(); if(!el) return; const P=ORD_PRES.P;
   el.innerHTML=ordPresHead()+`<div class="ord-pres">${(P.people||[]).map(p=>`<div class="ord-pres-p"><div class="ord-pres-n">${ordPresWho(p)}</div>
     <div class="ord-pres-ivs">${(p.intervals||[]).map(iv=>`<div class="small">${presWhen(iv.in_at)} → ${iv.out_at?presWhen(iv.out_at,iv.in_at):'<b>ancora qui</b>'}${iv.corrected&&iv.set_by_name?` · <span class="mut">corretta da ${esc(iv.set_by_name)}</span>`:''}</div>`).join('')
       ||'<span class="small mut">Nessuna presenza segnata</span>'}</div></div>`).join('')||'<div class="small mut">Nessuna persona nella squadra.</div>'}</div>
@@ -4929,7 +4938,7 @@ function ordPresIvRow(iv){ iv=iv||{};
   return `<div class="ord-pres-iv"><label class="small mut">Entrata<input type="datetime-local" class="pr-in" value="${localDT(iv.in_at)}" data-orig="${esc(iv.in_at||'')}"></label>
     <label class="small mut">Uscita<input type="datetime-local" class="pr-out" value="${localDT(iv.out_at)}" data-orig="${esc(iv.out_at||'')}"></label>
     <button type="button" class="btn-ico btn ghost" aria-label="Togli questo tratto" title="Togli questo tratto" onclick="this.parentNode.remove()">${ICON.x}</button></div>`; }
-function ordPresEdit(){ const el=$('#ordPres'); if(!el||!ORD_PRES) return; const P=ORD_PRES.P;
+function ordPresEdit(){ const el=ordPresEl(); if(!el) return; const P=ORD_PRES.P;
   el.innerHTML=ordPresHead()+`<div class="small mut">Uscita vuota = ancora sul posto. Togli un tratto se la persona non c'era.</div>
     <div class="ord-pres">${(P.people||[]).map(p=>`<div class="ord-pres-ed" data-uid="${p.user_id}" data-name="${esc(p.name||'')}">
       <div class="ord-pres-n">${ordPresWho(p)}</div>
@@ -4942,7 +4951,7 @@ function ordPresAdd(b){ const box=b.closest('.ord-pres-ed').querySelector('.ord-
 // un orario non cambiato torna al server identico (secondi compresi): così non risulta «corretto»
 function presIso(inp){ const v=inp.value; if(!v) return null; const o=inp.dataset.orig;
   return (o&&localDT(o)===v)?o:new Date(v).toISOString(); }
-async function ordPresSave(btn){ if(!ORD_PRES) return; const el=$('#ordPres'), m=el.querySelector('.cfg-msg'); m.textContent='';
+async function ordPresSave(btn){ const el=ordPresEl(); if(!el) return; const S=ORD_PRES, m=el.querySelector('.cfg-msg'); m.textContent='';
   const people=[];
   for(const box of el.querySelectorAll('.ord-pres-ed')){
     const ivs=[];
@@ -4950,13 +4959,13 @@ async function ordPresSave(btn){ if(!ORD_PRES) return; const el=$('#ordPres'), m
       if(!i.value&&!o.value) continue;
       if(!i.value){ m.textContent=`Manca l'entrata di ${box.dataset.name}.`; return; }
       ivs.push({in_at:presIso(i),out_at:presIso(o)}); }
-    const old=((ORD_PRES.P.people||[]).find(p=>p.user_id===box.dataset.uid)||{}).intervals||[];
+    const old=((S.P.people||[]).find(p=>p.user_id===box.dataset.uid)||{}).intervals||[];
     const same=old.length===ivs.length&&old.every(x=>ivs.some(y=>y.in_at===x.in_at&&(y.out_at||null)===(x.out_at||null)));
     if(!same) people.push({user_id:box.dataset.uid,intervals:ivs}); }
   if(!people.length){ toast('Nessuna presenza cambiata','ok'); ordPresView(); return; }
   btn.disabled=true;
-  try{ await api('/orders/'+ORD_PRES.id+'/presences',{method:'PUT',body:JSON.stringify({people})});
-    toast('Presenze salvate','ok'); ordPresences(ORD_PRES.id); }
+  try{ await api('/orders/'+S.id+'/presences',{method:'PUT',body:JSON.stringify({people})});
+    toast('Presenze salvate','ok'); ordPresences(S.id); }
   catch(e){ btn.disabled=false; m.textContent=friendlyError(e); } }
 function hasNavKey(k){ return visibleNav().some(n=>n.k===k); }
 // firma su canvas (mouse + touch)
@@ -7872,6 +7881,7 @@ async function ugForm(g){
     <label class="small mut">Tipo<select id="gKind" onchange="ugKindChg()">${groupKindOptions(g.kind||'squadra')}</select></label>
     <div class="small mut" style="margin-top:var(--s-4)">Membri <span class="mut">(chi fa parte del gruppo)</span></div>
     <div class="ug-tab${sq?'':' ug-noroles'}" id="ugTab"><div class="ug-row ug-head"><span>Persona</span><span class="ug-rc">Ruolo nella squadra</span><span class="ug-rc">Oggi</span></div>${rows}</div>
+    <div class="small mut" id="ugKindNote" hidden>Non più squadra: al salvataggio caposquadra e vice tornano membri.</div>
     ${ugLeadBox(g)}
     <button class="btn" onclick='ugSave("${g.id||''}", ${JSON.stringify([...cur])})'>${g.id?'Salva':'Crea gruppo'}</button><div class="cfg-msg small" role="alert"></div></div>`);
 }
@@ -7879,7 +7889,10 @@ function ugMemChg(cb){ const s=document.querySelector('select.ug-role[data-uid="
   s.disabled=!cb.checked; if(!cb.checked) s.value='membro';
   const ci=s.parentNode.querySelector('.combo-input'); if(ci) ci.disabled=s.disabled; } // casella ricercabile che avvolge il select
 function ugKindChg(){ const sq=ACTIVE_MODS.has('interventi')&&$('#gKind').value==='squadra';
-  const t=$('#ugTab'); if(t) t.classList.toggle('ug-noroles',!sq); const l=$('#ugLead'); if(l) l.hidden=!sq; }
+  const t=$('#ugTab'); if(t) t.classList.toggle('ug-noroles',!sq); const l=$('#ugLead'); if(l) l.hidden=!sq;
+  const n=$('#ugKindNote'); if(n) n.hidden=sq||!ugLeads().length; }
+// chi è caposquadra o vice adesso (salvato): se il gruppo non è più una squadra torna membro
+function ugLeads(){ return [...document.querySelectorAll('select.ug-role')].filter(s=>s.dataset.was==='caposquadra'||s.dataset.was==='vice'); }
 async function ugSave(id, prev){
   const name=$('#gName').value.trim(); const m=$('#drawer .cfg-msg')||$('.cfg-msg');
   if(!name){ m.textContent='Il nome è obbligatorio'; m.style.color='var(--bad)'; return; }
@@ -7904,6 +7917,8 @@ async function ugSave(id, prev){
     const role=(uid,r)=>api('/user-groups/'+gid+'/members/'+uid+'/role',{method:'POST',body:JSON.stringify({role:r})});
     for(const s of chg){ if(s.dataset.was&&s.dataset.was!=='membro') await role(s.dataset.uid,'membro'); }
     for(const s of chg){ if(s.value!=='membro') await role(s.dataset.uid,s.value); }
+    // non più squadra: caposquadra e vice rimasti nel gruppo tornano membri (i ruoli valgono solo nelle squadre)
+    if(!sq&&ACTIVE_MODS.has('interventi')) for(const s of ugLeads()){ if(now.has(s.dataset.uid)) await role(s.dataset.uid,'membro'); }
     toast(id?'Aggiornato':'Gruppo creato','ok'); closeDrawer(); route();
   }catch(e){ m.textContent=friendlyError(e); m.style.color='var(--bad)'; }
 }

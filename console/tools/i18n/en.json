@@ -7172,7 +7172,8 @@
   "Presente": "Present",
   "Presenze": "Attendance",
   "Predefinito": "Default",
-  "+ Aggiungi entrata e uscita": "+ Add check-in and check-out"
+  "+ Aggiungi entrata e uscita": "+ Add check-in and check-out",
+  "Non più squadra: al salvataggio caposquadra e vice tornano membri.": "No longer a team: on saving, team leader and deputy become members again."
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",

@@ -116,6 +116,14 @@ O6=$(neword "Concimazione")
 [ "$(code pl POST "/api/orders/$O6/arrive")" = 200 ] && [ "$(start pl $O6)" = 200 ] && ok "il pianificatore può sempre" || no "pianificatore" "-"
 O7=$(neword "Da solo" "\"assigned_user\":\"$W3\"")
 [ "$(code w3 POST "/api/orders/$O7/arrive")" = 200 ] && [ "$(start w3 $O7)" = 200 ] && ok "intervento di una persona sola: fa tutto lei" || no "persona" "-"
+# I2 (revisione tappa 6): i ruoli contano solo nelle squadre. Squadra Nord diventata «reparto» col caposquadra
+# ancora salvato: nessuno guida, l'arrivo di un membro passa; tornata squadra, il caposquadra guida di nuovo.
+[ "$(code A POST "/api/user-groups/$G1" '{"name":"Squadra Nord","kind":"reparto"}')" = 200 ] || no "tipo reparto" "-"
+OR=$(neword "Gruppo reparto")
+[ "$(code w3 POST "/api/orders/$OR/arrive")" = 200 ] && [ "$(grp "['lead']")" = None ]   && ok "gruppo non più squadra: il caposquadra rimasto nel DB non guida (arrivo del membro 200, nessun «chi guida»)" || no "ruoli fuori squadra" "$(grp "['lead']")"
+[ "$(code A POST "/api/user-groups/$G1" '{"name":"Squadra Nord","kind":"squadra"}')" = 200 ] || no "tipo squadra" "-"
+OS=$(neword "Gruppo di nuovo squadra")
+[ "$(code w3 POST "/api/orders/$OS/arrive")" = 403 ] && [ "$(grp "['lead']['name']")" = "Marco Bianchi" ]   && ok "di nuovo squadra: guida ancora il caposquadra (arrivo del membro 403)" || no "ruoli squadra di nuovo" "$(grp "['lead']")"
 sqlq "UPDATE app.users SET disabled_at=now() WHERE id='$W1'"
 O8=$(neword "Caposquadra disattivato")
 [ "$(code w2 POST "/api/orders/$O8/arrive")" = 200 ] && ok "caposquadra disattivato: la squadra non si blocca" || no "disattivato" "-"
@@ -290,6 +298,7 @@ echo "$GP" | py "[p for p in d['people'] if p['user_id']=='$W3'][0]['intervals']
   && ok "il vice vede le presenze della squadra (3 persone), senza poterle cambiare" || no "GET vice" "$GP"
 echo "$GP" | py "[p for p in d['people'] if p['user_id']=='$W1'][0]['role']" | grep -q caposquadra && ok "elenco presenze: ruolo nella squadra" || no "GET ruolo" "$GP"
 [ "$(call w1 GET "/api/orders/$P1/presences" | py "d['can_edit']")" = True ] && ok "chi guida può correggere nel giorno di chiusura" || no "can_edit capo" "-"
+[ "$(call pl GET "/api/orders/$P1/presences" | py "d['mode']")" = ognuno ] && ok "elenco presenze: modalità dell'azienda («mode»)" || no "mode in GET" "-"
 # correzioni
 CORR="{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 10:00)\"},{\"in_at\":\"$(at 0 10:30)\",\"out_at\":\"$(at 0 11:30)\"}]}]}"
 RC=$(cb w3 PUT "/api/orders/$P1/presences" "$CORR"); [ "${RC##* }" = 403 ] && ok "un membro non corregge le presenze: 403" || no "PUT membro" "$RC"
@@ -327,6 +336,7 @@ RC=$(code X GET "/api/orders/$P2/presences"); [ "$RC" = 403 ] || [ "$RC" = 404 ]
 RC=$(pres w3 $P2 '{"action":"boh"}'); [ "${RC##* }" = 400 ] && ok "azione sconosciuta: 400" || no "azione boh" "$RC"
 O9=$(neword "Da solo presenze" "\"assigned_user\":\"$W3\"")
 RC=$(pin w3 $O9 09:00); [ "${RC##* }" = 409 ] && ok "intervento di una persona sola: niente presenze (409)" || no "presenza su intervento singolo" "$RC"
+[ "$(call pl GET "/api/orders/$O9/presences" | py "d['team'] is False and d['mode']=='ognuno'")" = True ] && ok "intervento di una persona sola: team false, con la modalità" || no "GET singolo" "-"
 # Un telefono per squadra: la propria presenza non si segna, la segna chi guida per tutti
 [ "$(mode telefono_squadra)" = 200 ] || no "param telefono presenze" "-"
 RC=$(pin w3 $P2 09:00); [ "${RC##* }" = 409 ] && ok "un telefono per squadra: «Sono arrivato» del singolo rifiutato (409)" || no "telefono in" "$RC"

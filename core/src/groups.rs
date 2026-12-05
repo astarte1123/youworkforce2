@@ -31,7 +31,7 @@ pub async fn list_user_groups(State(st): State<AppState>, h: HeaderMap) -> R {
          FROM app.user_group_members m JOIN app.users u ON u.id=m.user_id ORDER BY u.email")
         .bind(a).bind(z).fetch_all(&mut *tx).await.map_err(ise)?;
     tx.commit().await.map_err(ise)?;
-    // «chi guida» solo col modulo Interventi acceso (ruoli e modalità sono suoi)
+    // «chi guida» solo col modulo Interventi acceso (ruoli e modalità sono suoi) e solo per le squadre
     let field_on = crate::api::module_active(&st, tid, "interventi").await;
     let mut out: Vec<Value> = vec![];
     for g in groups.iter() {
@@ -43,7 +43,7 @@ pub async fn list_user_groups(State(st): State<AppState>, h: HeaderMap) -> R {
                 json!({"user_id":m.get::<Uuid,_>("user_id"),"email":m.get::<String,_>("email"),"name":m.get::<String,_>("name"),
                     "role":m.get::<String,_>("role"),"absent_kind":ak})
             }).collect();
-        let lead = if !field_on { Value::Null } else {
+        let lead = if !field_on || g.get::<String,_>("kind") != "squadra" { Value::Null } else {
             match crate::teams::leader_of(&st, tid, gid, now).await {
                 Some((uid, name)) => json!({"user_id":uid,"name":name,"anyone":false}),
                 None => json!({"user_id":null,"name":null,"anyone":true}),

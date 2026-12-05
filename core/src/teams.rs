@@ -42,9 +42,11 @@ pub(crate) async fn team_mode(st: &AppState, tid: Uuid) -> TeamMode {
 }
 
 /// Chi guida la squadra all'istante `at`: (id, nome, ruolo). None = nessuno, guida chiunque della squadra.
+/// I ruoli contano solo nei gruppi di tipo «squadra»: un gruppo diventato reparto, zona… non ha chi guida.
 pub(crate) async fn lead_row(st: &AppState, tid: Uuid, gid: Uuid, at: DateTime<Utc>) -> Option<(Uuid, String, String)> {
     let r = sqlx::query("SELECT m.user_id, COALESCE(u.full_name, u.email) AS name, m.role
          FROM app.user_group_members m JOIN app.users u ON u.id = m.user_id AND u.tenant_id = m.tenant_id
+         JOIN app.user_groups g ON g.id = m.group_id AND g.tenant_id = m.tenant_id AND g.kind = 'squadra'
          WHERE m.tenant_id = $1 AND m.group_id = $2 AND m.role IN ('caposquadra','vice')
            AND u.disabled_at IS NULL AND u.anonymized_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM app.worker_absences w
@@ -465,7 +467,9 @@ pub async fn presences_get(State(st): State<AppState>, h: HeaderMap, Path(oid): 
     let tid = s.tenant_id.unwrap();
     require_module(&st, tid, "interventi").await?;
     crate::field::order_view_allowed(&st, &s, oid).await?;
-    let Some(gid) = team_order(&st, tid, oid).await else { return Ok(Json(json!({"team":false,"people":[],"can_edit":false}))); };
+    // `mode`: modalità dell'azienda (la console nasconde la sezione con «Come oggi» se nessuno ha presenze)
+    let mode = team_mode(&st, tid).await.code();
+    let Some(gid) = team_order(&st, tid, oid).await else { return Ok(Json(json!({"team":false,"mode":mode,"people":[],"can_edit":false}))); };
     let now = st.clock.now();
     let o = sqlx::query("SELECT state, completed_at FROM app.work_orders WHERE id=$1 AND tenant_id=$2")
         .bind(oid).bind(tid).fetch_one(&st.owner_pool).await.map_err(crate::api::ise)?;
@@ -493,7 +497,7 @@ pub async fn presences_get(State(st): State<AppState>, h: HeaderMap, Path(oid): 
         json!({"user_id":uid,"name":p.get::<String,_>("name"),"role":p.try_get::<Option<String>,_>("role").ok().flatten(),
                "absent":p.get::<bool,_>("absent"),"intervals":mine})
     }).collect();
-    Ok(Json(json!({"team":true,"people":out,"can_edit":can_edit})))
+    Ok(Json(json!({"team":true,"mode":mode,"people":out,"can_edit":can_edit})))
 }
 
 /// Messaggio di rifiuto in parole, con chi guida.

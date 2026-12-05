@@ -1705,7 +1705,8 @@ Nemmeno foto, documenti e firma si possono cancellare: sono la prova del lavoro 
   e chi c'era, con entrata e uscita di ognuno; **Ognuno il suo telefono** — ognuno segna la propria
   entrata e uscita, il caposquadra avvia, chiude e corregge. Vale solo per gli interventi assegnati a una
   squadra; quelli assegnati a una persona restano come sono. Si sceglie la scheda e **Salva**.
-- **Presenze** (scheda di un intervento assegnato a una squadra, M4): una riga per persona della squadra
+- **Presenze** (scheda di un intervento assegnato a una squadra, M4; con **Come oggi** la sezione non c'è,
+  salvo sugli interventi che hanno già presenze segnate prima di un cambio di modalità): una riga per persona della squadra
   (più chi ha già una presenza e nel frattempo ha lasciato la squadra: «non più nella squadra»), con il
   ruolo (Caposquadra, Vice), **Assente oggi** se ha un'assenza adesso, e i suoi tratti **entrata →
   uscita** («ancora qui» se non è uscito); un tratto segnato da un altro per lui porta **corretta da
@@ -2127,7 +2128,9 @@ assenze di oggi. Il riquadro **Chi guida oggi** dice chi avvia e chiude gli inte
 adesso: il caposquadra, se è assente il vice, se mancano tutti e due «chiunque della squadra». Un solo
 caposquadra e un solo vice per squadra: scegliendone due la console lo dice («Un solo caposquadra per
 squadra: hai scelto …») e non salva nulla; per scambiare i ruoli basta sceglierli e salvare una volta. Il
-ruolo vale solo in quella squadra. Nella scheda della squadra, sotto i membri, compaiono il ruolo e
+ruolo vale solo in quella squadra e solo finché il gruppo è di tipo «squadra»: cambiando il tipo (es. in
+reparto) la console avvisa e al salvataggio caposquadra e vice tornano membri; un gruppo che non è una
+squadra non ha chi guida. Nella scheda della squadra, sotto i membri, compaiono il ruolo e
 **Chi guida oggi**. Come si usano i ruoli dipende da **Come lavorano le squadre** (Parametri →
 Interventi).
 

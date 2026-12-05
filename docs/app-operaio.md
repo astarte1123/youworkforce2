@@ -437,15 +437,21 @@ Dai mockup scelti «Parametri · Come lavorano le squadre» e «Squadre». Tutto
   i ruoli nuovi, così uno scambio passa in un solo salvataggio. Due caposquadra o due vice scelti insieme: la
   console lo dice («Un solo caposquadra per squadra: hai scelto …») e non manda nulla; il 409 del server
   resta come rete di sicurezza e si legge in parole. La scheda del gruppo mostra ruolo e «Chi guida oggi».
+  I ruoli valgono solo nelle squadre: cambiando il tipo del gruppo la console avvisa e al salvataggio rimette
+  membro caposquadra e vice; lato server `lead_row` considera i ruoli solo se `app.user_groups.kind='squadra'`
+  e `GET /api/user-groups` dà `lead` nullo per i gruppi che non sono squadre.
 - **Scheda intervento → Presenze** (`#ordPres`, dopo «Cambi comunicati agli operai»): solo per interventi di
   squadra (gruppo assegnato e nessuna persona) col modulo Interventi; dati da
-  `GET /api/orders/:id/presences`. Una riga per persona con ruolo, «Assente oggi», tratti entrata → uscita
+  `GET /api/orders/:id/presences`, che dice anche la modalità (`mode`): con «Come oggi» la sezione compare solo
+  se qualcuno ha già presenze sull'intervento. La sezione (e «Cambi comunicati») porta l'id del suo intervento
+  (`data-oid`): una risposta arrivata dopo l'apertura di un'altra scheda si scarta e il salvataggio usa sempre
+  l'intervento mostrato. Una riga per persona con ruolo, «Assente oggi», tratti entrata → uscita
   («ancora qui»), «corretta da …». Con `can_edit` **Correggi le presenze** → orari `datetime-local`
   nell'ora locale come il resto della scheda, «Togli questo tratto», «+ Aggiungi entrata e uscita»,
   **Salva le presenze** = `PUT /api/orders/:id/presences` con **solo le persone cambiate**; un orario non
   toccato torna al server identico (secondi compresi), così non risulta «corretto». Errori del server
   (uscita prima dell'entrata, orari nel futuro…) in parole sotto i pulsanti.
-- Prove: giro cliccato in console (scratchpad `m4giro/console-giro.cjs` con `console-setup.sh`, 38 controlli):
+- Prove: giro cliccato in console (scratchpad `m4giro/console-giro.cjs` con `console-setup.sh`, 45 controlli, revisione I1–I3 compresa):
   le tre schede in parole e salvataggio di «Ognuno il suo telefono»; ruoli, «Oggi» (Presente / Assente ·
   ferie) e «Chi guida oggi: Marco Bianchi»; secondo caposquadra rifiutato senza salvare, scambio di vice in un
   solo salvataggio; Presenze con «ancora qui», «Assente oggi», «corretta da Paolo Rossi», uscita prima
