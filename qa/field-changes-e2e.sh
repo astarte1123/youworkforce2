@@ -20,7 +20,7 @@ mkt(){ curl -s -b "$J/sa" -H "x-csrf-token: $SC" -H 'content-type: application/j
   -d "{\"slug\":\"$1\",\"name\":\"Fc $1\",\"admin_email\":\"a@$1.test\",\"admin_password\":\"DirectPass9\",\"modules\":[\"interventi\"]}" | py "d.get('id','')"; }
 TID=$(mkt $SLUG); TID2=$(mkt $SLUG2)
 PUSHPID=""
-trap 'docker exec -i ywdb psql -U postgres -d youworkforce -qc "GRANT SELECT ON app.work_order_change_seen TO app_rt" >/dev/null 2>&1; [ -n "$PUSHPID" ] && kill $PUSHPID 2>/dev/null; for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
+trap '[ "${ADV:-0}" != 0 ] && curl -s -o /dev/null -X POST "$BASE/api/_test/advance" -H "content-type: application/json" -d "{\"seconds\":$((-ADV))}"; docker exec -i ywdb psql -U postgres -d youworkforce -qc "GRANT SELECT ON app.work_order_change_seen TO app_rt" >/dev/null 2>&1; [ -n "$PUSHPID" ] && kill $PUSHPID 2>/dev/null; for p in "$TID:$SLUG" "$TID2:$SLUG2"; do curl -s -o /dev/null -b "$J/sa" -H "x-csrf-token: $SC" -H "content-type: application/json" -X DELETE "$BASE/api/superadmin/tenants/${p%%:*}" -d "{\"slug\":\"${p#*:}\"}"; done; rm -rf "$J"' EXIT
 [ -n "$TID" ] && [ -n "$TID2" ] || { echo "FAIL crea tenant"; exit 1; }
 login(){ curl -s -o /dev/null -c "$J/$1" -X POST "$BASE/api/login" -H 'content-type: application/json' -H "x-tenant-slug: ${4:-$SLUG}" -d "{\"email\":\"$2\",\"password\":\"$3\"}"; echo "${4:-$SLUG}" > "$J/$1.slug"; }
 csrf(){ awk '$6=="yw_csrf"{print $7}' "$J/$1" | tail -1; }
@@ -146,6 +146,11 @@ node "$HERE/push-sink.js" $PUSHPORT "$J/sub.json" "$PUSHLOG" & PUSHPID=$!
 for i in $(seq 1 20); do [ -s "$J/sub.json" ] && break; sleep 0.3; done
 adv(){ curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d "{\"seconds\":$1}" >/dev/null; ADV=$((ADV+$1)); }
 ADV=0
+# le notifiche non partono nelle ore di silenzio (21-7): se la prova gira di notte o a sera tardi,
+# l'orologio di prova si porta alle 10:00 (le prove sul silenzio più sotto lo spostano da lì)
+NOWS=$(curl -s -X POST "$BASE/api/_test/advance" -H 'content-type: application/json' -d '{"seconds":0}' | py "d['now']")
+TO10=$(python -c "import datetime as t,zoneinfo as z;n=t.datetime.fromisoformat('$NOWS'.replace('Z','+00:00'));r=n.astimezone(z.ZoneInfo('Europe/Rome'));x=r.replace(hour=10,minute=0,second=0,microsecond=0);print(0 if 8<=r.hour<19 else int(((x if x>r else x+t.timedelta(days=1))-r).total_seconds()))")
+adv $TO10; ADV0=$ADV
 pass(){ curl -s -o /dev/null -X POST "$BASE/api/_test/push-cambi" -H 'content-type: application/json' -d "{\"settle\":${1:-0}}"; }
 np(){ grep -c '"payload":"{\\"k\\":\\"programma\\"}"' "$PUSHLOG"; }
 K=$(call w1 GET /api/push/vapid)
@@ -184,7 +189,7 @@ pass; [ "$(np)" = "$N1" ] && ok "al mattino: già visto nell'app, nessuna notifi
 TD=$(call w1 GET /api/my/day | py "d['date']")
 edit $O8 "\"scheduled_start\":\"$(at 0 11:00)\",\"scheduled_end\":\"$(at 0 12:00)\"" >/dev/null
 pass; [ "$(np)" = $((N1+1)) ] && ok "alle 7:05 un cambio nuovo: notifica" || no "mattino" "$(np)"
-adv $((-ADV))
+adv $((ADV0-ADV))
 N2=$(np)
 setmods $TID loneworker
 T=$(call w1 POST /api/push/test '{}')
