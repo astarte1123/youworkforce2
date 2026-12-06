@@ -230,14 +230,37 @@ pub(crate) async fn purge(st: &AppState) {
 /// Apre un tratto di `uid` dall'istante `at` se la persona non ne ha uno aperto né uno che finisce dopo
 /// `at` (nessuna sovrapposizione). `true` = aperto. Usato da arrivo (Ognuno) e avvio di chi guida.
 /// Aperto il tratto, la persona lascia gli altri interventi (`leave_other_orders`).
+///
+/// Arrivo rimasto in coda e arrivato tardi (decisione PO 06/12): una persona è in un posto alla volta anche
+/// all'indietro. Se a `at` era già su un altro intervento (tratto chiuso che copre `at`, segnato da chi guida o
+/// dall'ufficio), il tratto parte da quando l'ha lasciato; se dopo `at` comincia un suo tratto su un altro
+/// intervento, il nuovo tratto finisce lì (nasce già chiuso).
 pub(crate) async fn open_presence(tx: &mut Tx<'_>, tid: Uuid, oid: Uuid, uid: Uuid, at: DateTime<Utc>, by: Uuid) -> Result<bool, (StatusCode, String)> {
-    let r = sqlx::query("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,set_by)
-             SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (SELECT 1 FROM app.work_order_presence
+    let (start, until) = fit_presence(tx, tid, oid, uid, at).await?;
+    let r = sqlx::query("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,out_at,set_by)
+             SELECT $1,$2,$3,$4,$6,$5 WHERE NOT EXISTS (SELECT 1 FROM app.work_order_presence
                  WHERE work_order_id=$2 AND user_id=$3 AND (out_at IS NULL OR out_at > $4))")
-        .bind(tid).bind(oid).bind(uid).bind(at).bind(by).execute(&mut **tx).await.map_err(crate::api::ise)?;
+        .bind(tid).bind(oid).bind(uid).bind(start).bind(by).bind(until).execute(&mut **tx).await.map_err(crate::api::ise)?;
     let opened = r.rows_affected() > 0;
-    if opened { leave_other_orders(tx, tid, oid, uid, at).await?; }
+    if opened { leave_other_orders(tx, tid, oid, uid, start).await?; }
     Ok(opened)
+}
+
+/// Dove sta un tratto che comincia a `at` senza sovrapporsi ai tratti della persona su altri interventi:
+/// (inizio, fine se nasce già chiuso). Vedi `open_presence`.
+pub(crate) async fn fit_presence(tx: &mut Tx<'_>, tid: Uuid, oid: Uuid, uid: Uuid, at: DateTime<Utc>) -> Result<(DateTime<Utc>, Option<DateTime<Utc>>), (StatusCode, String)> {
+    let mut start = at;
+    // tratti chiusi altrove che coprono l'inizio: si salta alla loro fine (più tratti in fila: al più pochi giri)
+    for _ in 0..8 {
+        let end: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT max(out_at) FROM app.work_order_presence
+                 WHERE tenant_id=$1 AND user_id=$2 AND work_order_id<>$3 AND in_at <= $4 AND out_at > $4")
+            .bind(tid).bind(uid).bind(oid).bind(start).fetch_one(&mut **tx).await.map_err(crate::api::ise)?;
+        match end { Some(e) => start = e, None => break }
+    }
+    let until: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT min(in_at) FROM app.work_order_presence
+             WHERE tenant_id=$1 AND user_id=$2 AND work_order_id<>$3 AND in_at > $4")
+        .bind(tid).bind(uid).bind(oid).bind(start).fetch_one(&mut **tx).await.map_err(crate::api::ise)?;
+    Ok((start, until))
 }
 
 /// Una persona è in un posto alla volta (revisione finale M4, F2): quando le si apre un tratto su `oid` da
@@ -313,16 +336,18 @@ pub async fn presence_post(State(st): State<AppState>, h: HeaderMap, Path(oid): 
         let open: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 AND out_at IS NULL)")
             .bind(oid).bind(s.user_id).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
         if open { let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "Sei già segnato come presente su questo intervento: prima segna l'uscita")); }
-        // un tratto aperto da `when` si sovrappone a ogni tratto che finisce dopo `when`
+        // arrivo arrivato tardi dalla coda: non dentro né sopra i tratti già segnati altrove (PO 06/12)
+        let (start, until) = fit_presence(&mut tx, tid, oid, s.user_id, when).await?;
+        // un tratto aperto da `start` si sovrappone a ogni tratto che finisce dopo `start`
         let overlap: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 AND out_at > $3)")
-            .bind(oid).bind(s.user_id).bind(when).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+            .bind(oid).bind(s.user_id).bind(start).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
         if overlap { let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'entrata si sovrappone a una tua presenza già segnata su questo intervento")); }
-        let id: Uuid = sqlx::query_scalar("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,set_by) VALUES($1,$2,$3,$4,$3) RETURNING id")
-            .bind(tid).bind(oid).bind(s.user_id).bind(when).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+        let id: Uuid = sqlx::query_scalar("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,out_at,set_by) VALUES($1,$2,$3,$4,$5,$3) RETURNING id")
+            .bind(tid).bind(oid).bind(s.user_id).bind(start).bind(until).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
         let arrived: Option<DateTime<Utc>> = sqlx::query_scalar("UPDATE app.work_orders SET arrived_at=COALESCE(arrived_at,$2), updated_at=now() WHERE id=$1 RETURNING arrived_at")
-            .bind(oid).bind(when).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
-        leave_other_orders(&mut tx, tid, oid, s.user_id, when).await?; // F2: lascia gli altri interventi
-        json!({"ok":true,"presence":{"id":id,"in_at":when.to_rfc3339(),"out_at":null},"arrived_at":arrived.map(|t| t.to_rfc3339())})
+            .bind(oid).bind(start).fetch_one(&mut *tx).await.map_err(crate::api::ise)?;
+        leave_other_orders(&mut tx, tid, oid, s.user_id, start).await?; // F2: lascia gli altri interventi
+        json!({"ok":true,"presence":{"id":id,"in_at":start.to_rfc3339(),"out_at":until.map(|t| t.to_rfc3339())},"arrived_at":arrived.map(|t| t.to_rfc3339())})
     } else {
         let open = sqlx::query("SELECT id, in_at FROM app.work_order_presence WHERE work_order_id=$1 AND user_id=$2 AND out_at IS NULL FOR UPDATE")
             .bind(oid).bind(s.user_id).fetch_optional(&mut *tx).await.map_err(crate::api::ise)?;

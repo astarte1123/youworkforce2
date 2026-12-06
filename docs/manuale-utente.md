@@ -1304,8 +1304,9 @@ lo dice in un riquadro. Senza rete resta l'ultima copia scaricata: è legata a c
 non si mostra mai a un'altra persona che entra sullo stesso telefono. Il telefono tiene solo le
 copie di ieri, oggi e domani.
 
-**Esci** cancella dal telefono la giornata, le bozze di rapporto e le note in attesa (resta solo un
-SOS ancora da consegnare). Prima prova a inviare quello che è in attesa; se manca la rete chiede
+**Esci** cancella dal telefono la giornata, le bozze di rapporto e di segnalazione e le note in attesa
+di chi esce (resta solo un SOS ancora da consegnare). Su un telefono condiviso, bozze e note sono di chi
+le ha scritte: non partono e non si vedono a nome di un altro che entra, e restano lì finché rientra lui. Prima prova a inviare quello che è in attesa; se manca la rete chiede
 conferma: «Ci sono N rapporti o note non ancora inviati… Esci e cancella / Annulla». Se hai **azioni
 da inviare** (vedi sotto) lo dice prima, in chiaro: «Hai 1 azione non ancora inviata…: manca la rete. Se
 esci si perde e non parte più: andrà rifatta.» con **Esci e perdi le azioni** / **Annulla**.
@@ -1396,7 +1397,9 @@ Se il server rifiuta un passo (es. l'intervento è stato annullato, o oggi guida
 il motivo in parole. Le presenze diventano le ore di ognuno nel registro ore quando l'intervento è
 chiuso. Si è in un posto alla volta: quando segni l'arrivo su un altro intervento, la presenza ancora
 aperta sul precedente finisce a quell'ora (e se il precedente lo chiude qualcuno più tardi, per te vale
-l'ora in cui sei arrivato sul nuovo). Le entrate non possono essere più di 12 ore prima dell'inizio
+l'ora in cui sei arrivato sul nuovo). Vale anche per un arrivo segnato senza rete che arriva tardi: se
+nel frattempo chi guida o l'ufficio ti hanno segnato su un altro intervento a quell'ora, la presenza
+comincia quando l'hai lasciato, o finisce quando ci sei andato. Le entrate non possono essere più di 12 ore prima dell'inizio
 previsto dell'intervento (le correzioni più vecchie le fa l'ufficio); una presenza già salvata dall'ufficio e lasciata com'è non impedisce di salvare le altre. Con **Come oggi** le presenze le
 segna solo l'ufficio.
 

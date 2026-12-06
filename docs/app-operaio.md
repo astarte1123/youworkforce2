@@ -250,6 +250,13 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
   dalla coda non lo cancella). Alla **chiusura** di un intervento, chi è ancora presente esce all'ora di
   chiusura o, se prima, all'inizio del suo tratto successivo su un altro intervento: le ore non contano mai
   due volte (es. A chiuso alle 17:00 dall'ufficio, la squadra su B dalle 10:00 → su A escono alle 10:00).
+- **Arrivo arrivato tardi dalla coda** (decisione PO 06/12, `fit_presence`): un'entrata vecchia non finisce né
+  dentro né sopra un tratto già segnato altrove. Se a quell'ora la persona era già su un altro intervento
+  (tratto chiuso che copre l'ora, segnato da chi guida o dall'ufficio), il tratto comincia quando l'ha lasciato;
+  se dopo quell'ora comincia un suo tratto su un altro intervento, il nuovo tratto finisce lì (nasce già chiuso).
+  Esempi: segnato su E 7:30-10:00, «Sono arrivato» su F delle 8:00 arrivato tardi → su F dalle 10:00; segnato
+  su G dalle 11:00, «Sono arrivato» su H delle 10:30 arrivato tardi → su H 10:30-11:00. Vale per «Sono
+  arrivato», arrivo e avvio che aprono la presenza; l'ora d'arrivo dell'intervento è l'inizio del tratto.
 - **Dentro le rotte di sempre**: con «Ognuno il suo telefono» l'arrivo (`/arrive`) di un membro apre anche la
   sua presenza; l'avvio di chi guida senza presenza aperta gliene apre una dall'ora di avvio (nelle altre
   modalità l'avvio non apre presenze); la **chiusura** (ogni modalità, anche se la modalità è cambiata a metà
@@ -391,10 +398,10 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   ripartire e resta nella scheda («rapporto non accettato: è nella scheda come bozza»). Rifiutati
   arrivo, avvio, rapporto o presenze, la chiusura e le presenze dello stesso intervento ancora in coda dopo di
   loro non partono: vanno in «Non applicata» con «Non inviata perché il server ha rifiutato «Rapporto»».
-- **Già chiuso da un collega** (revisione finale, F3 — Review Focus 5 nell'app): se il rapporto o «Chi c'era»
+- **Già chiuso da un collega o dall'ufficio** (revisione finale, F3 — Review Focus 5 nell'app): se il rapporto o «Chi c'era»
   dalla coda trovano l'intervento già chiuso (409 «L'intervento è già stato chiuso…» / «…è già chiuso: segna
-  anche l'uscita»), il riquadro dice «Un collega ha già chiuso l’intervento: il tuo rapporto non è stato
-  aggiunto» (per le presenze: «…le presenze non sono state salvate. Se servono, correggile dalla scheda con
+  anche l'uscita»), il riquadro dice «L’intervento è già stato chiuso da un collega o dall’ufficio: il tuo
+  rapporto non è stato aggiunto» (PO 06/12: chi ha chiuso può essere anche l'ufficio) (per le presenze: «…le presenze non sono state salvate. Se servono, correggile dalla scheda con
   anche l’ora di uscita»), nessuna bozza da rimandare, e la chiusura in coda dopo di loro vale come **già fatta**
   (tolta dalla coda, nessuna «Non applicata» sulla chiusura). Il server, dalla coda (`client_key`), rifiuta il
   rapporto su un intervento chiuso o annullato con le stesse parole dei passi (`state_refusal`).
@@ -403,6 +410,12 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   Simone, la bozza di Marco non parte a nome di Simone, Simone non la vede né riceve avvisi all'uscita per lei, e
   la sua uscita non la cancella: parte quando rientra Marco. Le bozze di prima (`yw_draft_<intervento>`, senza
   persona) non partono più: si contano nell'avviso d'uscita e si tolgono con l'uscita.
+- **Note e bozza della segnalazione per persona** (decisione PO 06/12): stessa regola per le note in coda e
+  non salvate (`yw_notes_<persona>`, `yw_notes_rej_<persona>`) e per la bozza di «Segnala problema / lavoro
+  extra» (`yw_issue_draft_<persona>_<intervento>`). `flushNotes` invia solo le note di chi è collegato (la
+  persona si fissa all'inizio dell'invio); Simone non vede né invia le note di Marco, non ritrova la sua bozza
+  della segnalazione, e la sua uscita non le cancella: partono e si riaprono quando rientra Marco. Le note e le
+  bozze di prima, senza persona, non partono più: si contano nell'avviso d'uscita e si tolgono con l'uscita.
 - **Telefono che non salva** (I4): se IndexedDB rifiuta la voce (memoria piena, navigazione privata) senza rete
   l'azione non è fatta e lo si dice («Non riesco a salvarla sul telefono: riprova»); con la rete si prova
   subito e, se non arriva, stesso messaggio (la giornata torna com'era). Una foto della segnalazione che il

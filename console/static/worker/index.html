@@ -500,7 +500,16 @@ function draftGet(id){ try{ return JSON.parse(localStorage.getItem(draftKey(id))
 function draftSet(id,body,refused){ try{ localStorage.setItem(draftKey(id),JSON.stringify(refused?Object.assign({},body,{_refused:true}):body)); }catch(e){} }
 function draftDel(id){ try{ localStorage.removeItem(draftKey(id)); }catch(e){} }
 function pendingDrafts(){ return localKeys().filter(k=>draftMine(k)||draftLegacy(k)).length; }
-function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||draftMine(k)||draftLegacy(k)||k.startsWith('yw_issue_draft_')||k==='yw_notes'||k==='yw_notes_rej'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
+// PO 06/12: come la bozza del rapporto, anche le note in coda o non salvate (yw_notes_<persona>, yw_notes_rej_<persona>)
+// e la bozza della segnalazione (yw_issue_draft_<persona>_<intervento>) sono della persona collegata. Quelle di prima,
+// senza persona (yw_notes, yw_notes_rej, yw_issue_draft_<intervento>), non partono e non si aprono più: si contano
+// nell'avviso d'uscita e si tolgono con l'uscita. L'uscita toglie solo le cose di chi esce.
+const notesMine=k=>!!qUid()&&(k==='yw_notes_'+qUid()||k==='yw_notes_rej_'+qUid());
+const notesLegacy=k=>k==='yw_notes'||k==='yw_notes_rej';
+const isDraftMine=k=>!!qUid()&&k.startsWith('yw_issue_draft_'+qUid()+'_');
+const isDraftLegacy=k=>/^yw_issue_draft_[^_]+$/.test(k);
+function legacyNotes(){ let n=0; for(const k of ['yw_notes','yw_notes_rej']){ try{ n+=(JSON.parse(localStorage.getItem(k)||'[]')||[]).length; }catch(e){} } return n; }
+function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||draftMine(k)||draftLegacy(k)||isDraftMine(k)||isDraftLegacy(k)||notesMine(k)||notesLegacy(k)||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
 function askConfirmW(msg,yes){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
   m.innerHTML=`<div class="tcard"><div class="mb-6" id="_wcMsg">${esc(msg)}</div>
@@ -516,7 +525,7 @@ async function out(){
   const qn=qRows().length;
   if(qn && !await askConfirmW(qn===1?'Hai 1 azione non ancora inviata (arrivo, avvio, chiusura, presenze, foto o segnalazione): manca la rete. Se esci si perde e non parte più: andrà rifatta.'
     :`Hai ${qn} azioni non ancora inviate (arrivo, avvio, chiusura, presenze, foto o segnalazioni): manca la rete. Se esci si perdono e non partono più: andranno rifatte.`,'Esci e perdi le azioni')) return;
-  const n=pendingDrafts()+pend().length+rejNotes().length;
+  const n=pendingDrafts()+pend().length+rejNotes().length+legacyNotes();
   if(n && !await askConfirmW(`Ci sono ${n} rapporti o note non ancora inviati (manca la rete) o non salvati. Uscendo vengono cancellati da questo telefono.`,'Esci e cancella')) return;
   await qDrop();   // solo le voci di chi esce: quelle di altre persone sullo stesso telefono restano loro
   try{ await api('/logout',{method:'POST'}); }catch(e){}
@@ -1182,8 +1191,8 @@ const Q_FULL='Ci sono già 30 foto o 60 MB in attesa di invio: aspetta la rete p
 const Q_GIVEUP='Il server non l’ha accettata per più di un giorno: avvisa l’ufficio';
 const Q_DRAFT_NOTE='Il rapporto resta come bozza nella scheda dell’intervento: correggilo e invialo di nuovo.';
 // F3: rifiuto per intervento già chiuso da altri (un collega o la sede): non resta niente da rimediare
-const Q_CLOSED_REP='Un collega ha già chiuso l’intervento: il tuo rapporto non è stato aggiunto';
-const Q_CLOSED_PRES='Un collega ha già chiuso l’intervento: le presenze non sono state salvate. Se servono, correggile dalla scheda con anche l’ora di uscita';
+const Q_CLOSED_REP='L’intervento è già stato chiuso da un collega o dall’ufficio: il tuo rapporto non è stato aggiunto';
+const Q_CLOSED_PRES='L’intervento è già stato chiuso da un collega o dall’ufficio: le presenze non sono state salvate. Se servono, correggile dalla scheda con anche l’ora di uscita';
 function qClosed(e){ return Number(e&&e.status)===409&&/già (stato )?chius/i.test(String(e&&e.message||'')); }
 // dopo il rifiuto di uno di questi passi, chiusura e presenze dello stesso intervento ancora in coda non partono
 const Q_CHAIN_FROM=['arrivo','avvio','rapporto','presenze'];
@@ -1851,7 +1860,7 @@ async function issuesLoad(id){ const box=$('#isList'); if(!box) return; let L=nu
 async function issuePhotoDel(aid,oid){ if(!await askConfirmW('Togliere questa foto dalla segnalazione?','Togli')) return;
   try{ await api('/requests/attachments/'+aid,{method:'DELETE'}); toast('Foto tolta','ok'); issuesLoad(oid); }catch(e){ toast(friendlyError(e),'bad'); } }
 let _isFiles=[], _isKind='', _isPri=2, _isBusy=false, _isRec=null;
-function isDraftKey(oid){ return 'yw_issue_draft_'+oid; }
+function isDraftKey(oid){ return 'yw_issue_draft_'+qUid()+'_'+oid; }
 function isDraft(oid){ try{ localStorage.setItem(isDraftKey(oid),JSON.stringify({kind:_isKind,priority:_isPri,description:($('#isDesc')||{}).value||''})); }catch(e){} }
 function issueSheet(oid){ let dr={}; try{ dr=JSON.parse(localStorage.getItem(isDraftKey(oid))||'{}')||{}; }catch(e){}
   _isFiles=[]; _isKind=dr.kind||''; _isPri=dr.priority===3?3:2;
@@ -2142,18 +2151,21 @@ function noteOutcome(note,x,quiet){ const n=x.note||note;
   else { noteRejected(n,x.e); toast((n.kind==='mancato_infortunio'?'Mancato infortunio NON salvato: ':'Nota NON salvata: ')+friendlyError(x.e)+'. La trovi tra le note non salvate: riscrivila o eliminala.','bad'); }
 }
 async function sendNote(note){ noteOutcome(note, await deliverNote(note)); loadDiary(); }
-function pend(){ try{return JSON.parse(localStorage.getItem('yw_notes')||'[]');}catch(e){return [];} }
-function setPend(a){ try{localStorage.setItem('yw_notes',JSON.stringify(a));}catch(e){} }
+// note della persona collegata (PO 06/12): la chiave si fissa all'inizio di un invio, così un cambio di persona a metà
+// non sposta le note da una all'altra
+const notesKey=(u=qUid())=>'yw_notes_'+u, rejKey=(u=qUid())=>'yw_notes_rej_'+u;
+function pend(u=qUid()){ if(!u) return []; try{return JSON.parse(localStorage.getItem(notesKey(u))||'[]');}catch(e){return [];} }
+function setPend(a,u=qUid()){ if(!u) return; try{localStorage.setItem(notesKey(u),JSON.stringify(a));}catch(e){} }
 function queueNote(n){ const a=pend(); a.push(n); setPend(a); }
-function rejNotes(){ try{return JSON.parse(localStorage.getItem('yw_notes_rej')||'[]');}catch(e){return [];} }
-function setRej(a){ try{localStorage.setItem('yw_notes_rej',JSON.stringify(a));}catch(e){} }
+function rejNotes(){ if(!qUid()) return []; try{return JSON.parse(localStorage.getItem(rejKey())||'[]');}catch(e){return [];} }
+function setRej(a){ if(!qUid()) return; try{localStorage.setItem(rejKey(),JSON.stringify(a));}catch(e){} }
 function noteRejected(n,e){ const a=rejNotes(); a.push({note:n, reason:friendlyError(e), at:Date.now()}); setRej(a); }
 let NOTES_FLUSHING=false;
-async function flushNotes(){ if(NOTES_FLUSHING) return; const a=pend(); if(!a.length) return; NOTES_FLUSHING=true; const keep=[];
-  try{ for(const n of a){ const x=await deliverNote(n);
+async function flushNotes(){ const u=qUid(); if(NOTES_FLUSHING||!u) return; const a=pend(u); if(!a.length) return; NOTES_FLUSHING=true; const keep=[];
+  try{ for(const n of a){ if(qUid()!==u){ keep.push(n); continue; } const x=await deliverNote(n);
       if(x.st==='queue') keep.push(x.note||n); else noteOutcome(n,x,true); } }
   finally{ // le note messe in coda durante l'invio restano
-    const sent=new Set(a.map(n=>n.idem_key)); setPend(keep.concat(pend().filter(n=>!sent.has(n.idem_key)))); NOTES_FLUSHING=false; }
+    const sent=new Set(a.map(n=>n.idem_key)); setPend(keep.concat(pend(u).filter(n=>!sent.has(n.idem_key))),u); NOTES_FLUSHING=false; }
   loadDiary(); }
 // nota rifiutata: si riapre il riquadro con lo stesso testo e tipo (la si corregge e si salva di nuovo) o si elimina
 function rejRewrite(i){ const a=rejNotes(), x=a[i]; if(!x) return; a.splice(i,1); setRej(a); openNote();

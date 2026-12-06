@@ -4,7 +4,7 @@
 // Ora con la rete si serve SEMPRE la versione nuova; la copia salvata serve solo senza rete, così
 // l'app (e il pulsante SOS con la sua coda) si apre anche offline. /api/* mai in cache: SOS e
 // allarmi sono sempre live.
-const RT = 'yw-worker-rt-v6'; // v2: notifiche push (SL-13); v3: Leaflet servito dal server (UI-06); v4: «programma cambiato» (M3); v5: caposquadra e presenze (M4); v6: azioni in coda senza rete (M4)
+const RT = 'yw-worker-rt-v7'; // v2: notifiche push (SL-13); v3: Leaflet servito dal server (UI-06); v4: «programma cambiato» (M3); v5: caposquadra e presenze (M4); v6: azioni in coda senza rete (M4); v7: note e bozze della segnalazione per persona
 const SHELL = ['/worker/', '/worker/index.html', '/app.css', '/app.js', '/i18n.js', '/i18n-en.js', '/worker/manifest.webmanifest',
   '/vendor/leaflet/1.9.4/leaflet.min.js', '/vendor/leaflet/1.9.4/leaflet.min.css'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(RT).then(c => c.addAll(SHELL)).catch(() => {})); });
