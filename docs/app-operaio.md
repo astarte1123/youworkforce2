@@ -243,11 +243,20 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
   `already:true`. Su un tratto segnato o corretto da un altro («Segna per lui») la propria uscita scrive solo
   l'ora: il tratto resta «corretto da» chi l'ha segnato. Ora del telefono e chiave d'azione come nella tappa 2.
   Registro attività `presence_in` / `presence_out`.
+- **Un posto alla volta** (revisione finale, F2): quando a una persona si apre un tratto (propria entrata,
+  arrivo o avvio che aprono la presenza, «Chi c'era» / «Segna per lui» con l'uscita vuota), i suoi tratti
+  ancora aperti su **altri** interventi dell'azienda, cominciati entro quell'ora, finiscono a quell'ora (stessa
+  transazione). Un tratto aperto altrove cominciato dopo resta com'è (un'entrata vecchia arrivata in ritardo
+  dalla coda non lo cancella). Alla **chiusura** di un intervento, chi è ancora presente esce all'ora di
+  chiusura o, se prima, all'inizio del suo tratto successivo su un altro intervento: le ore non contano mai
+  due volte (es. A chiuso alle 17:00 dall'ufficio, la squadra su B dalle 10:00 → su A escono alle 10:00).
 - **Dentro le rotte di sempre**: con «Ognuno il suo telefono» l'arrivo (`/arrive`) di un membro apre anche la
   sua presenza; l'avvio di chi guida senza presenza aperta gliene apre una dall'ora di avvio (nelle altre
   modalità l'avvio non apre presenze); la **chiusura** (ogni modalità, anche se la modalità è cambiata a metà
   giornata) chiude i tratti ancora aperti all'ora di chiusura (mai prima della loro entrata). Tutto nella stessa
-  transazione del cambio di stato.
+  transazione del cambio di stato. L'ora di chiusura non va mai prima dell'avvio del lavoro
+  (`completed_at = GREATEST(work_started_at, ora dell'azione)`, F5: con l'ora del telefono indietro la chiusura
+  arrivata dalla coda vale all'ora d'avvio).
 - **Elenco** `GET /api/orders/:id/presences` → `{"team":true,"people":[{"user_id","name","role","absent",
   "intervals":[{"id","in_at","out_at","corrected","set_by_name"}]}],"can_edit":bool}`: membri attuali della
   squadra più chi ha una presenza; `absent` = assente adesso. Lo leggono la squadra, chi guida e chi vede
@@ -256,10 +265,16 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
 - **Segnare e correggere** `PUT /api/orders/:id/presences {"people":[{"user_id","intervals":[{"in_at","out_at"}]}],
   at?, client_key?}`: sostituisce i tratti delle persone elencate (lista vuota = non c'era; le altre restano
   come sono). Lo fanno chi guida all'ora dell'azione (o chiunque della squadra se nessuno guida) e il
-  pianificatore; gli altri 403 «Le presenze della squadra le segna chi guida, …». Persone ammesse: membri
+  pianificatore; gli altri 403 «Le presenze della squadra le segna chi guida, …». Con **«Come oggi»** le
+  presenze sono solo dell'ufficio (F1): la squadra, chi guida compreso, riceve 403 «Con «Come oggi» le presenze
+  le segna l'ufficio» e `can_edit` è falso; il pianificatore sì. Persone ammesse: membri
   attuali e chi ha già una presenza sull'intervento (altrimenti 403). Controlli (400): uscita non prima
   dell'entrata, niente orari oltre 2 minuti nel futuro (orologio di dominio), tratti della stessa persona non
-  sovrapposti, al più un tratto aperto (l'ultimo) e nessuno a intervento chiuso. I tratti rimasti uguali non si
+  sovrapposti, al più un tratto aperto (l'ultimo); chi non è il pianificatore non segna entrate più di 12 ore
+  prima dell'inizio previsto dell'intervento (o della sua creazione, se non è in calendario): 400 «L'entrata
+  non può essere più di 12 ore prima dell'inizio previsto dell'intervento» (F1). A intervento già chiuso un
+  elenco con qualcuno ancora presente (uscita vuota, es. «Conferma e chiudi» di un secondo telefono arrivato
+  dopo la chiusura di un collega) → 409 «L'intervento è già chiuso: segna anche l'uscita» (F3). I tratti rimasti uguali non si
   toccano; quelli nuovi di un altro sono **corretti** (`corrected`, «corretta da <nome>»). Ogni cambio va nel
   registro attività `presence_correct` con prima e dopo per persona.
 - **Dopo la chiusura** (eccezione dichiarata al blocco degli interventi chiusi, CA-13): chi guida corregge fino
@@ -336,7 +351,8 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   «Segna per lui» e correzioni (`presenze`), foto dell'intervento (`foto`) e segnalazioni con le loro foto
   (`segnalazione`). Le funzioni `actArrive`, `actStart`, `actComplete`, `actPresence`, `actPresences` ne cambiano
   solo il trasporto. **Non** passano dalla coda: SOS (SL-10), conferma del «Stai bene?» e del check-in, note
-  (code proprie, invariate) e «Salva bozza» del rapporto (bozza `yw_draft_<intervento>` come prima).
+  (code proprie, invariate) e «Salva bozza» del rapporto (bozza sul telefono `yw_draft_<persona>_<intervento>`,
+  inviata da `flushDrafts` quando torna la rete).
 - **Ogni voce** ha una chiave d'azione nuova (`client_key`, UUID) e l'ora del telefono in cui è stata fatta
   (`at`, ISO): nel corpo JSON (arrivo, avvio, chiusura, rapporto, presenza, presenze, segnalazione) o nella
   query (foto dell'intervento e foto della segnalazione). Avvio e chiusura non mandano più la versione
@@ -367,11 +383,26 @@ applicata» con «Ho capito»). Tutto in `console/static/worker/index.html`.
   passato più di un giorno (`Q_GIVEUP_MS`, 24 h) la voce va in «Non applicata» con «Il server non l’ha accettata
   per più di un giorno: avvisa l’ufficio» e la coda riparte con le successive. Rete assente e invio scaduto non
   contano (il server non ha risposto): quelle voci aspettano senza limite.
-- **Rifiuto e passi successivi** (I3): un rapporto rifiutato torna bozza sul telefono (`yw_draft_<intervento>`,
+- **Rifiuto e passi successivi** (I3): un rapporto rifiutato torna bozza sul telefono (`yw_draft_<persona>_<intervento>`,
   il riquadro lo dice) e la scheda lo riapre con testo, minuti, checklist, materiali ed esito («Rapporto ripreso
-  dalla bozza sul telefono: controllalo e invialo.»); lo stesso vale per la bozza salvata senza rete. Rifiutati
+  dalla bozza sul telefono: controllalo e invialo.»); lo stesso vale per la bozza salvata senza rete. La bozza
+  nata da un rifiuto è segnata (`_refused`) e **non riparte da sola**: la rimanda chi la corregge con «Invia
+  rapporto» (o «Salva bozza»); anche una bozza salvata senza rete che il server poi rifiuta (4xx) smette di
+  ripartire e resta nella scheda («rapporto non accettato: è nella scheda come bozza»). Rifiutati
   arrivo, avvio, rapporto o presenze, la chiusura e le presenze dello stesso intervento ancora in coda dopo di
   loro non partono: vanno in «Non applicata» con «Non inviata perché il server ha rifiutato «Rapporto»».
+- **Già chiuso da un collega** (revisione finale, F3 — Review Focus 5 nell'app): se il rapporto o «Chi c'era»
+  dalla coda trovano l'intervento già chiuso (409 «L'intervento è già stato chiuso…» / «…è già chiuso: segna
+  anche l'uscita»), il riquadro dice «Un collega ha già chiuso l’intervento: il tuo rapporto non è stato
+  aggiunto» (per le presenze: «…le presenze non sono state salvate. Se servono, correggile dalla scheda con
+  anche l’ora di uscita»), nessuna bozza da rimandare, e la chiusura in coda dopo di loro vale come **già fatta**
+  (tolta dalla coda, nessuna «Non applicata» sulla chiusura). Il server, dalla coda (`client_key`), rifiuta il
+  rapporto su un intervento chiuso o annullato con le stesse parole dei passi (`state_refusal`).
+- **Bozze per persona** (F4): la bozza del rapporto porta la persona (`yw_draft_<persona>_<intervento>`);
+  `flushDrafts` invia solo quelle di chi è collegato. Se la sessione di Marco scade e sullo stesso telefono entra
+  Simone, la bozza di Marco non parte a nome di Simone, Simone non la vede né riceve avvisi all'uscita per lei, e
+  la sua uscita non la cancella: parte quando rientra Marco. Le bozze di prima (`yw_draft_<intervento>`, senza
+  persona) non partono più: si contano nell'avviso d'uscita e si tolgono con l'uscita.
 - **Telefono che non salva** (I4): se IndexedDB rifiuta la voce (memoria piena, navigazione privata) senza rete
   l'azione non è fatta e lo si dice («Non riesco a salvarla sul telefono: riprova»); con la rete si prova
   subito e, se non arriva, stesso messaggio (la giornata torna com'era). Una foto della segnalazione che il

@@ -733,14 +733,15 @@ pub(crate) async fn order_transition_idem(st: &AppState, s: &Session, iid: Uuid,
     // lotto 3 AI, revisione (01/12/2026): ora di completamento vera, dall'orologio di dominio, scritta solo nel
     // passaggio a «completato» (prima i report usavano updated_at, che cambia a ogni modifica)
     let done = to == "completato";
-    let done_set = if done { format!("completed_at=${}, ", if set_val.is_some() { 4 } else { 3 }) } else { String::new() };
+    // M4 (revisione finale, F5): con l'ora del telefono la chiusura non va mai prima dell'avvio del lavoro
+    let done_set = if done { format!("completed_at=GREATEST(work_started_at,${}), ", if set_val.is_some() { 4 } else { 3 }) } else { String::new() };
     let sql = format!("UPDATE app.work_orders SET {extra}{done_set}state='{to}', version=version+1, updated_at=now()
-         WHERE id=$1 AND ($2::int IS NULL OR version=$2) AND state IN ({states})");
-    let mut q = sqlx::query(&sql).bind(iid).bind(version);
+         WHERE id=$1 AND ($2::int IS NULL OR version=$2) AND state IN ({states}) RETURNING completed_at");
+    let mut q = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(&sql).bind(iid).bind(version);
     if let Some(v) = set_val { q = match v { SetVal::Txt(t) => q.bind(t), SetVal::Id(u) => q.bind(u), SetVal::TsKeep(t) => q.bind(t) }; }
     if done { q = q.bind(when); }
-    let n = q.execute(&mut *tx).await.map_err(ise)?.rows_affected();
-    if n == 0 {
+    let row = q.fetch_optional(&mut *tx).await.map_err(ise)?;
+    if row.is_none() {
         if queued {
             // M4: il passo non si è fatto. Già fatto (anche da un collega) = esito ok, ricordato con la
             // chiave; altrimenti un rifiuto che dice perché («non applicata» nell'app) e la chiave si annulla.
@@ -758,7 +759,8 @@ pub(crate) async fn order_transition_idem(st: &AppState, s: &Session, iid: Uuid,
         }
         let _=tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è stato modificato da un'altra persona o è già in un altro stato: ricarica la scheda e riprova"));
     }
-    if done { crate::teams::close_presences(&mut tx, iid, when).await?; }
+    // i tratti aperti si chiudono all'ora di chiusura scritta (F5: mai prima dell'avvio)
+    if done { crate::teams::close_presences(&mut tx, tid, iid, row.flatten().unwrap_or(when)).await?; }
     if let Some(u) = open_for { crate::teams::open_presence(&mut tx, tid, iid, u, when, u).await?; }
     let out = idem.store(&mut tx, tid, s.user_id, json!({"ok":true,"state":to})).await?;
     tx.commit().await.map_err(ise)?;
@@ -935,6 +937,13 @@ pub async fn order_report_set(State(st): State<AppState>, h: HeaderMap, Path(id)
     let key = crate::teams::action_key(b.client_key.as_deref())?;
     if let Some(v) = crate::teams::replay(&st, &s, key).await? { return Ok(Json(v)); } // M4: già applicata = stesso esito
     let tid = order_edit_allowed(&st, &s, id).await?;
+    if key.is_some() {
+        // M4 (revisione finale, F3): dalla coda del telefono il rifiuto dice perché (già chiuso da un collega o
+        // dall'ufficio, annullato): l'app lo riconosce e non lo tiene come bozza da rimandare
+        let cur: Option<String> = sqlx::query_scalar("SELECT state FROM app.work_orders WHERE id=$1 AND tenant_id=$2")
+            .bind(id).bind(tid).fetch_optional(&st.owner_pool).await.map_err(ise)?;
+        if let Some(c @ ("completato" | "annullato")) = cur.as_deref() { return Err(crate::teams::state_refusal(c)); }
+    }
     order_open(&st, tid, id).await?; // CA-13: rapporto e firma di un intervento chiuso non cambiano
     let (when, corrected) = crate::teams::action_time(st.clock.now(), b.at);
     let signed_by = b.signed_by.as_deref().map(|x| x.trim()).filter(|x| !x.is_empty());

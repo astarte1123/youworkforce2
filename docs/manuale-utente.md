@@ -1329,7 +1329,14 @@ il segnale, nell'ordine in cui le hai fatte (anche se chiudi l'app: partono alla
 - Se viene rifiutato il **rapporto**, resta come bozza nella scheda dell'intervento («Rapporto ripreso
   dalla bozza sul telefono»): correggilo e invialo di nuovo. Presenze e chiusura fatte dopo di lui non
   partono («Non inviata perché il server ha rifiutato «Rapporto»»): rifalle dopo aver rimandato il
-  rapporto. Lo stesso succede se viene rifiutato l'arrivo, l'avvio o l'elenco delle presenze.
+  rapporto. Lo stesso succede se viene rifiutato l'arrivo, l'avvio o l'elenco delle presenze. La bozza
+  rifiutata non riparte da sola: parte quando la correggi e premi di nuovo **Invia rapporto**.
+- Se un collega (o l'ufficio) ha **già chiuso** l'intervento mentre eri senza rete, il riquadro dice «Un
+  collega ha già chiuso l’intervento: il tuo rapporto non è stato aggiunto» (o, per l'elenco **Chi c'era**,
+  che le presenze non sono state salvate): la tua chiusura conta come già fatta e non c'è niente da
+  rimandare. Se serve, avvisa l'ufficio o chi ha chiuso.
+- La bozza del rapporto salvata sul telefono è **tua**: se sullo stesso telefono entra un collega, non
+  la vede e non parte a suo nome; parte quando rientri tu.
 - Se il server c'è ma risponde lento, l'app non ti fa aspettare: dopo qualche secondo dice «Non ancora
   arrivata al server: salvata sul telefono, riparte da sola tra poco» e puoi andare avanti.
 - Se il server continua a non accettare un'azione per più di un giorno, l'azione passa in **Non
@@ -1387,7 +1394,11 @@ mancano entrambi chiunque della squadra):
 
 Se il server rifiuta un passo (es. l'intervento è stato annullato, o oggi guida un altro), l'app mostra
 il motivo in parole. Le presenze diventano le ore di ognuno nel registro ore quando l'intervento è
-chiuso.
+chiuso. Si è in un posto alla volta: quando segni l'arrivo su un altro intervento, la presenza ancora
+aperta sul precedente finisce a quell'ora (e se il precedente lo chiude qualcuno più tardi, per te vale
+l'ora in cui sei arrivato sul nuovo). Le entrate non possono essere più di 12 ore prima dell'inizio
+previsto dell'intervento (le correzioni più vecchie le fa l'ufficio). Con **Come oggi** le presenze le
+segna solo l'ufficio.
 
 ### Mappa
 La mappa mostra (sullo sfondo impostato dal superadmin; di base uno sfondo neutro a griglia,

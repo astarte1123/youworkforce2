@@ -7173,7 +7173,13 @@
   "Presenze": "Attendance",
   "Predefinito": "Default",
   "+ Aggiungi entrata e uscita": "+ Add check-in and check-out",
-  "Non più squadra: al salvataggio caposquadra e vice tornano membri.": "No longer a team: on saving, team leader and deputy become members again."
+  "Non più squadra: al salvataggio caposquadra e vice tornano membri.": "No longer a team: on saving, team leader and deputy become members again.",
+  "Con «Come oggi» le presenze le segna l'ufficio": "With «As today» attendance is recorded by the office",
+  "L'entrata non può essere più di 12 ore prima dell'inizio previsto dell'intervento": "The check-in cannot be more than 12 hours before the planned start of the work order",
+  "L'intervento è già chiuso: segna anche l'uscita": "The work order is already closed: enter the leaving time too",
+  "Un collega ha già chiuso l’intervento: il tuo rapporto non è stato aggiunto": "A colleague has already closed the work order: your report was not added",
+  "Un collega ha già chiuso l’intervento: le presenze non sono state salvate. Se servono, correggile dalla scheda con anche l’ora di uscita": "A colleague has already closed the work order: the attendance was not saved. If needed, correct it from the work order card, with the leaving time too",
+  "rapporto non accettato: è nella scheda come bozza": "report not accepted: it is in the work order card as a draft"
  },
  "templates": {
   " · modificato da {0}{1}": " · changed by {0}{1}",

@@ -489,8 +489,18 @@ async function planConfirm(id){ try{ await api('/shift-plans/'+id,{method:'POST'
 // CA-15 (audit 30/11): su un telefono condiviso, dopo «Esci» non deve restare nulla della persona
 // (giornata, clienti, note di accesso, bozze, profilo). Resta solo un eventuale SOS ancora in coda.
 function localKeys(){ const k=[]; try{ for(let i=0;i<localStorage.length;i++){ const x=localStorage.key(i); if(x) k.push(x); } }catch(e){} return k; }
-function pendingDrafts(){ return localKeys().filter(k=>k.startsWith('yw_draft_')).length; }
-function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||k.startsWith('yw_draft_')||k.startsWith('yw_issue_draft_')||k==='yw_notes'||k==='yw_notes_rej'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
+// M4 (revisione finale, F4): la bozza del rapporto è della persona collegata, yw_draft_<persona>_<intervento>: su un
+// telefono condiviso non parte mai a nome di un altro. Le bozze di prima (yw_draft_<intervento>, senza persona) non
+// partono più: si contano nell'avviso d'uscita e si tolgono con l'uscita. `_refused` = nata da un rifiuto del server:
+// resta nella scheda ma non riparte da sola (la rimanda chi la corregge).
+function draftKey(id){ return 'yw_draft_'+qUid()+'_'+id; }
+const draftLegacy=k=>/^yw_draft_[^_]+$/.test(k);
+const draftMine=k=>!!qUid()&&k.startsWith(draftKey(''));
+function draftGet(id){ try{ return JSON.parse(localStorage.getItem(draftKey(id))||'null'); }catch(e){ return null; } }
+function draftSet(id,body,refused){ try{ localStorage.setItem(draftKey(id),JSON.stringify(refused?Object.assign({},body,{_refused:true}):body)); }catch(e){} }
+function draftDel(id){ try{ localStorage.removeItem(draftKey(id)); }catch(e){} }
+function pendingDrafts(){ return localKeys().filter(k=>draftMine(k)||draftLegacy(k)).length; }
+function wipeLocal(){ for(const k of localKeys()){ if(k.startsWith('yw_day_')||draftMine(k)||draftLegacy(k)||k.startsWith('yw_issue_draft_')||k==='yw_notes'||k==='yw_notes_rej'||k==='yw_ci_pend'||k===BOOT_KEY){ try{ localStorage.removeItem(k); }catch(e){} } } }
 function askConfirmW(msg,yes){ return new Promise(res=>{
   const m=document.createElement('div'); m.className='wconfirm'; m.setAttribute('role','alertdialog'); m.setAttribute('aria-modal','true');
   m.innerHTML=`<div class="tcard"><div class="mb-6" id="_wcMsg">${esc(msg)}</div>
@@ -1171,6 +1181,10 @@ const Q_ANSWER_MS=6000, Q_JSON_MS=20000, Q_FILE_MS=60000, Q_GIVEUP_MS=24*3600e3;
 const Q_FULL='Ci sono già 30 foto o 60 MB in attesa di invio: aspetta la rete prima di farne altre.';
 const Q_GIVEUP='Il server non l’ha accettata per più di un giorno: avvisa l’ufficio';
 const Q_DRAFT_NOTE='Il rapporto resta come bozza nella scheda dell’intervento: correggilo e invialo di nuovo.';
+// F3: rifiuto per intervento già chiuso da altri (un collega o la sede): non resta niente da rimediare
+const Q_CLOSED_REP='Un collega ha già chiuso l’intervento: il tuo rapporto non è stato aggiunto';
+const Q_CLOSED_PRES='Un collega ha già chiuso l’intervento: le presenze non sono state salvate. Se servono, correggile dalla scheda con anche l’ora di uscita';
+function qClosed(e){ return Number(e&&e.status)===409&&/già (stato )?chius/i.test(String(e&&e.message||'')); }
 // dopo il rifiuto di uno di questi passi, chiusura e presenze dello stesso intervento ancora in coda non partono
 const Q_CHAIN_FROM=['arrivo','avvio','rapporto','presenze'];
 let Q_DBP=null, Q_LIST=[], Q_UID='', Q_READY=null, Q_LOADED=false, Q_RUN=null, Q_AGAIN=false, Q_SEQ=0, Q_LAST={order:'',t:0};
@@ -1275,11 +1289,20 @@ async function qFlushOnce(){ let done=false;
 // «Non applicata» con il motivo. Il rapporto rifiutato torna bozza nella scheda; chain: chiusura e presenze dello
 // stesso intervento ancora in coda dopo di lei non partono più (diventano «Non applicata» con il perché).
 async function qRefuse(r,e,chain){ qUrlFree(r);
-  if(r.kind==='rapporto'&&r.order_id&&r.body){ try{ localStorage.setItem('yw_draft_'+r.order_id,JSON.stringify(r.body)); r.note=Q_DRAFT_NOTE; }catch(x){} }
+  // F3: intervento già chiuso da un altro: messaggio dedicato, nessuna bozza da rimandare
+  const closed=qClosed(e)&&(r.kind==='rapporto'||r.kind==='presenze');
+  if(closed){ e=qPlain(r.kind==='rapporto'?Q_CLOSED_REP:Q_CLOSED_PRES); e.closed=true; if(r.kind==='rapporto'&&r.order_id) draftDel(r.order_id); }
+  else if(r.kind==='rapporto'&&r.order_id&&r.body){ draftSet(r.order_id,r.body,true); r.note=Q_DRAFT_NOTE; }
   const w=Q_WAIT.get(r.key);
   if(w){ await qDel(r.key); w({st:'rejected',e}); }
   else { r.st='fail'; r.err=e&&e.plain?e.message:friendlyError(e); r.blob=null; r.files=null; Q_LIST.push(r); await qPutQ(r); }
   if(!chain||!r.order_id||!Q_CHAIN_FROM.includes(r.kind)) return;
+  if(closed){
+    // la chiusura in coda dopo di lui è già fatta (da chi ha chiuso): tolta come inviata, mai «Non applicata»;
+    // le presenze in coda partono comunque (il server dice se si possono ancora correggere)
+    for(const x of Q_LIST.filter(y=>y.st==='wait'&&y.order_id===r.order_id&&y.seq>r.seq&&y.kind==='chiusura')){
+      Q_LIST=Q_LIST.filter(y=>y!==x); qUrlFree(x); await qDel(x.key); const w2=Q_WAIT.get(x.key); if(w2) w2({st:'ok',already:true}); }
+    return; }
   const why=qPlain(`Non inviata perché il server ha rifiutato «${r.label}»`);
   for(const x of Q_LIST.filter(y=>y.st==='wait'&&y.order_id===r.order_id&&y.seq>r.seq&&(y.kind==='chiusura'||y.kind==='presenze'))){
     Q_LIST=Q_LIST.filter(y=>y!==x); await qRefuse(x,why,false); } }
@@ -1402,7 +1425,7 @@ async function presOpen(id,opts){ opts=opts||{}; const o=dayItem(id); if(!o) ret
   if(o._q) O=null;   // azioni sull'intervento ancora in coda: vale lo stato della giornata (es. già avviato)
   const T=teamOf(o)||{members:[]}, kind=uid=>((T.members||[]).find(m=>m.id===uid)||{}).absent_kind;
   const state=(O&&O.state)||o.state, fix=!!opts.fix||state==='completato', close=!fix&&state==='in_corso';
-  let draft=null; try{ draft=JSON.parse(localStorage.getItem('yw_draft_'+id)||'null'); }catch(e){}
+  const draft=draftGet(id);
   const outcome=opts.outcome||(draft&&draft.outcome_kind)||(O&&O.outcome_kind)||'completato';
   const saved=(P.people||[]).some(p=>(p.intervals||[]).length), def=o.arrived_at||o.work_started_at||new Date().toISOString();
   // a intervento chiuso chi si aggiunge esce all’ora della chiusura (l’uscita più tarda già segnata)
@@ -1451,7 +1474,7 @@ async function presSave(close){ if(!PRS||PRS.busy) return; const P0=PRS, {id}=P0
       if(qOther(r2)) return;
       if(r2.st==='rejected'){ fail(r2.e,'Presenze salvate, ma l\'intervento non è chiuso: '); return; }
       queued=queued||r2.st==='queued';
-      try{ localStorage.removeItem('yw_draft_'+id); }catch(e){}
+      draftDel(id);
       if(queued) toast(off?'Senza rete: presenze e chiusura salvate sul telefono, partono da sole appena torna il segnale':Q_LATER_N,'warn'); else toast('Presenze salvate, intervento chiuso','ok'); }
     else if(queued) toast(off?'Senza rete: presenze salvate sul telefono, partono da sole appena torna il segnale':Q_LATER_N,'warn');
     else toast(P0.fix?'Correzioni salvate':'Presenze salvate','ok');
@@ -1525,7 +1548,7 @@ async function loadOrders(){
     ${sched(o)?`<div class="small mt-4"><span aria-hidden="true">🕑</span> ${sched(o)}${o.priority>=3?' · <b class="t-bad">priorità alta</b>':''}</div>`:''}
     <div class="small mut mt-4 mb-10">${esc(o.site||'—')}${o.site_address?' · '+esc(o.site_address):''} ${o.instructions?'· '+esc(o.instructions):''}</div>
     ${navUrl(o)?`<a class="small nav-link" href="${navUrl(o)}" target="_blank" rel="noopener"><span aria-hidden="true">🧭</span>&nbsp;Naviga</a>`:''}
-    ${localStorage.getItem('yw_draft_'+o.id)?'<div class="small t-warn mb-6">⏳ bozza in attesa di invio</div>':''}
+    ${(d=>d?`<div class="small t-warn mb-6">${d._refused?'rapporto non accettato: è nella scheda come bozza':'⏳ bozza in attesa di invio'}</div>`:'')(draftGet(o.id))}
     <button class="btn block" onclick='openOrderExec(${jattr(o)})'>Apri intervento</button>
   </div>`).join('');
   flushDrafts();
@@ -1680,7 +1703,7 @@ function openOrderExec(o,d){
   // M3: aprire la scheda segna visti i cambi di questo intervento
   if((d&&d.change)||(CHG&&(CHG.changes||[]).some(e=>e.order_id===o.id))) changesSeen([o.id]);
   // M4: un rapporto salvato sul telefono (bozza senza rete, o rapporto rifiutato dal server) riempie il modulo
-  let dr=null; try{ dr=JSON.parse(localStorage.getItem('yw_draft_'+o.id)||'null'); }catch(e){}
+  const dr=draftGet(o.id);
   _exMat=((dr&&dr.materials)||o.materials||[]).slice();
   const m=document.createElement('div'); m.className='modal'; m.onclick=e=>{ if(e.target===m) m.remove(); };
   const cl0=o.checklist||[], cl=dr&&Array.isArray(dr.checklist)&&dr.checklist.length===cl0.length?cl0.map((c,i)=>Object.assign({},c,{done:!!dr.checklist[i].done})):cl0;
@@ -1751,8 +1774,8 @@ let _exBusy=false;
 async function exSave(id,send){ const body=exCollect();
   // «Salva bozza»: come sempre (sul server, o sul telefono senza rete; parte da sola al ritorno della rete)
   if(!send){ try{ await api('/orders/'+id+'/report',{method:'POST',body:JSON.stringify(body)});
-      try{ localStorage.removeItem('yw_draft_'+id); }catch(e){} toast('Bozza salvata (server)','ok'); }
-    catch(e){ try{ localStorage.setItem('yw_draft_'+id, JSON.stringify(body)); }catch(_){}
+      draftDel(id); toast('Bozza salvata (server)','ok'); }
+    catch(e){ draftSet(id,body);
       toast('Senza rete: bozza salvata sul telefono, parte da sola appena torna il segnale','warn'); }
     const m=document.querySelector('.modal'); if(m)m.remove(); loadOrders(); return; }
   // «Invia rapporto»: rapporto e chiusura passano dalla coda delle azioni (M4)
@@ -1761,8 +1784,11 @@ async function exSave(id,send){ const body=exCollect();
   if(_exBusy) return; _exBusy=true;
   try{ const r=await qSend('rapporto',{url:'/orders/'+id+'/report',body,label:'Rapporto',order_id:id});
     if(qOther(r)) return;
-    if(r.st==='rejected'){ toast(r.e,'bad'); return; }
-    try{ localStorage.removeItem('yw_draft_'+id); }catch(e){}
+    if(r.st==='rejected'){ toast(r.e,'bad');
+      // F3: già chiuso da un collega: la scheda non serve più (niente da correggere né da rimandare)
+      if(r.e&&r.e.closed){ const m=document.querySelector('.modal'); if(m) m.remove(); loadOrders(); }
+      return; }
+    draftDel(id);
     const m=document.querySelector('.modal'); if(m) m.remove();
     const off=navigator.onLine===false;
     if(viaPres){ if(r.st==='queued') toast(off?'Senza rete: rapporto salvato sul telefono. Conferma chi c\'era per chiudere':'Rapporto non ancora arrivato al server: salvato sul telefono. Conferma chi c\'era per chiudere','warn'); else toast('Rapporto salvato: conferma chi c\'era per chiudere','ok');
@@ -1773,8 +1799,12 @@ async function exSave(id,send){ const body=exCollect();
     else if(r.st==='queued'||c.st==='queued') toast(off?'Senza rete: rapporto e chiusura salvati sul telefono, partono da soli appena torna il segnale':Q_LATER_N,'warn');
     else toast('Rapporto inviato','ok');
   }finally{ _exBusy=false; } }
-async function flushDrafts(){ for(const o of (ORDERS||[])){ const k='yw_draft_'+o.id; let d=null; try{ d=localStorage.getItem(k); }catch(e){}
-  if(d){ try{ await api('/orders/'+o.id+'/report',{method:'POST',body:d}); localStorage.removeItem(k); }catch(e){} } } }
+// bozze salvate senza rete della persona collegata (F4); mai quelle nate da un rifiuto (F3). Un nuovo rifiuto del
+// server (4xx) la ferma: resta nella scheda come bozza, non riparte a ogni giro.
+async function flushDrafts(){ if(!qUid()) return;
+  for(const o of (ORDERS||[])){ const d=draftGet(o.id); if(!d||d._refused) continue;
+    try{ await api('/orders/'+o.id+'/report',{method:'POST',body:JSON.stringify(d)}); draftDel(o.id); }
+    catch(e){ if(!qTransient(e)) draftSet(o.id,d,true); } } }
 // foto del lavoro raggruppate: PRIMA e DOPO nei riquadri (ultima foto + quante), il resto (durante,
 // foto senza fase di prima di M2, documenti) nella riga «Durante e altre foto»
 // M4: anche le foto ancora in coda sul telefono (senza rete), segnate «da inviare»
