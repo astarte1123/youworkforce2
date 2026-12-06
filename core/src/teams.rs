@@ -451,15 +451,9 @@ pub async fn presences_put(State(st): State<AppState>, h: HeaderMap, Path(oid): 
     if state == "completato" && b.people.iter().any(|p| p.intervals.iter().any(|i| i.out_at.is_none())) {
         let _ = tx.rollback().await; return Err(err(StatusCode::CONFLICT, "L'intervento è già chiuso: segna anche l'uscita"));
     }
-    // F1: chi non è il pianificatore non segna entrate più di 12 ore prima dell'inizio previsto (o della creazione)
-    if !planner {
-        let planned: DateTime<Utc> = r.get("planned");
-        let floor = planned - chrono::Duration::hours(12);
-        if b.people.iter().any(|p| p.intervals.iter().any(|i| i.in_at < floor)) {
-            let _ = tx.rollback().await;
-            return Err(err(StatusCode::BAD_REQUEST, "L'entrata non può essere più di 12 ore prima dell'inizio previsto dell'intervento"));
-        }
-    }
+    // F1: chi non è il pianificatore non segna entrate più di 12 ore prima dell'inizio previsto (o della creazione);
+    // vale per i tratti aggiunti o cambiati, non per quelli già salvati e rimandati uguali (es. dall'ufficio)
+    let floor: Option<DateTime<Utc>> = (!planner).then(|| r.get::<DateTime<Utc>,_>("planned") - chrono::Duration::hours(12));
     // persone ammesse: membri attuali della squadra e chi ha già una presenza sull'intervento
     let allowed: std::collections::HashSet<Uuid> = sqlx::query_scalar(
         "SELECT user_id FROM app.user_group_members WHERE group_id=$1 UNION SELECT user_id FROM app.work_order_presence WHERE work_order_id=$2")
@@ -478,6 +472,10 @@ pub async fn presences_put(State(st): State<AppState>, h: HeaderMap, Path(oid): 
         let gone: Vec<Uuid> = old.iter().filter(|(_, i, o)| !new.contains(&(*i, *o))).map(|x| x.0).collect();
         let add: Vec<&(DateTime<Utc>, Option<DateTime<Utc>>)> = new.iter().filter(|n| !old.iter().any(|(_, i, o)| (*i, *o) == **n)).collect();
         if gone.is_empty() && add.is_empty() { continue; }
+        if floor.is_some_and(|f| add.iter().any(|(i, _)| *i < f)) {
+            let _ = tx.rollback().await;
+            return Err(err(StatusCode::BAD_REQUEST, "L'entrata non può essere più di 12 ore prima dell'inizio previsto dell'intervento"));
+        }
         sqlx::query("DELETE FROM app.work_order_presence WHERE id = ANY($1)").bind(&gone).execute(&mut *tx).await.map_err(crate::api::ise)?;
         for (i, o) in add {
             sqlx::query("INSERT INTO app.work_order_presence(tenant_id,work_order_id,user_id,in_at,out_at,set_by,corrected) VALUES($1,$2,$3,$4,$5,$6,$7)")

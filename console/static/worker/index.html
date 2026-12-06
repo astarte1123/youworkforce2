@@ -1421,6 +1421,8 @@ let PRS=null;
 async function presOpen(id,opts){ opts=opts||{}; const o=dayItem(id); if(!o) return; let P, O=null;
   // senza rete l'elenco nasce dalla giornata salvata (squadra, assenti) e dalle presenze ancora in coda
   try{ P=await presencesGet(id); }catch(e){ if(!(e&&(e.network||navigator.onLine===false))){ toast(e,'bad'); return; } P=presOffline(o); }
+  // correzione dopo la chiusura: editor aperto solo se il server risponde can_edit (chi chiama può cambiarle)
+  if(opts.fix&&P&&P.can_edit===false){ toast(P.mode==='come_oggi'?'Con «Come oggi» le presenze le segna l\'ufficio':'Dopo il giorno di chiusura le presenze le corregge l\'ufficio','bad'); return; }
   try{ const L=await api('/orders?id='+id); O=L&&L[0]||null; }catch(e){}
   if(o._q) O=null;   // azioni sull'intervento ancora in coda: vale lo stato della giornata (es. già avviato)
   const T=teamOf(o)||{members:[]}, kind=uid=>((T.members||[]).find(m=>m.id===uid)||{}).absent_kind;
@@ -1710,7 +1712,7 @@ function openOrderExec(o,d){
   const exec=(o.state==='in_corso'||o.state==='completato');
   // M4: interventi di squadra; chi non guida non registra arrivo («Un telefono per squadra»), avvio e chiusura
   const TS=teamOf(d), lead=!TS||leads(d), arrOK=lead||teamMode()==='ognuno';
-  const fixOK=TS&&leads(d)&&o.state==='completato'&&DAY&&DAY.is_today;
+  const fixOK=TS&&teamMode()!=='come_oggi'&&leads(d)&&o.state==='completato'&&DAY&&DAY.is_today;
   m.innerHTML=`<div class="sheet">
     <div class="spread"><b>${esc(o.title)}</b>${chip(o.state)}</div>
     <div class="small mut my-4">${esc(o.site||'—')}${o.site_address?' · '+esc(o.site_address):''}</div>

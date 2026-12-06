@@ -272,7 +272,7 @@ squadra»), tutto sotto il modulo Interventi (spento = 403). Una riga di `app.wo
   dell'entrata, niente orari oltre 2 minuti nel futuro (orologio di dominio), tratti della stessa persona non
   sovrapposti, al più un tratto aperto (l'ultimo); chi non è il pianificatore non segna entrate più di 12 ore
   prima dell'inizio previsto dell'intervento (o della sua creazione, se non è in calendario): 400 «L'entrata
-  non può essere più di 12 ore prima dell'inizio previsto dell'intervento» (F1). A intervento già chiuso un
+  non può essere più di 12 ore prima dell'inizio previsto dell'intervento» (F1); il limite vale solo per i tratti aggiunti o cambiati: un tratto già salvato (es. dall'ufficio) rimandato uguale non blocca il salvataggio. A intervento già chiuso un
   elenco con qualcuno ancora presente (uscita vuota, es. «Conferma e chiudi» di un secondo telefono arrivato
   dopo la chiusura di un collega) → 409 «L'intervento è già chiuso: segna anche l'uscita» (F3). I tratti rimasti uguali non si
   toccano; quelli nuovi di un altro sono **corretti** (`corrected`, «corretta da <nome>»). Ogni cambio va nel
@@ -322,7 +322,7 @@ altro della squadra», «Operaio · la mia presenza», «Caposquadra · presenze
   intervento di squadra chiuso oggi (tocco sulla riga nella giornata) ha **«Correggi le presenze»** → la stessa
   finestra in sola correzione («Salva le correzioni», ogni presenza con l'uscita; chi si aggiunge esce
   all'ultima uscita segnata). Dopo il giorno di chiusura il server risponde 403 «Dopo il giorno di chiusura le
-  presenze le corregge l'ufficio» e la finestra lo mostra. Chi non
+  presenze le corregge l'ufficio» e la finestra lo mostra. Con «Come oggi» il pulsante non c'è; la finestra di correzione si apre solo se `GET …/presences` risponde `can_edit`, altrimenti mostra il motivo in parole e non apre l'elenco. Chi non
   guida: nessun pulsante di arrivo, avvio, chiusura; «Arrivo, avvio, chiusura e presenze li registra Marco
   Bianchi (caposquadra).» e «Apri la scheda»; nella scheda spariscono «Registra arrivo», «Avvia lavoro» e
   «Invia rapporto» (bozza del rapporto, foto, note e segnalazioni restano).

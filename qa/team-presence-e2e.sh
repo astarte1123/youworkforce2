@@ -420,6 +420,12 @@ RC=$(cb w1 PUT "/api/orders/$R2/presences" "{\"people\":[{\"user_id\":\"$W3\",\"
 [ "${RC##* }" = 200 ] && ok "F1 entrata 11 ore e mezza prima dell'inizio previsto: 200" || no "F1 dentro il limite" "$RC"
 RC=$(cb pl PUT "/api/orders/$R2/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at -1 13:00)\",\"out_at\":\"$(at -1 14:00)\"}]}]}")
 [ "${RC##* }" = 200 ] && ok "F1 il pianificatore corregge anche oltre le 12 ore (200)" || no "F1 limite pianificatore" "$RC"
+# il limite vale solo per i tratti aggiunti o cambiati: un tratto già salvato oltre le 12 ore (dall'ufficio) rimandato
+# uguale da chi guida insieme a uno nuovo non blocca il salvataggio; cambiato, sì
+RC=$(cb w1 PUT "/api/orders/$R2/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at -1 13:00)\",\"out_at\":\"$(at -1 14:00)\"},{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 10:00)\"}]}]}")
+[ "${RC##* }" = 200 ] && [ "$(ival $R2 $W3)" = "13:00-14:00,09:00-10:00" ] && ok "F1 chi guida aggiunge un tratto lasciando uguale quello dell'ufficio oltre le 12 ore: 200" || no "F1 tratto invariato oltre il limite" "$RC / $(ival $R2 $W3)"
+RC=$(cb w1 PUT "/api/orders/$R2/presences" "{\"people\":[{\"user_id\":\"$W3\",\"intervals\":[{\"in_at\":\"$(at -1 13:00)\",\"out_at\":\"$(at -1 14:30)\"},{\"in_at\":\"$(at 0 09:00)\",\"out_at\":\"$(at 0 10:00)\"}]}]}")
+[ "${RC##* }" = 400 ] && echo "$RC" | grep -q "12 ore prima" && [ "$(ival $R2 $W3)" = "13:00-14:00,09:00-10:00" ] && ok "F1 chi guida cambia il tratto oltre le 12 ore: 400, niente cambiato" || no "F1 tratto cambiato oltre il limite" "$RC / $(ival $R2 $W3)"
 # F2: una persona è in un posto alla volta. W5 su A dalle 8:00, «Sono arrivato» su B alle 10:00: il tratto su A finisce alle 10:00
 W5=$(mk w5 lavoratore); W6=$(mk w6 lavoratore); login w5 "w5@$SLUG.test" WorkPass9; login w6 "w6@$SLUG.test" WorkPass9
 for u in $W5 $W6; do call A POST "/api/user-groups/$G1/members" "{\"user_id\":\"$u\"}" >/dev/null; done

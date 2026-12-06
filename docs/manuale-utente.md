@@ -1397,7 +1397,7 @@ il motivo in parole. Le presenze diventano le ore di ognuno nel registro ore qua
 chiuso. Si è in un posto alla volta: quando segni l'arrivo su un altro intervento, la presenza ancora
 aperta sul precedente finisce a quell'ora (e se il precedente lo chiude qualcuno più tardi, per te vale
 l'ora in cui sei arrivato sul nuovo). Le entrate non possono essere più di 12 ore prima dell'inizio
-previsto dell'intervento (le correzioni più vecchie le fa l'ufficio). Con **Come oggi** le presenze le
+previsto dell'intervento (le correzioni più vecchie le fa l'ufficio); una presenza già salvata dall'ufficio e lasciata com'è non impedisce di salvare le altre. Con **Come oggi** le presenze le
 segna solo l'ufficio.
 
 ### Mappa
