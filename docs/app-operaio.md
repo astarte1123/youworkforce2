@@ -12,12 +12,10 @@ impianti, pulizie): le sezioni compaiono secondo i moduli attivi.
 | M1 | «La mia giornata» e nuova interfaccia a schede (Oggi, Mappa, Interventi, Ronde, Note secondo i moduli): interventi propri e della squadra in ordine, spostamenti, squadra e assenti, mezzi da ritirare, meteo per sede e fascia con gli avvisi, percorso della giornata in Maps, prossima giornata, copia senza rete | **fatta (26/11/2026)** |
 | M2 | Scheda intervento completa; «Segnala problema / lavoro extra» con foto (diventa una richiesta per il pianificatore); foto prima e dopo | **fatta (04/12/2026)** |
 | M3 | Cambi di programma: riquadro «Il tuo programma è cambiato» in app, etichette CAMBIATO/NUOVO, notifica push «programma cambiato», in console chi ha visto | **fatta (05/12/2026)** |
-| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | in corso: modalità e ruoli, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra, coda delle azioni senza rete nell'app, console (modalità, ruoli, presenze) fatti (05/12/2026) |
+| M4 | Caposquadra (avvia, chiude e segna le presenze per la squadra) e uso offline completo con coda delle azioni | **fatta (05/12/2026)**: modalità e ruoli delle squadre, azioni ripetibili dalla coda, presenze e ore, app con le modalità di squadra, coda delle azioni senza rete, console (modalità, ruoli, presenze) |
 
 Restano da decidere con il PO:
 
-- chi chiude gli interventi: il caposquadra per tutti o ognuno i suoi;
-- che telefoni si usano: aziendali, uno per squadra, oppure personali;
 - quali lingue oltre a italiano e inglese;
 - un'app da store, solo se servono funzioni che il browser non dà.
 
@@ -155,7 +153,7 @@ Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m3-design.md`; bozza gra
   segna visti i suoi cambi; si aggiorna al ritorno in primo piano e all'arrivo della notifica. Cache
   del service worker `yw-worker-rt-v4`.
 
-## M4 — Caposquadra, presenze e senza rete (in corso, 05/12/2026)
+## M4 — Caposquadra, presenze e senza rete (fatta, 05/12/2026)
 
 Progetto `docs/superpowers/specs/2026-12-05-app-operaio-m4-design.md`, piano
 `docs/superpowers/plans/2026-12-05-app-operaio-m4.md`. Prove `qa/team-presence-e2e.sh`.
