@@ -6,6 +6,7 @@ if (a < 0 || b < 0) { console.error('codice della consegna non trovato'); proces
 const store = {}; global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
 let calls = [], plan = []; const toasts = [];
 global.api = async (path, o) => { calls.push(JSON.parse(o.body)); const r = plan.shift(); if (r instanceof Error) throw r; return r || {}; };
+let uid = 'u1'; global.qUid = () => uid; // persona collegata (PO 06/12: le note sono della persona)
 global.toast = (m, t) => toasts.push([t, m]); global.friendlyError = e => String((e && e.message) || e); global.loadDiary = () => {};
 const err = (s, m, net) => Object.assign(new Error(m), { status: s, network: !!net });
 const ok = (c, m) => { if (!c) throw new Error('FALLITO: ' + m); };
@@ -32,5 +33,9 @@ const ok = (c, m) => { if (!c) throw new Error('FALLITO: ' + m); };
   ok(pend().length === 1 && pend()[0].work_order_id === null, 'coda senza intervento');
   // 7) sessione scaduta (401): in coda, non persa
   plan = [err(401, 'sessione')]; await sendNote({ body: 'g', idem_key: 'k7' }); ok(pend().length === 2, '401 = coda');
-  console.log('consegna delle note: 7 casi ok');
+  // 8) PO 06/12: cambia la persona sullo stesso telefono: le note di u1 non partono e non si vedono per u2
+  uid = 'u2'; calls = []; await flushNotes();
+  ok(calls.length === 0 && pend().length === 0 && rejNotes().length === 0, 'note di un altro: non partono, non si vedono');
+  uid = 'u1'; ok(pend().length === 2 && rejNotes().length === 3, 'note di u1 ancora sue');
+  console.log('consegna delle note: 8 casi ok');
 })().then(() => process.exit(0), e => { console.error(e.message || e); process.exit(1); });
